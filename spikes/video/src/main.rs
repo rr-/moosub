@@ -15,6 +15,7 @@ mod bench;
 mod decode;
 mod render;
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -29,6 +30,8 @@ use crate::decode::{Decoder, VideoFrame};
 use crate::render::{AtlasBuilder, SubFrame, VideoCallback};
 
 const DEFAULT_VIDEO: &str = "/home/dash/oc/subs/mako/source/01.mkv";
+/// ~150 MB of 1440x1080 10-bit frames.
+const CACHE_FRAMES: usize = 32;
 const SAMPLE_ASS: &str = include_str!("../sample.ass");
 
 struct Args {
@@ -145,6 +148,10 @@ pub struct Spike {
     /// Wall-clock fallback when there is no audio: (instant, pts).
     wall: (Instant, f64),
     current: Option<Arc<VideoFrame>>,
+    /// Generation `current` was shown in (a cached frame can be older).
+    shown_generation: u64,
+    /// Recently shown and prefetched frames, for stepping without seeks.
+    cache: VecDeque<Arc<VideoFrame>>,
     /// Frames stepped while paused; audio needs a seek before resuming.
     stepped: bool,
     pending_step: bool,
@@ -179,6 +186,8 @@ impl Spike {
             want_play: false,
             wall: (Instant::now(), 0.0),
             current: None,
+            shown_generation: 0,
+            cache: VecDeque::new(),
             stepped: false,
             pending_step: false,
             stats: Stats::default(),
@@ -197,7 +206,7 @@ impl Spike {
     pub fn current_frame(&self) -> Option<&VideoFrame> {
         self.current
             .as_deref()
-            .filter(|f| f.generation == self.generation)
+            .filter(|_| self.shown_generation == self.generation)
     }
 
     pub fn current_pts(&self) -> Option<f64> {
@@ -258,20 +267,59 @@ impl Spike {
         }
     }
 
-    pub fn step_forward(&mut self) {
-        self.set_playing(false);
-        self.pending_step = true;
+    fn cache_push(&mut self, f: &Arc<VideoFrame>) {
+        if !self.cache.iter().any(|c| c.id == f.id) {
+            if self.cache.len() >= CACHE_FRAMES {
+                self.cache.pop_front();
+            }
+            self.cache.push_back(Arc::clone(f));
+        }
     }
 
-    /// Exact seek to the previous frame in the index; returns its pts.
+    fn show(&mut self, f: Arc<VideoFrame>) {
+        self.cache_push(&f);
+        self.current = Some(f);
+        self.shown_generation = self.generation;
+    }
+
+    /// Shows the cached frame at `pts` if there is one.
+    fn show_cached(&mut self, pts: f64) -> bool {
+        let Some(f) = self.cache.iter().find(|f| (f.pts - pts).abs() < 1e-4) else {
+            return false;
+        };
+        let f = Arc::clone(f);
+        self.show(f);
+        self.stepped = true;
+        self.stats.cache_hits += 1;
+        true
+    }
+
+    /// The pts `delta` frames away from the current one, from the index.
+    fn neighbour(&self, delta: isize) -> Option<f64> {
+        let pts = self.current_pts()?;
+        let i = self.index()?;
+        let n = i.frame_at_or_before(pts)?.checked_add_signed(delta)?;
+        i.frames.get(n).copied()
+    }
+
+    /// Next frame: from the cache, else the decoder queue. Returns the
+    /// target pts when the index knows it.
+    pub fn step_forward(&mut self) -> Option<f64> {
+        self.set_playing(false);
+        let target = self.neighbour(1);
+        if !target.is_some_and(|t| self.show_cached(t)) {
+            self.pending_step = true;
+        }
+        target
+    }
+
+    /// Previous frame: from the cache, else an exact seek.
     pub fn step_back(&mut self) -> Option<f64> {
         self.set_playing(false);
-        let pts = self.current_pts()?;
-        let target = self.index().and_then(|i| {
-            let n = i.frame_at_or_before(pts)?;
-            i.frames.get(n.checked_sub(1)?).copied()
-        })?;
-        self.seek(target);
+        let target = self.neighbour(-1)?;
+        if !self.show_cached(target) {
+            self.seek(target);
+        }
         Some(target)
     }
 
@@ -279,16 +327,24 @@ impl Spike {
     fn pump(&mut self) {
         let queue = Arc::clone(&self.dec.queue);
         let mut q = queue.lock().unwrap();
-        while q.front().is_some_and(|f| f.generation != self.generation) {
-            q.pop_front();
+        // Frames of an older generation wait for the decoder to drop or
+        // re-tag them when it takes the seek.
+        if q.front().is_some_and(|f| f.generation != self.generation) {
+            return;
         }
         if !self.landed() {
-            if let Some(f) = q.pop_front() {
+            while let Some(f) = q.pop_front() {
+                let f = Arc::new(f);
+                if f.prefetch {
+                    self.cache_push(&f);
+                    continue;
+                }
                 if let Some(t) = f.seek {
                     self.stats.last_seek = Some(t);
                 }
-                self.current = Some(Arc::new(f));
+                self.show(f);
                 self.wall = (Instant::now(), self.seek_target);
+                return;
             }
             return;
         }
@@ -306,7 +362,7 @@ impl Spike {
             if let Some(f) = shown {
                 self.stats
                     .on_present(f.pts, clock, popped - 1, self.dec.info.frame_dur);
-                self.current = Some(Arc::new(f));
+                self.show(Arc::new(f));
             } else if q.is_empty()
                 && self
                     .current_pts()
@@ -314,12 +370,16 @@ impl Spike {
             {
                 self.stats.starved_paints += 1;
             }
-        } else if self.pending_step
-            && let Some(f) = q.pop_front()
-        {
-            self.pending_step = false;
-            self.stepped = true;
-            self.current = Some(Arc::new(f));
+        } else if self.pending_step {
+            let pts = self.current_pts().unwrap_or(f64::MIN);
+            while q.front().is_some_and(|f| f.pts <= pts + 1e-4) {
+                q.pop_front();
+            }
+            if let Some(f) = q.pop_front() {
+                self.pending_step = false;
+                self.show(Arc::new(f));
+                self.stepped = true;
+            }
         }
     }
 
@@ -382,7 +442,9 @@ impl Spike {
             (true, _, false) => {
                 self.step_back();
             }
-            (_, true, false) => self.step_forward(),
+            (_, true, false) => {
+                self.step_forward();
+            }
             _ => {}
         }
         ui.horizontal(|ui| {
@@ -396,7 +458,7 @@ impl Spike {
                 self.step_back();
             }
             if ui.button("|>").clicked() {
-                self.step_forward();
+                let _ = self.step_forward();
             }
             let mut pos = pts;
             ui.spacing_mut().slider_width = (ui.available_width() - 120.0).max(100.0);

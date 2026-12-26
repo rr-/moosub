@@ -24,6 +24,7 @@ pub struct Stats {
     pub ass_unchanged_ms: Vec<f64>,
     pub ass_images: Vec<usize>,
     pub last_seek: Option<SeekTiming>,
+    pub cache_hits: u64,
 }
 
 impl Stats {
@@ -108,11 +109,14 @@ struct Measure {
     dropped: Vec<f64>,
     exact_hits: usize,
     total: usize,
+    paths: BTreeMap<String, usize>,
 }
 
 impl Measure {
     fn record(&mut self, issued: Instant, timing: Option<SeekTiming>, hit: bool) {
         self.ui_ms.push(issued.elapsed().as_secs_f64() * 1e3);
+        let path = timing.map_or("cache/queue".to_owned(), |t| format!("{:?}", t.path));
+        *self.paths.entry(path).or_default() += 1;
         if let Some(t) = timing {
             self.keyframe_ms.push(t.keyframe_ms);
             self.exact_ms.push(t.exact_ms);
@@ -144,6 +148,10 @@ enum Phase {
         left: usize,
         pending: Option<(Instant, f64)>,
     },
+    NearSeeks {
+        left: usize,
+        pending: Option<(Instant, f64)>,
+    },
 }
 
 pub struct Bench {
@@ -156,6 +164,7 @@ pub struct Bench {
     seeks: Measure,
     back: Measure,
     fwd: Measure,
+    near: Measure,
 }
 
 impl Bench {
@@ -170,6 +179,7 @@ impl Bench {
             seeks: Measure::default(),
             back: Measure::default(),
             fwd: Measure::default(),
+            near: Measure::default(),
         }
     }
 
@@ -300,16 +310,41 @@ impl Bench {
                     *pending = None;
                 }
                 if *left == 0 {
+                    self.phase = Phase::NearSeeks {
+                        left: 10,
+                        pending: None,
+                    };
+                    return false;
+                }
+                *left -= 1;
+                let issued = Instant::now();
+                if let Some(t) = s.step_forward() {
+                    *pending = Some((issued, t));
+                }
+            }
+            Phase::NearSeeks { left, pending } => {
+                if let Some((issued, target)) = *pending {
+                    if !s.landed() {
+                        return false;
+                    }
+                    let hit = s.current_pts().is_some_and(|p| (p - target).abs() < 1e-3);
+                    self.near.record(issued, s.stats.last_seek.take(), hit);
+                    *pending = None;
+                }
+                if *left == 0 {
                     self.finish(s);
                     return true;
                 }
                 *left -= 1;
-                let next = s.current_pts().and_then(|p| {
+                // Half a second ahead, snapped to a frame: jumping to the
+                // next line's start while timing.
+                let target = s.current_pts().and_then(|p| {
                     let i = s.index()?;
-                    i.frames.get(i.frame_at_or_before(p)? + 1).copied()
+                    i.frames.get(i.frame_at_or_before(p + 0.5)?).copied()
                 });
-                if let Some(t) = next {
-                    s.step_forward();
+                if let Some(t) = target {
+                    s.stats.last_seek = None;
+                    s.seek(t);
                     *pending = Some((Instant::now(), t));
                 }
             }
@@ -414,11 +449,13 @@ impl Bench {
             ("exact seek", &self.seeks),
             ("step back", &self.back),
             ("step forward", &self.fwd),
+            ("seek +0.5 s", &self.near),
         ] {
             out.push(format!(
-                "{name}: {}/{} exact; ui latency ms: {}",
+                "{name}: {}/{} exact, paths {:?}; ui latency ms: {}",
                 m.exact_hits,
                 m.total,
+                m.paths,
                 summary(&m.ui_ms)
             ));
             if !m.keyframe_ms.is_empty() {

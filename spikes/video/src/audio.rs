@@ -59,6 +59,31 @@ impl AudioShared {
         *self.anchor.lock().unwrap() = None;
     }
 
+    /// Starts a new generation at `pts` without a demuxer seek: keeps the
+    /// queued audio from `pts` on, so decoding forward stays gapless.
+    pub fn skip_to(&self, pts: f64, generation: u64) {
+        let mut ring = self.ring.lock().unwrap();
+        let per_sec = self.rate as f64 * self.channels as f64;
+        match ring.front_pts {
+            Some(front) if pts >= front => {
+                let skip = ((pts - front) * self.rate as f64) as usize * self.channels as usize;
+                if skip < ring.samples.len() {
+                    ring.samples.drain(..skip);
+                    ring.front_pts = Some(front + skip as f64 / per_sec);
+                } else {
+                    ring.samples.clear();
+                    ring.front_pts = None;
+                }
+            }
+            _ => {
+                ring.samples.clear();
+                ring.front_pts = None;
+            }
+        }
+        ring.generation = generation;
+        *self.anchor.lock().unwrap() = None;
+    }
+
     /// The audio clock in seconds, or None until audio of `generation`
     /// has started playing.
     pub fn clock(&self, generation: u64) -> Option<f64> {

@@ -46,6 +46,8 @@ pub struct VideoFrame {
     pub color: ColorInfo,
     /// Set on the first frame delivered after a seek.
     pub seek: Option<SeekTiming>,
+    /// Decoded just before a seek target, for the back-step cache only.
+    pub prefetch: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -57,6 +59,17 @@ pub struct SeekTiming {
     pub exact_ms: f64,
     /// Frames decoded and dropped between keyframe and target.
     pub dropped: u32,
+    pub path: SeekPath,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SeekPath {
+    /// The target was already decoded and waiting in the queue.
+    Queued,
+    /// Decoded forward from the current position, no demuxer seek.
+    Forward,
+    /// Demuxer seek to a keyframe, then decode to the target.
+    Keyframe,
 }
 
 pub enum Command {
@@ -102,6 +115,8 @@ pub struct Decoder {
 }
 
 const QUEUE_FRAMES: usize = 8;
+/// Frames before an exact-seek target handed to the UI for stepping back.
+pub const PREFETCH: usize = 12;
 const AUDIO_AHEAD_SECS: f64 = 1.0;
 
 impl Decoder {
@@ -222,6 +237,7 @@ struct SeekState {
     keyframe_ms: Option<f64>,
     dropped: u32,
     retries: usize,
+    path: SeekPath,
 }
 
 struct Audio {
@@ -250,7 +266,14 @@ fn run(
         let mut ctx = codec::context::Context::from_parameters(s.parameters())?;
         let mut threading = codec::threading::Config::default();
         threading.kind = codec::threading::Type::Frame;
-        threading.count = 0;
+        // VISUB_THREADS / VISUB_SLICE are for comparing threading setups.
+        threading.count = std::env::var("VISUB_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if std::env::var_os("VISUB_SLICE").is_some() {
+            threading.kind = codec::threading::Type::Slice;
+        }
         ctx.set_threading(threading);
         (s.index(), f64::from(s.time_base()), ctx.decoder().video()?)
     };
@@ -272,6 +295,7 @@ fn run(
     let mut generation = 0u64;
     let mut next_id = 0u64;
     let mut seek: Option<SeekState> = None;
+    let mut last_pts: Option<f64> = None;
     let mut eof = false;
     let mut packet = ff::Packet::empty();
     let mut decoded = frame::Video::empty();
@@ -299,17 +323,61 @@ fn run(
         }
         if let Some(Command::Seek { pts, generation: g }) = cmd {
             generation = g;
-            queue.lock().unwrap().clear();
-            let state = SeekState {
-                target: pts,
-                started: Instant::now(),
-                keyframe_ms: None,
-                dropped: 0,
-                retries: 0,
+            let started = Instant::now();
+            let half = frame_dur / 2.0;
+            if let Some(a) = audio.as_mut() {
+                a.skip_before = pts;
+                a.shared.skip_to(pts, g);
+            }
+            // Already decoded: keep the queued frames from the target on.
+            let in_queue = {
+                let mut q = queue.lock().unwrap();
+                q.retain(|f| f.pts >= pts - half);
+                let hit = q.front().is_some_and(|f| f.pts <= pts + half);
+                if hit {
+                    for f in q.iter_mut() {
+                        f.generation = g;
+                    }
+                    let ms = started.elapsed().as_secs_f64() * 1e3;
+                    q[0].seek = Some(SeekTiming {
+                        keyframe_ms: ms,
+                        exact_ms: ms,
+                        dropped: 0,
+                        path: SeekPath::Queued,
+                    });
+                } else {
+                    q.clear();
+                }
+                hit
             };
-            start_seek(&mut ictx, index, &state, &mut vdec, audio.as_mut(), g)?;
-            seek = Some(state);
-            eof = false;
+            if !in_queue {
+                // Ahead of the decoder within reach of its keyframe:
+                // decoding on is cheaper than seeking back to it.
+                let forward = last_pts.is_some_and(|last| {
+                    last < pts - half
+                        && index
+                            .get()
+                            .and_then(|i| i.keyframe_at_or_before(pts, 0))
+                            .is_some_and(|kf| kf <= last + 1e-4)
+                });
+                let state = SeekState {
+                    target: pts,
+                    started,
+                    keyframe_ms: None,
+                    dropped: 0,
+                    retries: 0,
+                    path: if forward {
+                        SeekPath::Forward
+                    } else {
+                        SeekPath::Keyframe
+                    },
+                };
+                if !forward {
+                    start_seek(&mut ictx, index, &state, &mut vdec, audio.as_mut(), g)?;
+                }
+                seek = Some(state);
+                eof = false;
+            }
         }
 
         match packet.read(&mut ictx) {
@@ -324,9 +392,9 @@ fn run(
             // While seeking, frames before the target are thrown away, so
             // skip decoding the ones nothing else references.
             let before_target = seek.as_ref().is_some_and(|s| {
-                packet
-                    .pts()
-                    .is_some_and(|p| (p as f64 * vtb) < s.target - frame_dur / 2.0)
+                packet.pts().is_some_and(|p| {
+                    (p as f64 * vtb) < s.target - (PREFETCH as f64 + 0.5) * frame_dur
+                })
             });
             vdec.skip_frame(if before_target {
                 ff::Discard::NonReference
@@ -347,12 +415,19 @@ fn run(
 
         while vdec.receive_frame(&mut decoded).is_ok() {
             let pts = decoded.timestamp().unwrap_or(0) as f64 * vtb;
+            last_pts = Some(pts);
+            let mut prefetch = false;
             if let Some(s) = seek.as_mut() {
                 let since = s.started.elapsed().as_secs_f64() * 1e3;
                 s.keyframe_ms.get_or_insert(since);
                 if pts < s.target - frame_dur / 2.0 {
-                    s.dropped += 1;
-                    continue;
+                    if pts < s.target - (PREFETCH as f64 + 0.5) * frame_dur {
+                        s.dropped += 1;
+                        continue;
+                    }
+                    // The frames just before the target go to the UI's
+                    // back-step cache.
+                    prefetch = true;
                 }
                 if pts > s.target + frame_dur / 2.0 && s.dropped == 0 && s.retries < 3 {
                     // Landed past the target (open-GOP leading frames):
@@ -362,11 +437,16 @@ fn run(
                     break;
                 }
             }
-            let timing = seek.take().map(|s| SeekTiming {
-                keyframe_ms: s.keyframe_ms.unwrap_or_default(),
-                exact_ms: s.started.elapsed().as_secs_f64() * 1e3,
-                dropped: s.dropped,
-            });
+            let timing = if prefetch {
+                None
+            } else {
+                seek.take().map(|s| SeekTiming {
+                    keyframe_ms: s.keyframe_ms.unwrap_or_default(),
+                    exact_ms: s.started.elapsed().as_secs_f64() * 1e3,
+                    dropped: s.dropped,
+                    path: s.path,
+                })
+            };
             let src = match to_planar(&decoded) {
                 Some(_) => &decoded,
                 None => {
@@ -389,7 +469,8 @@ fn run(
                 }
             };
             next_id += 1;
-            let vf = make_frame(src, next_id, generation, pts, timing);
+            let mut vf = make_frame(src, next_id, generation, pts, timing);
+            vf.prefetch = prefetch;
             queue.lock().unwrap().push_back(vf);
         }
     }
@@ -417,6 +498,7 @@ fn start_seek(
         a.resampler = None;
         a.skip_before = s.target;
         a.shared.flush(generation);
+        let _ = s.path;
     }
     Ok(())
 }
@@ -527,5 +609,6 @@ fn make_frame(
         planes: [plane(0), plane(1), plane(2)],
         color: color_info(f),
         seek,
+        prefetch: false,
     }
 }
