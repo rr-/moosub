@@ -179,7 +179,7 @@ pub fn react_to_theme_change(
 ) -> Result<Loaded<bool>, ThemeError> {
     match &event.new_value {
         // `switch_theme` queued this event itself, after applying
-        Value::Text(_) if event.is_theme() && store.take_theme_applied() => Ok(Loaded::default()),
+        Value::Text(_) if event.is_theme() && event.applied => Ok(Loaded::default()),
         Value::Text(name) if event.is_theme() => switch_theme(store, paths, name),
         _ => Ok(Loaded::default()),
     }
@@ -437,6 +437,20 @@ mod tests {
         editor.store.set_by_name("theme", "light").expect("sets");
         dispatch(&mut editor, &mut bus);
         assert_eq!(editor.store.palette.ui.window_bg, colour("#fafafa"));
+    }
+
+    #[test]
+    fn a_dropped_direct_switch_does_not_skip_a_later_edit() {
+        let dir = TempDir::new();
+        let paths = Paths::under(dir.path());
+        let (mut editor, mut bus) = wired(Paths::under(dir.path()));
+        switch_theme(&mut editor.store, &paths, "light").expect("applies");
+        editor.store.outbox_mut().clear();
+
+        editor.store.edit(|s| s.theme = "dark".to_owned());
+        dispatch(&mut editor, &mut bus);
+
+        assert_eq!(editor.store.palette.ui.window_bg, colour("#1e1e1e"));
     }
 
     #[test]
