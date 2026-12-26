@@ -160,6 +160,24 @@ mod tests {
     }
 
     #[test]
+    fn undo_flashes_only_at_the_ends() {
+        // a cursor move records no step; an undo with changes left says
+        // nothing
+        let cases: [(&[&str], Option<&str>); 3] = [
+            (&["2", "undo"], Some("Already at oldest change")),
+            (&["1d", "2d", "undo"], None),
+            (&["1d", "redo"], Some("Already at newest change")),
+        ];
+        for (lines, message) in cases {
+            let (mut core, registry) = setup(3);
+            for line in lines {
+                ex(&mut core, &registry, line);
+            }
+            assert_eq!(core.editor.flash.as_deref(), message, "{lines:?}");
+        }
+    }
+
+    #[test]
     fn a_new_edit_clears_redo_and_the_ends_flash() {
         let (mut core, registry) = setup(3);
         ex(&mut core, &registry, "undo");
