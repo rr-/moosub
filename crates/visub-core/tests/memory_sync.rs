@@ -9,14 +9,17 @@
 
 mod common;
 
+use std::collections::HashSet;
 use std::fs;
 use std::iter::once;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use visub_core::ass::DumpOptions;
 use visub_core::changes::Topic;
 use visub_core::debounce::{Clock, Debouncer, ManualClock};
+use visub_core::disk_merge::{DiskContent, merge};
 use visub_core::disk_sync::{DiskSync, Viewer};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::file_watch::{NotifyWatcher, PathWatcher, Settling};
@@ -233,4 +236,36 @@ fn a_rewrite_with_the_same_content_is_measured() {
     // merge, no budget, but it must not report a change
     assert!(sync.outbox.is_empty(), "{:?}", sync.outbox.as_slice());
     assert!(!history.is_modified());
+}
+
+#[test]
+fn merging_one_edit_on_each_side_of_10k_lines_shares_the_rest() {
+    let mut base = Document::new();
+    base.subs = SubsNamespace::new((0..LINES).map(sample_line).collect());
+    let base = DiskContent::of(&base);
+    let mut ours = base.clone();
+    Arc::make_mut(&mut ours.lines[9000]).text = "mine".to_owned();
+    let mut theirs = base.clone();
+    theirs.lines = base
+        .lines
+        .iter()
+        .map(|line| Arc::new((**line).clone()))
+        .collect();
+    Arc::make_mut(&mut theirs.lines[100]).text = "theirs".to_owned();
+    let touched = HashSet::new();
+    let (result, usage) = common::measure(|| merge(&base, &ours, &theirs, None, &touched));
+    eprintln!("merging one edit on each side of {LINES} lines: {usage:?}");
+    assert_eq!(result.content.lines[100].text, "theirs");
+    assert_eq!(result.content.lines[9000].text, "mine");
+    let shared = (result.content.lines.iter().zip(&ours.lines))
+        .filter(|(merged, ours)| Arc::ptr_eq(merged, ours))
+        .count();
+    // every line but the file's edit is the document's own
+    assert_eq!(shared, LINES - 1);
+    // measured 66 allocations, peak 1.12 MB, 557 kB retained (the line
+    // mapping and the kept set, about 50 B a line, and the merged list of
+    // pointers); copying each line the file left was 208k allocations
+    assert!(usage.allocations <= 100, "{usage:?}");
+    assert!(usage.peak <= 1_300_000, "{usage:?}");
+    assert!(usage.retained <= 650_000, "{usage:?}");
 }

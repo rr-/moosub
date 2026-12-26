@@ -44,13 +44,14 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sha1::{Digest, Sha1};
 
 use crate::config::abspath;
 use crate::disk_merge::{
-    Conflict, DiskContent, EditField, FieldValue, MergeResult, count_changed_lines, field_conflict,
-    merge,
+    Conflict, DiskContent, EditField, FieldValue, MergeResult, Take, count_changed_lines,
+    field_conflict, merge,
 };
 use crate::document::{Document, Selection};
 use crate::event_hook::Outbox;
@@ -191,9 +192,10 @@ impl DiskSyncEvent {
 pub enum Place {
     /// Not on a line: a style, a Script Info key.
     NotOnLine,
-    /// On this line of the document now.
+    /// On this line of the document now (for a line the file has and the
+    /// document deleted: where it would go back).
     At(usize),
-    /// On a line since deleted.
+    /// On a line since deleted (or after one, for a line to put back).
     Gone,
 }
 
@@ -218,7 +220,8 @@ struct KnownFile {
 struct Tracked {
     conflict: Conflict,
     /// `None` for conflicts off the lines, and for one that puts a line
-    /// back (its index is where it goes, fixed).
+    /// back at the very start; one that puts a line back elsewhere follows
+    /// the line it goes after.
     anchor: Option<AnchorId>,
 }
 
@@ -497,10 +500,12 @@ impl DiskSync {
         self.conflicts = conflicts
             .into_iter()
             .map(|conflict| {
-                let anchor = conflict
-                    .index
-                    .filter(|_| !matches!(conflict.take, crate::disk_merge::Take::InsertLine(_)))
-                    .map(|index| history.anchor_line(index));
+                let anchor = match (conflict.index, &conflict.take) {
+                    (Some(index), Take::InsertLine(_)) => {
+                        index.checked_sub(1).map(|after| history.anchor_line(after))
+                    }
+                    (index, _) => index.map(|index| history.anchor_line(index)),
+                };
                 Tracked { conflict, anchor }
             })
             .collect();
@@ -519,12 +524,14 @@ impl DiskSync {
     /// Where conflict `which` is now.
     pub fn conflict_place(&self, history: &UndoHistory, which: usize) -> Option<Place> {
         let tracked = self.conflicts.get(which)?;
+        let after = usize::from(matches!(tracked.conflict.take, Take::InsertLine(_)));
         Some(match (tracked.conflict.index, tracked.anchor) {
             (None, _) => Place::NotOnLine,
-            (Some(index), None) => Place::At(index),
+            // a line put back at the very start
+            (Some(_), None) => Place::At(0),
             (Some(_), Some(anchor)) => history
                 .anchor_position(anchor)
-                .map_or(Place::Gone, Place::At),
+                .map_or(Place::Gone, |index| Place::At(index + after)),
         })
     }
 
@@ -584,7 +591,12 @@ impl DiskSync {
 /// Whether `document` holds what `content` does (as
 /// [`DiskContent::same_as`] compares), without copying it.
 fn holds(document: &Document, content: &DiskContent) -> bool {
-    document.subs.iter().eq(content.lines.iter())
+    let (live, known) = (document.subs.lines(), &content.lines);
+    live.len() == known.len()
+        && live
+            .iter()
+            .zip(known)
+            .all(|(a, b)| Arc::ptr_eq(a, b) || **a == **b)
         && document.styles == content.styles
         && document.script_info == content.script_info
         && document.script_info_comments == content.script_info_comments
@@ -612,7 +624,7 @@ fn keep_typed_field(
         if disk == mine {
             continue;
         }
-        edit.field.set(line, &mine);
+        edit.field.set(Arc::make_mut(line), &mine);
         let conflict = field_conflict(
             merged_index,
             &edit.field,
@@ -954,6 +966,55 @@ mod tests {
             Taken::LineGone
         );
         assert_eq!(m.sync.conflict_count(), 1);
+    }
+
+    #[test]
+    fn a_conflict_line_is_followed_through_a_step_with_distant_edits() {
+        let mut m = opened();
+        m.edit(set_text(3, "mine"));
+        m.write_elsewhere(set_text(3, "theirs"));
+        m.check();
+        // one step deleting a line on each side of the conflict's line
+        m.edit(|d| d.subs.delete_indices([1, 5]));
+        assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(2)));
+        assert!(m.history.undo(&mut m.document));
+        assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(3)));
+        assert!(m.history.redo(&mut m.document));
+        assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(2)));
+        m.sync.take_conflict(&mut m.document, &mut m.history, 0);
+        assert_eq!(m.texts(), ["line 0", "line 2", "theirs", "line 4"]);
+    }
+
+    #[test]
+    fn a_line_put_back_goes_after_the_line_it_followed() {
+        let mut m = opened();
+        m.edit(|d| d.subs.delete_indices([3]));
+        m.write_elsewhere(set_text(3, "theirs"));
+        m.check();
+        assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(3)));
+        m.edit(|d| d.subs.insert(0, SubtitleLine::with_text("above")));
+        assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(4)));
+        m.sync.take_conflict(&mut m.document, &mut m.history, 0);
+        assert_eq!(
+            m.texts(),
+            [
+                "above", "line 0", "line 1", "line 2", "theirs", "line 4", "line 5"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_put_back_after_a_deleted_line_cannot_be() {
+        let mut m = opened();
+        m.edit(|d| d.subs.delete_indices([3]));
+        m.write_elsewhere(set_text(3, "theirs"));
+        m.check();
+        m.edit(|d| d.subs.delete_indices([2]));
+        assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::Gone));
+        assert_eq!(
+            m.sync.take_conflict(&mut m.document, &mut m.history, 0),
+            Taken::LineGone
+        );
     }
 
     #[test]

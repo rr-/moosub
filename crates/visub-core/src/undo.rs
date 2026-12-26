@@ -181,8 +181,11 @@ fn same_line(old: &SharedLine, live: &mut SharedLine) -> bool {
 /// difference is aligned by pointer (lines a command left alone keep
 /// theirs) and each changed run becomes its own hunk, so deleting two
 /// lines far apart records those two, not the span between them, which
-/// Python's `diff_list` keeps (as pointers). Copies that were left equal
-/// count as changed inside that run.
+/// Python's `diff_list` keeps (as pointers). Inside a changed run whose
+/// count changed, lines that look like edits of each other are paired
+/// (`push_gap`), so anchors (which pair a hunk's lines by position) keep
+/// an edited line beside a deleted one. Copies that were left equal count
+/// as changed inside that run.
 pub fn diff_lines(
     mirror: &mut Vec<SharedLine>,
     live: &mut [SharedLine],
@@ -248,12 +251,10 @@ pub fn diff_lines(
         for kept in ends {
             let (ki, kj) = kept.unwrap_or((old_end - start, new_end - start));
             if ki > i || kj > j {
-                hunks.push(Hunk {
-                    start: start + j,
-                    old: old_lines.by_ref().take(ki - i).collect(),
-                    new_len: kj - j,
-                });
-                mirror.extend_from_slice(&live[start + j..start + kj]);
+                let old: Vec<SharedLine> = old_lines.by_ref().take(ki - i).collect();
+                let new = &live[start + j..start + kj];
+                push_gap(&mut hunks, start + j, old, new);
+                mirror.extend_from_slice(new);
             }
             if kept.is_some() {
                 // the kept line itself, moved over
@@ -265,6 +266,79 @@ pub fn diff_lines(
         debug_assert_eq!(mirror.len(), live.len());
     }
     Some(ListPatch { hunks })
+}
+
+/// The most cells [`push_gap`] pairs lines in (old lines times new ones);
+/// a wider gap stays one hunk.
+const GAP_PAIRING_LIMIT: usize = 4096;
+
+/// Pushes the hunk for a run where `old` became `new` (no pointer shared),
+/// split around the lines that look like edits of each other (same
+/// timing or same text, in order), so a line edited beside one deleted
+/// keeps its place for anchors instead of falling in a replaced run.
+fn push_gap(
+    hunks: &mut Vec<Hunk<SharedLine>>,
+    start: usize,
+    old: Vec<SharedLine>,
+    new: &[SharedLine],
+) {
+    let (n, m) = (old.len(), new.len());
+    if n == m || n == 0 || m == 0 || n * m > GAP_PAIRING_LIMIT {
+        hunks.push(Hunk {
+            start,
+            old,
+            new_len: m,
+        });
+        return;
+    }
+    let alike = |a: &SubtitleLine, b: &SubtitleLine| {
+        (a.start_time_ms, a.end_time_ms) == (b.start_time_ms, b.end_time_ms) || a.text == b.text
+    };
+    // longest[i][j]: the most alike pairs in old[i..] and new[j..]
+    let mut longest = vec![0_u16; (n + 1) * (m + 1)];
+    let cell = |i: usize, j: usize| i * (m + 1) + j;
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            longest[cell(i, j)] = if alike(&old[i], &new[j]) {
+                longest[cell(i + 1, j + 1)] + 1
+            } else {
+                longest[cell(i + 1, j)].max(longest[cell(i, j + 1)])
+            };
+        }
+    }
+    let mut pairs = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if alike(&old[i], &new[j]) && longest[cell(i, j)] == longest[cell(i + 1, j + 1)] + 1 {
+            pairs.push((i, j));
+            (i, j) = (i + 1, j + 1);
+        } else if longest[cell(i + 1, j)] >= longest[cell(i, j + 1)] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let mut old = old.into_iter();
+    let (mut i, mut j) = (0, 0);
+    // each pair (its own one-line hunk), then the end of the run
+    for pair in pairs.into_iter().map(Some).chain([None]) {
+        let (pi, pj) = pair.unwrap_or((n, m));
+        if pi > i || pj > j {
+            hunks.push(Hunk {
+                start: start + j,
+                old: old.by_ref().take(pi - i).collect(),
+                new_len: pj - j,
+            });
+        }
+        if pair.is_some() {
+            hunks.push(Hunk {
+                start: start + pj,
+                old: old.next().into_iter().collect(),
+                new_len: 1,
+            });
+        }
+        (i, j) = (pi + 1, pj + 1);
+    }
 }
 
 /// The longest run of lines `old` and `new` share by pointer, in order, as
@@ -1417,6 +1491,58 @@ mod tests {
         assert_eq!(history.anchor_position(anchor), Some(3));
         history.redo(&mut document);
         assert_eq!(history.anchor_position(anchor), Some(2));
+    }
+
+    #[test]
+    fn an_anchor_between_two_distant_edits_moves_with_its_line() {
+        let (mut history, mut document) = (UndoHistory::new(), document(10_000));
+        history.dispatch(&mut document, None, |_| {});
+        let (between, after) = (history.anchor_line(5000), history.anchor_line(9500));
+        let at = |history: &UndoHistory| {
+            (
+                history.anchor_position(between),
+                history.anchor_position(after),
+            )
+        };
+        history.dispatch(&mut document, None, |d| d.subs.delete_indices([10, 9000]));
+        assert_eq!(at(&history), (Some(4999), Some(9498)));
+        assert_eq!(document.subs.line(4999).text, "line 5000");
+        history.undo(&mut document);
+        assert_eq!(at(&history), (Some(5000), Some(9500)));
+        history.redo(&mut document);
+        assert_eq!(at(&history), (Some(4999), Some(9498)));
+        history.undo(&mut document);
+        history.dispatch(&mut document, None, |d| {
+            d.subs.insert(9000, SubtitleLine::with_text("b"));
+            d.subs.line_mut(5000).text = "edited".to_owned();
+            d.subs.insert(10, SubtitleLine::with_text("a"));
+        });
+        assert_eq!(at(&history), (Some(5001), Some(9502)));
+        assert_eq!(document.subs.line(5001).text, "edited");
+        history.undo(&mut document);
+        assert_eq!(at(&history), (Some(5000), Some(9500)));
+        history.redo(&mut document);
+        assert_eq!(at(&history), (Some(5001), Some(9502)));
+    }
+
+    #[test]
+    fn an_edited_line_beside_a_deleted_one_keeps_its_anchor() {
+        // the edit is told apart from the deletion by its timing
+        let (mut history, mut document) = (UndoHistory::new(), document(10));
+        for (index, start) in (0..10).zip((0..).step_by(1000)) {
+            document.subs.line_mut(index).start_time_ms = start;
+        }
+        history.dispatch(&mut document, None, |_| {});
+        let anchor = history.anchor_line(5);
+        history.dispatch(&mut document, None, |d| {
+            d.subs.line_mut(5).text = "edited".to_owned();
+            d.subs.remove(4);
+        });
+        assert_eq!(history.anchor_position(anchor), Some(4));
+        history.undo(&mut document);
+        assert_eq!(history.anchor_position(anchor), Some(5));
+        history.redo(&mut document);
+        assert_eq!(history.anchor_position(anchor), Some(4));
     }
 
     #[test]

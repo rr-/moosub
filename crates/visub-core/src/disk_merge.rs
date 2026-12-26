@@ -24,6 +24,7 @@ use std::sync::Arc;
 use crate::document::languages::arrange;
 use crate::document::{AssStyle, Document, OrderedMap, SharedView, SubtitleLine};
 use crate::timeparse::format_time;
+use crate::undo::SharedLine;
 
 const EXCERPT_LENGTH: usize = 40;
 
@@ -138,10 +139,10 @@ fn timing_key(line: &SubtitleLine) -> TimingKey {
 }
 
 /// How many lines changed, came or went between `old` and `new`.
-pub fn count_changed_lines(old: &[SubtitleLine], new: &[SubtitleLine]) -> usize {
+pub fn count_changed_lines(old: &[SharedLine], new: &[SharedLine]) -> usize {
     let (a, b): (Vec<_>, Vec<_>) = (
-        old.iter().map(line_key).collect(),
-        new.iter().map(line_key).collect(),
+        old.iter().map(|l| line_key(l)).collect(),
+        new.iter().map(|l| line_key(l)).collect(),
     );
     opcodes(&a, &b)
         .into_iter()
@@ -336,11 +337,12 @@ style_fields!(
 
 // ---- content ---------------------------------------------------------------
 
-/// What a subtitle file holds of a document, copied so that it stays as
-/// it was while the document is edited.
+/// What a subtitle file holds of a document, kept as it was while the
+/// document is edited: the lines are shared with the document (and the
+/// undo history), and an edit copies only the line it changes.
 #[derive(Debug, Clone, Default)]
 pub struct DiskContent {
-    pub lines: Vec<SubtitleLine>,
+    pub lines: Vec<Arc<SubtitleLine>>,
     pub styles: Vec<AssStyle>,
     pub script_info: OrderedMap<String>,
     pub script_info_comments: Vec<String>,
@@ -351,7 +353,7 @@ pub struct DiskContent {
 impl DiskContent {
     pub fn of(document: &Document) -> Self {
         Self {
-            lines: document.subs.iter().cloned().collect(),
+            lines: document.subs.lines().to_vec(),
             styles: document.styles.clone(),
             script_info: document.script_info.clone(),
             script_info_comments: document.script_info_comments.clone(),
@@ -363,12 +365,7 @@ impl DiskContent {
     /// What `document` holds, moved out of it.
     pub fn from_document(document: Document) -> Self {
         Self {
-            lines: document
-                .subs
-                .into_lines()
-                .into_iter()
-                .map(Arc::unwrap_or_clone)
-                .collect(),
+            lines: document.subs.into_lines(),
             styles: document.styles,
             script_info: document.script_info,
             script_info_comments: document.script_info_comments,
@@ -389,7 +386,7 @@ impl DiskContent {
 
     /// Makes `document` hold this content, in place.
     pub fn apply_to(self, document: &mut Document) {
-        document.subs.set_lines(self.lines);
+        document.subs.set_shared(self.lines);
         document.styles = self.styles;
         document.script_info = self.script_info;
         document.script_info_comments = self.script_info_comments;
@@ -413,7 +410,7 @@ pub enum Take {
     SetField(LineField, FieldValue),
     SetText(String, String),
     DeleteLine,
-    InsertLine(Box<SubtitleLine>),
+    InsertLine(SharedLine),
     StyleField {
         style: String,
         field: &'static str,
@@ -444,9 +441,12 @@ pub struct Conflict {
 
 impl Conflict {
     /// Puts the file's version into `document`; `line` is where the
-    /// conflict's line is now (default: `index`). Whether it still could.
+    /// conflict's line is now, or for [`Take::InsertLine`] where the line
+    /// goes back. Whether it still could: a line conflict without `line`
+    /// cannot, as `index` is where the line was in the merge, which edits
+    /// since may have moved (the caller follows it with an anchor).
     pub fn take(&self, document: &mut Document, line: Option<usize>) -> bool {
-        let at = line.or(self.index);
+        let at = line;
         let view = document.view.clone();
         match &self.take {
             Take::Nothing => false,
@@ -470,8 +470,13 @@ impl Conflict {
                 let contents = line.contents();
                 set_contents(&mut line, view.as_ref(), contents);
                 let subs = &mut document.subs;
-                subs.insert(at.unwrap_or(0).min(subs.count()), line);
-                true
+                match at.filter(|&i| i <= subs.count()) {
+                    Some(i) => {
+                        subs.insert(i, line);
+                        true
+                    }
+                    None => false,
+                }
             }
             Take::StyleField {
                 style,
@@ -720,10 +725,22 @@ pub fn set_contents(
     line.view = None;
 }
 
-fn relaid(line: &SubtitleLine, view: Option<&SharedView>) -> SubtitleLine {
-    let mut copied = line.clone();
+/// `line` laid out for `view`: the same line, shared, when that changes
+/// nothing.
+fn relaid(line: &SharedLine, view: Option<&SharedView>) -> SharedLine {
+    let mut copied = (**line).clone();
     set_contents(&mut copied, view, line.contents());
-    copied
+    shared_unless_changed(line, copied)
+}
+
+/// `line` again if `edited` is the same, else `edited`, so that lines the
+/// merge leaves alone stay shared with the document.
+fn shared_unless_changed(line: &SharedLine, edited: SubtitleLine) -> SharedLine {
+    if **line == edited {
+        Arc::clone(line)
+    } else {
+        Arc::new(edited)
+    }
 }
 
 /// The merged value, and whether both sides changed it differently (then
@@ -751,7 +768,7 @@ enum Stage {
 /// first, then lines with the same timing, actor and style (their texts
 /// edited), then whatever is left in a stretch of as many lines on both
 /// sides (retimed).
-fn align(old: &[SubtitleLine], new: &[SubtitleLine]) -> HashMap<usize, usize> {
+fn align(old: &[SharedLine], new: &[SharedLine]) -> HashMap<usize, usize> {
     let mut found = HashMap::new();
     if old.len() == new.len() && old.iter().zip(new).all(|(a, b)| line_key(a) == line_key(b)) {
         return (0..old.len()).map(|i| (i, i)).collect();
@@ -762,19 +779,19 @@ fn align(old: &[SubtitleLine], new: &[SubtitleLine]) -> HashMap<usize, usize> {
 }
 
 fn align_by<K: Hash + Eq>(
-    old: &[SubtitleLine],
-    new: &[SubtitleLine],
+    old: &[SharedLine],
+    new: &[SharedLine],
     (old_start, old_end, new_start, new_end): (usize, usize, usize, usize),
     key: impl Fn(&SubtitleLine) -> K,
 ) -> Vec<(bool, usize, usize, usize, usize)> {
-    let a: Vec<K> = old[old_start..old_end].iter().map(&key).collect();
-    let b: Vec<K> = new[new_start..new_end].iter().map(&key).collect();
+    let a: Vec<K> = old[old_start..old_end].iter().map(|l| key(l)).collect();
+    let b: Vec<K> = new[new_start..new_end].iter().map(|l| key(l)).collect();
     opcodes(&a, &b)
 }
 
 fn align_range(
-    old: &[SubtitleLine],
-    new: &[SubtitleLine],
+    old: &[SharedLine],
+    new: &[SharedLine],
     range @ (old_start, old_end, new_start, new_end): (usize, usize, usize, usize),
     stages: &[Stage],
     found: &mut HashMap<usize, usize>,
@@ -814,12 +831,12 @@ fn align_range(
 // ---- merging lines ---------------------------------------------------------
 
 struct LineMerge<'a> {
-    base: &'a [SubtitleLine],
-    ours: &'a [SubtitleLine],
-    theirs: &'a [SubtitleLine],
+    base: &'a [SharedLine],
+    ours: &'a [SharedLine],
+    theirs: &'a [SharedLine],
     view: Option<&'a SharedView>,
     touched: &'a HashSet<usize>,
-    merged: Vec<SubtitleLine>,
+    merged: Vec<SharedLine>,
     mapping: HashMap<usize, usize>,
     kept: HashSet<usize>,
     conflicts: Vec<Conflict>,
@@ -904,7 +921,7 @@ impl<'a> LineMerge<'a> {
         }
     }
 
-    fn keep(&mut self, index: usize, line: SubtitleLine) {
+    fn keep(&mut self, index: usize, line: SharedLine) {
         self.mapping.insert(index, self.merged.len());
         self.kept.insert(index);
         self.merged.push(line);
@@ -912,7 +929,7 @@ impl<'a> LineMerge<'a> {
 
     fn deleted_on_disk(&mut self, base_line: &SubtitleLine, mine: usize) {
         let line = &self.ours[mine];
-        if line == base_line && !self.touched.contains(&mine) {
+        if **line == *base_line && !self.touched.contains(&mine) {
             self.mapping.insert(mine, self.merged.len());
             return;
         }
@@ -928,7 +945,7 @@ impl<'a> LineMerge<'a> {
 
     fn deleted_here(&mut self, base_line: &SubtitleLine, disk: usize) {
         let line = &self.theirs[disk];
-        if line == base_line {
+        if **line == *base_line {
             return;
         }
         self.conflicts.push(Conflict {
@@ -936,17 +953,22 @@ impl<'a> LineMerge<'a> {
             ours: "(deleted)".into(),
             theirs: excerpt(&line.text),
             index: Some(self.merged.len()),
-            take: Take::InsertLine(Box::new(relaid(line, self.view))),
+            take: Take::InsertLine(relaid(line, self.view)),
         });
     }
 
     fn merge_line(
         &mut self,
         base: &SubtitleLine,
-        ours: &SubtitleLine,
+        ours: &SharedLine,
         theirs: &SubtitleLine,
-    ) -> SubtitleLine {
-        let mut line = ours.clone();
+    ) -> SharedLine {
+        if theirs == base {
+            // the file left it: ours as it is, already laid out for the
+            // document's view
+            return Arc::clone(ours);
+        }
+        let mut line = (**ours).clone();
         let index = self.merged.len();
         for field in LineField::ALL {
             let (mine, disk) = (field.get(ours), field.get(theirs));
@@ -986,7 +1008,7 @@ impl<'a> LineMerge<'a> {
             }
         }
         set_contents(&mut line, self.view, contents);
-        line
+        shared_unless_changed(ours, line)
     }
 }
 
@@ -1184,6 +1206,7 @@ mod tests {
         DiskContent {
             lines: (0..4)
                 .map(|i| line(&format!("line {i}"), i * 2000))
+                .map(Arc::new)
                 .collect(),
             styles: vec![
                 AssStyle {
@@ -1225,7 +1248,7 @@ mod tests {
 
     #[test]
     fn lines_both_sides_added_in_one_place_come_once() {
-        let add = |c: &mut DiskContent| c.lines.insert(2, line("same new line", 3000));
+        let add = |c: &mut DiskContent| c.lines.insert(2, Arc::new(line("same new line", 3000)));
         let result = run(&changed(add), &changed(add));
         assert_eq!(
             texts(&result.content),
@@ -1235,10 +1258,10 @@ mod tests {
 
     #[test]
     fn retimed_line_aligns_by_position_when_others_come_and_go() {
-        let ours = changed(|c| c.lines[1].text = "mine".into());
+        let ours = changed(|c| Arc::make_mut(&mut c.lines[1]).text = "mine".into());
         let theirs = changed(|c| {
-            c.lines[1].start_time_ms = 2500;
-            c.lines.push(line("added", 9000));
+            Arc::make_mut(&mut c.lines[1]).start_time_ms = 2500;
+            c.lines.push(Arc::new(line("added", 9000)));
         });
         let result = run(&ours, &theirs);
         assert_eq!(
@@ -1254,7 +1277,7 @@ mod tests {
         let ours = changed(|c| {
             c.lines.remove(1);
         });
-        let theirs = changed(|c| c.lines[1].text = "theirs".into());
+        let theirs = changed(|c| Arc::make_mut(&mut c.lines[1]).text = "theirs".into());
         let result = run(&ours, &theirs);
         assert_eq!(texts(&result.content), ["line 0", "line 2", "line 3"]);
         let [conflict] = &result.conflicts[..] else {
@@ -1265,17 +1288,16 @@ mod tests {
             ("(deleted)", "theirs")
         );
         let mut document = Document::new();
-        document
-            .subs
-            .set_lines(result.content.lines.iter().cloned());
-        assert!(conflict.take(&mut document, None));
+        document.subs.set_shared(result.content.lines.clone());
+        assert!(!conflict.take(&mut document, None));
+        assert!(conflict.take(&mut document, conflict.index));
         let got: Vec<&str> = document.subs.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(got, ["line 0", "theirs", "line 2", "line 3"]);
     }
 
     #[test]
     fn line_deleted_on_disk_unchanged_here_goes() {
-        let ours = changed(|c| c.lines[3].text = "mine".into());
+        let ours = changed(|c| Arc::make_mut(&mut c.lines[3]).text = "mine".into());
         let theirs = changed(|c| {
             c.lines.remove(1);
         });
@@ -1299,16 +1321,14 @@ mod tests {
 
     #[test]
     fn a_text_edited_on_both_sides_is_a_conflict_that_keeps_ours() {
-        let ours = changed(|c| c.lines[2].text = "mine".into());
-        let theirs = changed(|c| c.lines[2].text = "theirs".into());
+        let ours = changed(|c| Arc::make_mut(&mut c.lines[2]).text = "mine".into());
+        let theirs = changed(|c| Arc::make_mut(&mut c.lines[2]).text = "theirs".into());
         let result = run(&ours, &theirs);
         assert_eq!(result.content.lines[2].text, "mine");
         let mut document = Document::new();
-        document
-            .subs
-            .set_lines(result.content.lines.iter().cloned());
+        document.subs.set_shared(result.content.lines.clone());
         assert_eq!(result.conflicts[0].label, "text");
-        assert!(result.conflicts[0].take(&mut document, None));
+        assert!(result.conflicts[0].take(&mut document, Some(2)));
         assert_eq!(document.subs.line(2).text, "theirs");
     }
 
@@ -1377,7 +1397,7 @@ mod tests {
     fn count_changed_lines_counts_changes_comings_and_goings() {
         let theirs = changed(|c| {
             c.lines.remove(0);
-            c.lines[0].text = "x".into();
+            Arc::make_mut(&mut c.lines[0]).text = "x".into();
         });
         assert_eq!(count_changed_lines(&base().lines, &theirs.lines), 2);
     }

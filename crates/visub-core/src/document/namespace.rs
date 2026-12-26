@@ -177,6 +177,12 @@ impl SubsNamespace {
         self.lines.extend(lines.into_iter().map(Arc::new));
     }
 
+    /// [`set_lines`](Self::set_lines) with lines shared with someone else
+    /// (a disk base, the undo history), which stay shared.
+    pub fn set_shared(&mut self, lines: Vec<Arc<SubtitleLine>>) {
+        self.lines = lines;
+    }
+
     pub fn reserve_exact(&mut self, additional: usize) {
         self.lines.reserve_exact(additional);
     }
