@@ -8,6 +8,8 @@ Hel = "Hel"
 tak = "tak"
 # ffmpeg audio output frame in spikes/video
 aout = "aout"
+# Windows secur32 library in spikes/exe
+secur = "secur"
 
 [default]
 # ASS override tags inside regexes, such as `k[fo]?\d`
