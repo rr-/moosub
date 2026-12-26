@@ -23,7 +23,7 @@ pub use namespace::SubsNamespace;
 pub use ordered_map::OrderedMap;
 pub use selection::Selection;
 pub use subs_query::SearchField;
-pub use subtitle::{LineKind, SubtitleLine, View};
+pub use subtitle::{LineKind, SharedView, SubtitleLine, View};
 
 use crate::media_entries::{AudioEntry, VideoEntry, build_audio_entries, build_video_entries};
 
@@ -101,7 +101,7 @@ pub struct Document {
     pub languages: Vec<String>,
     /// Which language is being edited and what the side column shows;
     /// `None` for a single-language document.
-    pub view: Option<View>,
+    pub view: Option<SharedView>,
     /// The grid's language columns, when it shows more than the edited
     /// one and the side column: `["all"]` or the languages (and the note)
     /// in the order asked for, as `:ref` took them; see

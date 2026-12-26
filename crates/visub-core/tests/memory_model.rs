@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use visub_core::changes::{ChangeBus, Topic};
 use visub_core::document::languages::{settle, text_of};
 use visub_core::document::namespace::SubsEvent;
@@ -47,11 +49,12 @@ fn bytes_per_line_stay_small() {
     let per_line = usage.retained / LINES;
     eprintln!("exact-capacity lines: {per_line} B/line, {usage:?}");
     // The struct itself is `size_of`; the heap behind it is the 39-byte
-    // text, the 7-byte "Default" style and (one line in five) the actor.
+    // text and (one line in five) the actor. The style is the one shared
+    // "Default", the rarely used strings are not allocated.
     let own = size_of::<SubtitleLine>();
-    assert_eq!(own, 344, "SubtitleLine changed size: update the budgets");
-    // measured 391 = 344 + 39 + 7 + 8/5 (actor)
-    assert!(per_line <= 400, "{per_line} B/line");
+    assert_eq!(own, 184, "SubtitleLine changed size: update the budgets");
+    // measured 224 = 184 + 39 + 8/5 (actor); it was 391 at 344 bytes
+    assert!(per_line <= 235, "{per_line} B/line");
     drop(lines);
 
     // Growing a document line by line may leave up to half the Vec idle.
@@ -59,12 +62,14 @@ fn bytes_per_line_stay_small() {
         let mut subs = SubsNamespace::default();
         for index in 0..LINES {
             subs.insert_line(index, Some(sample_line(index)));
+            subs.outbox.clear();
         }
         subs
     });
     eprintln!("grown by insert_line: {} B/line", usage.retained / LINES);
-    // measured 611: the Vec doubled to 16384 slots for 10000 lines
-    assert!(usage.retained / LINES <= 650, "{usage:?}");
+    // the Vec doubled to 16384 slots for 10000 lines: 184 * 16384 / 10000
+    // + 41 of heap, measured 342 (it was 611)
+    assert!(usage.retained / LINES <= 360, "{usage:?}");
     assert_eq!(document.count(), LINES);
 }
 
@@ -199,7 +204,7 @@ fn a_subscription_costs_one_vec_growth() {
 fn bilingual_document() -> Document {
     let mut document = sample_document(LINES);
     document.languages = vec!["en".to_owned(), "pl".to_owned()];
-    document.view = Some(("en".to_owned(), "pl".to_owned()));
+    document.view = Some(Arc::new(("en".to_owned(), "pl".to_owned())));
     for line in &mut document.subs.lines {
         "po polsku".clone_into(&mut line.note);
         line.view.clone_from(&document.view);
@@ -222,12 +227,12 @@ fn settling_allocates_for_the_lines_that_move_only() {
     // lines that came from elsewhere laid out the other way round
     for line in document.subs.lines.iter_mut().take(MOVED) {
         std::mem::swap(&mut line.text, &mut line.note);
-        line.view = Some(("pl".to_owned(), "en".to_owned()));
+        line.view = Some(Arc::new(("pl".to_owned(), "en".to_owned())));
     }
     let before: Vec<SubtitleLine> = document.subs.lines[..MOVED].to_vec();
     let ((), usage) = common::measure(|| settle(&mut document));
     eprintln!("settle, {MOVED} move: {usage:?}");
-    // per moved line: a map node and the new view's two strings; measured 3
+    // per moved line: a map node and the two keys cloned out of the view; measured 3
     assert!(usage.allocations <= 4 * MOVED, "{usage:?}");
     assert!(usage.peak <= MOVED * 400, "{usage:?}");
     assert_eq!(

@@ -6,10 +6,15 @@
 //! sorted map where Python's dict keeps insertion order.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock};
 
 /// Where a multilingual line's texts are (see `document::languages`): the
 /// language in `text`, and the language or note (`"note"`) in `note`.
 pub type View = (String, String);
+
+/// A view shared by the document and every line laid out for it, so a
+/// line carries a pointer instead of two strings of its own.
+pub type SharedView = Arc<View>;
 
 /// Every non-empty text by language, with the note under `"note"`.
 pub type Contents = BTreeMap<String, String>;
@@ -20,7 +25,7 @@ pub enum LineKind {
     Dialogue,
     Comment,
     /// Any other event type of the file, kept verbatim.
-    Other(String),
+    Other(Box<str>),
 }
 
 impl LineKind {
@@ -38,21 +43,16 @@ impl From<&str> for LineKind {
         match name {
             "Dialogue" => Self::Dialogue,
             "Comment" => Self::Comment,
-            other => Self::Other(other.to_owned()),
+            other => Self::Other(other.into()),
         }
     }
 }
 
-/// Equality is by content, see [`SubtitleLine::eq`]; there is no `Hash`.
-#[derive(Debug, Clone)]
-pub struct SubtitleLine {
-    pub kind: LineKind,
-    pub layer: i32,
-    pub style: String,
-    pub actor: String,
-    pub margin_l: i32,
-    pub margin_r: i32,
-    pub margin_v: i32,
+/// The line's rarely used strings: empty on nearly every line, so they
+/// live behind one pointer ([`SubtitleLine::extras`]) instead of making
+/// every line 112 bytes bigger.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LineExtras {
     pub effect: String,
     /// A function of the document's scripts that turns the line into the
     /// events shown and exported, as a call.
@@ -65,6 +65,26 @@ pub struct SubtitleLine {
     /// start and cut at its end; and per-edge corrections to that shift.
     pub include: String,
     pub snap: String,
+}
+
+static NO_EXTRAS: LazyLock<LineExtras> = LazyLock::new(LineExtras::default);
+static DEFAULT_STYLE: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("Default"));
+
+/// Equality is by content, see [`SubtitleLine::eq`]; there is no `Hash`.
+#[derive(Debug, Clone)]
+pub struct SubtitleLine {
+    pub kind: LineKind,
+    pub layer: i32,
+    /// Shared by the lines that use it: a style name is a few bytes
+    /// said thousands of times.
+    pub style: Arc<str>,
+    pub actor: String,
+    pub margin_l: i32,
+    pub margin_r: i32,
+    pub margin_v: i32,
+    /// Use [`SubtitleLine::extras`] and [`SubtitleLine::extras_mut`]; public
+    /// only so `..SubtitleLine::default()` works.
+    pub extras: Option<Box<LineExtras>>,
     pub note: String,
     pub text: String,
     pub start_time_ms: i64,
@@ -74,7 +94,7 @@ pub struct SubtitleLine {
     pub texts: Vec<(String, String)>,
     /// Which texts are in `text` and `note`; `None` in a single-language
     /// document (and for a line just made, until it joins one).
-    pub view: Option<View>,
+    pub view: Option<SharedView>,
 }
 
 impl Default for SubtitleLine {
@@ -82,16 +102,12 @@ impl Default for SubtitleLine {
         Self {
             kind: LineKind::Dialogue,
             layer: 0,
-            style: "Default".to_owned(),
+            style: Arc::clone(&DEFAULT_STYLE),
             actor: String::new(),
             margin_l: 0,
             margin_r: 0,
             margin_v: 0,
-            effect: String::new(),
-            postprocess: String::new(),
-            burned: String::new(),
-            include: String::new(),
-            snap: String::new(),
+            extras: None,
             note: String::new(),
             text: String::new(),
             start_time_ms: 0,
@@ -103,6 +119,16 @@ impl Default for SubtitleLine {
 }
 
 impl SubtitleLine {
+    /// The rarely used strings; all empty on a line that has none.
+    pub fn extras(&self) -> &LineExtras {
+        self.extras.as_deref().unwrap_or(&NO_EXTRAS)
+    }
+
+    /// The rarely used strings, to edit; allocates them on first use.
+    pub fn extras_mut(&mut self) -> &mut LineExtras {
+        self.extras.get_or_insert_with(Box::default)
+    }
+
     /// A default line holding `text`.
     pub fn with_text(text: &str) -> Self {
         Self {
@@ -153,7 +179,7 @@ impl SubtitleLine {
     pub fn active_and_side(&self) -> (&str, &str) {
         self.view
             .as_ref()
-            .map_or(("", "note"), |(active, side)| (active, side))
+            .map_or(("", "note"), |view| (view.0.as_str(), view.1.as_str()))
     }
 
     fn same_fields(&self, other: &Self) -> bool {
@@ -164,11 +190,7 @@ impl SubtitleLine {
             && self.margin_l == other.margin_l
             && self.margin_r == other.margin_r
             && self.margin_v == other.margin_v
-            && self.effect == other.effect
-            && self.postprocess == other.postprocess
-            && self.burned == other.burned
-            && self.include == other.include
-            && self.snap == other.snap
+            && self.extras() == other.extras()
             && self.start_time_ms == other.start_time_ms
             && self.end_time_ms == other.end_time_ms
     }
@@ -198,8 +220,8 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "builds the Option the view field holds"
     )]
-    fn view(active: &str, side: &str) -> Option<View> {
-        Some((active.to_owned(), side.to_owned()))
+    fn view(active: &str, side: &str) -> Option<SharedView> {
+        Some(Arc::new((active.to_owned(), side.to_owned())))
     }
 
     fn pair(key: &str, value: &str) -> (String, String) {
@@ -210,7 +232,7 @@ mod tests {
     fn defaults_match_python() {
         let line = SubtitleLine::default();
         assert_eq!(line.kind.as_str(), "Dialogue");
-        assert_eq!(line.style, "Default");
+        assert_eq!(&*line.style, "Default");
         assert_eq!((line.start_time_ms, line.end_time_ms), (0, 5000));
         assert_eq!(line.view, None);
     }
@@ -287,7 +309,7 @@ mod tests {
             |l| l.style = "Sign".into(),
             |l| l.actor = "A".into(),
             |l| l.margin_v = 3,
-            |l| l.snap = "s".into(),
+            |l| l.extras_mut().snap = "s".into(),
             |l| l.end_time_ms = 1,
             |l| l.text = "x".into(),
         ];

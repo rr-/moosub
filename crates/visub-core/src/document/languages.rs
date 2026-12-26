@@ -27,7 +27,9 @@
 //! struct rather than a dict of overrides.
 
 use crate::document::Document;
-use crate::document::subtitle::{Contents, SubtitleLine, View};
+use std::sync::Arc;
+
+use crate::document::subtitle::{Contents, SharedView, SubtitleLine, View};
 
 pub const NOTE: &str = "note";
 /// A line's text in every language without its own.
@@ -37,29 +39,27 @@ pub const ALL_COLUMNS: &str = "all";
 
 /// Whether `text` holds the line's language-neutral text.
 pub fn shows_neutral(line: &SubtitleLine) -> bool {
-    line.view
-        .as_ref()
-        .is_some_and(|(active, _)| active == NEUTRAL)
+    line.view.as_ref().is_some_and(|view| view.0 == NEUTRAL)
 }
 
 /// How a line with `contents` is laid out while the document shows
 /// `view`: for its neutral text unless the language edited has its own.
-pub fn layout(view: &View, contents: &Contents) -> View {
-    let (active, side) = view;
+pub fn layout(view: &SharedView, contents: &Contents) -> SharedView {
+    let (active, side) = &**view;
     let has = |key: &str| contents.get(key).is_some_and(|text| !text.is_empty());
     if has(NEUTRAL) && !has(active) {
-        (NEUTRAL.to_owned(), side.clone())
+        Arc::new((NEUTRAL.to_owned(), side.clone()))
     } else {
-        view.clone()
+        Arc::clone(view)
     }
 }
 
 /// Puts `contents` (as [`SubtitleLine::contents`] gives them) into
 /// `line`, laid out for `view` -- for its neutral text, if it shows that.
 /// Takes the contents by value and moves the strings into the line.
-pub fn arrange(line: &mut SubtitleLine, view: &View, mut contents: Contents) {
+pub fn arrange(line: &mut SubtitleLine, view: &SharedView, mut contents: Contents) {
     let view = layout(view, &contents);
-    let (active, side) = &view;
+    let (active, side) = &*view;
     line.text = contents.remove(active).unwrap_or_default();
     line.note = contents.remove(side).unwrap_or_default();
     // the map is sorted by key, as `texts` must be
@@ -88,12 +88,15 @@ fn is_settled(line: &SubtitleLine, view: &View) -> bool {
     };
     line.view
         .as_ref()
-        .is_some_and(|(now_active, now_side)| now_active == wanted_active && now_side == side)
+        .is_some_and(|now| now.0 == wanted_active && now.1 == *side)
 }
 
 /// Moves a line's texts out into [`Contents`], leaving it empty.
 fn take_contents(line: &mut SubtitleLine) -> Contents {
-    let (active, side) = line.view.take().unwrap_or_default();
+    let (active, side) = line
+        .view
+        .take()
+        .map_or_default(|view| view.as_ref().clone());
     let mut found: Contents = line.texts.drain(..).collect();
     found.insert(active, std::mem::take(&mut line.text));
     found.insert(side, std::mem::take(&mut line.note));
@@ -109,7 +112,7 @@ pub fn settle(document: &mut Document) {
     };
     for line in &mut document.subs.lines {
         if line.view.is_none() {
-            line.view = Some(view.clone());
+            line.view = Some(Arc::clone(view));
         }
         if !is_settled(line, view) {
             let contents = take_contents(line);
@@ -118,7 +121,7 @@ pub fn settle(document: &mut Document) {
     }
 }
 
-pub fn apply_view(document: &mut Document, view: View) {
+pub fn apply_view(document: &mut Document, view: SharedView) {
     document.view = Some(view);
     settle(document);
 }
@@ -135,7 +138,7 @@ pub fn column_keys(document: &Document) -> Option<Vec<&str>> {
         }
     }
     let spec = document.columns.as_ref()?;
-    let (editing, _) = document.view.as_ref()?;
+    let editing = &document.view.as_ref()?.0;
     let mut keys: Vec<&str> = Vec::new();
     if spec.len() == 1 && spec[0] == ALL_COLUMNS {
         document
@@ -158,13 +161,13 @@ pub fn column_keys(document: &Document) -> Option<Vec<&str>> {
 /// language edited (wrapping around); the note if there's none.
 pub fn first_side(document: &Document) -> &str {
     let keys = column_keys(document);
-    let (Some(keys), Some((editing, _))) = (keys, document.view.as_ref()) else {
+    let (Some(keys), Some(view)) = (keys, document.view.as_ref()) else {
         return NOTE;
     };
     if keys.len() < 2 {
         return NOTE;
     }
-    let at = keys.iter().position(|key| key == editing).unwrap_or(0);
+    let at = keys.iter().position(|key| *key == view.0).unwrap_or(0);
     keys[(at + 1) % keys.len()]
 }
 
@@ -243,8 +246,8 @@ pub fn arrange_keeping_text(target: &mut SubtitleLine, merged: Contents) {
 mod tests {
     use super::*;
 
-    fn view(active: &str, side: &str) -> View {
-        (active.to_owned(), side.to_owned())
+    fn view(active: &str, side: &str) -> SharedView {
+        Arc::new((active.to_owned(), side.to_owned()))
     }
 
     fn strings(items: &[&str]) -> Vec<String> {
