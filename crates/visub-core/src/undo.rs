@@ -58,11 +58,13 @@
 //! - The "before" content of a run of nudges is the first step's old
 //!   lines, so no second snapshot is kept.
 //! - Python finds a line again after edits by identity (`line is ...`).
-//!   A pointer is no identity here (an edit replaces it), so a holder
-//!   that must follow a line (the conflicts of `disk_sync`) asks the
-//!   history for an [`AnchorId`]: the history, which sees every insertion
-//!   and deletion (a command, an undo, an edit made outside a command),
-//!   keeps the index current.
+//!   A pointer alone is no identity here (an edit replaces it), so a
+//!   holder that must follow a line (the conflicts of `disk_sync`) asks
+//!   the history for an [`AnchorId`]: the history, which sees every
+//!   change (a command, an undo, a disk merge, an edit made outside a
+//!   command), keeps the index current. It finds a line in a changed
+//!   run by its pointer, so a moved line is followed as `is` would;
+//!   only a line whose pointer is gone (edited) is paired by position.
 //!   A line that was deleted stays gone, also when an undo brings it
 //!   back (Python finds it again then).
 
@@ -574,17 +576,68 @@ pub struct AnchorId {
     generation: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 enum AnchorState {
     Free,
     Gone,
-    At(usize),
+    /// The line's index, and the line as the mirror holds it there.
+    At(usize, SharedLine),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct AnchorSlot {
     generation: u32,
     state: AnchorState,
+}
+
+/// What one hunk did, in the coordinates of the list before it and the
+/// list after it: `before` (at `before_start`) became `after` (at
+/// `after_start`).
+#[derive(Clone, Copy)]
+struct Change<'a> {
+    before_start: usize,
+    before: &'a [SharedLine],
+    after_start: usize,
+    after: &'a [SharedLine],
+}
+
+impl Change<'_> {
+    fn holds(&self, index: usize) -> bool {
+        (self.before_start..self.before_start + self.before.len()).contains(&index)
+    }
+}
+
+/// The changes of `patch`, first to last, without allocating. `lines` is
+/// the list the hunks' starts are in: the list after the change when it
+/// records a command (`applying` false; the hunks hold the lines before),
+/// the list before it when the patch is about to be applied (the hunks
+/// hold the lines to come).
+fn changes<'a>(
+    patch: &'a ListPatch<SharedLine>,
+    lines: &'a [SharedLine],
+    applying: bool,
+) -> impl Iterator<Item = Change<'a>> + Clone + 'a {
+    // net growth of the hunks so far, which separates the two coordinates
+    patch.hunks.iter().scan(0_isize, move |shift, hunk| {
+        let here = &lines[hunk.start..hunk.start + hunk.new_len];
+        let change = if applying {
+            Change {
+                before_start: hunk.start,
+                before: here,
+                after_start: hunk.start.saturating_add_signed(*shift),
+                after: &hunk.old,
+            }
+        } else {
+            Change {
+                before_start: hunk.start.saturating_add_signed(-*shift),
+                before: &hunk.old,
+                after_start: hunk.start,
+                after: here,
+            }
+        };
+        *shift += change.after.len().cast_signed() - change.before.len().cast_signed();
+        Some(change)
+    })
 }
 
 /// The lines being followed, by slot, so an id is an index.
@@ -594,12 +647,11 @@ struct Anchors {
 }
 
 impl Anchors {
-    fn add(&mut self, index: usize) -> AnchorId {
-        let state = AnchorState::At(index);
+    fn add(&mut self, state: AnchorState) -> AnchorId {
         if let Some(slot) = self
             .slots
             .iter()
-            .position(|slot| slot.state == AnchorState::Free)
+            .position(|slot| matches!(slot.state, AnchorState::Free))
         {
             self.slots[slot].state = state;
             AnchorId {
@@ -619,14 +671,14 @@ impl Anchors {
     }
 
     fn live(&self, id: AnchorId) -> Option<&AnchorSlot> {
-        self.slots
-            .get(id.slot)
-            .filter(|slot| slot.generation == id.generation && slot.state != AnchorState::Free)
+        self.slots.get(id.slot).filter(|slot| {
+            slot.generation == id.generation && !matches!(slot.state, AnchorState::Free)
+        })
     }
 
     fn position(&self, id: AnchorId) -> Option<usize> {
         match self.live(id)?.state {
-            AnchorState::At(index) => Some(index),
+            AnchorState::At(index, _) => Some(index),
             AnchorState::Free | AnchorState::Gone => None,
         }
     }
@@ -639,47 +691,91 @@ impl Anchors {
         }
     }
 
-    /// `removed` lines at `start` became `inserted` lines. Lines in the
-    /// run keep their place as far as the shorter side reaches, as
-    /// `difflib` pairs a replace.
-    fn splice(&mut self, start: usize, removed: usize, inserted: usize) {
-        if removed == inserted {
+    /// Follows the lines through a patch (see [`changes`] for `lines` and
+    /// `applying`). A line outside the hunks moves by the growth of the
+    /// hunks before it. One inside a hunk is looked up by pointer in what
+    /// the hunks put in its place, its own hunk first (a moved line keeps
+    /// its pointer, as Python's `is` finds it); one whose pointer is gone
+    /// was edited (`make_mut` gave it a new one) or deleted: it takes the
+    /// line at its place in its hunk, unless that one is a line moved
+    /// there (its pointer was in a hunk), and is gone otherwise.
+    ///
+    /// Allocates nothing; a line inside a hunk costs a scan of the
+    /// patch's hunks, which only conflicts (a handful) pay.
+    fn follow(
+        &mut self,
+        patch: Option<&ListPatch<SharedLine>>,
+        lines: &[SharedLine],
+        applying: bool,
+    ) {
+        let Some(patch) = patch else {
             return;
-        }
-        for slot in &mut self.slots {
-            let AnchorState::At(index) = slot.state else {
-                continue;
-            };
-            if index < start {
-                continue;
-            }
-            slot.state = if index >= start + removed {
-                AnchorState::At(index + inserted - removed)
-            } else if index - start < inserted {
-                AnchorState::At(index)
-            } else {
-                AnchorState::Gone
-            };
-        }
-    }
-
-    /// Follows the lines of a patch: `applying` when the patch is about to
-    /// be applied (its hunks hold the lines to come, in the coordinates of
-    /// the list as it is), not when it records what a command did.
-    fn follow<T>(&mut self, patch: Option<&ListPatch<T>>, applying: bool) {
+        };
         if self.slots.is_empty() {
             return;
         }
-        // last hunk first: each one's start is not moved by the others
-        for hunk in patch.into_iter().flat_map(|p| p.hunks.iter().rev()) {
-            let (removed, inserted) = if applying {
-                (hunk.new_len, hunk.old.len())
-            } else {
-                (hunk.old.len(), hunk.new_len)
+        let changes = changes(patch, lines, applying);
+        for slot in &mut self.slots {
+            let AnchorState::At(index, line) = &mut slot.state else {
+                continue;
             };
-            self.splice(hunk.start, removed, inserted);
+            match landing(&changes, *index, line) {
+                Some((at, edited)) => {
+                    *index = at;
+                    if let Some(edited) = edited {
+                        *line = Arc::clone(edited);
+                    }
+                }
+                None => slot.state = AnchorState::Gone,
+            }
         }
     }
+}
+
+/// Where the line `line` at `index` lands through `changes`, and the line
+/// that replaced it when it was edited; `None` when it is gone.
+fn landing<'a>(
+    changes: &(impl Iterator<Item = Change<'a>> + Clone),
+    index: usize,
+    line: &SharedLine,
+) -> Option<(usize, Option<&'a SharedLine>)> {
+    let mut shift = 0_isize;
+    let mut inside = None;
+    for change in changes.clone() {
+        if index < change.before_start {
+            break;
+        }
+        if change.holds(index) {
+            inside = Some(change);
+            break;
+        }
+        shift += change.after.len().cast_signed() - change.before.len().cast_signed();
+    }
+    let Some(own) = inside else {
+        return Some((index.saturating_add_signed(shift), None));
+    };
+    let found_in = |change: &Change<'_>| {
+        let at = change.after.iter().position(|l| Arc::ptr_eq(l, line))?;
+        Some(change.after_start + at)
+    };
+    if let Some(at) = found_in(&own).or_else(|| changes.clone().find_map(|c| found_in(&c))) {
+        return Some((at, None));
+    }
+    let offset = index - own.before_start;
+    let new = own.after.get(offset)?;
+    let moved = changes
+        .clone()
+        .any(|c| c.before.iter().any(|l| Arc::ptr_eq(l, new)));
+    (!moved && same_line_edited(line, new)).then_some((own.after_start + offset, Some(new)))
+}
+
+/// Whether `new`, found where `old` was, reads as `old` edited rather than
+/// another line put in its place: an edit keeps either the text or the
+/// timing. Python follows the line object itself, which an edit keeps; here
+/// an edit copies a shared line, so the pointer alone cannot tell.
+fn same_line_edited(old: &SubtitleLine, new: &SubtitleLine) -> bool {
+    old.text == new.text
+        || (old.start_time_ms, old.end_time_ms) == (new.start_time_ms, new.end_time_ms)
 }
 
 /// Why the history refused a request.
@@ -782,9 +878,14 @@ impl UndoHistory {
         self.redo.len()
     }
 
-    /// Starts following the line at `index`.
-    pub fn anchor_line(&mut self, index: usize) -> AnchorId {
-        self.anchors.add(index)
+    /// Starts following the line at `index` of `document`; an index past
+    /// its end gives an anchor that is gone from the start.
+    pub fn anchor_line(&mut self, document: &mut Document, index: usize) -> AnchorId {
+        let mirror = absorb(&mut self.mirror, &mut self.anchors, document);
+        let state = mirror.lines.get(index).map_or(AnchorState::Gone, |line| {
+            AnchorState::At(index, Arc::clone(line))
+        });
+        self.anchors.add(state)
     }
 
     /// Where the followed line is now; `None` once it was deleted, or the
@@ -845,7 +946,8 @@ impl UndoHistory {
         let result = body(document, &InCommand(()));
         settle(document);
         let diffed = mirror.catch_up(document);
-        self.anchors.follow(diffed.lines.as_ref(), false);
+        self.anchors
+            .follow(diffed.lines.as_ref(), &mirror.lines, false);
         let any = diffed.lines.is_some()
             || diffed.styles.is_some()
             || diffed.script_info.is_some()
@@ -948,13 +1050,15 @@ impl UndoHistory {
     /// Applies `entry` and returns the one for the opposite stack.
     fn restore(&mut self, document: &mut Document, entry: Entry) -> Entry {
         let mirror = absorb(&mut self.mirror, &mut self.anchors, document);
-        self.anchors.follow(entry.patch.lines.as_ref(), true);
+        self.anchors
+            .follow(entry.patch.lines.as_ref(), &mirror.lines, true);
         let inverse = apply_patch(document, mirror, entry.patch);
         // restored lines may be laid out for a language since switched
         // away: that is not part of the step
         settle(document);
         let settled = mirror.catch_up(document);
-        self.anchors.follow(settled.lines.as_ref(), false);
+        self.anchors
+            .follow(settled.lines.as_ref(), &mirror.lines, false);
         self.group = None;
         let before_version = self.version;
         self.version = entry.target_version;
@@ -977,7 +1081,7 @@ fn absorb<'m>(
     match mirror {
         Some(mirror) => {
             let diffed = mirror.catch_up(document);
-            anchors.follow(diffed.lines.as_ref(), false);
+            anchors.follow(diffed.lines.as_ref(), &mirror.lines, false);
             mirror
         }
         None => mirror.insert(Mirror::of(document)),
@@ -1537,7 +1641,7 @@ mod tests {
     fn an_anchor_follows_its_line_through_edits_and_undo() {
         let (mut history, mut document) = (UndoHistory::new(), document(6));
         history.dispatch(&mut document, None, |_| {});
-        let anchor = history.anchor_line(3);
+        let anchor = history.anchor_line(&mut document, 3);
         delete_first(&mut history, &mut document);
         assert_eq!(history.anchor_position(anchor), Some(2));
         history.dispatch(&mut document, None, |d| {
@@ -1577,7 +1681,10 @@ mod tests {
     fn an_anchor_between_two_distant_edits_moves_with_its_line() {
         let (mut history, mut document) = (UndoHistory::new(), document(10_000));
         history.dispatch(&mut document, None, |_| {});
-        let (between, after) = (history.anchor_line(5000), history.anchor_line(9500));
+        let (between, after) = (
+            history.anchor_line(&mut document, 5000),
+            history.anchor_line(&mut document, 9500),
+        );
         let at = |history: &UndoHistory| {
             (
                 history.anchor_position(between),
@@ -1613,7 +1720,7 @@ mod tests {
             document.subs.line_mut(index).start_time_ms = start;
         }
         history.dispatch(&mut document, None, |_| {});
-        let anchor = history.anchor_line(5);
+        let anchor = history.anchor_line(&mut document, 5);
         history.dispatch(&mut document, None, |d| {
             d.subs.line_mut(5).text = "edited".to_owned();
             d.subs.remove(4);
@@ -1629,7 +1736,7 @@ mod tests {
     fn an_anchor_follows_edits_made_outside_a_command() {
         let (mut history, mut document) = (UndoHistory::new(), document(4));
         history.dispatch(&mut document, None, |_| {});
-        let anchor = history.anchor_line(2);
+        let anchor = history.anchor_line(&mut document, 2);
         document.subs.remove(0);
         history.dispatch(&mut document, None, |d| {
             d.subs.line_mut(0).text = "x".to_owned();
@@ -1641,7 +1748,7 @@ mod tests {
     fn a_deleted_line_is_gone_for_good() {
         let (mut history, mut document) = (UndoHistory::new(), document(4));
         history.dispatch(&mut document, None, |_| {});
-        let anchor = history.anchor_line(0);
+        let anchor = history.anchor_line(&mut document, 0);
         delete_first(&mut history, &mut document);
         assert_eq!(history.anchor_position(anchor), None);
         history.undo(&mut document);
@@ -1652,10 +1759,10 @@ mod tests {
     fn a_released_anchor_is_dead_and_its_slot_reused() {
         let (mut history, mut document) = (UndoHistory::new(), document(4));
         history.dispatch(&mut document, None, |_| {});
-        let first = history.anchor_line(1);
+        let first = history.anchor_line(&mut document, 1);
         history.release_anchor(first);
         assert_eq!(history.anchor_position(first), None);
-        let second = history.anchor_line(2);
+        let second = history.anchor_line(&mut document, 2);
         assert_ne!(first, second);
         assert_eq!(history.anchor_position(first), None);
         assert_eq!(history.anchor_position(second), Some(2));

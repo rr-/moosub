@@ -305,7 +305,7 @@ impl DiskSync {
 
     /// Stops watching, and drops the conflicts.
     pub fn forget(&mut self, history: &mut UndoHistory) {
-        self.set_conflicts(history, Vec::new());
+        self.drop_conflicts(history);
         self.known = None;
     }
 
@@ -429,7 +429,7 @@ impl DiskSync {
         Self::mark_saved_if_same(document, history, mid_edit, theirs, !conflicts.is_empty());
         let count = conflicts.len();
         if count > 0 {
-            self.set_conflicts(history, conflicts);
+            self.set_conflicts(document, history, conflicts);
         }
         self.outbox.push(if local {
             DiskSyncEvent::Merged {
@@ -491,20 +491,29 @@ impl DiskSync {
         edit.show(text);
     }
 
-    fn set_conflicts(&mut self, history: &mut UndoHistory, conflicts: Vec<Conflict>) {
+    fn drop_conflicts(&mut self, history: &mut UndoHistory) {
         for tracked in self.conflicts.drain(..) {
             if let Some(anchor) = tracked.anchor {
                 history.release_anchor(anchor);
             }
         }
+    }
+
+    fn set_conflicts(
+        &mut self,
+        document: &mut Document,
+        history: &mut UndoHistory,
+        conflicts: Vec<Conflict>,
+    ) {
+        self.drop_conflicts(history);
         self.conflicts = conflicts
             .into_iter()
             .map(|conflict| {
                 let anchor = match (conflict.index, &conflict.take) {
-                    (Some(index), Take::InsertLine(_)) => {
-                        index.checked_sub(1).map(|after| history.anchor_line(after))
-                    }
-                    (index, _) => index.map(|index| history.anchor_line(index)),
+                    (Some(index), Take::InsertLine(_)) => index
+                        .checked_sub(1)
+                        .map(|after| history.anchor_line(document, after)),
+                    (index, _) => index.map(|index| history.anchor_line(document, index)),
                 };
                 Tracked { conflict, anchor }
             })

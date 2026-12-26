@@ -178,3 +178,39 @@ fn the_mirror_is_a_list_of_pointers() {
     assert!(usage.retained <= LINES * 8 + 1_000, "{usage:?}");
     assert!(usage.allocations <= 2, "{usage:?}");
 }
+
+#[test]
+fn following_anchors_allocates_nothing() {
+    let edit = |d: &mut Document| {
+        d.subs.move_indices([5000], 1);
+        d.subs.delete_indices([10, 9000]);
+    };
+    let (mut document, mut history) = warmed();
+    let ((), plain) = common::measure(|| history.dispatch(&mut document, None, edit));
+    let (mut document, mut history) = warmed();
+    // one on every 100th line: on the deleted 9000, on the moved 5000,
+    // and between and around the hunks
+    let anchors: Vec<_> = (0..LINES)
+        .step_by(100)
+        .map(|index| history.anchor_line(&mut document, index))
+        .collect();
+    let ((), idle) = common::measure(|| {
+        history.dispatch(&mut document, None, |d| {
+            let _ = d.subs.line(5000).start_time_ms;
+        });
+    });
+    let ((), anchored) = common::measure(|| history.dispatch(&mut document, None, edit));
+    eprintln!("no-op command, 100 anchors: {idle:?}");
+    eprintln!("two deletes and a move, without anchors: {plain:?}");
+    eprintln!("the same, 100 anchors: {anchored:?}");
+    assert_eq!(idle.allocations, 0, "{idle:?}");
+    // an anchor holds its line by pointer and looks it up in the hunks
+    // without allocating: the step costs what it costs without anchors
+    assert_eq!(
+        (anchored.allocations, anchored.retained, anchored.peak),
+        (plain.allocations, plain.retained, plain.peak),
+    );
+    let moved = history.anchor_position(anchors[50]).expect("kept");
+    assert!(document.subs.line(moved).text.starts_with("05000"));
+    assert_eq!(history.anchor_position(anchors[90]), None);
+}
