@@ -1,16 +1,21 @@
-//! `:set` and `:unset`: port of `bubblesub2/commands/set_commands.py`.
+//! `:set`, `:unset` and `:themes`: ports of
+//! `bubblesub2/commands/set_commands.py` and `theme_commands.py`.
 //!
-//! Differences from Python: the `:set` list goes to [`Editor::overlay`]
-//! as plain rows.
+//! Differences from Python: the lists go to [`Editor::overlay`] as plain
+//! rows, and overlay keys are not ported yet, so `<enter>` in `:themes`
+//! does not apply the selected theme (`:theme <name>` does).
 
 use std::borrow::Cow;
 
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{
+    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
+};
 use crate::editor::{Editor, Overlay};
 use crate::settings::{
     Settings, SettingsError, Value, is_bool_setting, iter_setting_names, needs_restart,
 };
 use crate::state::VimMode;
+use crate::theme::theme_names;
 
 #[expect(
     clippy::needless_pass_by_value,
@@ -163,6 +168,42 @@ impl Edit for Unset {
     }
 }
 
+/// `:themes`: the bundled themes, the current one marked.
+pub(super) struct Themes;
+
+impl ParseArgs for Themes {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        no_args(argv)
+    }
+}
+
+impl Edit for Themes {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let editor = cx.editor_mut();
+        let mut names: Vec<&str> = theme_names().collect();
+        names.sort_unstable();
+        let rows = names
+            .into_iter()
+            .map(|name| {
+                let mark = if name == editor.settings.theme {
+                    '*'
+                } else {
+                    ' '
+                };
+                format!("{mark} {name}")
+            })
+            .collect();
+        editor.overlay = Some(Overlay {
+            title: "Themes".to_owned(),
+            rows,
+        });
+        editor.set_mode(VimMode::Overlay);
+        Ok(())
+    }
+}
+
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([
@@ -177,6 +218,10 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("unset").describe("reset a setting to its default value"),
             Handler::edit(Unset),
+        ),
+        (
+            Spec::new("themes").describe("list themes, applying the selected one on enter"),
+            Handler::edit(Themes),
         ),
     ])
 }
@@ -242,6 +287,18 @@ mod tests {
             ex(&mut core, &registry, line);
             assert_eq!(core.editor.flash.as_deref(), Some(message), "{line}");
         }
+    }
+
+    // test_theme_commands.py
+
+    #[test]
+    fn themes_lists_the_bundled_ones_marking_the_current() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "themes");
+        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(overlay.title, "Themes");
+        assert_eq!(overlay.rows, ["* dark", "  light"]);
+        assert_eq!(core.editor.mode, VimMode::Overlay);
     }
 
     #[test]
