@@ -1,10 +1,10 @@
-//! Memory budgets of the formats: parsing a 10k-line .bsub, writing it,
-//! and autobreak on a line that needs no break. Each budget is the value
+//! Memory budgets of the formats: parsing a 10k-line .bsub, writing it as
+//! .bsub and as ASS, and autobreak on a line that needs no break. Each budget is the value
 //! measured (in a comment) plus modest headroom.
 
 use std::fmt::Write;
 
-use visub_core::ass::parse_ass;
+use visub_core::ass::{DumpOptions, parse_ass, write_ass};
 use visub_core::autobreak::{Plan, TextMeasurer};
 use visub_core::bsub_format::{parse_bsub, write_bsub};
 use visub_core::document::Document;
@@ -125,4 +125,73 @@ fn autobreak_on_a_line_that_needs_no_break_allocates_nothing() {
     assert_eq!(broken, None);
     // measured: 0 allocations (once the tagged word's scratch is warm)
     assert_eq!(usage.allocations, 0, "{usage:?}");
+}
+
+fn ass_text() -> String {
+    let mut text = String::from(
+        "[Script Info]\nPlayResX: 640\nPlayResY: 480\n\n[V4+ Styles]\nFormat: Name, Fontname, \
+         Fontsize, Alignment, MarginL, MarginR\nStyle: Default,Arial,20,2,20,20\n\n[Events]\n\
+         Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
+    );
+    for i in 0..LINES {
+        let (s, e) = (i * 2, i * 2 + 1);
+        writeln!(
+            text,
+            "Dialogue: 0,0:{:02}:{:02}.00,0:{:02}:{:02}.50,Default,Mako,0,0,0,,I've heard it so \
+             many times, line {i}",
+            s / 60 % 60,
+            s % 60,
+            e / 60 % 60,
+            e % 60
+        )
+        .expect("writes to a string");
+    }
+    text
+}
+
+#[test]
+fn writing_ass_allocates_nothing_per_line() {
+    let document = parse_ass(&ass_text(), None).expect("parses");
+    let mut out = String::with_capacity(4 * 1024 * 1024);
+    let mut includes = IncludeCache::new();
+    let ((), usage) = common::measure(|| {
+        write_ass(&mut out, &document, &mut includes, DumpOptions::default()).expect("writes");
+    });
+    let kept = own_bytes(&document);
+    eprintln!(
+        "write ass: {usage:?}, output {} bytes, document's own {kept}",
+        out.len()
+    );
+    assert_eq!(out.matches("\nDialogue: ").count(), LINES);
+    assert!(
+        out.capacity() == 4 * 1024 * 1024,
+        "the buffer was big enough"
+    );
+    // with no includes, scripts, autobreak or export each line goes
+    // straight from the document to the output: the header's few strings
+    // measured: 3 allocations, peak 160 B for a 0.93 MB output (the
+    // document keeps 2.26 MB)
+    assert!(usage.allocations <= 8, "{usage:?}");
+    assert!(usage.peak <= 1024, "{usage:?}");
+}
+
+#[test]
+fn exporting_ass_keeps_one_small_record_per_line() {
+    let document = parse_ass(&ass_text(), None).expect("parses");
+    let mut out = String::with_capacity(4 * 1024 * 1024);
+    let mut includes = IncludeCache::new();
+    let options = DumpOptions {
+        export: true,
+        ..DumpOptions::default()
+    };
+    let ((), usage) = common::measure(|| {
+        write_ass(&mut out, &document, &mut includes, options).expect("writes");
+    });
+    eprintln!("export ass: {usage:?}");
+    // the lines are still written from the document, never copied; each
+    // event is a line reference, a soft-text index and its margins
+    // measured: 19 allocations (the events, the changed styles and Script
+    // Info), peak 280_676 B: 28 B per line
+    assert!(usage.allocations <= 32, "{usage:?}");
+    assert!(usage.peak <= LINES * 32 + 4096, "{usage:?}");
 }

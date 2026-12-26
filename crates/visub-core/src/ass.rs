@@ -18,11 +18,13 @@
 //! `[scripts]` section is kept verbatim in `extra_sections`.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::burned::is_burned_in;
+use crate::document::ordered_map::OrderedMap;
 use crate::document::subtitle::{LineKind, SubtitleLine};
 use crate::document::{AssStyle, Document};
 use crate::includes::{INCLUDE_KEY, IncludeCache, IncludeError};
@@ -810,6 +812,16 @@ fn write_event_value(
     }
 }
 
+impl fmt::Debug for DumpOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DumpOptions")
+            .field("autobreak", &self.autobreak.is_some())
+            .field("scripts", &self.scripts.is_some())
+            .field("export", &self.export)
+            .finish()
+    }
+}
+
 /// What `dump_ass` does besides writing the document as it is.
 #[derive(Default)]
 pub struct DumpOptions<'a> {
@@ -823,27 +835,42 @@ pub struct DumpOptions<'a> {
     pub export: bool,
 }
 
-impl fmt::Debug for DumpOptions<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DumpOptions")
-            .field("autobreak", &self.autobreak.is_some())
-            .field("scripts", &self.scripts.is_some())
-            .field("export", &self.export)
-            .finish()
+/// Where a line to write is: the document's own, one an include stands
+/// for, or one a script made. Indices, so an entry is 8 bytes and not a
+/// copy of the line.
+#[derive(Clone, Copy)]
+enum LineRef {
+    Own(u32),
+    Included(u32),
+    Expanded(u32),
+}
+
+/// An index into a list that holds fewer than 2^32 lines.
+fn index32(at: usize) -> u32 {
+    u32::try_from(at).expect("fewer than 2^32 lines")
+}
+
+/// The lines events refer to.
+struct Lines<'a> {
+    own: &'a [SubtitleLine],
+    included: Vec<SubtitleLine>,
+    expanded: Vec<SubtitleLine>,
+}
+
+impl Lines<'_> {
+    fn get(&self, line: LineRef) -> &SubtitleLine {
+        match line {
+            LineRef::Own(at) => &self.own[at as usize],
+            LineRef::Included(at) => &self.included[at as usize],
+            LineRef::Expanded(at) => &self.expanded[at as usize],
+        }
     }
 }
 
-struct Shown<'a> {
-    /// Index in the document; `None` for an included line.
-    index: Option<usize>,
-    line: Cow<'a, SubtitleLine>,
-    /// Index into the contexts of included files; `None`: the document.
-    owner: Option<usize>,
-}
-
-struct Event<'a> {
-    line: Cow<'a, SubtitleLine>,
-    soft: Option<String>,
+struct Event {
+    line: LineRef,
+    /// Index into the soft-broken texts.
+    soft: Option<u32>,
     margins: Option<(i32, i32)>,
 }
 
@@ -880,18 +907,25 @@ pub fn write_ass(
         mut scripts,
         export,
     } = options;
+    // borrowed until something changes them
     let merged = if document.script_info.get(INCLUDE_KEY).is_some() {
         includes
             .script_info_of(document)
-            .and_then(|info| Ok((info, includes.styles_of(document)?)))
+            .and_then(|info| Ok((Cow::Owned(info), Cow::Owned(includes.styles_of(document)?))))
     } else {
-        Ok((document.script_info.clone(), document.styles.clone()))
+        Ok((
+            Cow::Borrowed(&document.script_info),
+            Cow::Borrowed(document.styles.as_slice()),
+        ))
     };
     let (mut script_info, mut styles) = match merged {
         Ok(found) => found,
         Err(error) => {
             include_failed(&mut scripts, error)?;
-            (document.script_info.clone(), document.styles.clone())
+            (
+                Cow::Borrowed(&document.script_info),
+                Cow::Borrowed(document.styles.as_slice()),
+            )
         }
     };
     let language: Option<&str> = document
@@ -900,114 +934,170 @@ pub fn write_ass(
         .map(|view| view.0.as_str())
         .or_else(|| document.script_info.get("Language").map(String::as_str));
 
-    // the lines to show
+    let skipped: &[&str] = if scripts.is_some() {
+        &[SCRIPTS_SECTION]
+    } else {
+        &[]
+    };
+    let hidden_by_view = |line: &SubtitleLine| {
+        document
+            .view
+            .as_ref()
+            .is_some_and(|view| is_burned_in(document, line, &view.0))
+    };
+    // nothing to include, expand, break or export: each line goes to the
+    // output as it is, with nothing held per line
+    if autobreak.is_none()
+        && !export
+        && document.subs.lines.iter().all(|line| {
+            line.extras().include.is_empty()
+                && (scripts.is_none() || line.extras().postprocess.is_empty())
+        })
+    {
+        let rows = document
+            .subs
+            .lines
+            .iter()
+            .filter(|line| !hidden_by_view(line))
+            .map(|line| (line, None, None));
+        return write_document(out, document, &script_info, &styles, skipped, rows);
+    }
+
+    // the lines to show: the document's own, and each placeholder's
+    // included ones (kept here, with the context of the file they're from)
     let mut contexts: Vec<Document> = Vec::new();
-    let mut shown: Vec<Shown<'_>> = Vec::with_capacity(document.subs.lines.len());
+    let mut context_of: HashMap<PathBuf, usize> = HashMap::new();
+    let mut included: Vec<SubtitleLine> = Vec::new();
+    let mut included_owner: Vec<usize> = Vec::new();
+    let mut events: Vec<Event> = Vec::with_capacity(document.subs.lines.len());
     for (index, line) in document.subs.lines.iter().enumerate() {
         if line.extras().include.is_empty() {
-            let hidden = document
-                .view
-                .as_ref()
-                .is_some_and(|view| is_burned_in(document, line, &view.0));
-            if !hidden {
-                shown.push(Shown {
-                    index: Some(index),
-                    line: Cow::Borrowed(line),
-                    owner: None,
+            if !hidden_by_view(line) {
+                events.push(Event {
+                    line: LineRef::Own(index32(index)),
+                    soft: None,
+                    margins: None,
                 });
             }
             continue;
         }
-        let included = includes
+        let shown = includes
             .inclusion(document, line, language)
             .and_then(|inc| {
-                let context = includes.script_document(document, &inc.path)?;
-                Ok((inc, context))
+                if let Some(&owner) = context_of.get(&inc.path) {
+                    Ok((inc, owner))
+                } else {
+                    contexts.push(includes.script_document(document, &inc.path)?);
+                    context_of.insert(inc.path.clone(), contexts.len() - 1);
+                    Ok((inc, contexts.len() - 1))
+                }
             });
-        match included {
-            Ok((inc, context)) => {
+        match shown {
+            Ok((inc, owner)) => {
                 let Some(source) = includes.get(&inc.path) else {
                     continue;
                 };
-                contexts.push(context);
                 for (line, at) in inc.lines.into_iter().zip(inc.sources) {
                     let hidden = language.is_some_and(|l| {
                         !l.is_empty() && is_burned_in(source, &source.subs.lines[at], l)
                     });
                     if !hidden {
-                        shown.push(Shown {
-                            index: None,
-                            line: Cow::Owned(line),
-                            owner: Some(contexts.len() - 1),
+                        events.push(Event {
+                            line: LineRef::Included(index32(included.len())),
+                            soft: None,
+                            margins: None,
                         });
+                        included.push(line);
+                        included_owner.push(owner);
                     }
                 }
             }
             Err(error) => include_failed(&mut scripts, error)?,
         }
     }
-    for item in &shown {
-        if let Some(owner) = item.owner {
+    let mut used = vec![false; contexts.len()];
+    for &owner in &included_owner {
+        if !std::mem::replace(&mut used[owner], true) {
             for style in &contexts[owner].styles {
                 if !styles.iter().any(|s| s.name == style.name) {
-                    styles.push(style.clone());
+                    styles.to_mut().push(style.clone());
                 }
             }
         }
     }
 
-    // the soft-broken texts, by the shown line they're for
-    let mut soft_texts: HashMap<usize, String> = HashMap::new();
+    // the soft-broken texts, the document's own lines as the document
+    // breaks them, included ones in the context of their file
+    let mut softs: Vec<String> = Vec::new();
     if let Some(breaker) = autobreak {
         breaker.plan(document, includes, &mut document.subs.lines.iter());
-        for (at, item) in shown.iter().enumerate() {
-            if let (Some(_), Some(text)) = (item.index, breaker.soft_break(document, &item.line)) {
-                soft_texts.insert(at, text);
+        for event in &mut events {
+            if let LineRef::Own(at) = event.line
+                && let Some(text) = breaker.soft_break(document, &document.subs.lines[at as usize])
+            {
+                event.soft = Some(index32(softs.len()));
+                softs.push(text);
             }
         }
-        // included lines: each file's by the context it is shown in
-        for (owner, context) in contexts.iter_mut().enumerate() {
+        for (owner, context) in contexts.iter_mut().enumerate().filter(|(at, _)| used[*at]) {
             if let Some(language) = language.filter(|l| !l.is_empty()) {
                 context.script_info.insert("Language", language.to_owned());
             }
-            let mut lines = shown
+            let mut lines = included
                 .iter()
-                .filter(|item| item.owner == Some(owner))
-                .map(|item| &*item.line);
+                .zip(&included_owner)
+                .filter(|(_, at)| **at == owner)
+                .map(|(line, _)| line);
             breaker.plan(context, includes, &mut lines);
-            for (at, item) in shown.iter().enumerate() {
-                if item.owner == Some(owner)
-                    && let Some(text) = breaker.soft_break(context, &item.line)
+            for event in &mut events {
+                if let LineRef::Included(at) = event.line
+                    && included_owner[at as usize] == owner
+                    && let Some(text) = breaker.soft_break(context, &included[at as usize])
                 {
-                    soft_texts.insert(at, text);
+                    event.soft = Some(index32(softs.len()));
+                    softs.push(text);
                 }
             }
         }
     }
-    if !soft_texts.is_empty() || export {
+    if !softs.is_empty() || export {
         // soft breaks only break with this wrap style
-        script_info.insert("WrapStyle", "2".to_owned());
+        script_info.to_mut().insert("WrapStyle", "2".to_owned());
     }
 
-    let mut events: Vec<Event<'_>> = Vec::with_capacity(shown.len());
-    for (at, item) in shown.into_iter().enumerate() {
-        let soft_source = soft_texts.remove(&at);
-        let postprocess = !item.line.extras().postprocess.is_empty();
-        match scripts.as_deref_mut().filter(|_| postprocess) {
-            None => events.push(Event {
-                line: item.line,
-                soft: soft_source,
-                margins: None,
-            }),
-            Some(host) => {
-                let owner = item.owner.map_or(document, |at| &contexts[at]);
-                let emitted = host.expand(owner, &item.line, language.unwrap_or(""));
-                for line in emitted {
-                    let soft = soft_source
-                        .as_deref()
-                        .and_then(|soft| carried_soft_text(&line.text, &item.line.text, soft));
+    // lines with a postprocess become what their script makes of them
+    let mut expanded: Vec<SubtitleLine> = Vec::new();
+    if let Some(host) = scripts {
+        let pick = |line: LineRef| match line {
+            LineRef::Own(at) => &document.subs.lines[at as usize],
+            LineRef::Included(at) => &included[at as usize],
+            LineRef::Expanded(_) => unreachable!("nothing is expanded twice"),
+        };
+        if events
+            .iter()
+            .any(|event| !pick(event.line).extras().postprocess.is_empty())
+        {
+            for event in std::mem::take(&mut events) {
+                let source = pick(event.line);
+                if source.extras().postprocess.is_empty() {
+                    events.push(event);
+                    continue;
+                }
+                let owner = match event.line {
+                    LineRef::Included(at) => &contexts[included_owner[at as usize]],
+                    _ => document,
+                };
+                for line in host.expand(owner, source, language.unwrap_or("")) {
+                    let carried = event.soft.and_then(|soft| {
+                        carried_soft_text(&line.text, &source.text, &softs[soft as usize])
+                    });
+                    let soft = carried.map(|text| {
+                        softs.push(text);
+                        index32(softs.len() - 1)
+                    });
+                    expanded.push(line);
                     events.push(Event {
-                        line: Cow::Owned(line),
+                        line: LineRef::Expanded(index32(expanded.len() - 1)),
                         soft,
                         margins: None,
                     });
@@ -1015,48 +1105,60 @@ pub fn write_ass(
             }
         }
     }
+    let lines = Lines {
+        own: &document.subs.lines,
+        included,
+        expanded,
+    };
     if export {
-        for event in &mut events {
-            if let Some(soft) = &mut event.soft {
-                *soft = soft.replace("\\n", "\\N");
-            }
+        for soft in &mut softs {
+            *soft = soft.replace("\\n", "\\N");
         }
-        without_needless_margins(&mut styles, &mut events);
+        without_needless_margins(styles.to_mut(), &mut events, &lines);
     }
 
-    let skipped: &[&str] = if scripts.is_some() {
-        &[SCRIPTS_SECTION]
-    } else {
-        &[]
-    };
+    let rows = events.iter().map(|event| {
+        let soft = event.soft.map(|soft| softs[soft as usize].as_str());
+        (lines.get(event.line), soft, event.margins)
+    });
+    write_document(out, document, &script_info, &styles, skipped, rows)
+}
+
+/// What a row of the Events section is made of: the line, its soft-broken
+/// text and the side margins that replace its own.
+type Row<'a> = (&'a SubtitleLine, Option<&'a str>, Option<(i32, i32)>);
+
+/// The head of `document` with `script_info` and `styles`, then `rows`
+/// as its events, then the sections it only keeps.
+fn write_document<'a>(
+    out: &mut impl Write,
+    document: &Document,
+    script_info: &OrderedMap<String>,
+    styles: &[AssStyle],
+    skipped: &[&str],
+    rows: impl Iterator<Item = Row<'a>>,
+) -> Result<(), DumpError> {
     write_ass_head(
         out,
         document,
         script_info.iter().map(|(key, value)| (key, value.as_str())),
-        &styles,
+        styles,
         true,
     )?;
     out.write_str("\n[Events]\n")?;
-    let default_format: Vec<&str> = DEFAULT_EVENT_FORMAT.to_vec();
     let format: Vec<&str> = if document.event_format.is_empty() {
-        default_format
+        DEFAULT_EVENT_FORMAT.to_vec()
     } else {
         document.event_format.iter().map(String::as_str).collect()
     };
     write_format_row(out, &format)?;
-    for event in &events {
-        write!(out, "{}: ", event.line.kind.as_str())?;
+    for (line, soft, margins) in rows {
+        write!(out, "{}: ", line.kind.as_str())?;
         for (at, column) in format.iter().enumerate() {
             if at > 0 {
                 out.write_char(',')?;
             }
-            write_event_value(
-                out,
-                column,
-                &event.line,
-                event.soft.as_deref(),
-                event.margins,
-            )?;
+            write_event_value(out, column, line, soft, margins)?;
         }
         out.write_char('\n')?;
     }
@@ -1116,23 +1218,24 @@ pub fn tag_alignment(text: &str) -> Option<bool> {
 /// Sets the side margins of the centred styles that are equal (which only
 /// shrink the room the text has) to 0, and the same for the events with
 /// margins of their own. What the margin positions stays.
-fn without_needless_margins(styles: &mut [AssStyle], events: &mut [Event<'_>]) {
-    let moved: Vec<&str> = events
+fn without_needless_margins(styles: &mut [AssStyle], events: &mut [Event], lines: &Lines<'_>) {
+    let moved: HashSet<&str> = events
         .iter()
-        .filter(|e| tag_alignment(&e.line.text) == Some(false))
-        .map(|e| &*e.line.style)
+        .map(|event| lines.get(event.line))
+        .filter(|line| tag_alignment(&line.text) == Some(false))
+        .map(|line| &*line.style)
         .collect();
     for style in styles.iter_mut() {
         if CENTRED.contains(&style.alignment)
             && style.margin_l == style.margin_r
-            && !moved.contains(&style.name.as_str())
+            && !moved.contains(style.name.as_str())
         {
             style.margin_l = 0;
             style.margin_r = 0;
         }
     }
     for event in events {
-        let line = &event.line;
+        let line = lines.get(event.line);
         let Some(style) = styles.iter().rev().find(|s| *s.name == *line.style) else {
             continue;
         };
