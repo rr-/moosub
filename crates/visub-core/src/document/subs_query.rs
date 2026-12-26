@@ -127,7 +127,14 @@ impl SearchOptions {
     }
 }
 
-pub fn find_matches(lines: &[SubtitleLine], query: &str, options: SearchOptions) -> Vec<LineMatch> {
+/// The lines matching `query`, in order. `lines` is any run of lines: a
+/// slice, or a document's [`SubsNamespace::iter`]. A match's index counts
+/// from the first line given, not from the start of the document.
+pub fn find_matches<'a>(
+    lines: impl IntoIterator<Item = &'a SubtitleLine>,
+    query: &str,
+    options: SearchOptions,
+) -> Vec<LineMatch> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -136,13 +143,13 @@ pub fn find_matches(lines: &[SubtitleLine], query: &str, options: SearchOptions)
 
 /// [`find_matches`] for a query already compiled with [`compile_query`]:
 /// "next match" and incremental search compile once and search often.
-pub fn find_matches_with(
-    lines: &[SubtitleLine],
+pub fn find_matches_with<'a>(
+    lines: impl IntoIterator<Item = &'a SubtitleLine>,
     pattern: &Regex,
     options: SearchOptions,
 ) -> Vec<LineMatch> {
     let mut results = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
+    for (index, line) in lines.into_iter().enumerate() {
         let found: Vec<FieldMatch> = options
             .fields()
             .filter_map(|field| {
