@@ -5,6 +5,7 @@
 //! is here is the logic around it, tested against the fake backend in
 //! the crate's test support.
 
+pub mod audio;
 pub mod backend;
 pub mod bin_cache;
 pub mod npz;
