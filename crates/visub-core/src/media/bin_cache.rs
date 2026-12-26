@@ -24,7 +24,7 @@
 //!   [`BinCache::poll_progress`]; only the computer must be `Send`.
 //!
 //! bubblesub2's `BinManager` (one cache per document) is
-//! `managers::BinManager`.
+//! [`BinManager`](crate::media::managers::BinManager).
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;

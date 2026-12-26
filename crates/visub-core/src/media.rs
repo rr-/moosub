@@ -8,6 +8,7 @@
 pub mod audio;
 pub mod backend;
 pub mod bin_cache;
+pub mod managers;
 pub mod npz;
 pub mod playback;
 pub mod preview_subs;
