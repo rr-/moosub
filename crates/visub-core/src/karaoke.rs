@@ -201,14 +201,11 @@ pub fn boundaries_ms(syllables: &[Syllable]) -> Vec<i64> {
     clippy::similar_names,
     reason = "`starts` and `ends` mirror each other"
 )]
-pub fn move_boundary(text: &str, index: i64, offset_ms: i64, duration_ms: i64) -> String {
+pub fn move_boundary(text: &str, index: usize, offset_ms: i64, duration_ms: i64) -> String {
     let syllables = parse_syllables(text);
-    let Some(index) = usize::try_from(index)
-        .ok()
-        .filter(|i| i + 1 < syllables.len())
-    else {
+    if index + 1 >= syllables.len() {
         return text.to_owned();
-    };
+    }
     let mut starts: Vec<i64> = syllables.iter().map(|s| s.start_ms / 10).collect();
     let mut ends: Vec<i64> = syllables.iter().map(|s| s.end_ms / 10).collect();
     let duration_cs = round_div(duration_ms, 10).max(0);
@@ -288,11 +285,11 @@ pub fn split_syllable(text: &str, offset_ms: i64) -> Option<(String, usize)> {
 /// `text` with syllable `index` and the one after it made one: their
 /// durations add up in the first's tag and the second's tag goes (its
 /// block too, when nothing else is in it). None without both.
-pub fn join_syllable(text: &str, index: i64) -> Option<String> {
+pub fn join_syllable(text: &str, index: usize) -> Option<String> {
     let syllables = parse_syllables(text);
-    let index = usize::try_from(index)
-        .ok()
-        .filter(|i| i + 1 < syllables.len())?;
+    if index + 1 >= syllables.len() {
+        return None;
+    }
     let (first, second) = (&syllables[index], &syllables[index + 1]);
     let Range {
         start: value_start,
@@ -502,7 +499,7 @@ mod tests {
     #[test]
     fn a_missing_boundary_leaves_the_text() {
         let text = r"{\k20}a{\k20}b{\k20}c";
-        for index in [-1, 2, 5] {
+        for index in [2, 5, usize::MAX - 1] {
             assert_eq!(move_boundary(text, index, 100, 600), text);
         }
         assert_eq!(move_boundary("no tags", 0, 100, 600), "no tags");
@@ -568,7 +565,6 @@ mod tests {
             join_syllable(r"{\k60}の{\k67}", 0).as_deref(),
             Some(r"{\k127}の")
         );
-        assert_eq!(join_syllable(SONG, -1), None);
         assert_eq!(join_syllable(SONG, 3), None);
     }
 
@@ -576,7 +572,7 @@ mod tests {
     fn split_then_join_gives_the_text_back() {
         let (split, index) = split_syllable(r"{\b1\kf40}abc", 150).expect("splits");
         assert_eq!(
-            join_syllable(&split, i64::try_from(index).unwrap()).as_deref(),
+            join_syllable(&split, index).as_deref(),
             Some(r"{\b1\kf40}abc")
         );
     }
