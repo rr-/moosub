@@ -19,6 +19,7 @@ mod actor;
     expect(dead_code, reason = "for the style edit popup, not ported yet")
 )]
 mod edit;
+mod language;
 mod list;
 mod metadata;
 
@@ -30,7 +31,8 @@ use crate::state::VimMode;
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     list::register(registry)?;
     metadata::register(registry)?;
-    actor::register(registry)
+    actor::register(registry)?;
+    language::register(registry)
 }
 
 /// Shows `rows` over the grid under `title`, as the popups' lists.

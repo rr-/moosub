@@ -690,7 +690,8 @@ mod tests {
             ("enter_mode vis", &complete, "enter_mode visual"),
             ("re", &complete, "red"),
             ("re", &[complete[0]; 2], "redo"),
-            ("re", &[complete[0]; 3], "red"),
+            ("re", &[complete[0]; 3], "ref"),
+            ("re", &[complete[0]; 4], "red"),
             // hidden commands are neither offered nor asked for words
             ("cmdline_ex", &complete, "cmdline_ex"),
             ("relative x", &complete, "relative x"),
