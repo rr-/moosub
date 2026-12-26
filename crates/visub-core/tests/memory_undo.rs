@@ -31,7 +31,7 @@ fn warmed() -> (Document, UndoHistory) {
     document.subs = SubsNamespace::new((0..LINES).map(sample_line).collect());
     let mut history = UndoHistory::new();
     history.dispatch(&mut document, None, |d| {
-        "warm".clone_into(&mut d.subs.lines[0].text);
+        "warm".clone_into(&mut d.subs.line_mut(0).text);
     });
     (document, history)
 }
@@ -41,14 +41,14 @@ fn a_one_line_edit_retains_about_one_line() {
     let (mut document, mut history) = warmed();
     let ((), usage) = common::measure(|| {
         history.dispatch(&mut document, None, |d| {
-            d.subs.lines[5000].text = "x".repeat(39);
+            d.subs.line_mut(5000).text = "x".repeat(39);
         });
     });
     eprintln!("one-line edit, retained per step: {usage:?}");
-    // the old line (184 B + 39 of text + actor) moved into the step, the
-    // edited one cloned into the mirror (the document's old text is
-    // freed, so these cancel), plus the hunk and the stack entry.
-    // measured 391 B retained in 7 allocations
+    // lines are shared: editing the line copies it (`Arc::make_mut`, the
+    // mirror holds the old one), and the old one moves from the mirror
+    // into the step as a pointer; plus the hunk and the stack entry.
+    // measured 415 B retained in 6 allocations (391 in 7 as values)
     assert!(usage.retained <= 450, "{usage:?}");
     assert!(usage.allocations <= 9, "{usage:?}");
 }
@@ -58,7 +58,7 @@ fn a_command_that_changes_nothing_allocates_nothing() {
     let (mut document, mut history) = warmed();
     let ((), usage) = common::measure(|| {
         history.dispatch(&mut document, None, |d| {
-            let _ = d.subs.lines[5000].start_time_ms;
+            let _ = d.subs.line(5000).start_time_ms;
         });
     });
     eprintln!("no-op command: {usage:?}");
@@ -69,21 +69,22 @@ fn a_command_that_changes_nothing_allocates_nothing() {
 fn undo_and_redo_allocate_for_the_changed_lines_only() {
     let (mut document, mut history) = warmed();
     history.dispatch(&mut document, None, |d| {
-        d.subs.lines[5000].text = "x".repeat(39);
+        d.subs.line_mut(5000).text = "x".repeat(39);
     });
     let ((), cycle) = common::measure(|| {
         assert!(history.undo(&mut document));
         assert!(history.redo(&mut document));
     });
     eprintln!("undo + redo of one line: {cycle:?}");
-    // measured 11 allocations for both (the redo stack's first growth
-    // included) and a 1.9 KB peak
-    assert!(cycle.allocations <= 14, "{cycle:?}");
-    assert!(cycle.peak <= 2_300, "{cycle:?}");
+    // pointers move between the step, the mirror and the document:
+    // measured 7 allocations for both (the redo stack's first growth
+    // included) and a 728 B peak (11 and 1.9 KB as values)
+    assert!(cycle.allocations <= 9, "{cycle:?}");
+    assert!(cycle.peak <= 1_000, "{cycle:?}");
 
     history.dispatch(&mut document, None, |d| {
-        for line in &mut d.subs.lines[2000..2100] {
-            line.text = "y".repeat(39);
+        for index in 2000..2100 {
+            d.subs.line_mut(index).text = "y".repeat(39);
         }
     });
     let ((), cycle100) = common::measure(|| {
@@ -91,10 +92,10 @@ fn undo_and_redo_allocate_for_the_changed_lines_only() {
         history.redo(&mut document);
     });
     eprintln!("undo + redo of 100 lines: {cycle100:?}");
-    // a clone of each line into the document (its text and, one in five,
-    // its actor), the rest is moved: measured 246 for both directions
-    assert!(cycle100.allocations <= 300, "{cycle100:?}");
-    assert!(cycle100.peak <= 22_000, "{cycle100:?}");
+    // pointers only, no line is cloned: measured 6 allocations and an
+    // 856 B peak for both directions (246 and 21 KB as values)
+    assert!(cycle100.allocations <= 9, "{cycle100:?}");
+    assert!(cycle100.peak <= 1_200, "{cycle100:?}");
 }
 
 #[test]
@@ -102,17 +103,19 @@ fn a_bulk_edit_retains_the_changed_lines() {
     let (mut document, mut history) = warmed();
     let ((), usage) = common::measure(|| {
         history.dispatch(&mut document, None, |d| {
-            for line in &mut d.subs.lines[1000..2000] {
-                line.start_time_ms += 40;
+            for index in 1000..2000 {
+                d.subs.line_mut(index).start_time_ms += 40;
             }
         });
     });
     let per_line = usage.retained / 1000;
     eprintln!("1000-line bulk edit: {per_line} B/changed line, {usage:?}");
-    // the old lines only (184 + 39 + actor on one in five), measured 224
-    // retained and at the peak, in 2.4 allocations per line
-    assert!(per_line <= 240, "{usage:?}");
-    assert!(usage.peak <= 240_000, "{usage:?}");
+    // the edited copies (`make_mut`: a 200 B Arc + 39 + actor on one in
+    // five) while the step keeps the old lines by pointer (8 B): measured
+    // 248 retained and at the peak, in 2.2 allocations per line (224 as
+    // values, where the old line moved into the step)
+    assert!(per_line <= 260, "{usage:?}");
+    assert!(usage.peak <= 260_000, "{usage:?}");
     assert!(usage.allocations <= 2_600, "{usage:?}");
 }
 
@@ -124,8 +127,8 @@ fn deleting_lines_retains_the_deleted_span() {
     });
     let per_line = usage.retained / 100;
     eprintln!("100-line delete: {per_line} B/deleted line, {usage:?}");
-    // the mirror gives up the span, the step takes it; the document's
-    // copies are freed. measured 145 B each in 8 allocations
-    assert!(per_line <= 160, "{usage:?}");
+    // the mirror gives up the span's pointers, the step takes them:
+    // measured 9 B each in 8 allocations (145 as values)
+    assert!(per_line <= 12, "{usage:?}");
     assert!(usage.allocations <= 12, "{usage:?}");
 }

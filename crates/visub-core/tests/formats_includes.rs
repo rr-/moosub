@@ -138,7 +138,7 @@ fn export(document: &Document, language: &str) -> String {
 #[test]
 fn the_fields_are_kept_through_a_save() {
     let (_dir, document) = setup("fields");
-    let placeholder = &document.subs.lines[0];
+    let placeholder = document.subs.line(0);
     assert_eq!(placeholder.extras().include, "op.bsub");
     assert_eq!(placeholder.extras().snap, "0:00:03.000 +40");
     assert!(
@@ -152,7 +152,7 @@ fn the_fields_are_kept_through_a_save() {
 fn included_lines_shift_snap_and_stop_at_the_lines_end() {
     let (_dir, document) = setup("shift");
     let included = IncludeCache::new()
-        .inclusion(&document, &document.subs.lines[0], Some("en"))
+        .inclusion(&document, document.subs.line(0), Some("en"))
         .expect("includes");
     assert_eq!(included.shift, 9000);
     // the third starts where the line ends: left out

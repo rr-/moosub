@@ -183,7 +183,7 @@ fn write_bsub_shaped(
         }
     }
     out.write_str("\n[Events]\n")?;
-    for line in &document.subs.lines {
+    for line in document.subs.iter() {
         out.write_char('\n')?;
         write_event(out, line, shape)?;
     }
@@ -359,7 +359,7 @@ pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, Pa
         }
     }
     let mut document = parse_ass_lines(splitlines(head), source_path)?;
-    document.subs.lines.clear();
+    document.subs.set_lines([]);
     if let Some(kept) = document.extra_sections.remove(KEPT_EVENTS_SECTION)
         && !kept.is_empty()
     {
@@ -451,7 +451,7 @@ pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, Pa
     let mut neutral: Option<SharedView> = None;
     let mut fields: Vec<(&str, String)> = Vec::new();
     let mut pending: Option<SubtitleLine> = None;
-    document.subs.lines.reserve_exact(count);
+    document.subs.reserve_exact(count);
     for raw in splitlines(events) {
         if raw.trim().is_empty() {
             continue;
@@ -459,7 +459,7 @@ pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, Pa
         if !is_indented(raw) {
             if let Some(mut line) = pending.take() {
                 arrange_fields(&mut line, &view, &mut neutral, &mut fields);
-                document.subs.lines.push(line);
+                document.subs.push(line);
             }
             pending = Some(parse_header(raw, &mut styles)?);
             continue;
@@ -489,10 +489,10 @@ pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, Pa
     }
     if let Some(mut line) = pending.take() {
         arrange_fields(&mut line, &view, &mut neutral, &mut fields);
-        document.subs.lines.push(line);
+        document.subs.push(line);
     }
     apply_view(&mut document, view);
-    if !document.subs.lines.is_empty() {
+    if !document.subs.is_empty() {
         document.subs.set_current(Some(0));
     }
     Ok(document)
@@ -600,7 +600,7 @@ pub fn make_multilingual(document: &mut Document) {
     }
     let view: SharedView = Arc::new((language.clone(), "ja".to_owned()));
     document.languages = vec!["ja".to_owned(), language];
-    for line in &mut document.subs.lines {
+    for line in document.subs.iter_mut() {
         line.view = Some(Arc::clone(&view));
         line.texts.clear();
     }
@@ -629,12 +629,12 @@ pub fn export_ass(
         ..Document::default()
     };
     plain.script_info.insert("Language", language.to_owned());
-    for line in &document.subs.lines {
+    for line in document.subs.iter() {
         if is_burned_in(document, line, language) {
             continue;
         }
         let own = line.text_in(language);
-        plain.subs.lines.push(SubtitleLine {
+        plain.subs.push(SubtitleLine {
             kind: line.kind.clone(),
             layer: line.layer,
             style: Arc::clone(&line.style),

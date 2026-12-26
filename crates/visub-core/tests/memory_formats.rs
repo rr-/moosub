@@ -44,7 +44,6 @@ fn bsub_text() -> String {
 fn own_bytes(document: &Document) -> usize {
     document
         .subs
-        .lines
         .iter()
         .map(|line| {
             size_of_val(line)
@@ -69,7 +68,7 @@ fn parsing_a_bsub_costs_little_beyond_what_the_document_keeps() {
     let kept = own_bytes(&document);
     let per_line = usage.retained / LINES;
     eprintln!("parse: {usage:?}, document's own {kept}, {per_line} B/line retained");
-    assert_eq!(document.subs.lines.len(), LINES);
+    assert_eq!(document.subs.count(), LINES);
     // measured: retained 3_178_741 B (317 B/line) against 2_697_780 B the
     // document's own strings and structs take (118%), peak 3_179_113 B,
     // 60_027 allocations (6 per line)
@@ -121,7 +120,7 @@ fn autobreak_on_a_line_that_needs_no_break_allocates_nothing() {
     .expect("parses");
     let mut includes = IncludeCache::new();
     let mut plan = Plan::new(&document, &mut includes, &mut Tenfold);
-    let line = &document.subs.lines[0];
+    let line = document.subs.line(0);
     // the regexes and the model are built on first use
     let _ = plan.soft_break(&document, &mut Tenfold, line);
     let (broken, usage) = common::measure(|| plan.soft_break(&document, &mut Tenfold, line));

@@ -269,7 +269,7 @@ impl IncludeCache {
             lines: Vec::new(),
             sources: Vec::new(),
         };
-        for (index, line) in included.subs.lines.iter().enumerate() {
+        for (index, line) in included.subs.iter().enumerate() {
             if line.kind != LineKind::Dialogue || !line.extras().include.is_empty() {
                 continue;
             }
@@ -440,7 +440,6 @@ pub fn origin_of(included: &Document) -> Result<i64, IncludeError> {
 pub fn placeholders(document: &Document) -> impl Iterator<Item = &SubtitleLine> {
     document
         .subs
-        .lines
         .iter()
         .filter(|line| !line.extras().include.is_empty())
 }

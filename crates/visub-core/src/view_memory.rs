@@ -174,7 +174,7 @@ mod tests {
 
         assert_eq!(again.columns, Some(strings(&["pl", "ja"])));
         assert_eq!(again.view, view("en", "pl"));
-        assert_eq!(again.subs.lines[0].note, "Mako po polsku");
+        assert_eq!(again.subs.line(0).note, "Mako po polsku");
     }
 
     #[test]

@@ -499,7 +499,7 @@ impl Plan {
         includes: &mut IncludeCache,
         measurer: &mut dyn TextMeasurer,
     ) -> Self {
-        Self::for_lines(document, includes, measurer, document.subs.lines.iter())
+        Self::for_lines(document, includes, measurer, document.subs.iter())
     }
 
     /// The plan for `lines` (a group shown in the context of `document`:
@@ -616,13 +616,12 @@ pub fn soft_broken_texts(
     includes: &mut IncludeCache,
     measurer: &mut dyn TextMeasurer,
 ) -> HashMap<usize, String> {
-    if document.subs.lines.is_empty() {
+    if document.subs.is_empty() {
         return HashMap::new();
     }
     let mut plan = Plan::new(document, includes, measurer);
     document
         .subs
-        .lines
         .iter()
         .enumerate()
         .filter_map(|(index, line)| Some((index, plan.soft_break(document, measurer, line)?)))
@@ -790,9 +789,8 @@ mod tests {
         let texts: Vec<String> = parse_ass(&written, None)
             .expect("parses")
             .subs
-            .lines
-            .into_iter()
-            .map(|l| l.text)
+            .iter()
+            .map(|l| l.text.clone())
             .collect();
         assert_eq!(texts, [LONG]);
         let plain =

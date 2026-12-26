@@ -351,7 +351,7 @@ pub struct DiskContent {
 impl DiskContent {
     pub fn of(document: &Document) -> Self {
         Self {
-            lines: document.subs.lines.clone(),
+            lines: document.subs.iter().cloned().collect(),
             styles: document.styles.clone(),
             script_info: document.script_info.clone(),
             script_info_comments: document.script_info_comments.clone(),
@@ -363,7 +363,12 @@ impl DiskContent {
     /// What `document` holds, moved out of it.
     pub fn from_document(document: Document) -> Self {
         Self {
-            lines: document.subs.lines,
+            lines: document
+                .subs
+                .into_lines()
+                .into_iter()
+                .map(Arc::unwrap_or_clone)
+                .collect(),
             styles: document.styles,
             script_info: document.script_info,
             script_info_comments: document.script_info_comments,
@@ -384,7 +389,7 @@ impl DiskContent {
 
     /// Makes `document` hold this content, in place.
     pub fn apply_to(self, document: &mut Document) {
-        document.subs.lines = self.lines;
+        document.subs.set_lines(self.lines);
         document.styles = self.styles;
         document.script_info = self.script_info;
         document.script_info_comments = self.script_info_comments;
@@ -446,26 +451,26 @@ impl Conflict {
         match &self.take {
             Take::Nothing => false,
             Take::SetField(field, value) => at
-                .and_then(|i| document.subs.lines.get_mut(i))
+                .and_then(|i| document.subs.get_mut(i))
                 .map(|l| field.set(l, value))
                 .is_some(),
             Take::SetText(key, text) => at
-                .and_then(|i| document.subs.lines.get_mut(i))
+                .and_then(|i| document.subs.get_mut(i))
                 .map(|l| set_text_in(l, key, text))
                 .is_some(),
-            Take::DeleteLine => match at.filter(|&i| i < document.subs.lines.len()) {
+            Take::DeleteLine => match at.filter(|&i| i < document.subs.count()) {
                 Some(i) => {
-                    document.subs.lines.remove(i);
+                    document.subs.remove(i);
                     true
                 }
                 None => false,
             },
             Take::InsertLine(line) => {
-                let lines = &mut document.subs.lines;
                 let mut line = (**line).clone();
                 let contents = line.contents();
                 set_contents(&mut line, view.as_ref(), contents);
-                lines.insert(at.unwrap_or(0).min(lines.len()), line);
+                let subs = &mut document.subs;
+                subs.insert(at.unwrap_or(0).min(subs.count()), line);
                 true
             }
             Take::StyleField {
@@ -1260,14 +1265,11 @@ mod tests {
             ("(deleted)", "theirs")
         );
         let mut document = Document::new();
-        document.subs.lines.clone_from(&result.content.lines);
-        assert!(conflict.take(&mut document, None));
-        let got: Vec<&str> = document
+        document
             .subs
-            .lines
-            .iter()
-            .map(|l| l.text.as_str())
-            .collect();
+            .set_lines(result.content.lines.iter().cloned());
+        assert!(conflict.take(&mut document, None));
+        let got: Vec<&str> = document.subs.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(got, ["line 0", "theirs", "line 2", "line 3"]);
     }
 
@@ -1302,10 +1304,12 @@ mod tests {
         let result = run(&ours, &theirs);
         assert_eq!(result.content.lines[2].text, "mine");
         let mut document = Document::new();
-        document.subs.lines.clone_from(&result.content.lines);
+        document
+            .subs
+            .set_lines(result.content.lines.iter().cloned());
         assert_eq!(result.conflicts[0].label, "text");
         assert!(result.conflicts[0].take(&mut document, None));
-        assert_eq!(document.subs.lines[2].text, "theirs");
+        assert_eq!(document.subs.line(2).text, "theirs");
     }
 
     #[test]
@@ -1397,7 +1401,7 @@ mod tests {
     #[test]
     fn field_conflict_names_the_field_and_takes_theirs() {
         let mut document = Document::new();
-        document.subs.lines = vec![line("typed", 0)];
+        document.subs.set_lines(vec![line("typed", 0)]);
         let conflict = field_conflict(
             0,
             &EditField::Text(String::new()),
@@ -1414,6 +1418,6 @@ mod tests {
             ("text", "typed", "disk")
         );
         assert!(conflict.take(&mut document, Some(0)));
-        assert_eq!(document.subs.lines[0].text, "disk");
+        assert_eq!(document.subs.line(0).text, "disk");
     }
 }

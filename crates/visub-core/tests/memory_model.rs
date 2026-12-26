@@ -57,6 +57,16 @@ fn bytes_per_line_stay_small() {
     assert!(per_line <= 235, "{per_line} B/line");
     drop(lines);
 
+    // A document shares its lines (`Arc<SubtitleLine>`, so the undo
+    // mirror, undo steps and disk snapshots hold pointers, not copies):
+    // each line costs the Arc's two counts (16 B) and the list's pointer
+    // (8 B) on top. Measured 248 = 224 + 16 + 8.
+    let (document, usage) = common::measure(|| sample_document(LINES));
+    let per_line = usage.retained / LINES;
+    eprintln!("document lines: {per_line} B/line, {usage:?}");
+    assert!(per_line <= 259, "{per_line} B/line");
+    drop(document);
+
     // Growing a document line by line may leave up to half the Vec idle.
     let (document, usage) = common::measure(|| {
         let mut subs = SubsNamespace::default();
@@ -67,9 +77,11 @@ fn bytes_per_line_stay_small() {
         subs
     });
     eprintln!("grown by insert_line: {} B/line", usage.retained / LINES);
-    // the Vec doubled to 16384 slots for 10000 lines: 184 * 16384 / 10000
-    // + 41 of heap, measured 342 (it was 611)
-    assert!(usage.retained / LINES <= 360, "{usage:?}");
+    // the Vec of pointers doubled to 16384 slots for 10000 lines:
+    // 8 * 16384 / 10000 + the 200-byte Arc (16 B of counts and the line)
+    // + 41 of heap, measured 253 (342 when lines were values, 611 before
+    // that)
+    assert!(usage.retained / LINES <= 265, "{usage:?}");
     assert_eq!(document.count(), LINES);
 }
 
@@ -82,11 +94,11 @@ fn read_paths_allocate_nothing() {
     let (checksum, usage) = common::measure(|| {
         let subs = &document.subs;
         let mut sum = 0usize;
-        for line in &subs.lines {
+        for line in subs.iter() {
             sum += line.text.len() + line.style.len() + line.actor.len() + line.kind.as_str().len();
             sum += usize::from(line.view.is_none());
         }
-        for line in subs.lines.iter().step_by(7) {
+        for line in subs.iter().step_by(7) {
             sum += text_of(line, "").len() + text_of(line, "note").len();
         }
         sum += subs.count() + subs.clamp_index(usize::MAX);
@@ -95,7 +107,7 @@ fn read_paths_allocate_nothing() {
         let selection = subs.selection.as_ref().unwrap();
         sum += selection.ordered_indices().len() + usize::from(selection.contains(300));
         sum += selection.normalized().1;
-        sum += usize::from(subs.lines[0] == subs.lines[1]);
+        sum += usize::from(subs.line(0) == subs.line(1));
         sum += document.audio_track() as usize;
         sum
     });
@@ -205,7 +217,7 @@ fn bilingual_document() -> Document {
     let mut document = sample_document(LINES);
     document.languages = vec!["en".to_owned(), "pl".to_owned()];
     document.view = Some(Arc::new(("en".to_owned(), "pl".to_owned())));
-    for line in &mut document.subs.lines {
+    for line in document.subs.iter_mut() {
         "po polsku".clone_into(&mut line.note);
         line.view.clone_from(&document.view);
     }
@@ -225,23 +237,23 @@ fn settling_allocates_for_the_lines_that_move_only() {
     const MOVED: usize = 50;
     let mut document = bilingual_document();
     // lines that came from elsewhere laid out the other way round
-    for line in document.subs.lines.iter_mut().take(MOVED) {
+    for line in document.subs.iter_mut().take(MOVED) {
         std::mem::swap(&mut line.text, &mut line.note);
         line.view = Some(Arc::new(("pl".to_owned(), "en".to_owned())));
     }
-    let before: Vec<SubtitleLine> = document.subs.lines[..MOVED].to_vec();
+    let before: Vec<SubtitleLine> = document.subs.iter().take(MOVED).cloned().collect();
     let ((), usage) = common::measure(|| settle(&mut document));
     eprintln!("settle, {MOVED} move: {usage:?}");
     // per moved line: a map node and the two keys cloned out of the view; measured 3
     assert!(usage.allocations <= 4 * MOVED, "{usage:?}");
     assert!(usage.peak <= MOVED * 400, "{usage:?}");
     assert_eq!(
-        document.subs.lines[0].text,
+        document.subs.line(0).text,
         "00000 the quick brown fox jumps over it"
     );
-    assert_eq!(document.subs.lines[0].view, document.view);
+    assert_eq!(document.subs.line(0).view, document.view);
     // rearranging is no edit
-    assert_eq!(document.subs.lines[..MOVED], before[..]);
+    assert!(document.subs.iter().take(MOVED).eq(before.iter()));
     let ((), again) = common::measure(|| settle(&mut document));
     assert_eq!(again.allocations, 0, "{again:?}");
 }
@@ -251,7 +263,7 @@ fn a_bulk_edit_retains_only_what_it_adds() {
     let mut document = sample_document(LINES);
     // rewriting every text, 39 -> 61 bytes: +20 bytes each (+ allocator rounding is not counted)
     let ((), usage) = common::measure(|| {
-        for line in &mut document.subs.lines {
+        for line in document.subs.iter_mut() {
             line.text.push_str(" and then it runs away");
         }
     });
@@ -283,8 +295,10 @@ fn a_bulk_edit_retains_only_what_it_adds() {
     assert!(usage.peak <= 100_000, "{usage:?}");
 
     // inserting 1000 lines into the room delete left (the Vec keeps its
-    // capacity) retains a line's heap each: text, style, the actor, minus
-    // the 8000 bytes of selection that insert_line drops; measured 39_600
+    // capacity) retains each line's Arc (200 B: the counts and the line)
+    // and its heap (text, the actor), minus the 8000 bytes of selection
+    // that insert_line drops; measured 232_600 (39_600 when lines were
+    // values and lived in the Vec's slots)
     let ((), usage) = common::measure(|| {
         for index in 0..1000 {
             document.subs.insert_line(index, Some(sample_line(index)));
@@ -292,7 +306,7 @@ fn a_bulk_edit_retains_only_what_it_adds() {
         }
     });
     eprintln!("insert 1000: {usage:?}");
-    assert!(usage.retained <= 1000 * 50, "{usage:?}");
+    assert!(usage.retained <= 1000 * 240, "{usage:?}");
 }
 
 #[test]

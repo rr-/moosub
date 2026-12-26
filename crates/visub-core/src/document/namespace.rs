@@ -9,8 +9,20 @@
 //! `move_indices` finds the current line and the selected lines again
 //! after the swaps by tracking where each original position ends up,
 //! instead of searching for the line objects by identity as Python does:
-//! a Rust `Vec` moves values, so there is no identity to compare, and the
-//! result is the same (equal-looking lines are never confused).
+//! positions need no search, and the result is the same (equal-looking
+//! lines are never confused).
+//!
+//! Lines are shared, as Python's list shares its line objects: the
+//! namespace holds `Arc<SubtitleLine>`s, so the undo mirror, undo steps,
+//! the disk base and crash-recovery snapshots copy pointers instead of
+//! lines. The list is private: reads go through [`SubsNamespace::lines`],
+//! [`SubsNamespace::iter`] and [`SubsNamespace::line`]; an edit through
+//! [`SubsNamespace::line_mut`] copies the line first only if something
+//! else still holds it (`Arc::make_mut`), which also gives the edited line
+//! a new pointer, so a holder can tell an edited line by `Arc::ptr_eq`.
+
+use std::ops::RangeBounds;
+use std::sync::Arc;
 
 use crate::document::selection::Selection;
 use crate::document::subtitle::SubtitleLine;
@@ -25,7 +37,7 @@ pub enum SubsEvent {
 
 #[derive(Debug, Default)]
 pub struct SubsNamespace {
-    pub lines: Vec<SubtitleLine>,
+    lines: Vec<Arc<SubtitleLine>>,
     pub selection: Option<Selection>,
     current_sub: Option<usize>,
     /// Events recorded since the owner last drained it.
@@ -35,11 +47,20 @@ pub struct SubsNamespace {
 impl SubsNamespace {
     /// A namespace over `lines`, on the first one if there is any.
     pub fn new(lines: Vec<SubtitleLine>) -> Self {
+        // not `collect()`: that would reuse `lines`' buffer, 184 B a slot,
+        // for 8-byte pointers and keep it whole
+        let mut shared = Vec::with_capacity(lines.len());
+        shared.extend(lines.into_iter().map(Arc::new));
+        Self::from_shared(shared)
+    }
+
+    /// A namespace over lines that may be held elsewhere too.
+    pub fn from_shared(lines: Vec<Arc<SubtitleLine>>) -> Self {
         let mut subs = Self {
             lines,
             ..Self::default()
         };
-        if !subs.lines.is_empty() {
+        if !subs.is_empty() {
             subs.set_current_sub(Some(0));
         }
         subs
@@ -65,6 +86,109 @@ impl SubsNamespace {
 
     pub fn count(&self) -> usize {
         self.lines.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    /// The lines as shared pointers, to keep or compare by pointer.
+    pub fn lines(&self) -> &[Arc<SubtitleLine>] {
+        &self.lines
+    }
+
+    /// The lines, in order.
+    pub fn iter(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = &SubtitleLine> + ExactSizeIterator + Clone {
+        self.lines.iter().map(|line| &**line)
+    }
+
+    /// The line at `index`.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is out of range, as slice indexing does.
+    pub fn line(&self, index: usize) -> &SubtitleLine {
+        &self.lines[index]
+    }
+
+    pub fn get(&self, index: usize) -> Option<&SubtitleLine> {
+        self.lines.get(index).map(|line| &**line)
+    }
+
+    /// The line at `index`, to edit; copied first if it is shared.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is out of range, as slice indexing does.
+    pub fn line_mut(&mut self, index: usize) -> &mut SubtitleLine {
+        Arc::make_mut(&mut self.lines[index])
+    }
+
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut SubtitleLine> {
+        self.lines.get_mut(index).map(Arc::make_mut)
+    }
+
+    /// Every line, to edit: copies each shared one, so prefer
+    /// [`SubsNamespace::line_mut`] on the lines that change.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut SubtitleLine> {
+        self.lines.iter_mut().map(Arc::make_mut)
+    }
+
+    pub fn push(&mut self, line: SubtitleLine) {
+        self.lines.push(Arc::new(line));
+    }
+
+    /// Inserts `line` as it is at `index`; leaves the current line and
+    /// the selection (see [`SubsNamespace::insert_line`] for the command).
+    ///
+    /// # Panics
+    ///
+    /// If `index` is past the end, as `Vec::insert` does.
+    pub fn insert(&mut self, index: usize, line: SubtitleLine) {
+        self.lines.insert(index, Arc::new(line));
+    }
+
+    /// Removes the line at `index`; leaves the current line and the
+    /// selection.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is out of range, as `Vec::remove` does.
+    pub fn remove(&mut self, index: usize) -> Arc<SubtitleLine> {
+        self.lines.remove(index)
+    }
+
+    /// The list itself, for the undo history, which moves lines between
+    /// the document and its steps without looking into them.
+    pub(crate) const fn shared_mut(&mut self) -> &mut Vec<Arc<SubtitleLine>> {
+        &mut self.lines
+    }
+
+    /// The lines, moved out.
+    pub fn into_lines(self) -> Vec<Arc<SubtitleLine>> {
+        self.lines
+    }
+
+    /// Replaces every line; leaves the current line and the selection.
+    pub fn set_lines(&mut self, lines: impl IntoIterator<Item = SubtitleLine>) {
+        self.lines.clear();
+        self.lines.extend(lines.into_iter().map(Arc::new));
+    }
+
+    pub fn reserve_exact(&mut self, additional: usize) {
+        self.lines.reserve_exact(additional);
+    }
+
+    /// Replaces `range` with `with`, returning the lines taken out; leaves
+    /// the current line and the selection.
+    pub fn splice(
+        &mut self,
+        range: impl RangeBounds<usize>,
+        with: impl IntoIterator<Item = Arc<SubtitleLine>>,
+    ) -> Vec<Arc<SubtitleLine>> {
+        self.lines.splice(range, with).collect()
     }
 
     pub fn clamp_index(&self, index: usize) -> usize {
@@ -131,7 +255,7 @@ impl SubsNamespace {
         let insert_at = index.min(self.lines.len());
         let mut line = line.unwrap_or_default();
         (line.start_time_ms, line.end_time_ms) = self.timing_for_insert(insert_at);
-        self.lines.insert(insert_at, line);
+        self.lines.insert(insert_at, Arc::new(line));
         self.set_current_sub(Some(insert_at));
         self.selection = None;
         insert_at
@@ -292,7 +416,7 @@ mod tests {
     }
 
     fn texts(subs: &SubsNamespace) -> Vec<&str> {
-        subs.lines.iter().map(|line| line.text.as_str()).collect()
+        subs.iter().map(|line| line.text.as_str()).collect()
     }
 
     #[test]
@@ -349,7 +473,6 @@ mod tests {
         let mut subs = SubsNamespace::new(vec![first, second]);
         subs.move_indices([0], 1);
         let timings: Vec<_> = subs
-            .lines
             .iter()
             .map(|l| (l.text.as_str(), l.start_time_ms, l.end_time_ms))
             .collect();
@@ -457,7 +580,7 @@ mod tests {
         let at = subs.insert_line(1, Some(SubtitleLine::with_text("new")));
         assert_eq!(at, 1);
         assert_eq!(
-            (subs.lines[1].start_time_ms, subs.lines[1].end_time_ms),
+            (subs.line(1).start_time_ms, subs.line(1).end_time_ms),
             (1000, 1200)
         );
         assert_eq!(subs.current_sub(), Some(1));
@@ -469,24 +592,24 @@ mod tests {
         let mut subs = SubsNamespace::default();
         subs.insert_line(7, None);
         assert_eq!(
-            (subs.lines[0].start_time_ms, subs.lines[0].end_time_ms),
+            (subs.line(0).start_time_ms, subs.line(0).end_time_ms),
             (0, 5000)
         );
         let last = SubtitleLine {
             end_time_ms: 9000,
             ..SubtitleLine::default()
         };
-        subs.lines[0] = last;
+        *subs.line_mut(0) = last;
         subs.insert_line(99, None);
         assert_eq!(
-            (subs.lines[1].start_time_ms, subs.lines[1].end_time_ms),
+            (subs.line(1).start_time_ms, subs.line(1).end_time_ms),
             (9000, 14000)
         );
         // before a line that starts earlier than the room allows
-        subs.lines[0].start_time_ms = 0;
+        subs.line_mut(0).start_time_ms = 0;
         subs.insert_line(0, None);
         assert_eq!(
-            (subs.lines[0].start_time_ms, subs.lines[0].end_time_ms),
+            (subs.line(0).start_time_ms, subs.line(0).end_time_ms),
             (0, 0)
         );
     }
@@ -519,7 +642,7 @@ mod tests {
         subs.delete_range(1, 50);
         assert_eq!(texts(&subs), ["a"]);
         subs.delete_range(0, 0);
-        assert!(subs.lines.is_empty());
+        assert!(subs.is_empty());
         subs.delete_range(0, 0);
         assert_eq!(subs.current_sub(), None);
     }

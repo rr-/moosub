@@ -177,7 +177,7 @@ pub fn ensure_visual_selection(subs: &mut SubsNamespace) {
     let Some(current) = subs.current_sub() else {
         return;
     };
-    if subs.lines.is_empty() || subs.selection.is_some() {
+    if subs.is_empty() || subs.selection.is_some() {
         return;
     }
     subs.selection = Some(Selection::range(current, current));

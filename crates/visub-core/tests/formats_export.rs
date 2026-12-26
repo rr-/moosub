@@ -45,7 +45,7 @@ fn source(styles: &[String], events: &[String], wrap: u8) -> Document {
         events.join("\n")
     );
     let mut document = parse_ass(&text, None).expect("parses");
-    for line in &mut document.subs.lines {
+    for line in document.subs.iter_mut() {
         line.texts = vec![("pl".to_owned(), std::mem::take(&mut line.text))];
     }
     document
@@ -297,16 +297,16 @@ fn each_language_leaves_out_what_the_video_shows_in_it() {
 #[test]
 fn a_line_without_its_own_text_in_the_language_stays() {
     let document = parse_bsub(BURNED, None).expect("parses");
-    assert!(!is_burned_in(&document, &document.subs.lines[1], "ja"));
-    assert!(is_burned_in(&document, &document.subs.lines[0], "ja"));
+    assert!(!is_burned_in(&document, document.subs.line(1), "ja"));
+    assert!(is_burned_in(&document, document.subs.line(0), "ja"));
 }
 
 #[test]
 fn the_burned_field_round_trips() {
     let document = parse_bsub(BURNED, None).expect("parses");
     let again = parse_bsub(&dump_bsub(&document).expect("dumps"), None).expect("parses");
-    assert_eq!(again.subs.lines[3].extras().burned, "-");
-    assert_eq!(again.subs.lines, document.subs.lines);
+    assert_eq!(again.subs.line(3).extras().burned, "-");
+    assert!(again.subs.iter().eq(document.subs.iter()));
     assert_eq!(
         again.script_info.get("Burned In ja").map(String::as_str),
         Some("[series title], [karaoke]")

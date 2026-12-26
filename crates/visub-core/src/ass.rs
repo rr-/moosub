@@ -322,7 +322,7 @@ pub fn parse_ass_lines<'a>(
     }
     let mut document = parser.document;
     trim_blank_edges(&mut document);
-    if document.subs.current_sub().is_none() && !document.subs.lines.is_empty() {
+    if document.subs.current_sub().is_none() && !document.subs.is_empty() {
         document.subs.set_current(Some(0));
     }
     document.refresh_video_entries();
@@ -462,7 +462,7 @@ impl<'a> Parser<'a> {
         if !effect.is_empty() {
             effect.clone_into(&mut line.extras_mut().effect);
         }
-        self.document.subs.lines.push(line);
+        self.document.subs.push(line);
         Ok(())
     }
 }
@@ -852,7 +852,7 @@ fn index32(at: usize) -> u32 {
 
 /// The lines events refer to.
 struct Lines<'a> {
-    own: &'a [SubtitleLine],
+    own: &'a [Arc<SubtitleLine>],
     included: Vec<SubtitleLine>,
     expanded: Vec<SubtitleLine>,
 }
@@ -949,14 +949,13 @@ pub fn write_ass(
     // output as it is, with nothing held per line
     if autobreak.is_none()
         && !export
-        && document.subs.lines.iter().all(|line| {
+        && document.subs.iter().all(|line| {
             line.extras().include.is_empty()
                 && (scripts.is_none() || line.extras().postprocess.is_empty())
         })
     {
         let rows = document
             .subs
-            .lines
             .iter()
             .filter(|line| !hidden_by_view(line))
             .map(|line| (line, None, None));
@@ -971,8 +970,8 @@ pub fn write_ass(
     let mut context_of: HashMap<PathBuf, usize> = HashMap::new();
     let mut included: Vec<SubtitleLine> = Vec::new();
     let mut included_owner: Vec<usize> = Vec::new();
-    let mut events: Vec<Event> = Vec::with_capacity(document.subs.lines.len());
-    for (index, line) in document.subs.lines.iter().enumerate() {
+    let mut events: Vec<Event> = Vec::with_capacity(document.subs.count());
+    for (index, line) in document.subs.iter().enumerate() {
         if line.extras().include.is_empty() {
             if !hidden_by_view(line) {
                 events.push(Event {
@@ -1009,7 +1008,7 @@ pub fn write_ass(
                 };
                 for (line, at) in inc.lines.into_iter().zip(inc.sources) {
                     let hidden = language.is_some_and(|l| {
-                        !l.is_empty() && is_burned_in(source, &source.subs.lines[at], l)
+                        !l.is_empty() && is_burned_in(source, source.subs.line(at), l)
                     });
                     if !hidden {
                         events.push(Event {
@@ -1040,10 +1039,10 @@ pub fn write_ass(
     // breaks them, included ones in the context of their file
     let mut softs: Vec<String> = Vec::new();
     if let Some(breaker) = autobreak {
-        breaker.plan(document, includes, &mut document.subs.lines.iter());
+        breaker.plan(document, includes, &mut document.subs.iter());
         for event in &mut events {
             if let LineRef::Own(at) = event.line
-                && let Some(text) = breaker.soft_break(document, &document.subs.lines[at as usize])
+                && let Some(text) = breaker.soft_break(document, document.subs.line(at as usize))
             {
                 event.soft = Some(index32(softs.len()));
                 softs.push(text);
@@ -1079,7 +1078,7 @@ pub fn write_ass(
     let mut expanded: Vec<SubtitleLine> = Vec::new();
     if let Some(host) = scripts {
         let pick = |line: LineRef| match line {
-            LineRef::Own(at) => &document.subs.lines[at as usize],
+            LineRef::Own(at) => document.subs.line(at as usize),
             LineRef::Included(at) => &included[at as usize],
             LineRef::Expanded(_) => unreachable!("nothing is expanded twice"),
         };
@@ -1116,7 +1115,7 @@ pub fn write_ass(
         }
     }
     let lines = Lines {
-        own: &document.subs.lines,
+        own: document.subs.lines(),
         included,
         expanded,
     };

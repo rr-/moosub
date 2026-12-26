@@ -89,10 +89,10 @@ fn parse_ass_populates_the_metadata_and_the_lines() {
     let names: Vec<&str> = document.styles.iter().map(|s| &*s.name).collect();
     assert_eq!(names, ["Default", "Sign"]);
     assert_eq!(document.event_format.len(), 10);
-    assert_eq!(document.subs.lines.len(), 4);
+    assert_eq!(document.subs.count(), 4);
     assert_eq!(document.subs.current_sub(), Some(0));
 
-    let lines = &document.subs.lines;
+    let lines = document.subs.lines();
     assert_eq!(lines[0].kind, LineKind::Comment);
     assert_eq!(
         (lines[0].actor.as_str(), lines[0].text.as_str()),
@@ -130,7 +130,7 @@ fn dump_ass_round_trips_through_a_reparse() {
     assert_eq!(reparsed.style_format, original.style_format);
     assert_eq!(reparsed.styles, original.styles);
     assert_eq!(reparsed.event_format, original.event_format);
-    assert_eq!(reparsed.subs.lines, original.subs.lines);
+    assert!(reparsed.subs.iter().eq(original.subs.iter()));
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn saving_again_adds_no_blank_lines() {
 #[test]
 fn a_note_keeps_its_tags_out_of_libass_reach() {
     let mut document = parse_ass(SAMPLE_ASS, Some(Path::new("demo.ass"))).expect("parses");
-    document.subs.lines[2].note = "{\\an8}50% off}\nnext".to_owned();
+    document.subs.line_mut(2).note = "{\\an8}50% off}\nnext".to_owned();
     let written = dump(&document);
     let line = written
         .lines()
@@ -164,10 +164,10 @@ fn a_note_keeps_its_tags_out_of_libass_reach() {
 fn a_note_with_tags_round_trips() {
     let mut document = parse_ass(SAMPLE_ASS, Some(Path::new("demo.ass"))).expect("parses");
     let note = "{\\an8}Mako, look here.\n100%7B, \\N literally}";
-    document.subs.lines[2].note = note.to_owned();
+    document.subs.line_mut(2).note = note.to_owned();
     let reparsed = parse_ass(&dump(&document), None).expect("parses again");
-    assert_eq!(reparsed.subs.lines[2].text, "Noted line");
-    assert_eq!(reparsed.subs.lines[2].note, note);
+    assert_eq!(reparsed.subs.line(2).text, "Noted line");
+    assert_eq!(reparsed.subs.line(2).note, note);
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn a_bsub_file_reads_back_as_it_was_written() {
 #[test]
 fn times_are_written_with_milliseconds_and_read_with_fewer_digits() {
     let document = parse_bsub(&BSUB.replace("0:03:17.780", "0:03:17.78"), None).expect("parses");
-    assert_eq!(document.subs.lines[0].start_time_ms, 197_780);
+    assert_eq!(document.subs.line(0).start_time_ms, 197_780);
     assert!(
         dump_bsub(&document)
             .expect("dumps")
@@ -245,7 +245,7 @@ fn times_are_written_with_milliseconds_and_read_with_fewer_digits() {
 #[test]
 fn events_carry_every_language_and_their_own_fields() {
     let document = parse_bsub(BSUB, None).expect("parses");
-    let [first, second, third] = &document.subs.lines[..] else {
+    let [first, second, third] = document.subs.lines() else {
         panic!("three lines")
     };
     assert_eq!(first.actor, "Mako's Dad");
@@ -271,15 +271,15 @@ fn the_edited_language_is_the_text_and_the_side_column_the_note() {
     let mut document = parse_bsub(BSUB, None).expect("parses");
     let view = document.view.as_ref().expect("a view");
     assert_eq!((view.0.as_str(), view.1.as_str()), ("pl", "ja"));
-    assert!(document.subs.lines[0].text.starts_with("Słyszałam"));
-    assert!(document.subs.lines[0].note.starts_with("何度も"));
+    assert!(document.subs.line(0).text.starts_with("Słyszałam"));
+    assert!(document.subs.line(0).note.starts_with("何度も"));
 
     apply_view(
         &mut document,
         std::sync::Arc::new(("en".to_owned(), NOTE.to_owned())),
     );
-    assert!(document.subs.lines[0].text.starts_with("I've heard"));
-    assert_eq!(document.subs.lines[0].note, "keep it snappy");
+    assert!(document.subs.line(0).text.starts_with("I've heard"));
+    assert_eq!(document.subs.line(0).note, "keep it snappy");
     assert_eq!(
         dump_bsub(&document).expect("dumps"),
         BSUB.replace(
@@ -312,8 +312,8 @@ fn saving_an_ass_document_as_bsub_makes_its_notes_japanese() {
     let reopened = parse_subtitles(out.as_bytes(), Path::new("01.bsub")).expect("reads");
     let view = reopened.view.as_ref().expect("a view");
     assert_eq!((view.0.as_str(), view.1.as_str()), ("pl", "ja"));
-    assert_eq!(reopened.subs.lines[0].text, "Cześć");
-    document.subs.lines.clear();
+    assert_eq!(reopened.subs.line(0).text, "Cześć");
+    document.subs.set_lines([]);
 }
 
 #[test]
@@ -342,17 +342,12 @@ fn export_writes_only_that_language() {
     )
     .expect("exports");
     let exported = parse_ass(&text, None).expect("parses");
-    let texts: Vec<&str> = exported
-        .subs
-        .lines
-        .iter()
-        .map(|l| l.text.as_str())
-        .collect();
+    let texts: Vec<&str> = exported.subs.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(
         texts,
         ["I've heard it so many times I'm sick of it.", "", ""]
     );
-    assert!(exported.subs.lines.iter().all(|l| l.note.is_empty()));
+    assert!(exported.subs.iter().all(|l| l.note.is_empty()));
     assert_eq!(
         exported.script_info.get("Language").map(String::as_str),
         Some("en")

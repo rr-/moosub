@@ -205,7 +205,7 @@ impl<C: Clock> Recovery<C> {
             recovered.apply_to(d);
             let subs = &mut d.subs;
             let current =
-                (!subs.lines.is_empty()).then(|| subs.clamp_index(subs.current_sub().unwrap_or(0)));
+                (!subs.is_empty()).then(|| subs.clamp_index(subs.current_sub().unwrap_or(0)));
             subs.set_current(current);
         });
         true
@@ -374,14 +374,12 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("doc.ass");
         let mut document = Document::new();
-        document.subs.lines = (0..3)
-            .map(|i| SubtitleLine {
-                text: format!("line {i}"),
-                start_time_ms: i * 3000,
-                end_time_ms: i * 3000 + 2000,
-                ..SubtitleLine::default()
-            })
-            .collect();
+        document.subs.set_lines((0..3).map(|i| SubtitleLine {
+            text: format!("line {i}"),
+            start_time_ms: i * 3000,
+            end_time_ms: i * 3000 + 2000,
+            ..SubtitleLine::default()
+        }));
         save_subtitles(
             &document,
             &path,
@@ -434,11 +432,7 @@ mod tests {
         }
 
         fn copy_lines(&self) -> usize {
-            load_subtitles(&self.copy())
-                .expect("loads")
-                .subs
-                .lines
-                .len()
+            load_subtitles(&self.copy()).expect("loads").subs.count()
         }
     }
 
@@ -593,10 +587,10 @@ mod tests {
         let clock = ManualClock::new();
         let mut m = crash_and_reopen(&clock);
         assert!(m.recovery.recover(&mut m.document, &mut m.history));
-        assert_eq!(m.document.subs.lines.len(), 2);
+        assert_eq!(m.document.subs.count(), 2);
         assert!(m.history.is_modified());
         assert!(m.history.undo(&mut m.document));
-        assert_eq!(m.document.subs.lines.len(), 3);
+        assert_eq!(m.document.subs.count(), 3);
     }
 
     #[test]
@@ -609,7 +603,7 @@ mod tests {
         m.recovery.offer(&m.document);
         assert!(m.recovery.outbox.is_empty());
         assert!(!m.recovery.recover(&mut m.document, &mut m.history));
-        assert_eq!(m.document.subs.lines.len(), 3);
+        assert_eq!(m.document.subs.count(), 3);
     }
 
     #[test]
@@ -618,7 +612,7 @@ mod tests {
         let mut m = crash_and_reopen(&clock);
         fs::write(m.copy(), b"\xff\xfe").expect("writes");
         assert!(!m.recovery.recover(&mut m.document, &mut m.history));
-        assert_eq!(m.document.subs.lines.len(), 3);
+        assert_eq!(m.document.subs.count(), 3);
         assert!(matches!(
             m.recovery.outbox.as_slice(),
             [RecoveryEvent::RecoverFailed { .. }]

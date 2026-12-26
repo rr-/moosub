@@ -159,7 +159,9 @@ fn autosaving_10k_lines_costs_a_constant_beyond_the_output() {
     let clock = ManualClock::new();
     let mut recovery = Recovery::with_clock(dir.0.join("recovery"), &clock);
     let edit = |history: &mut UndoHistory, document: &mut Document, text: &str| {
-        history.dispatch(document, None, |d| d.subs.lines[0].text = text.to_owned());
+        history.dispatch(document, None, |d| {
+            d.subs.line_mut(0).text = text.to_owned();
+        });
     };
     // the first autosave grows the buffer and makes the directory
     edit(&mut history, &mut document, "first");

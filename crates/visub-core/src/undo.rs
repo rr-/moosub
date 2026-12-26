@@ -47,6 +47,7 @@
 //!   back (Python finds it again then).
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use crate::document::languages::settle;
 use crate::document::{AssStyle, Document, OrderedMap, Selection, SubtitleLine};
@@ -215,7 +216,7 @@ pub fn apply_dict_patch<V: Clone>(
 /// One undoable edit. Only the touched parts are set.
 #[derive(Debug, Default, PartialEq)]
 pub struct DocumentPatch {
-    pub lines: Option<ListPatch<SubtitleLine>>,
+    pub lines: Option<ListPatch<Arc<SubtitleLine>>>,
     pub styles: Option<ListPatch<AssStyle>>,
     pub script_info: Option<DictPatch<String>>,
     pub script_info_comments: Option<ListPatch<String>>,
@@ -227,7 +228,7 @@ pub struct DocumentPatch {
 /// The parts of a document an edit can change, as of the last command.
 #[derive(Debug)]
 struct Mirror {
-    lines: Vec<SubtitleLine>,
+    lines: Vec<Arc<SubtitleLine>>,
     styles: Vec<AssStyle>,
     script_info: OrderedMap<String>,
     script_info_comments: Vec<String>,
@@ -236,7 +237,7 @@ struct Mirror {
 
 #[derive(Debug, Default)]
 struct Diffed {
-    lines: Option<ListPatch<SubtitleLine>>,
+    lines: Option<ListPatch<Arc<SubtitleLine>>>,
     styles: Option<ListPatch<AssStyle>>,
     script_info: Option<DictPatch<String>>,
     script_info_comments: Option<ListPatch<String>>,
@@ -246,7 +247,7 @@ struct Diffed {
 impl Mirror {
     fn of(document: &Document) -> Self {
         Self {
-            lines: document.subs.lines.clone(),
+            lines: document.subs.lines().to_vec(),
             styles: document.styles.clone(),
             script_info: document.script_info.clone(),
             script_info_comments: document.script_info_comments.clone(),
@@ -257,7 +258,7 @@ impl Mirror {
     /// Brings the mirror to the document and returns what it held.
     fn catch_up(&mut self, document: &Document) -> Diffed {
         Diffed {
-            lines: diff_list(&mut self.lines, &document.subs.lines),
+            lines: diff_list(&mut self.lines, document.subs.lines()),
             styles: diff_list(&mut self.styles, &document.styles),
             script_info: diff_dict(&mut self.script_info, &document.script_info),
             script_info_comments: diff_list(
@@ -604,7 +605,7 @@ impl UndoHistory {
             lines.hunks.iter().all(|hunk| {
                 document
                     .subs
-                    .lines
+                    .lines()
                     .get(hunk.start..hunk.start + hunk.new_len)
                     .is_some_and(|now| now == hunk.old.as_slice())
             })
@@ -677,7 +678,11 @@ fn apply_patch(
         ..DocumentPatch::default()
     };
     if let Some(lines) = patch.lines {
-        inverse.lines = Some(apply_list_patch(&mut subs.lines, &mut mirror.lines, lines));
+        inverse.lines = Some(apply_list_patch(
+            subs.shared_mut(),
+            &mut mirror.lines,
+            lines,
+        ));
     }
     if let Some(styles) = patch.styles {
         inverse.styles = Some(apply_list_patch(
@@ -712,19 +717,14 @@ mod tests {
 
     fn document(count: usize) -> Document {
         let mut document = Document::new();
-        document.subs.lines = (0..count)
-            .map(|i| SubtitleLine::with_text(&format!("line {i}")))
-            .collect();
+        document
+            .subs
+            .set_lines((0..count).map(|i| SubtitleLine::with_text(&format!("line {i}"))));
         document
     }
 
     fn texts(document: &Document) -> Vec<&str> {
-        document
-            .subs
-            .lines
-            .iter()
-            .map(|l| l.text.as_str())
-            .collect()
+        document.subs.iter().map(|l| l.text.as_str()).collect()
     }
 
     fn delete_first(history: &mut UndoHistory, document: &mut Document) {
@@ -734,7 +734,7 @@ mod tests {
     fn nudge(history: &mut UndoHistory, document: &mut Document, ms: i64, edge: &str) {
         history.dispatch(document, Some(edge), |d| {
             let at = d.subs.current_sub().unwrap_or(0);
-            let line = &mut d.subs.lines[at];
+            let line = d.subs.line_mut(at);
             if edge == "start" {
                 line.start_time_ms += ms;
             } else {
@@ -811,7 +811,7 @@ mod tests {
     fn a_single_line_edit_patches_one_line_not_the_document() {
         let (mut history, mut document) = (UndoHistory::new(), document(200));
         history.dispatch(&mut document, None, |d| {
-            d.subs.lines[50].text = "edited".to_owned();
+            d.subs.line_mut(50).text = "edited".to_owned();
         });
         assert_eq!(history.undo_len(), 1);
         let patch = history.undo.back().and_then(|e| e.patch.lines.as_ref());
@@ -823,16 +823,16 @@ mod tests {
     fn edits_apart_make_one_hunk_each() {
         let (mut history, mut document) = (UndoHistory::new(), document(100));
         history.dispatch(&mut document, None, |d| {
-            d.subs.lines[3].text = "a".to_owned();
-            d.subs.lines[90].text = "b".to_owned();
+            d.subs.line_mut(3).text = "a".to_owned();
+            d.subs.line_mut(90).text = "b".to_owned();
         });
         let patch = history.undo.back().and_then(|e| e.patch.lines.as_ref());
         assert_eq!(patch.map(ListPatch::old_len), Some(2));
         history.undo(&mut document);
-        assert_eq!(document.subs.lines[3].text, "line 3");
-        assert_eq!(document.subs.lines[90].text, "line 90");
+        assert_eq!(document.subs.line(3).text, "line 3");
+        assert_eq!(document.subs.line(90).text, "line 90");
         history.redo(&mut document);
-        assert_eq!(document.subs.lines[90].text, "b");
+        assert_eq!(document.subs.line(90).text, "b");
     }
 
     #[test]
@@ -840,7 +840,7 @@ mod tests {
         let (mut history, mut document) = (UndoHistory::new(), document(10));
         let original = texts(&document).join("|");
         history.dispatch(&mut document, None, |d| {
-            d.subs.lines[1].text = "edited".to_owned();
+            d.subs.line_mut(1).text = "edited".to_owned();
             d.subs.delete_indices([4, 5]);
             d.subs.insert_line(8, Some(SubtitleLine::with_text("new")));
         });
@@ -1014,18 +1014,18 @@ mod tests {
     fn a_run_of_nudges_is_one_undo_step() {
         let (mut history, mut document) = (UndoHistory::new(), document(4));
         let (start, end) = (
-            document.subs.lines[0].start_time_ms,
-            document.subs.lines[0].end_time_ms,
+            document.subs.line(0).start_time_ms,
+            document.subs.line(0).end_time_ms,
         );
         nudge(&mut history, &mut document, 10, "start");
         nudge(&mut history, &mut document, 10, "start");
         nudge(&mut history, &mut document, -5, "start");
 
         assert_eq!(undo_steps(&mut history, &mut document), 1);
-        assert_eq!(document.subs.lines[0].start_time_ms, start);
+        assert_eq!(document.subs.line(0).start_time_ms, start);
         history.redo(&mut document);
-        assert_eq!(document.subs.lines[0].start_time_ms, start + 15);
-        assert_eq!(document.subs.lines[0].end_time_ms, end);
+        assert_eq!(document.subs.line(0).start_time_ms, start + 15);
+        assert_eq!(document.subs.line(0).end_time_ms, end);
     }
 
     #[test]
@@ -1069,27 +1069,27 @@ mod tests {
     #[test]
     fn an_undo_ends_a_run_of_nudges() {
         let (mut history, mut document) = (UndoHistory::new(), document(4));
-        let start = document.subs.lines[0].start_time_ms;
+        let start = document.subs.line(0).start_time_ms;
         nudge(&mut history, &mut document, 10, "start");
         nudge(&mut history, &mut document, 10, "start");
         history.undo(&mut document);
         nudge(&mut history, &mut document, 5, "start");
-        assert_eq!(document.subs.lines[0].start_time_ms, start + 5);
+        assert_eq!(document.subs.line(0).start_time_ms, start + 5);
         assert_eq!(undo_steps(&mut history, &mut document), 1);
-        assert_eq!(document.subs.lines[0].start_time_ms, start);
+        assert_eq!(document.subs.line(0).start_time_ms, start);
     }
 
     #[test]
     fn changes_outside_a_dispatch_are_not_a_step() {
         let (mut history, mut document) = (UndoHistory::new(), document(4));
         delete_first(&mut history, &mut document);
-        document.subs.lines[0].text = "loaded".to_owned();
+        document.subs.line_mut(0).text = "loaded".to_owned();
         history.dispatch(&mut document, None, |d| {
-            d.subs.lines[1].text = "x".to_owned();
+            d.subs.line_mut(1).text = "x".to_owned();
         });
         history.undo(&mut document);
-        assert_eq!(document.subs.lines[0].text, "loaded");
-        assert_eq!(document.subs.lines[1].text, "line 2");
+        assert_eq!(document.subs.line(0).text, "loaded");
+        assert_eq!(document.subs.line(1).text, "line 2");
     }
 
     #[test]
@@ -1127,9 +1127,9 @@ mod tests {
         let (mut history, mut document) = (UndoHistory::new(), document(4));
         history.dispatch(&mut document, None, |_| {});
         let anchor = history.anchor_line(2);
-        document.subs.lines.remove(0);
+        document.subs.remove(0);
         history.dispatch(&mut document, None, |d| {
-            d.subs.lines[0].text = "x".to_owned();
+            d.subs.line_mut(0).text = "x".to_owned();
         });
         assert_eq!(history.anchor_position(anchor), Some(1));
     }

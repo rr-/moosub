@@ -110,7 +110,13 @@ pub fn settle(document: &mut Document) {
     let Some(view) = document.view.as_ref() else {
         return;
     };
-    for line in &mut document.subs.lines {
+    let subs = &mut document.subs;
+    for index in 0..subs.count() {
+        // only lines that change are edited, so shared ones stay shared
+        if is_settled(subs.line(index), view) {
+            continue;
+        }
+        let line = subs.line_mut(index);
         if line.view.is_none() {
             line.view = Some(Arc::clone(view));
         }
@@ -278,14 +284,14 @@ mod tests {
                 ("note", "!"),
             ]),
         );
-        document.subs.lines.push(line);
+        document.subs.push(line);
         document
     }
 
     #[test]
     fn arrange_puts_the_view_in_text_and_note() {
         let document = multilingual();
-        let line = &document.subs.lines[0];
+        let line = document.subs.line(0);
         assert_eq!(
             (line.text.as_str(), line.note.as_str()),
             ("english", "mako")
@@ -303,9 +309,9 @@ mod tests {
     #[test]
     fn switching_view_rearranges_without_editing() {
         let mut document = multilingual();
-        let before = document.subs.lines[0].clone();
+        let before = document.subs.line(0).clone();
         apply_view(&mut document, view("pl", "note"));
-        let line = &document.subs.lines[0];
+        let line = document.subs.line(0);
         assert_eq!((line.text.as_str(), line.note.as_str()), ("po polsku", "!"));
         assert_eq!(*line, before);
         assert_eq!(text_of(line, "en"), "english");
@@ -317,18 +323,18 @@ mod tests {
     #[test]
     fn settle_adopts_new_lines_and_rearranges_foreign_ones() {
         let mut document = multilingual();
-        document.subs.lines.push(SubtitleLine::with_text("fresh"));
+        document.subs.push(SubtitleLine::with_text("fresh"));
         let mut foreign = SubtitleLine::default();
         arrange(
             &mut foreign,
             &view("ja", "en"),
             contents(&[("ja", "j"), ("en", "e")]),
         );
-        document.subs.lines.push(foreign);
+        document.subs.push(foreign);
         settle(&mut document);
-        assert_eq!(document.subs.lines[1].view, Some(view("en", "ja")));
-        assert_eq!(document.subs.lines[1].text, "fresh");
-        let line = &document.subs.lines[2];
+        assert_eq!(document.subs.line(1).view, Some(view("en", "ja")));
+        assert_eq!(document.subs.line(1).text, "fresh");
+        let line = document.subs.line(2);
         assert_eq!((line.text.as_str(), line.note.as_str()), ("e", "j"));
         assert_eq!(line.view, Some(view("en", "ja")));
     }
@@ -336,9 +342,9 @@ mod tests {
     #[test]
     fn settle_does_nothing_in_a_single_language_document() {
         let mut document = Document::default();
-        document.subs.lines.push(SubtitleLine::with_text("x"));
+        document.subs.push(SubtitleLine::with_text("x"));
         settle(&mut document);
-        assert_eq!(document.subs.lines[0].view, None);
+        assert_eq!(document.subs.line(0).view, None);
     }
 
     #[test]
@@ -362,9 +368,9 @@ mod tests {
             view: Some(view("en", "note")),
             ..Document::default()
         };
-        document.subs.lines.push(line);
+        document.subs.push(line);
         settle(&mut document);
-        assert!(!shows_neutral(&document.subs.lines[0]));
+        assert!(!shows_neutral(document.subs.line(0)));
     }
 
     #[test]
@@ -422,7 +428,7 @@ mod tests {
     fn tail_fields_only_for_multilingual_lines() {
         assert_eq!(tail_fields(&SubtitleLine::default()), None);
         let document = multilingual();
-        let mut piece = document.subs.lines[0].clone();
+        let mut piece = document.subs.line(0).clone();
         tail_fields(&piece).unwrap().apply_to(&mut piece);
         assert_eq!(piece.note, "");
         assert!(piece.texts.is_empty());

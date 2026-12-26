@@ -463,7 +463,7 @@ impl DiskSync {
         mid_edit: bool,
     ) {
         let subs = &document.subs;
-        if subs.lines.is_empty() {
+        if subs.is_empty() {
             self.outbox.push(DiskSyncEvent::EditEmptied);
             return;
         }
@@ -481,7 +481,7 @@ impl DiskSync {
         if mid_edit {
             return;
         }
-        let text = match edit.field.get(&subs.lines[edit.subtitle_index]) {
+        let text = match edit.field.get(subs.line(edit.subtitle_index)) {
             FieldValue::Text(text) => text,
             FieldValue::Number(number) => number.to_string(),
         };
@@ -584,7 +584,7 @@ impl DiskSync {
 /// Whether `document` holds what `content` does (as
 /// [`DiskContent::same_as`] compares), without copying it.
 fn holds(document: &Document, content: &DiskContent) -> bool {
-    document.subs.lines == content.lines
+    document.subs.iter().eq(content.lines.iter())
         && document.styles == content.styles
         && document.script_info == content.script_info
         && document.script_info_comments == content.script_info_comments
@@ -658,10 +658,10 @@ fn apply(
         ))
     });
     match current {
-        Some(current) if !subs.lines.is_empty() => {
+        Some(current) if !subs.is_empty() => {
             subs.set_current(Some(mapping.get(&current).copied().unwrap_or(current)));
         }
-        _ => subs.set_current((!subs.lines.is_empty()).then_some(0)),
+        _ => subs.set_current((!subs.is_empty()).then_some(0)),
     }
 }
 
@@ -687,14 +687,12 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("subs.ass");
         let mut document = Document::new();
-        document.subs.lines = (0..6)
-            .map(|i| SubtitleLine {
-                text: format!("line {i}"),
-                start_time_ms: i * 3000,
-                end_time_ms: i * 3000 + 2000,
-                ..SubtitleLine::default()
-            })
-            .collect();
+        document.subs.set_lines((0..6).map(|i| SubtitleLine {
+            text: format!("line {i}"),
+            start_time_ms: i * 3000,
+            end_time_ms: i * 3000 + 2000,
+            ..SubtitleLine::default()
+        }));
         document.source_path = Some(path.clone());
         save(&document, &path);
         let document = load_subtitles(&path).expect("loads");
@@ -720,7 +718,7 @@ mod tests {
     }
 
     fn set_text(index: usize, text: &str) -> impl FnOnce(&mut Document) + '_ {
-        move |d| d.subs.lines[index].text = text.to_owned()
+        move |d| d.subs.line_mut(index).text = text.to_owned()
     }
 
     impl Machine {
@@ -762,12 +760,7 @@ mod tests {
         }
 
         fn texts(&self) -> Vec<&str> {
-            self.document
-                .subs
-                .lines
-                .iter()
-                .map(|l| l.text.as_str())
-                .collect()
+            self.document.subs.iter().map(|l| l.text.as_str()).collect()
         }
 
         fn messages(&mut self) -> Vec<String> {
@@ -858,13 +851,13 @@ mod tests {
     #[test]
     fn merge_takes_different_fields_of_one_line() {
         let mut m = opened();
-        m.edit(|d| d.subs.lines[2].actor = "Mako".into());
+        m.edit(|d| d.subs.line_mut(2).actor = "Mako".into());
         m.write_elsewhere(|d| {
-            d.subs.lines[2].text = "theirs".into();
-            d.subs.lines[2].end_time_ms = 27000;
+            d.subs.line_mut(2).text = "theirs".into();
+            d.subs.line_mut(2).end_time_ms = 27000;
         });
         m.check();
-        let line = &m.document.subs.lines[2];
+        let line = m.document.subs.line(2);
         assert_eq!(
             (line.actor.as_str(), line.text.as_str(), line.end_time_ms),
             ("Mako", "theirs", 27000)
@@ -915,8 +908,8 @@ mod tests {
         m.edit(set_text(0, "mine"));
         m.document.subs.set_current(Some(5));
         m.write_elsewhere(|d| {
-            d.subs.lines.remove(3);
-            d.subs.lines.insert(
+            d.subs.remove(3);
+            d.subs.insert(
                 1,
                 SubtitleLine {
                     text: "new".into(),
@@ -940,7 +933,7 @@ mod tests {
         let mut m = opened();
         m.edit(set_text(2, "mine"));
         m.write_elsewhere(|d| {
-            d.subs.lines.remove(2);
+            d.subs.remove(2);
         });
         m.check();
         assert_eq!(m.texts()[2], "mine");
@@ -951,7 +944,7 @@ mod tests {
         );
         assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(2)));
         // a line inserted above moves the conflict's line down
-        m.edit(|d| d.subs.lines.insert(0, SubtitleLine::with_text("above")));
+        m.edit(|d| d.subs.insert(0, SubtitleLine::with_text("above")));
         assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(3)));
         // deleting its line leaves the conflict nowhere to be taken
         m.edit(|d| d.subs.delete_indices([3]));
@@ -975,8 +968,8 @@ mod tests {
             cursor: 12,
         };
         m.write_elsewhere(|d| {
-            d.subs.lines[2].text = "theirs".into();
-            d.subs.lines[4].text = "also theirs".into();
+            d.subs.line_mut(2).text = "theirs".into();
+            d.subs.line_mut(4).text = "also theirs".into();
         });
         m.check_with(Viewer {
             edit: Some(&mut edit),
@@ -1008,7 +1001,7 @@ mod tests {
         assert!(!m.write());
         assert!(m.history.is_modified());
         assert_eq!(
-            load_subtitles(&m.path).expect("loads").subs.lines[5].text,
+            load_subtitles(&m.path).expect("loads").subs.line(5).text,
             "theirs"
         );
         m.force_write();
@@ -1016,8 +1009,8 @@ mod tests {
         let saved = load_subtitles(&m.path).expect("loads");
         assert_eq!(
             (
-                saved.subs.lines[0].text.as_str(),
-                saved.subs.lines[5].text.as_str()
+                saved.subs.line(0).text.as_str(),
+                saved.subs.line(5).text.as_str()
             ),
             ("mine", "line 5")
         );
@@ -1032,7 +1025,7 @@ mod tests {
         m.check();
         assert!(m.write());
         let saved = load_subtitles(&m.path).expect("loads");
-        let texts: Vec<&str> = saved.subs.lines.iter().map(|l| l.text.as_str()).collect();
+        let texts: Vec<&str> = saved.subs.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(
             texts,
             ["mine", "line 1", "line 2", "line 3", "line 4", "theirs"]
@@ -1098,7 +1091,7 @@ mod tests {
         ));
         assert_eq!(m.texts()[0], "line 0");
         let mut other = load_subtitles(&second).expect("loads");
-        other.subs.lines[0].text = "second's".into();
+        other.subs.line_mut(0).text = "second's".into();
         save(&other, &second);
         assert!(m.sync.file_changed(
             &second,
