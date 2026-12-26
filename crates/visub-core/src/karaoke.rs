@@ -35,8 +35,8 @@ fn space_escape_len(rest: &str) -> Option<usize> {
     }
 }
 
-fn with_spaces(plain: &str) -> String {
-    let mut out = String::with_capacity(plain.len());
+/// `plain` onto `out`, its line breaks as spaces.
+fn push_with_spaces(out: &mut String, plain: &str) {
     let mut at = 0;
     while at < plain.len() {
         if let Some(len) = space_escape_len(&plain[at..]) {
@@ -48,7 +48,40 @@ fn with_spaces(plain: &str) -> String {
             at += c.len_utf8();
         }
     }
-    out
+}
+
+/// Which tag times a syllable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KaraokeTag {
+    /// `\k`
+    K,
+    /// `\K`
+    CapitalK,
+    /// `\kf`
+    Fill,
+    /// `\ko`
+    Outline,
+}
+
+impl KaraokeTag {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::K => "k",
+            Self::CapitalK => "K",
+            Self::Fill => "kf",
+            Self::Outline => "ko",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "k" => Self::K,
+            "K" => Self::CapitalK,
+            "kf" => Self::Fill,
+            "ko" => Self::Outline,
+            _ => return None,
+        })
+    }
 }
 
 /// One `\k`-timed syllable, its times relative to the line's start.
@@ -59,8 +92,7 @@ pub struct Syllable {
     /// The text it times, override blocks left out and line breaks as
     /// spaces.
     pub text: String,
-    /// Which tag times it: "k", "K", "kf" or "ko".
-    pub tag: String,
+    pub tag: KaraokeTag,
     /// Where the tag's number is in the line's text.
     pub value_span: Range<usize>,
     /// Where the text it times is in the line's text: from its tag's block
@@ -87,19 +119,20 @@ fn round_div(value: i64, by: i64) -> i64 {
 /// The syllables `text`'s karaoke tags time, in order; none without tags.
 /// Text before the first tag isn't a syllable: it is lit from the start.
 pub fn parse_syllables(text: &str) -> Vec<Syllable> {
-    struct Found<'a> {
-        tag: &'a str,
+    struct Found {
+        tag: KaraokeTag,
         centiseconds: i64,
         value_span: Range<usize>,
         block: Range<usize>,
-        plain: String,
+        /// What it times, without blocks, its breaks as spaces.
+        text: String,
     }
-    let mut found: Vec<Found<'_>> = Vec::new();
+    let mut found: Vec<Found> = Vec::new();
     let mut pos = 0;
     for block in BLOCK.captures_iter(text) {
         let whole = block.get(0).expect("a match");
         if let Some(last) = found.last_mut() {
-            last.plain.push_str(&text[pos..whole.start()]);
+            push_with_spaces(&mut last.text, &text[pos..whole.start()]);
         }
         pos = whole.end();
         let inner = block.get(1).expect("a group");
@@ -110,31 +143,31 @@ pub fn parse_syllables(text: &str) -> Vec<Syllable> {
             let number = karaoke.get(2).expect("a number");
             let start = inner.start() + tag.start() + number.start();
             found.push(Found {
-                tag: karaoke.get(1).expect("a tag").as_str(),
+                tag: KaraokeTag::from_name(karaoke.get(1).expect("a tag").as_str())
+                    .expect("the pattern's tags"),
                 centiseconds: number.as_str().parse().unwrap_or(i64::MAX / 20),
                 value_span: start..start + number.as_str().len(),
                 block: whole.range(),
-                plain: String::new(),
+                text: String::new(),
             });
         }
     }
     if let Some(last) = found.last_mut() {
-        last.plain.push_str(&text[pos..]);
+        push_with_spaces(&mut last.text, &text[pos..]);
     }
 
     let mut syllables = Vec::with_capacity(found.len());
     let mut time_ms = 0;
-    for (index, one) in found.iter().enumerate() {
+    let mut found = found.into_iter().peekable();
+    while let Some(one) = found.next() {
         let end_ms = time_ms + one.centiseconds * 10;
-        let text_end = found
-            .get(index + 1)
-            .map_or(text.len(), |next| next.block.start);
+        let text_end = found.peek().map_or(text.len(), |next| next.block.start);
         syllables.push(Syllable {
             start_ms: time_ms,
             end_ms,
-            text: with_spaces(&one.plain),
-            tag: one.tag.to_owned(),
-            value_span: one.value_span.clone(),
+            text: one.text,
+            tag: one.tag,
+            value_span: one.value_span,
             text_span: one.block.end..text_end.max(one.block.end),
         });
         time_ms = end_ms;
@@ -245,7 +278,7 @@ pub fn split_syllable(text: &str, offset_ms: i64) -> Option<(String, usize)> {
     } else {
         syllable.text_span.start
     };
-    let tag = format!("{{\\{}{}}}", syllable.tag, duration_cs - left_cs);
+    let tag = format!("{{\\{}{}}}", syllable.tag.as_str(), duration_cs - left_cs);
     let mut text = text.to_owned();
     text.insert_str(position, &tag);
     text.replace_range(syllable.value_span.clone(), &left_cs.to_string());
@@ -265,7 +298,7 @@ pub fn join_syllable(text: &str, index: i64) -> Option<String> {
         start: value_start,
         end: value_end,
     } = second.value_span;
-    let tag_start = value_start - second.tag.len() - 1;
+    let tag_start = value_start - second.tag.as_str().len() - 1;
     let block_start = text[..tag_start].rfind('{')?;
     let block_end = value_end + text[value_end..].find('}')? + 1;
     let others = [
@@ -331,7 +364,7 @@ mod tests {
         for tag in ["k", "K", "kf", "ko"] {
             let text = format!("{{\\{tag}20}}ど{{\\{tag}15}}こ");
             let syllables = parse_syllables(&text);
-            assert!(syllables.iter().all(|s| s.tag == tag), "{tag}");
+            assert!(syllables.iter().all(|s| s.tag.as_str() == tag), "{tag}");
             let texts: Vec<&str> = syllables.iter().map(|s| s.text.as_str()).collect();
             assert_eq!(texts, ["ど", "こ"]);
             assert_eq!(times(&text), [(0, 200), (200, 350)]);
