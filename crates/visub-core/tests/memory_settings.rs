@@ -2,7 +2,11 @@
 //! theme, and looking a key up in the keymap on each keypress. Each budget
 //! is the value measured (in a comment) plus modest headroom.
 
-use visub_core::keymap::{BUNDLED_BINDINGS, BindingKind, CommandCatalog, Mode, load_keymap};
+use std::path::Path;
+
+use visub_core::keymap::{
+    BUNDLED_BINDINGS, CommandCatalog, CommandKind, Mode, UserBindings, load_keymap,
+};
 use visub_core::settings::{Settings, SettingsStore, parse_settings};
 use visub_core::theme::{apply_theme, bundled_theme};
 
@@ -69,8 +73,8 @@ fn switching_theme_allocates_a_few_times() {
 struct Anything;
 
 impl CommandCatalog for Anything {
-    fn kind(&self, _target: &str) -> Option<BindingKind> {
-        Some(BindingKind::Command)
+    fn kind(&self, _target: &str) -> Option<CommandKind> {
+        Some(CommandKind::Command)
     }
 
     fn check_args(&self, _target: &str, _args: &[String]) -> Result<(), String> {
@@ -108,4 +112,26 @@ fn a_keymap_lookup_allocates_nothing() {
     assert!(found > 0);
     assert_eq!(usage.allocations, 0, "{usage:?}");
     // measured: 0 allocations for 24_000 lookups
+}
+
+#[test]
+fn user_bindings_share_the_keymap_instead_of_copying_it() {
+    let mut keymap = load_keymap(BUNDLED_BINDINGS, "bindings.txt", &Anything).expect("loads");
+    let missing = Path::new("/nonexistent/visub/bindings.txt");
+
+    let ((user, _), applied) =
+        common::measure(|| UserBindings::apply(&mut keymap, missing, &Anything));
+    let (_, reloaded) = common::measure(|| user.reload(&mut keymap, &Anything));
+
+    eprintln!("keymap apply: {applied:?}; reload: {reloaded:?}");
+    assert_eq!(user.base.len(), keymap.iter().count());
+    // measured: apply retains 8_223 B in 10 allocations (the base's list
+    // of shared handles, 530 x 8 B, plus the path); it was a deep copy of
+    // 148 KB in 2_642 allocations
+    assert!(applied.allocations <= 12, "{applied:?}");
+    assert!(applied.retained <= 10 * 1024, "{applied:?}");
+    // measured: reload 888 allocations (the trie's nodes and edge keys),
+    // retains nothing; it was 3_520 when every binding was cloned too
+    assert!(reloaded.allocations <= 1000, "{reloaded:?}");
+    assert_eq!(reloaded.retained, 0, "{reloaded:?}");
 }

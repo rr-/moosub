@@ -24,6 +24,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::config::write_atomic;
 use crate::pytext::splitlines;
@@ -103,35 +104,60 @@ impl fmt::Display for Mode {
     }
 }
 
+/// What a command does to the input state; a bound sequence has no kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BindingKind {
+pub enum CommandKind {
     Command,
     Motion,
     Operator,
-    Sequence,
+}
+
+/// One command of a bound sequence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub target: String,
+    pub args: Vec<String>,
 }
 
 /// A key bound in a mode to a command with arguments, or to a sequence of
-/// them (`steps`, with an empty `target`).
+/// them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Binding {
-    pub mode: Mode,
-    pub kind: BindingKind,
-    pub keys: Vec<String>,
-    pub target: String,
-    pub args: Vec<String>,
-    pub steps: Vec<(String, Vec<String>)>,
+pub enum Binding {
+    Command {
+        mode: Mode,
+        keys: Vec<String>,
+        kind: CommandKind,
+        target: String,
+        args: Vec<String>,
+    },
+    Sequence {
+        mode: Mode,
+        keys: Vec<String>,
+        steps: Vec<Step>,
+    },
 }
 
 impl Binding {
-    pub fn command(mode: Mode, kind: BindingKind, keys: &[&str], target: &str) -> Self {
-        Self {
+    /// A binding of `target` without arguments.
+    pub fn command(mode: Mode, kind: CommandKind, keys: &[&str], target: &str) -> Self {
+        Self::Command {
             mode,
-            kind,
             keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            kind,
             target: target.to_owned(),
             args: Vec::new(),
-            steps: Vec::new(),
+        }
+    }
+
+    pub fn mode(&self) -> Mode {
+        match self {
+            Self::Command { mode, .. } | Self::Sequence { mode, .. } => *mode,
+        }
+    }
+
+    pub fn keys(&self) -> &[String] {
+        match self {
+            Self::Command { keys, .. } | Self::Sequence { keys, .. } => keys,
         }
     }
 }
@@ -139,14 +165,14 @@ impl Binding {
 /// What the keymap needs to know of the command registry.
 pub trait CommandCatalog {
     /// The kind of command `target` names; `None` if there is none.
-    fn kind(&self, target: &str) -> Option<BindingKind>;
+    fn kind(&self, target: &str) -> Option<CommandKind>;
     /// Why `target` refuses `args`, if it does.
     fn check_args(&self, target: &str, args: &[String]) -> Result<(), String>;
 }
 
 #[derive(Debug, Default)]
 struct Node {
-    binding: Option<Binding>,
+    binding: Option<Rc<Binding>>,
     children: HashMap<Box<str>, Node>,
 }
 
@@ -163,7 +189,7 @@ impl Node {
         Some(node)
     }
 
-    fn remove(&mut self, keys: &[String]) -> Option<Binding> {
+    fn remove(&mut self, keys: &[String]) -> Option<Rc<Binding>> {
         let Some((first, rest)) = keys.split_first() else {
             return self.binding.take();
         };
@@ -175,8 +201,8 @@ impl Node {
         removed
     }
 
-    fn collect(&self, out: &mut Vec<Binding>) {
-        out.extend(self.binding.iter().cloned());
+    fn collect<'a>(&'a self, out: &mut Vec<&'a Rc<Binding>>) {
+        out.extend(self.binding.iter());
         for child in self.children.values() {
             child.collect(out);
         }
@@ -194,10 +220,15 @@ impl Keymap {
         Self::default()
     }
 
-    /// Binds `binding.keys` in `binding.mode`, replacing what was there.
+    /// Binds `binding.keys()` in `binding.mode()`, replacing what was there.
     pub fn add(&mut self, binding: Binding) {
-        let mut node = &mut self.modes[binding.mode.index()];
-        for key in &binding.keys {
+        self.add_shared(Rc::new(binding));
+    }
+
+    /// [`Keymap::add`] for a binding another keymap or list also holds.
+    pub fn add_shared(&mut self, binding: Rc<Binding>) {
+        let mut node = &mut self.modes[binding.mode().index()];
+        for key in binding.keys() {
             node = node.children.entry(key.as_str().into()).or_default();
         }
         node.binding = Some(binding);
@@ -209,15 +240,20 @@ impl Keymap {
     }
 
     /// Makes `bindings` the keymap's only ones.
-    pub fn replace_all(&mut self, bindings: &[Binding]) {
+    pub fn replace_all(&mut self, bindings: impl IntoIterator<Item = Rc<Binding>>) {
         self.modes = Default::default();
         for binding in bindings {
-            self.add(binding.clone());
+            self.add_shared(binding);
         }
     }
 
     /// Every binding, in no particular order.
-    pub fn bindings(&self) -> Vec<Binding> {
+    pub fn iter(&self) -> impl Iterator<Item = &Binding> {
+        self.shared().into_iter().map(|binding| &**binding)
+    }
+
+    /// Every binding as a shared handle, in no particular order.
+    pub fn shared(&self) -> Vec<&Rc<Binding>> {
         let mut all = Vec::new();
         for node in &self.modes {
             node.collect(&mut all);
@@ -226,7 +262,7 @@ impl Keymap {
     }
 
     fn exact<K: AsRef<str>>(&self, mode: Mode, keys: &[K]) -> Option<&Binding> {
-        self.modes[mode.index()].find(keys)?.binding.as_ref()
+        self.modes[mode.index()].find(keys)?.binding.as_deref()
     }
 
     /// The binding of `keys` in `mode`, else in its parents, else in `Any`.
@@ -252,7 +288,13 @@ impl Keymap {
         let mut at = mode.parent();
         while let Some(parent) = at {
             if let Some(binding) = self.exact(parent, keys)
-                && matches!(binding.kind, BindingKind::Motion | BindingKind::Operator)
+                && matches!(
+                    binding,
+                    Binding::Command {
+                        kind: CommandKind::Motion | CommandKind::Operator,
+                        ..
+                    }
+                )
             {
                 return Some(binding);
             }
@@ -339,15 +381,13 @@ pub fn check_target(
     catalog.check_args(target, args).map_err(KeymapError)
 }
 
-fn parse_sequence_steps(tokens: &[&str]) -> Vec<(String, Vec<String>)> {
+fn parse_sequence_steps(tokens: &[&str]) -> Vec<Step> {
     tokens
         .split(|token| *token == "|")
         .filter(|step| !step.is_empty())
-        .map(|step| {
-            (
-                step[0].to_owned(),
-                step[1..].iter().map(|arg| (*arg).to_owned()).collect(),
-            )
+        .map(|step| Step {
+            target: step[0].to_owned(),
+            args: step[1..].iter().map(|arg| (*arg).to_owned()).collect(),
         })
         .collect()
 }
@@ -365,29 +405,25 @@ pub fn parse_binding_fields(
     }
     if rest.contains(&"|") {
         let steps = parse_sequence_steps(rest);
-        for (target, args) in &steps {
-            check_target(catalog, target, args)?;
+        for step in &steps {
+            check_target(catalog, &step.target, &step.args)?;
         }
-        return Ok(Binding {
+        return Ok(Binding::Sequence {
             mode,
-            kind: BindingKind::Sequence,
             keys: tokenize_keys(key_spec)?,
-            target: String::new(),
-            args: Vec::new(),
             steps,
         });
     }
     let target = rest[0];
     let args: Vec<String> = rest[1..].iter().map(|arg| (*arg).to_owned()).collect();
     check_target(catalog, target, &args)?;
-    let kind = catalog.kind(target).unwrap_or(BindingKind::Command);
-    Ok(Binding {
+    let kind = catalog.kind(target).unwrap_or(CommandKind::Command);
+    Ok(Binding::Command {
         mode,
-        kind,
         keys: tokenize_keys(key_spec)?,
+        kind,
         target: target.to_owned(),
         args,
-        steps: Vec::new(),
     })
 }
 
@@ -496,10 +532,14 @@ fn line_target(line: &str) -> Option<(&str, Vec<String>)> {
 /// applied again after the file changes ([`UserBindings::reload`]), and
 /// `:bind` and `:unbind` write to it, the way `:set` writes the settings
 /// file.
+///
+/// `base` shares the keymap's bindings (`Rc`), and is a snapshot taken at
+/// [`UserBindings::apply`]: a binding a plugin adds later is lost on
+/// reload, as in Python.
 #[derive(Debug)]
 pub struct UserBindings {
     pub path: PathBuf,
-    pub base: Vec<Binding>,
+    pub base: Vec<Rc<Binding>>,
 }
 
 impl UserBindings {
@@ -511,7 +551,7 @@ impl UserBindings {
     ) -> (Self, Vec<String>) {
         let user = Self {
             path: path.to_owned(),
-            base: keymap.bindings(),
+            base: keymap.shared().into_iter().map(Rc::clone).collect(),
         };
         let warnings = user.apply_file(keymap, catalog);
         (user, warnings)
@@ -519,7 +559,7 @@ impl UserBindings {
 
     /// Starts over from the base and applies the file as it is now.
     pub fn reload(&self, keymap: &mut Keymap, catalog: &dyn CommandCatalog) -> Vec<String> {
-        keymap.replace_all(&self.base);
+        keymap.replace_all(self.base.iter().map(Rc::clone));
         self.apply_file(keymap, catalog)
     }
 
@@ -554,7 +594,7 @@ impl UserBindings {
         let in_base = self
             .base
             .iter()
-            .any(|binding| binding.mode.name() == mode && binding.keys == keys);
+            .any(|binding| binding.mode().name() == mode && binding.keys() == keys);
         if in_base {
             lines.push(format!("unbind {mode} {key_spec}"));
         }
@@ -597,16 +637,16 @@ mod tests {
     struct Catalog;
 
     impl CommandCatalog for Catalog {
-        fn kind(&self, target: &str) -> Option<BindingKind> {
+        fn kind(&self, target: &str) -> Option<CommandKind> {
             match target {
-                "relative" | "char" | "word_end" => Some(BindingKind::Motion),
+                "relative" | "char" | "word_end" => Some(CommandKind::Motion),
                 "undo"
                 | "sort_subs"
                 | "top"
                 | "enter_insert"
                 | "swap_selection_ends"
                 | "sub_seek_to_other_boundary"
-                | "x" => Some(BindingKind::Command),
+                | "x" => Some(CommandKind::Command),
                 _ => None,
             }
         }
@@ -628,7 +668,7 @@ mod tests {
         spec.iter().map(|key| (*key).to_owned()).collect()
     }
 
-    fn keymap_of(entries: &[(Mode, BindingKind, &[&str], &str)]) -> Keymap {
+    fn keymap_of(entries: &[(Mode, CommandKind, &[&str], &str)]) -> Keymap {
         let mut keymap = Keymap::new();
         for (mode, kind, keys, target) in entries {
             keymap.add(Binding::command(*mode, *kind, keys, target));
@@ -637,12 +677,15 @@ mod tests {
     }
 
     fn target(binding: Option<&Binding>) -> Option<&str> {
-        binding.map(|binding| binding.target.as_str())
+        binding.and_then(|binding| match binding {
+            Binding::Command { target, .. } => Some(target.as_str()),
+            Binding::Sequence { .. } => None,
+        })
     }
 
     #[test]
     fn visual_mode_falls_back_to_normal_for_a_missing_motion() {
-        let keymap = keymap_of(&[(Mode::Normal, BindingKind::Motion, &["j"], "relative")]);
+        let keymap = keymap_of(&[(Mode::Normal, CommandKind::Motion, &["j"], "relative")]);
         assert_eq!(target(keymap.get(Mode::Visual, &["j"])), Some("relative"));
     }
 
@@ -651,13 +694,13 @@ mod tests {
         let keymap = keymap_of(&[
             (
                 Mode::Normal,
-                BindingKind::Command,
+                CommandKind::Command,
                 &["o"],
                 "sub_seek_to_other_boundary",
             ),
             (
                 Mode::Visual,
-                BindingKind::Command,
+                CommandKind::Command,
                 &["o"],
                 "swap_selection_ends",
             ),
@@ -674,7 +717,7 @@ mod tests {
 
     #[test]
     fn any_applies_in_every_mode() {
-        let keymap = keymap_of(&[(Mode::Any, BindingKind::Command, &["<esc>"], "undo")]);
+        let keymap = keymap_of(&[(Mode::Any, CommandKind::Command, &["<esc>"], "undo")]);
         for mode in Mode::ALL {
             assert_eq!(target(keymap.get(mode, &["<esc>"])), Some("undo"), "{mode}");
         }
@@ -683,7 +726,7 @@ mod tests {
 
     #[test]
     fn text_visual_get_exact_inherits_a_motion_from_text_normal() {
-        let keymap = keymap_of(&[(Mode::TextNormal, BindingKind::Motion, &["h"], "char")]);
+        let keymap = keymap_of(&[(Mode::TextNormal, CommandKind::Motion, &["h"], "char")]);
         assert_eq!(
             target(keymap.get_exact(Mode::TextVisual, &["h"])),
             Some("char")
@@ -694,7 +737,7 @@ mod tests {
     fn text_visual_get_exact_does_not_inherit_a_command() {
         let keymap = keymap_of(&[(
             Mode::TextNormal,
-            BindingKind::Command,
+            CommandKind::Command,
             &["i"],
             "enter_insert",
         )]);
@@ -710,7 +753,7 @@ mod tests {
     fn text_visual_is_prefix_inherits_from_text_normal() {
         let keymap = keymap_of(&[(
             Mode::TextNormal,
-            BindingKind::Motion,
+            CommandKind::Motion,
             &["g", "e"],
             "word_end",
         )]);
@@ -722,7 +765,7 @@ mod tests {
 
     #[test]
     fn remove_deletes_the_binding() {
-        let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["x"], "undo")]);
+        let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["x"], "undo")]);
         assert!(keymap.remove(Mode::Normal, &keys(&["x"])));
         assert_eq!(keymap.get(Mode::Normal, &["x"]), None);
     }
@@ -736,7 +779,7 @@ mod tests {
 
     #[test]
     fn remove_prunes_a_prefix_no_other_binding_shares() {
-        let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["g", "g"], "top")]);
+        let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["g", "g"], "top")]);
         keymap.remove(Mode::Normal, &keys(&["g", "g"]));
         assert!(!keymap.is_prefix(Mode::Normal, &["g"]));
     }
@@ -744,8 +787,8 @@ mod tests {
     #[test]
     fn remove_keeps_a_prefix_another_binding_shares() {
         let mut keymap = keymap_of(&[
-            (Mode::Normal, BindingKind::Command, &["g", "g"], "top"),
-            (Mode::Normal, BindingKind::Command, &["g", "e"], "word_end"),
+            (Mode::Normal, CommandKind::Command, &["g", "g"], "top"),
+            (Mode::Normal, CommandKind::Command, &["g", "e"], "word_end"),
         ]);
         keymap.remove(Mode::Normal, &keys(&["g", "g"]));
         assert!(keymap.is_prefix(Mode::Normal, &["g"]));
@@ -754,8 +797,8 @@ mod tests {
     #[test]
     fn a_binding_that_is_also_a_prefix_survives_removing_the_longer_one() {
         let mut keymap = keymap_of(&[
-            (Mode::Normal, BindingKind::Command, &["g"], "top"),
-            (Mode::Normal, BindingKind::Command, &["g", "g"], "top"),
+            (Mode::Normal, CommandKind::Command, &["g"], "top"),
+            (Mode::Normal, CommandKind::Command, &["g", "g"], "top"),
         ]);
         keymap.remove(Mode::Normal, &keys(&["g", "g"]));
         assert_eq!(target(keymap.get(Mode::Normal, &["g"])), Some("top"));
@@ -764,15 +807,10 @@ mod tests {
 
     #[test]
     fn replace_all_makes_the_given_bindings_the_only_ones() {
-        let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["g", "g"], "top")]);
-        let other = [Binding::command(
-            Mode::Timing,
-            BindingKind::Command,
-            &["u"],
-            "undo",
-        )];
-        keymap.replace_all(&other);
-        assert_eq!(keymap.bindings(), other);
+        let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["g", "g"], "top")]);
+        let other = Binding::command(Mode::Timing, CommandKind::Command, &["u"], "undo");
+        keymap.replace_all([Rc::new(other.clone())]);
+        assert_eq!(keymap.iter().collect::<Vec<_>>(), [&other]);
         assert!(!keymap.is_prefix(Mode::Normal, &["g"]));
     }
 
@@ -797,17 +835,28 @@ mod tests {
     fn parse_binding_fields_matches_the_load_grammar() {
         let binding = parse_binding_fields(&Catalog, "normal", "gg", &["sort_subs", "start"])
             .expect("parses");
-        assert_eq!(binding.mode, Mode::Normal);
-        assert_eq!(binding.keys, ["g", "g"]);
-        assert_eq!(binding.target, "sort_subs");
-        assert_eq!(binding.args, ["start"]);
-        assert_eq!(binding.kind, BindingKind::Command);
+        assert_eq!(
+            binding,
+            Binding::Command {
+                mode: Mode::Normal,
+                keys: keys(&["g", "g"]),
+                kind: CommandKind::Command,
+                target: "sort_subs".to_owned(),
+                args: keys(&["start"]),
+            }
+        );
     }
 
     #[test]
     fn parse_binding_fields_takes_the_kind_from_the_catalog() {
         let binding = parse_binding_fields(&Catalog, "normal", "j", &["relative"]).expect("parses");
-        assert_eq!(binding.kind, BindingKind::Motion);
+        assert!(matches!(
+            binding,
+            Binding::Command {
+                kind: CommandKind::Motion,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -819,13 +868,20 @@ mod tests {
             &["undo", "|", "sort_subs", "end", "|", "|"],
         )
         .expect("parses");
-        assert_eq!(binding.kind, BindingKind::Sequence);
-        assert_eq!(binding.target, "");
+        let Binding::Sequence { steps, .. } = binding else {
+            panic!("not a sequence: {binding:?}");
+        };
         assert_eq!(
-            binding.steps,
+            steps,
             [
-                ("undo".to_owned(), vec![]),
-                ("sort_subs".to_owned(), keys(&["end"]))
+                Step {
+                    target: "undo".to_owned(),
+                    args: vec![]
+                },
+                Step {
+                    target: "sort_subs".to_owned(),
+                    args: keys(&["end"])
+                }
             ]
         );
     }
@@ -852,16 +908,17 @@ mod tests {
         let mut keymap = Keymap::new();
         let warnings = overlaid(&mut keymap, "normal X sort_subs start\n");
         let binding = keymap.get(Mode::Normal, &["X"]).expect("bound");
-        assert_eq!(
-            (binding.target.as_str(), binding.args.as_slice()),
-            ("sort_subs", ["start".to_owned()].as_slice())
-        );
+        assert!(matches!(
+            binding,
+            Binding::Command { target, args, .. }
+                if target == "sort_subs" && args == &["start".to_owned()]
+        ));
         assert!(warnings.is_empty());
     }
 
     #[test]
     fn an_overlay_unbinds_a_default() {
-        let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["u"], "undo")]);
+        let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
         let warnings = overlaid(&mut keymap, "unbind normal u\nunbind normal q\n");
         assert_eq!(keymap.get(Mode::Normal, &["u"]), None);
         assert!(warnings.is_empty());
@@ -886,7 +943,7 @@ mod tests {
             ("sideways X undo", "Unknown mode: sideways"),
             ("normal <X undo", "Unterminated key token"),
         ] {
-            let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["u"], "undo")]);
+            let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
             let warnings = overlaid(&mut keymap, &format!("{line}\nnormal Y sort_subs start\n"));
             assert_eq!(keymap.get(Mode::Normal, &["X"]), None, "{line}");
             assert!(keymap.get(Mode::Normal, &["Y"]).is_some(), "{line}");
@@ -899,7 +956,7 @@ mod tests {
 
     #[test]
     fn a_malformed_unbind_changes_nothing() {
-        let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["u"], "undo")]);
+        let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
         let warnings = overlaid(&mut keymap, "unbind normal u extra\nunbind sideways u\n");
         assert!(keymap.get(Mode::Normal, &["u"]).is_some());
         assert_eq!(warnings.len(), 2);
@@ -920,8 +977,8 @@ mod tests {
     struct Anything;
 
     impl CommandCatalog for Anything {
-        fn kind(&self, _target: &str) -> Option<BindingKind> {
-            Some(BindingKind::Command)
+        fn kind(&self, _target: &str) -> Option<CommandKind> {
+            Some(CommandKind::Command)
         }
 
         fn check_args(&self, _target: &str, _args: &[String]) -> Result<(), String> {
@@ -936,12 +993,11 @@ mod tests {
             .lines()
             .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
             .count();
-        assert!(keymap.bindings().len() > 400);
-        assert!(keymap.bindings().len() <= lines);
+        assert!(keymap.iter().count() > 400);
+        assert!(keymap.iter().count() <= lines);
         assert!(keymap.get(Mode::Normal, &["j"]).is_some());
         let sequence = keymap.get(Mode::TextInsert, &["<c-j>"]).expect("bound");
-        assert_eq!(sequence.kind, BindingKind::Sequence);
-        assert_eq!(sequence.steps.len(), 3);
+        assert!(matches!(sequence, Binding::Sequence { steps, .. } if steps.len() == 3));
     }
 
     fn user_file(dir: &TempDir) -> PathBuf {
@@ -952,7 +1008,7 @@ mod tests {
     fn user_bindings_apply_and_reload_over_the_base() {
         let dir = TempDir::new();
         let path = user_file(&dir);
-        let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["u"], "undo")]);
+        let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
         let (user, warnings) = UserBindings::apply(&mut keymap, &path, &Catalog);
         assert!(warnings.is_empty());
         assert!(keymap.get(Mode::Normal, &["u"]).is_some());
@@ -992,7 +1048,7 @@ mod tests {
     fn persist_unbind_of_a_base_binding_writes_an_unbind_line() {
         let dir = TempDir::new();
         let path = user_file(&dir);
-        let mut keymap = keymap_of(&[(Mode::Normal, BindingKind::Command, &["u"], "undo")]);
+        let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
         let (user, _) = UserBindings::apply(&mut keymap, &path, &Catalog);
 
         user.persist_bind("normal", "X", &["undo"]).expect("writes");

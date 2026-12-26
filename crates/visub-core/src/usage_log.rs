@@ -122,7 +122,7 @@ impl UsageLog {
             mode,
             keys: Some(&keys),
             command: Some(command),
-            defined_in: binding.map(|binding| binding.mode.name()),
+            defined_in: binding.map(|binding| binding.mode().name()),
             count,
             miss: None,
             flash: None,
@@ -204,15 +204,14 @@ pub fn binding_command(binding: &Binding) -> String {
         }
         line
     }
-    if binding.steps.is_empty() {
-        return words(&binding.target, &binding.args);
+    match binding {
+        Binding::Command { target, args, .. } => words(target, args),
+        Binding::Sequence { steps, .. } => steps
+            .iter()
+            .map(|step| words(&step.target, &step.args))
+            .collect::<Vec<_>>()
+            .join(" ; "),
     }
-    binding
-        .steps
-        .iter()
-        .map(|(target, args)| words(target, args))
-        .collect::<Vec<_>>()
-        .join(" ; ")
 }
 
 /// One line of the log, as Python's `str()` of each field would show it.
@@ -380,12 +379,12 @@ pub fn report(path: &Path, keymap: &Keymap) -> io::Result<String> {
         out.push(format!("  {n:6}  {mode:<12} {keys:<8} {command}"));
     }
 
-    let mut bindings = keymap.bindings();
-    bindings.sort_by(|a, b| (a.mode.name(), &a.keys).cmp(&(b.mode.name(), &b.keys)));
+    let mut bindings: Vec<&Binding> = keymap.iter().collect();
+    bindings.sort_by(|a, b| (a.mode().name(), a.keys()).cmp(&(b.mode().name(), b.keys())));
     let mut unused: Vec<(&str, Vec<String>)> = Vec::new();
-    for binding in &bindings {
-        let keys: String = binding.keys.concat();
-        let mode = binding.mode.name();
+    for binding in bindings {
+        let keys: String = binding.keys().concat();
+        let mode = binding.mode().name();
         if used.contains(&(mode.to_owned(), keys.clone())) {
             continue;
         }
@@ -436,7 +435,7 @@ pub fn undone_soon(presses: &[&LogEntry]) -> Counter<(String, String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::{BindingKind, Mode};
+    use crate::keymap::{CommandKind, Mode, Step};
     use crate::test_support::TempDir;
 
     fn log_in(dir: &TempDir) -> (PathBuf, UsageLog) {
@@ -468,7 +467,7 @@ mod tests {
     fn a_press_is_one_line_with_its_binding_and_count() {
         let dir = TempDir::new();
         let (path, mut log) = log_in(&dir);
-        let binding = Binding::command(Mode::TextNormal, BindingKind::Motion, &["j"], "flow");
+        let binding = Binding::command(Mode::TextNormal, CommandKind::Motion, &["j"], "flow");
 
         log.record(
             "text_visual",
@@ -584,15 +583,19 @@ mod tests {
     fn the_report_lists_the_bindings_never_used() {
         let dir = TempDir::new();
         let (path, mut log) = log_in(&dir);
-        let used = Binding::command(Mode::Normal, BindingKind::Command, &["u"], "undo");
+        let used = Binding::command(Mode::Normal, CommandKind::Command, &["u"], "undo");
         log.record("normal", Some(&used), &["u"], "undo", None);
         log.record("normal", Some(&used), &["u"], "undo", None);
         log.close();
         let mut keymap = Keymap::new();
         keymap.add(used);
-        let mut idle = Binding::command(Mode::Normal, BindingKind::Command, &["g", "g"], "goto");
-        idle.args = vec!["first".to_owned()];
-        keymap.add(idle);
+        keymap.add(Binding::Command {
+            mode: Mode::Normal,
+            keys: vec!["g".to_owned(), "g".to_owned()],
+            kind: CommandKind::Command,
+            target: "goto".to_owned(),
+            args: vec!["first".to_owned()],
+        });
 
         let text = report(&path, &keymap).expect("reports");
 
@@ -630,14 +633,15 @@ mod tests {
 
     #[test]
     fn a_sequence_binding_shows_its_steps() {
-        let mut binding = Binding::command(Mode::Normal, BindingKind::Sequence, &["x"], "");
-        binding.steps = vec![
-            ("undo".to_owned(), vec![]),
-            (
-                "move".to_owned(),
-                vec!["relative".to_owned(), "1".to_owned()],
-            ),
-        ];
+        let step = |target: &str, args: &[&str]| Step {
+            target: target.to_owned(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        };
+        let binding = Binding::Sequence {
+            mode: Mode::Normal,
+            keys: vec!["x".to_owned()],
+            steps: vec![step("undo", &[]), step("move", &["relative", "1"])],
+        };
         assert_eq!(binding_command(&binding), "undo ; move relative 1");
     }
 
