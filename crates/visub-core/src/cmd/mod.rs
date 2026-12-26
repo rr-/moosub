@@ -58,6 +58,7 @@
     reason = "`argv` holds a command's words, `args` what they parse to"
 )]
 
+pub mod builtin;
 mod cx;
 pub mod ex;
 
