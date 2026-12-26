@@ -22,6 +22,7 @@ pub mod pytext;
 pub mod recovery;
 pub mod scripting;
 pub mod settings;
+pub mod state;
 pub mod subtitle_files;
 pub mod theme;
 pub mod timeparse;
