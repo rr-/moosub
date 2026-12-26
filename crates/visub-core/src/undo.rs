@@ -3,24 +3,32 @@
 //! Python snapshots the whole document before and after every command
 //! (a shallow copy of every line) and keeps the diff. Here the history
 //! keeps one **mirror** of the document as of the last command it saw and
-//! compares the live document with it; nothing is copied per command but
-//! the lines that changed:
+//! compares the live document with it. Lines are shared
+//! (`Arc<SubtitleLine>`, see `document::namespace`), so the mirror is a
+//! list of pointers, as Python's snapshot is, and nothing is ever copied
+//! but pointers:
 //!
+//! - the document and the mirror are compared by pointer first: an edit
+//!   gives a line a new pointer (`Arc::make_mut` copies it, since the
+//!   mirror holds the old one), so only lines whose pointer changed are
+//!   compared by value, and a copy that compares equal (an edit that
+//!   changed nothing) is dropped for the mirror's pointer. A command that
+//!   changes nothing costs a pass over the pointers (about 17 µs on 10k
+//!   lines in release; 140 µs in a multilingual document, where `settle`
+//!   checks every line's layout) and allocates nothing;
 //! - a step holds [`Hunk`]s, the old lines of each changed run, moved out
-//!   of the mirror (so recording a one-line edit clones that one line
-//!   into the mirror and moves the old one into the step);
-//! - an undo or redo moves the hunks' lines between the stacks and the
-//!   mirror, and clones them once into the document: allocations grow
-//!   with the changed lines, not with the document;
+//!   of the mirror as pointers;
 //! - a command that edits lines in place yields one hunk per run of
-//!   changed lines; one that inserts or deletes yields one hunk over the
-//!   whole span between the first and the last difference (as Python's
-//!   `diff_list` does for every edit).
+//!   changed lines; one that inserts or deletes in several places has the
+//!   run between the first and the last difference aligned by pointer
+//!   (patience diff, see [`diff_lines`]), which also yields one hunk per
+//!   changed run, where Python's `diff_list` keeps the whole span;
+//! - an undo or redo moves the hunks' pointers between the stacks, the
+//!   mirror and the document.
 //!
-//! The mirror is the price: one copy of the document per history, built
-//! on the first [`UndoHistory::dispatch`]. A shared line type (the
-//! document holding `Arc<SubtitleLine>`) would remove it but changes
-//! every consumer of `SubsNamespace::lines`.
+//! The comparison before the command's body (taking in edits made outside
+//! a `dispatch`) is kept: it is a pointer pass, and without it such an
+//! edit would become part of the next command's step.
 //!
 //! Differences from Python:
 //!
@@ -39,14 +47,15 @@
 //! - The "before" content of a run of nudges is the first step's old
 //!   lines, so no second snapshot is kept.
 //! - Python finds a line again after edits by identity (`line is ...`).
-//!   Lines here are values, so a holder that must follow one (the
-//!   conflicts of `disk_sync`) asks the history for an [`AnchorId`]: the
-//!   history, which sees every insertion and deletion (a command, an
-//!   undo, an edit made outside a command), keeps the index current.
+//!   A pointer is no identity here (an edit replaces it), so a holder
+//!   that must follow a line (the conflicts of `disk_sync`) asks the
+//!   history for an [`AnchorId`]: the history, which sees every insertion
+//!   and deletion (a command, an undo, an edit made outside a command),
+//!   keeps the index current.
 //!   A line that was deleted stays gone, also when an undo brings it
 //!   back (Python finds it again then).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::document::languages::settle;
@@ -83,7 +92,10 @@ pub type DictPatch<V> = Vec<(String, Option<V>)>;
 
 /// Brings `mirror` to `live`, and returns the patch that turns `live`
 /// back into what `mirror` held (`None` when they are equal). Only the
-/// changed items are cloned.
+/// changed items are cloned; an insertion or deletion keeps the whole
+/// span between the first and the last difference, as Python's does,
+/// which is cheap for the short lists it serves (styles, Script Info
+/// comments). Lines go through [`diff_lines`].
 pub fn diff_list<T: PartialEq + Clone>(mirror: &mut Vec<T>, live: &[T]) -> Option<ListPatch<T>> {
     let shortest = mirror.len().min(live.len());
     let start = mirror
@@ -132,6 +144,170 @@ pub fn diff_list<T: PartialEq + Clone>(mirror: &mut Vec<T>, live: &[T]) -> Optio
         });
     }
     Some(ListPatch { hunks })
+}
+
+/// Lines as the document and the history share them.
+pub type SharedLine = Arc<SubtitleLine>;
+
+#[cfg(test)]
+thread_local! {
+    /// How many lines [`same_line`] compared by value, for the tests that
+    /// pin a no-op command to pointer compares.
+    static VALUE_COMPARES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether `live` still holds what `old` held. Pointers first: an edit
+/// gives a line a new pointer (`Arc::make_mut`), so only a line whose
+/// pointer changed is compared by value, and one that compares equal (a
+/// copy made by an edit that changed nothing) is dropped for the old
+/// pointer, so the document shares it again.
+fn same_line(old: &SharedLine, live: &mut SharedLine) -> bool {
+    if Arc::ptr_eq(old, live) {
+        return true;
+    }
+    #[cfg(test)]
+    VALUE_COMPARES.with(|count| count.set(count.get() + 1));
+    if **old == **live {
+        *live = Arc::clone(old);
+        return true;
+    }
+    false
+}
+
+/// [`diff_list`] for the document's lines, comparing them by pointer
+/// first (see `same_line`); copies pointers, never lines.
+///
+/// When the line count changed, the run between the first and the last
+/// difference is aligned by pointer (lines a command left alone keep
+/// theirs) and each changed run becomes its own hunk, so deleting two
+/// lines far apart records those two, not the span between them, which
+/// Python's `diff_list` keeps (as pointers). Copies that were left equal
+/// count as changed inside that run.
+pub fn diff_lines(
+    mirror: &mut Vec<SharedLine>,
+    live: &mut [SharedLine],
+) -> Option<ListPatch<SharedLine>> {
+    let shortest = mirror.len().min(live.len());
+    let mut start = 0;
+    while start < shortest && same_line(&mirror[start], &mut live[start]) {
+        start += 1;
+    }
+    let mut tail = 0;
+    while tail < shortest - start
+        && same_line(
+            &mirror[mirror.len() - 1 - tail],
+            &mut live[live.len() - 1 - tail],
+        )
+    {
+        tail += 1;
+    }
+    let (old_end, new_end) = (mirror.len() - tail, live.len() - tail);
+    if start == old_end && start == new_end {
+        return None;
+    }
+    let mut hunks = Vec::new();
+    if old_end == new_end {
+        // edited in place: one hunk per run of changed lines
+        let mut at = start;
+        while at < new_end {
+            if same_line(&mirror[at], &mut live[at]) {
+                at += 1;
+                continue;
+            }
+            let mut end = at + 1;
+            while end < new_end && !same_line(&mirror[end], &mut live[end]) {
+                end += 1;
+            }
+            let old = mirror[at..end].to_vec();
+            mirror[at..end].clone_from_slice(&live[at..end]);
+            hunks.push(Hunk {
+                start: at,
+                old,
+                new_len: end - at,
+            });
+            at = end;
+        }
+    } else if start == old_end || start == new_end {
+        // one contiguous insertion or deletion
+        let old = mirror
+            .splice(start..old_end, live[start..new_end].iter().cloned())
+            .collect();
+        hunks.push(Hunk {
+            start,
+            old,
+            new_len: new_end - start,
+        });
+    } else {
+        let kept = align_by_pointer(&mirror[start..old_end], &live[start..new_end]);
+        let old_mirror = std::mem::replace(mirror, Vec::with_capacity(live.len()));
+        let mut old_lines = old_mirror.into_iter();
+        mirror.extend(old_lines.by_ref().take(start));
+        let (mut i, mut j) = (0, 0);
+        // each kept pair, then the end of the run, which keeps no line
+        let ends = kept.into_iter().map(Some).chain([None]);
+        for kept in ends {
+            let (ki, kj) = kept.unwrap_or((old_end - start, new_end - start));
+            if ki > i || kj > j {
+                hunks.push(Hunk {
+                    start: start + j,
+                    old: old_lines.by_ref().take(ki - i).collect(),
+                    new_len: kj - j,
+                });
+                mirror.extend_from_slice(&live[start + j..start + kj]);
+            }
+            if kept.is_some() {
+                // the kept line itself, moved over
+                mirror.extend(old_lines.next());
+            }
+            (i, j) = (ki + 1, kj + 1);
+        }
+        mirror.extend(old_lines);
+        debug_assert_eq!(mirror.len(), live.len());
+    }
+    Some(ListPatch { hunks })
+}
+
+/// The longest run of lines `old` and `new` share by pointer, in order, as
+/// `(index in old, index in new)` pairs (patience diff). A pointer that
+/// appears more than once in `new` pairs with its first place only, which
+/// can only make the hunks bigger.
+fn align_by_pointer(old: &[SharedLine], new: &[SharedLine]) -> Vec<(usize, usize)> {
+    let mut in_new: HashMap<*const SubtitleLine, usize> = HashMap::with_capacity(new.len());
+    for (j, line) in new.iter().enumerate() {
+        in_new.entry(Arc::as_ptr(line)).or_insert(j);
+    }
+    let pairs: Vec<(usize, usize)> = old
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| Some((i, *in_new.get(&Arc::as_ptr(line))?)))
+        .collect();
+    drop(in_new);
+    longest_increasing(&pairs)
+}
+
+/// The longest subsequence of `pairs` (ascending by `.0`) whose `.1` also
+/// ascends, by patience sorting.
+fn longest_increasing(pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    // tails[k]: the pair ending the best run of length k + 1 so far
+    let mut tails: Vec<usize> = Vec::new();
+    let mut previous: Vec<Option<usize>> = Vec::with_capacity(pairs.len());
+    for (at, &(_, j)) in pairs.iter().enumerate() {
+        let length = tails.partition_point(|&t| pairs[t].1 < j);
+        previous.push(length.checked_sub(1).map(|k| tails[k]));
+        if length == tails.len() {
+            tails.push(at);
+        } else {
+            tails[length] = at;
+        }
+    }
+    let mut run = Vec::with_capacity(tails.len());
+    let mut at = tails.last().copied();
+    while let Some(index) = at {
+        run.push(pairs[index]);
+        at = previous[index];
+    }
+    run.reverse();
+    run
 }
 
 /// Applies `patch` to `container` and `mirror` (equal on entry) and
@@ -256,9 +432,9 @@ impl Mirror {
     }
 
     /// Brings the mirror to the document and returns what it held.
-    fn catch_up(&mut self, document: &Document) -> Diffed {
+    fn catch_up(&mut self, document: &mut Document) -> Diffed {
         Diffed {
-            lines: diff_list(&mut self.lines, document.subs.lines()),
+            lines: diff_lines(&mut self.lines, document.subs.shared_mut()),
             styles: diff_list(&mut self.styles, &document.styles),
             script_info: diff_dict(&mut self.script_info, &document.script_info),
             script_info_comments: diff_list(
@@ -528,12 +704,11 @@ impl UndoHistory {
         group: Option<&str>,
         body: impl FnOnce(&mut Document) -> R,
     ) -> R {
-        self.sync(document);
+        let mirror = absorb(&mut self.mirror, &mut self.anchors, document);
         let selection = document.subs.selection.clone();
         let current_sub = document.subs.current_sub();
         let result = body(document);
         settle(document);
-        let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
         let diffed = mirror.catch_up(document);
         self.anchors.follow(diffed.lines.as_ref(), false);
         let any = diffed.lines.is_some()
@@ -554,15 +729,6 @@ impl UndoHistory {
             self.record(document, patch, group);
         }
         result
-    }
-
-    /// Takes in what happened to the document outside a `dispatch` (all of
-    /// it, the first time) and returns the mirror, equal to the document.
-    fn sync(&mut self, document: &Document) -> &mut Mirror {
-        let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
-        let diffed = mirror.catch_up(document);
-        self.anchors.follow(diffed.lines.as_ref(), false);
-        mirror
     }
 
     fn record(&mut self, document: &Document, patch: DocumentPatch, group: Option<&str>) {
@@ -646,20 +812,40 @@ impl UndoHistory {
 
     /// Applies `entry` and returns the one for the opposite stack.
     fn restore(&mut self, document: &mut Document, entry: Entry) -> Entry {
-        self.sync(document);
+        let mirror = absorb(&mut self.mirror, &mut self.anchors, document);
         self.anchors.follow(entry.patch.lines.as_ref(), true);
-        let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
         let inverse = apply_patch(document, mirror, entry.patch);
+        // restored lines may be laid out for a language since switched
+        // away: that is not part of the step
+        settle(document);
+        let settled = mirror.catch_up(document);
+        self.anchors.follow(settled.lines.as_ref(), false);
         self.group = None;
         let before_version = self.version;
-        // restored lines may be laid out for a language since switched away
-        settle(document);
-        self.sync(document);
         self.version = entry.target_version;
         Entry {
             patch: inverse,
             target_version: before_version,
         }
+    }
+}
+
+/// Takes what happened to the document outside a `dispatch` into the
+/// mirror (all of it, the first time) without recording it, and returns
+/// the mirror, equal to the document. Free of `UndoHistory` so the caller
+/// keeps the mirror while it edits the document and the anchors.
+fn absorb<'m>(
+    mirror: &'m mut Option<Mirror>,
+    anchors: &mut Anchors,
+    document: &mut Document,
+) -> &'m mut Mirror {
+    match mirror {
+        Some(mirror) => {
+            let diffed = mirror.catch_up(document);
+            anchors.follow(diffed.lines.as_ref(), false);
+            mirror
+        }
+        None => mirror.insert(Mirror::of(document)),
     }
 }
 
@@ -849,6 +1035,117 @@ mod tests {
         assert_eq!(texts(&document).join("|"), original);
         history.redo(&mut document);
         assert_eq!(texts(&document).join("|"), edited);
+    }
+
+    fn hunk_shapes(history: &UndoHistory) -> Vec<(usize, usize, usize)> {
+        history
+            .undo
+            .back()
+            .and_then(|entry| entry.patch.lines.as_ref())
+            .map_or_default(|lines| {
+                lines
+                    .hunks
+                    .iter()
+                    .map(|hunk| (hunk.start, hunk.old.len(), hunk.new_len))
+                    .collect()
+            })
+    }
+
+    #[test]
+    fn deletes_and_inserts_apart_make_one_hunk_each() {
+        let (mut history, mut document) = (UndoHistory::new(), document(10_000));
+        history.dispatch(&mut document, None, |d| d.subs.delete_indices([10, 9000]));
+        // (start, old lines, new lines): not the 8990 lines between them
+        assert_eq!(hunk_shapes(&history), [(10, 1, 0), (8999, 1, 0)]);
+        history.dispatch(&mut document, None, |d| {
+            d.subs.insert(8000, SubtitleLine::with_text("b"));
+            d.subs.insert(5, SubtitleLine::with_text("a"));
+        });
+        assert_eq!(hunk_shapes(&history), [(5, 0, 1), (8001, 0, 1)]);
+        assert_eq!(document.subs.line(8001).text, "b");
+        history.undo(&mut document);
+        history.undo(&mut document);
+        assert_eq!(texts(&document), texts(&self::document(10_000)));
+        history.redo(&mut document);
+        history.redo(&mut document);
+        assert_eq!(document.subs.count(), 10_000);
+        assert_eq!(document.subs.line(5).text, "a");
+        assert_eq!(document.subs.line(10).text, "line 9");
+        assert_eq!(document.subs.line(8001).text, "b");
+    }
+
+    #[test]
+    fn a_no_op_command_compares_pointers_only() {
+        let (mut history, mut document) = (UndoHistory::new(), document(10_000));
+        delete_first(&mut history, &mut document);
+        VALUE_COMPARES.with(|count| count.set(0));
+        history.dispatch(&mut document, None, |d| d.subs.move_current(1));
+        assert_eq!(VALUE_COMPARES.with(std::cell::Cell::get), 0);
+        assert_eq!(history.undo_len(), 1);
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_shares_the_old_line_again() {
+        let (mut history, mut document) = (UndoHistory::new(), document(100));
+        delete_first(&mut history, &mut document);
+        let before = Arc::clone(&document.subs.lines()[5]);
+        history.dispatch(&mut document, None, |d| {
+            let line = d.subs.line_mut(5);
+            line.text.push('!');
+            line.text.pop();
+        });
+        assert_eq!(history.undo_len(), 1, "no step for a no-op");
+        assert!(Arc::ptr_eq(&document.subs.lines()[5], &before));
+    }
+
+    /// Random edits of every kind in one command, then undo and redo,
+    /// against the texts before and after (deterministic, no rand crate).
+    #[test]
+    fn mixed_edits_round_trip() {
+        let mut seed = 0x9e37_79b9_u64;
+        let mut next = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % below as u64).unwrap()
+        };
+        for round in 0..300 {
+            let (mut history, mut document) = (UndoHistory::new(), document(20));
+            delete_first(&mut history, &mut document);
+            let before = texts(&document).join("|");
+            let ops: Vec<(usize, usize)> = (0..=next(6)).map(|_| (next(4), next(40))).collect();
+            history.dispatch(&mut document, None, |d| {
+                for (n, &(op, at)) in ops.iter().enumerate() {
+                    let count = d.subs.count();
+                    match op {
+                        0 => d.subs.insert(
+                            at % (count + 1),
+                            SubtitleLine::with_text(&format!("new {n}")),
+                        ),
+                        1 if count > 0 => {
+                            d.subs.remove(at % count);
+                        }
+                        2 if count > 0 => d.subs.line_mut(at % count).text = format!("edit {n}"),
+                        3 if count > 1 => {
+                            d.subs.move_indices([at % count], 1);
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            let after = texts(&document).join("|");
+            let mirror = &history.mirror.as_ref().expect("built").lines;
+            let shared = |(a, b): (&SharedLine, &SharedLine)| Arc::ptr_eq(a, b);
+            assert!(mirror.iter().zip(document.subs.lines()).all(shared));
+            assert_eq!(mirror.len(), document.subs.count());
+            if before == after {
+                continue;
+            }
+            assert!(history.undo(&mut document), "round {round}");
+            assert_eq!(texts(&document).join("|"), before, "round {round}: {ops:?}");
+            assert!(history.redo(&mut document));
+            assert_eq!(texts(&document).join("|"), after, "round {round}: {ops:?}");
+        }
     }
 
     #[test]

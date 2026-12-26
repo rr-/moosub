@@ -132,3 +132,49 @@ fn deleting_lines_retains_the_deleted_span() {
     assert!(per_line <= 12, "{usage:?}");
     assert!(usage.allocations <= 12, "{usage:?}");
 }
+
+#[test]
+fn deletes_far_apart_retain_two_lines_not_the_span() {
+    let (mut document, mut history) = warmed();
+    let ((), deleted) = common::measure(|| {
+        history.dispatch(&mut document, None, |d| d.subs.delete_indices([10, 9000]));
+    });
+    eprintln!("delete lines 10 and 9000: {deleted:?}");
+    // two hunks of one pointer each and the stack entry; the lines stay
+    // where they were, held by the step. Measured 160 B; the span between
+    // them cost 2.02 MB when lines were values
+    assert!(deleted.retained <= 250, "{deleted:?}");
+    // the alignment's scratch while it runs (a pointer map of the 8990
+    // lines between the edits, the pairs it finds, the patience arrays,
+    // the rebuilt mirror), about 75 B a line of the run, all freed:
+    // measured 680_864 in 34 allocations
+    assert!(deleted.peak <= 750_000, "{deleted:?}");
+    assert!(deleted.allocations <= 40, "{deleted:?}");
+
+    let ((), inserted) = common::measure(|| {
+        history.dispatch(&mut document, None, |d| {
+            d.subs.insert(9000, sample_line(9000));
+            d.subs.insert(10, sample_line(10));
+        });
+    });
+    eprintln!("insert at 10 and 9000: {inserted:?}");
+    // the two new lines (200 B of Arc and 39 of text each) and the hunks
+    // of no line; measured 670 B
+    assert!(inserted.retained <= 900, "{inserted:?}");
+}
+
+#[test]
+fn the_mirror_is_a_list_of_pointers() {
+    let mut document = Document::new();
+    document.subs = SubsNamespace::new((0..LINES).map(sample_line).collect());
+    let mut history = UndoHistory::new();
+    let ((), usage) = common::measure(|| {
+        history.dispatch(&mut document, None, |_| {});
+    });
+    eprintln!("first dispatch, mirror built: {usage:?}");
+    // 8 B a line (the empty document's other parts allocate nothing):
+    // measured 80_000 B in 1 allocation (2.25 MB and 12,009 when lines
+    // were values)
+    assert!(usage.retained <= LINES * 8 + 1_000, "{usage:?}");
+    assert!(usage.allocations <= 2, "{usage:?}");
+}

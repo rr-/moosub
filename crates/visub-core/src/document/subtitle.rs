@@ -51,7 +51,7 @@ impl From<&str> for LineKind {
 /// The line's rarely used strings: empty on nearly every line, so they
 /// live behind one pointer ([`SubtitleLine::extras`]) instead of making
 /// every line 112 bytes bigger.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct LineExtras {
     pub effect: String,
     /// A function of the document's scripts that turns the line into the
@@ -65,6 +65,31 @@ pub struct LineExtras {
     /// start and cut at its end; and per-edge corrections to that shift.
     pub include: String,
     pub snap: String,
+}
+
+impl PartialEq for LineExtras {
+    fn eq(&self, other: &Self) -> bool {
+        same_str(&self.effect, &other.effect)
+            && same_str(&self.postprocess, &other.postprocess)
+            && same_str(&self.burned, &other.burned)
+            && same_str(&self.include, &other.include)
+            && same_str(&self.snap, &other.snap)
+    }
+}
+
+impl Eq for LineExtras {}
+
+/// `a == b`, without calling `memcmp` for two empty strings.
+///
+/// An empty `String` points at the dangling address `0x1`, and glibc's
+/// AVX-512 `memcmp` reads its operands with masked loads even for a
+/// length of 0. A masked load from the unmapped first page takes a slow
+/// microcode assist: about 90 ns a compare on Zen 4, which made comparing
+/// two 10k-line documents take 6 ms, 4.5 of them in `LineExtras`' five
+/// empty strings (measured; `memcmp` on an empty heap-backed string is
+/// 3 ns). Most of a line's strings are empty, so the length goes first.
+fn same_str(a: &str, b: &str) -> bool {
+    a.len() == b.len() && (a.is_empty() || a == b)
 }
 
 static NO_EXTRAS: LazyLock<LineExtras> = LazyLock::new(LineExtras::default);
@@ -185,14 +210,17 @@ impl SubtitleLine {
     fn same_fields(&self, other: &Self) -> bool {
         self.kind == other.kind
             && self.layer == other.layer
-            && self.style == other.style
-            && self.actor == other.actor
+            && (Arc::ptr_eq(&self.style, &other.style) || same_str(&self.style, &other.style))
+            && same_str(&self.actor, &other.actor)
             && self.margin_l == other.margin_l
             && self.margin_r == other.margin_r
             && self.margin_v == other.margin_v
-            && self.extras() == other.extras()
             && self.start_time_ms == other.start_time_ms
             && self.end_time_ms == other.end_time_ms
+            && match (&self.extras, &other.extras) {
+                (None, None) => true,
+                _ => self.extras() == other.extras(),
+            }
     }
 }
 
@@ -204,7 +232,14 @@ impl PartialEq for SubtitleLine {
             return false;
         }
         if self.view == other.view {
-            return self.text == other.text && self.note == other.note && self.texts == other.texts;
+            return same_str(&self.text, &other.text)
+                && same_str(&self.note, &other.note)
+                && self.texts.len() == other.texts.len()
+                && self
+                    .texts
+                    .iter()
+                    .zip(&other.texts)
+                    .all(|((ka, va), (kb, vb))| same_str(ka, kb) && same_str(va, vb));
         }
         let covered_by =
             |one: &Self, two: &Self| one.entries().all(|(key, value)| two.text_in(key) == value);
