@@ -6,6 +6,8 @@ extend-exclude = ["*.json", "*.lock", "target/"]
 Hel = "Hel"
 # Polish phrases in autobreak's tables
 tak = "tak"
+# ffmpeg audio output frame in spikes/video
+aout = "aout"
 
 [default]
 # ASS override tags inside regexes, such as `k[fo]?\d`
