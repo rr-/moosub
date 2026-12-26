@@ -13,6 +13,7 @@
 //! style edit popup's field logic is ported, in `edit`. Yanking and
 //! pasting a style wait for a clipboard.
 
+mod actor;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "for the style edit popup, not ported yet")
@@ -28,7 +29,8 @@ use crate::state::VimMode;
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     list::register(registry)?;
-    metadata::register(registry)
+    metadata::register(registry)?;
+    actor::register(registry)
 }
 
 /// Shows `rows` over the grid under `title`, as the popups' lists.
