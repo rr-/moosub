@@ -1,5 +1,6 @@
 //! Timing commands: ports of `bubblesub2/commands/karaoke_commands.py`
-//! ([`karaoke`]) and `timing_ex_commands.py` ([`times`]).
+//! ([`karaoke`]), `timing_ex_commands.py` ([`times`]) and
+//! `fade_commands.py` ([`fade`]).
 //!
 //! Differences from Python: the core has no video or playback yet, so
 //! [`Media::NONE`] stands in for them: no playhead and no frame times.
@@ -14,6 +15,7 @@
 //! the time selection); and all of `merged_commands.py`, whose commands
 //! need the clipboard, the field editor or the grid's operators.
 
+mod fade;
 mod karaoke;
 mod times;
 
@@ -21,6 +23,7 @@ use crate::cmd::{CommandError, Registry};
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    fade::register(registry)?;
     karaoke::register(registry)?;
     times::register(registry)
 }
