@@ -1,4 +1,4 @@
-//! `:set`: port of `bubblesub2/commands/set_commands.py`.
+//! `:set` and `:unset`: port of `bubblesub2/commands/set_commands.py`.
 //!
 //! Differences from Python: the `:set` list goes to [`Editor::overlay`]
 //! as plain rows.
@@ -136,16 +136,49 @@ impl Edit for Set {
     }
 }
 
+/// `:unset <name>`: resets a setting to its default.
+pub(super) struct Unset;
+
+impl ParseArgs for Unset {
+    type Args<'a> = Argv<'a>;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+        Ok(argv)
+    }
+
+    fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
+        iter_setting_names().map(Cow::Borrowed).collect()
+    }
+}
+
+impl Edit for Unset {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, words: Argv<'_>) -> CommandResult {
+        let (Some(name), 1) = (words.get(0), words.len()) else {
+            // unprefixed, as Python's own check flashes it
+            return Err(CommandError::Failed("Usage: unset <setting>".to_owned()));
+        };
+        let editor = cx.editor_mut();
+        editor.settings.reset_by_name(name).map_err(failed)?;
+        Set::flash_value(editor, name)
+    }
+}
+
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("set").describe(
-            "show or change settings, as vim's :set: alone lists the changed \
+    registry.register_all([
+        (
+            Spec::new("set").describe(
+                "show or change settings, as vim's :set: alone lists the changed \
                  ones, `all` every one; X turns an on/off one on, noX off, X! or \
                  invX toggles, X? shows, X& resets, X=value or X value sets",
+            ),
+            Handler::edit(Set),
         ),
-        Handler::edit(Set),
-    )])
+        (
+            Spec::new("unset").describe("reset a setting to its default value"),
+            Handler::edit(Unset),
+        ),
+    ])
 }
 
 #[cfg(test)]
@@ -190,6 +223,25 @@ mod tests {
         assert_eq!(flash(&core), "Not an on/off setting: scrolloff");
         ex(&mut core, &registry, "set nosuch=1");
         assert_eq!(flash(&core), "Unknown setting: nosuch");
+    }
+
+    #[test]
+    fn unset_resets_and_checks_its_word() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "set scrolloff=9");
+        ex(&mut core, &registry, "unset scrolloff");
+        assert_eq!(
+            core.editor.settings.scrolloff,
+            Settings::default().scrolloff
+        );
+        let cases = [
+            ("unset", "Usage: unset <setting>"),
+            ("unset nosuch", "Unknown setting: nosuch"),
+        ];
+        for (line, message) in cases {
+            ex(&mut core, &registry, line);
+            assert_eq!(core.editor.flash.as_deref(), Some(message), "{line}");
+        }
     }
 
     #[test]
