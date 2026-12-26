@@ -6,6 +6,8 @@
 //! sorted map where Python's dict keeps insertion order.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 
 /// Where a multilingual line's texts are (see `document::languages`): the
@@ -95,9 +97,39 @@ fn same_str(a: &str, b: &str) -> bool {
 static NO_EXTRAS: LazyLock<LineExtras> = LazyLock::new(LineExtras::default);
 static DEFAULT_STYLE: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("Default"));
 
+/// Which line a [`SubtitleLine`] is, across edits: Python follows a line
+/// by the object itself (`is`), which an in-place edit keeps and a copy
+/// does not. A line here is copied on write (`Arc::make_mut`), so the copy
+/// carries the id along and an edited line stays the same line.
+///
+/// Every line made (`SubtitleLine::default()`, a parsed file, a struct
+/// literal with `..SubtitleLine::default()`) draws a new id;
+/// [`SubtitleLine::duplicate`] makes a new line from an old one. `Clone`
+/// copies the id, so a clone put into the document next to its original
+/// is the same line twice: duplicate instead. Ids are not saved in any
+/// file format and play no part in equality.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LineId(NonZeroU64);
+
+impl LineId {
+    /// A new id, unique in the process.
+    pub fn fresh() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        // 2^64 lines made would take centuries at a billion a second
+        Self(NonZeroU64::new(id).expect("line ids ran out"))
+    }
+}
+
 /// Equality is by content, see [`SubtitleLine::eq`]; there is no `Hash`.
+/// The [`id`](SubtitleLine::id) is not content: it says which line this
+/// is, not what it holds.
 #[derive(Debug, Clone)]
 pub struct SubtitleLine {
+    /// Which line this is (see [`LineId`]): kept by `Clone` and by edits,
+    /// new for [`SubtitleLine::duplicate`]. Public only so
+    /// `..SubtitleLine::default()` works; don't assign it.
+    pub id: LineId,
     pub kind: LineKind,
     pub layer: i32,
     /// Shared by the lines that use it: a style name is a few bytes
@@ -125,6 +157,7 @@ pub struct SubtitleLine {
 impl Default for SubtitleLine {
     fn default() -> Self {
         Self {
+            id: LineId::fresh(),
             kind: LineKind::Dialogue,
             layer: 0,
             style: Arc::clone(&DEFAULT_STYLE),
@@ -152,6 +185,17 @@ impl SubtitleLine {
     /// The rarely used strings, to edit; allocates them on first use.
     pub fn extras_mut(&mut self) -> &mut LineExtras {
         self.extras.get_or_insert_with(Box::default)
+    }
+
+    /// A new line with the same content: Python's `copy.copy` or
+    /// `dataclasses.replace` of a line, for paste, split and the like.
+    /// [`Clone`] would keep the id and so make the same line twice.
+    #[must_use]
+    pub fn duplicate(&self) -> Self {
+        Self {
+            id: LineId::fresh(),
+            ..self.clone()
+        }
     }
 
     /// A default line holding `text`.
@@ -250,6 +294,16 @@ impl PartialEq for SubtitleLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clone_is_the_same_line_and_a_duplicate_another_equal_one() {
+        let line = SubtitleLine::with_text("a");
+        let (clone, duplicate) = (line.clone(), line.duplicate());
+        assert_eq!(clone.id, line.id);
+        assert_ne!(duplicate.id, line.id);
+        assert_eq!(duplicate, line);
+        assert_ne!(SubtitleLine::default().id, SubtitleLine::default().id);
+    }
 
     #[expect(
         clippy::unnecessary_wraps,

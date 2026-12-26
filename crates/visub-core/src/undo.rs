@@ -180,7 +180,9 @@ fn same_line(old: &SharedLine, live: &mut SharedLine) -> bool {
     }
     #[cfg(test)]
     VALUE_COMPARES.with(|count| count.set(count.get() + 1));
-    if **old == **live {
+    // the same line (an edit keeps the id), holding the same: a copy
+    // that changed nothing; a new line holding the same is still new
+    if old.id == live.id && **old == **live {
         *live = Arc::clone(old);
         return true;
     }
@@ -195,7 +197,7 @@ fn same_line(old: &SharedLine, live: &mut SharedLine) -> bool {
 /// theirs) and each changed run becomes its own hunk, so deleting two
 /// lines far apart records those two, not the span between them, which
 /// Python's `diff_list` keeps (as pointers). Inside a changed run whose
-/// count changed, lines that look like edits of each other are paired
+/// count changed, lines that are edits of each other (same id) are paired
 /// (`push_gap`), so anchors (which pair a hunk's lines by position) keep
 /// an edited line beside a deleted one. Copies that were left equal count
 /// as changed inside that run.
@@ -286,8 +288,8 @@ pub fn diff_lines(
 const GAP_PAIRING_LIMIT: usize = 4096;
 
 /// Pushes the hunk for a run where `old` became `new` (no pointer shared),
-/// split around the lines that look like edits of each other (same
-/// timing or same text, in order), so a line edited beside one deleted
+/// split around the lines that are edits of each other (same
+/// [`LineId`](crate::document::LineId), in order), so a line edited beside one deleted
 /// keeps its place for anchors instead of falling in a replaced run.
 fn push_gap(
     hunks: &mut Vec<Hunk<SharedLine>>,
@@ -304,9 +306,9 @@ fn push_gap(
         });
         return;
     }
-    let alike = |a: &SubtitleLine, b: &SubtitleLine| {
-        (a.start_time_ms, a.end_time_ms) == (b.start_time_ms, b.end_time_ms) || a.text == b.text
-    };
+    // an edit keeps the line's id; nothing else tells an edit from a
+    // replacement
+    let alike = |a: &SubtitleLine, b: &SubtitleLine| a.id == b.id;
     // longest[i][j]: the most alike pairs in old[i..] and new[j..]
     let mut longest = vec![0_u16; (n + 1) * (m + 1)];
     let cell = |i: usize, j: usize| i * (m + 1) + j;
@@ -693,12 +695,13 @@ impl Anchors {
 
     /// Follows the lines through a patch (see [`changes`] for `lines` and
     /// `applying`). A line outside the hunks moves by the growth of the
-    /// hunks before it. One inside a hunk is looked up by pointer in what
-    /// the hunks put in its place, its own hunk first (a moved line keeps
-    /// its pointer, as Python's `is` finds it); one whose pointer is gone
-    /// was edited (`make_mut` gave it a new one) or deleted: it takes the
-    /// line at its place in its hunk, unless that one is a line moved
-    /// there (its pointer was in a hunk), and is gone otherwise.
+    /// hunks before it. One inside a hunk is looked up in what the hunks
+    /// put in place, its own hunk first: by pointer (a moved line keeps
+    /// its pointer, as Python's `is` finds it), then by
+    /// [`LineId`](crate::document::LineId) (an edited line got a new
+    /// pointer from `make_mut` but kept its id). A line found by neither
+    /// was deleted or replaced by another line, whatever that one holds,
+    /// and is gone.
     ///
     /// Allocates nothing; a line inside a hunk costs a scan of the
     /// patch's hunks, which only conflicts (a handful) pay.
@@ -754,28 +757,20 @@ fn landing<'a>(
     let Some(own) = inside else {
         return Some((index.saturating_add_signed(shift), None));
     };
-    let found_in = |change: &Change<'_>| {
+    // by pointer: the line itself, moved or left alone
+    let pointer_in = |change: &Change<'_>| {
         let at = change.after.iter().position(|l| Arc::ptr_eq(l, line))?;
-        Some(change.after_start + at)
+        Some((change.after_start + at, None))
     };
-    if let Some(at) = found_in(&own).or_else(|| changes.clone().find_map(|c| found_in(&c))) {
-        return Some((at, None));
-    }
-    let offset = index - own.before_start;
-    let new = own.after.get(offset)?;
-    let moved = changes
-        .clone()
-        .any(|c| c.before.iter().any(|l| Arc::ptr_eq(l, new)));
-    (!moved && same_line_edited(line, new)).then_some((own.after_start + offset, Some(new)))
-}
-
-/// Whether `new`, found where `old` was, reads as `old` edited rather than
-/// another line put in its place: an edit keeps either the text or the
-/// timing. Python follows the line object itself, which an edit keeps; here
-/// an edit copies a shared line, so the pointer alone cannot tell.
-fn same_line_edited(old: &SubtitleLine, new: &SubtitleLine) -> bool {
-    old.text == new.text
-        || (old.start_time_ms, old.end_time_ms) == (new.start_time_ms, new.end_time_ms)
+    // by id: the line edited (`make_mut` gave it a new pointer, kept its id)
+    let id_in = |change: &Change<'a>| {
+        let at = change.after.iter().position(|l| l.id == line.id)?;
+        Some((change.after_start + at, Some(&change.after[at])))
+    };
+    pointer_in(&own)
+        .or_else(|| changes.clone().find_map(|c| pointer_in(&c)))
+        .or_else(|| id_in(&own))
+        .or_else(|| changes.clone().find_map(|c| id_in(&c)))
 }
 
 /// Why the history refused a request.

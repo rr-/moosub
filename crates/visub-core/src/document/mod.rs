@@ -23,7 +23,7 @@ pub use namespace::SubsNamespace;
 pub use ordered_map::OrderedMap;
 pub use selection::Selection;
 pub use subs_query::SearchField;
-pub use subtitle::{LineKind, SharedView, SubtitleLine, View};
+pub use subtitle::{LineId, LineKind, SharedView, SubtitleLine, View};
 
 use std::path::PathBuf;
 

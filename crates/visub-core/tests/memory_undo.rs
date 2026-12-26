@@ -110,10 +110,11 @@ fn a_bulk_edit_retains_the_changed_lines() {
     });
     let per_line = usage.retained / 1000;
     eprintln!("1000-line bulk edit: {per_line} B/changed line, {usage:?}");
-    // the edited copies (`make_mut`: a 200 B Arc + 39 + actor on one in
+    // the edited copies (`make_mut`: a 208 B Arc + 39 + actor on one in
     // five) while the step keeps the old lines by pointer (8 B): measured
-    // 248 retained and at the peak, in 2.2 allocations per line (224 as
-    // values, where the old line moved into the step)
+    // 256 retained and at the peak (248 before the line id), in 2.2
+    // allocations per line (224 as values, where the old line moved into
+    // the step)
     assert!(per_line <= 260, "{usage:?}");
     assert!(usage.peak <= 260_000, "{usage:?}");
     assert!(usage.allocations <= 2_600, "{usage:?}");
@@ -158,8 +159,8 @@ fn deletes_far_apart_retain_two_lines_not_the_span() {
         });
     });
     eprintln!("insert at 10 and 9000: {inserted:?}");
-    // the two new lines (200 B of Arc and 39 of text each) and the hunks
-    // of no line; measured 670 B
+    // the two new lines (208 B of Arc and 39 of text each) and the hunks
+    // of no line; measured 686 B
     assert!(inserted.retained <= 900, "{inserted:?}");
 }
 

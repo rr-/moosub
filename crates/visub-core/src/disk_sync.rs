@@ -53,7 +53,7 @@ use crate::disk_merge::{
     Conflict, DiskContent, EditField, FieldValue, MergeResult, Take, count_changed_lines,
     field_conflict, merge,
 };
-use crate::document::{Document, Selection};
+use crate::document::{Document, LineId, Selection};
 use crate::event_hook::Outbox;
 use crate::subtitle_files::parse_subtitles;
 use crate::undo::{AnchorId, UndoHistory};
@@ -223,6 +223,9 @@ struct Tracked {
     /// back at the very start; one that puts a line back elsewhere follows
     /// the line it goes after.
     anchor: Option<AnchorId>,
+    /// The id of the anchored line, so a take refuses a line that is not
+    /// the one the conflict was found on, wherever the anchor landed.
+    line: Option<LineId>,
 }
 
 #[derive(Debug, Default)]
@@ -509,13 +512,19 @@ impl DiskSync {
         self.conflicts = conflicts
             .into_iter()
             .map(|conflict| {
-                let anchor = match (conflict.index, &conflict.take) {
-                    (Some(index), Take::InsertLine(_)) => index
-                        .checked_sub(1)
-                        .map(|after| history.anchor_line(document, after)),
-                    (index, _) => index.map(|index| history.anchor_line(document, index)),
+                let anchored = match (conflict.index, &conflict.take) {
+                    (Some(index), Take::InsertLine(_)) => index.checked_sub(1),
+                    (index, _) => index,
                 };
-                Tracked { conflict, anchor }
+                let anchor = anchored.map(|index| history.anchor_line(document, index));
+                let line = anchored
+                    .and_then(|index| document.subs.lines().get(index))
+                    .map(|line| line.id);
+                Tracked {
+                    conflict,
+                    anchor,
+                    line,
+                }
             })
             .collect();
     }
@@ -584,6 +593,18 @@ impl DiskSync {
             Some(Place::At(index)) => Some(index),
             Some(Place::NotOnLine) => None,
         };
+        let tracked = &self.conflicts[which];
+        let anchored = tracked
+            .anchor
+            .and_then(|anchor| history.anchor_position(anchor));
+        let line_id = anchored
+            .and_then(|index| document.subs.lines().get(index))
+            .map(|line| line.id);
+        if line_id != tracked.line {
+            // the anchor landed on another line (or its place is stale):
+            // refuse rather than edit a line the conflict is not about
+            return Taken::LineGone;
+        }
         let tracked = self.conflicts.remove(which);
         history.dispatch(document, None, |d| {
             tracked.conflict.take(d, line);
@@ -992,6 +1013,23 @@ mod tests {
         assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(2)));
         m.sync.take_conflict(&mut m.document, &mut m.history, 0);
         assert_eq!(m.texts(), ["line 0", "line 2", "theirs", "line 4"]);
+    }
+
+    #[test]
+    fn a_take_refuses_a_line_that_is_not_the_conflicts() {
+        let mut m = opened();
+        m.edit(set_text(3, "mine"));
+        m.write_elsewhere(set_text(3, "theirs"));
+        m.check();
+        // a structural edit outside any dispatch: the anchor's place is
+        // stale until the history catches up, and points at line 4 now
+        m.document.subs.remove(0);
+        assert_eq!(m.sync.conflict_place(&m.history, 0), Some(Place::At(3)));
+        assert_eq!(
+            m.sync.take_conflict(&mut m.document, &mut m.history, 0),
+            Taken::LineGone
+        );
+        assert_eq!(m.texts(), ["line 1", "line 2", "mine", "line 4", "line 5"]);
     }
 
     #[test]

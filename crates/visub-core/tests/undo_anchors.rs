@@ -249,6 +249,141 @@ fn a_retimed_line_keeps_its_anchor() {
     assert_eq!(history.anchor_position(retimed), Some(2));
 }
 
+fn timed(text: &str, start_ms: i64, end_ms: i64) -> SubtitleLine {
+    SubtitleLine {
+        text: text.to_owned(),
+        start_time_ms: start_ms,
+        end_time_ms: end_ms,
+        ..SubtitleLine::default()
+    }
+}
+
+/// `remove(1); insert(1, new)` in one command, on documents full of
+/// coincident lines: the new line shares the text or the timing of the
+/// one it replaces (or all of it), and is still another line, as Python's
+/// `is` sees it.
+#[test]
+fn a_coincident_line_put_in_the_place_of_another_is_gone() {
+    let cases: [(&str, Vec<SubtitleLine>, SubtitleLine); 5] = [
+        (
+            "untimed lines",
+            ["a", "b", "c"].map(SubtitleLine::with_text).into(),
+            SubtitleLine::with_text("new"),
+        ),
+        (
+            "empty placeholders",
+            vec![
+                timed("", 0, 1000),
+                timed("", 2000, 3000),
+                timed("", 4000, 5000),
+            ],
+            timed("", 6000, 7000),
+        ),
+        (
+            "a stacked sign",
+            vec![
+                timed("top", 0, 1000),
+                timed("bottom", 0, 1000),
+                timed("x", 2000, 3000),
+            ],
+            timed("other sign", 0, 1000),
+        ),
+        (
+            "repeated interjections",
+            vec![
+                timed("Huh?", 0, 1000),
+                timed("Huh?", 3000, 4000),
+                timed("x", 5000, 6000),
+            ],
+            timed("Huh?", 7000, 8000),
+        ),
+        (
+            "an identical line",
+            vec![
+                timed("a", 0, 1000),
+                timed("b", 2000, 3000),
+                timed("c", 4000, 5000),
+            ],
+            timed("b", 2000, 3000),
+        ),
+    ];
+    for (name, lines, new) in cases {
+        let mut document = Document::new();
+        document.subs.set_lines(lines);
+        let mut history = UndoHistory::new();
+        let anchors = anchor_all(&mut history, &mut document);
+        history.dispatch(&mut document, None, |d| {
+            d.subs.remove(1);
+            d.subs.insert(1, new);
+        });
+        let places: Vec<_> = anchors
+            .iter()
+            .map(|&id| history.anchor_position(id))
+            .collect();
+        assert_eq!(places, [Some(0), None, Some(2)], "{name}");
+    }
+}
+
+#[test]
+fn a_line_edited_in_text_and_timing_keeps_its_anchor() {
+    let (mut history, mut document) = (UndoHistory::new(), timed_document(5));
+    let anchors = anchor_all(&mut history, &mut document);
+    history.dispatch(&mut document, None, |d| {
+        d.subs.remove(1);
+        let line = d.subs.line_mut(1);
+        "retexted".clone_into(&mut line.text);
+        line.start_time_ms += 100;
+        line.end_time_ms += 100;
+    });
+    assert_eq!(
+        owned(landed(&history, &document, &anchors)),
+        [
+            Some("line 0"),
+            None,
+            Some("retexted"),
+            Some("line 3"),
+            Some("line 4")
+        ]
+        .map(|t| t.map(str::to_owned))
+    );
+}
+
+#[test]
+fn a_line_moved_and_edited_in_one_command_keeps_its_anchor() {
+    let (mut history, mut document) = (UndoHistory::new(), timed_document(6));
+    let moved = anchor(&mut history, &mut document, 4);
+    history.dispatch(&mut document, None, |d| {
+        // the mirror shares the line, so this copies it: an edit
+        let mut line = Arc::unwrap_or_clone(d.subs.remove(4));
+        "moved".clone_into(&mut line.text);
+        d.subs.insert(0, line);
+    });
+    assert_eq!(history.anchor_position(moved), Some(0));
+    assert_eq!(document.subs.line(0).text, "moved");
+}
+
+#[test]
+fn a_duplicate_does_not_take_the_anchor_of_its_original() {
+    let (mut history, mut document) = (UndoHistory::new(), timed_document(5));
+    let original = anchor(&mut history, &mut document, 2);
+    history.dispatch(&mut document, None, |d| {
+        let copy = d.subs.line(2).duplicate();
+        d.subs.remove(2);
+        d.subs.insert(2, copy);
+    });
+    assert_eq!(history.anchor_position(original), None);
+
+    let (mut history, mut document) = (UndoHistory::new(), timed_document(5));
+    let original = anchor(&mut history, &mut document, 2);
+    history.dispatch(&mut document, None, |d| {
+        let copy = d.subs.line(2).duplicate();
+        d.subs.insert(2, copy);
+        "edited".clone_into(&mut d.subs.line_mut(3).text);
+    });
+    assert_eq!(history.anchor_position(original), Some(3));
+    assert_eq!(document.subs.line(3).text, "edited");
+}
+
 /// A temp dir under cargo's per-target scratch dir, removed on drop.
 struct Dir(PathBuf);
 

@@ -52,19 +52,20 @@ fn bytes_per_line_stay_small() {
     // text and (one line in five) the actor. The style is the one shared
     // "Default", the rarely used strings are not allocated.
     let own = size_of::<SubtitleLine>();
-    assert_eq!(own, 184, "SubtitleLine changed size: update the budgets");
-    // measured 224 = 184 + 39 + 8/5 (actor); it was 391 at 344 bytes
-    assert!(per_line <= 235, "{per_line} B/line");
+    assert_eq!(own, 192, "SubtitleLine changed size: update the budgets");
+    // measured 232 = 192 + 39 + 8/5 (actor); 224 at 184 bytes, before
+    // the line id; it was 391 at 344 bytes
+    assert!(per_line <= 243, "{per_line} B/line");
     drop(lines);
 
     // A document shares its lines (`Arc<SubtitleLine>`, so the undo
     // mirror, undo steps and disk snapshots hold pointers, not copies):
     // each line costs the Arc's two counts (16 B) and the list's pointer
-    // (8 B) on top. Measured 248 = 224 + 16 + 8.
+    // (8 B) on top. Measured 256 = 232 + 16 + 8.
     let (document, usage) = common::measure(|| sample_document(LINES));
     let per_line = usage.retained / LINES;
     eprintln!("document lines: {per_line} B/line, {usage:?}");
-    assert!(per_line <= 259, "{per_line} B/line");
+    assert!(per_line <= 267, "{per_line} B/line");
     drop(document);
 
     // Growing a document line by line may leave up to half the Vec idle.
@@ -78,10 +79,10 @@ fn bytes_per_line_stay_small() {
     });
     eprintln!("grown by insert_line: {} B/line", usage.retained / LINES);
     // the Vec of pointers doubled to 16384 slots for 10000 lines:
-    // 8 * 16384 / 10000 + the 200-byte Arc (16 B of counts and the line)
-    // + 41 of heap, measured 253 (342 when lines were values, 611 before
+    // 8 * 16384 / 10000 + the 208-byte Arc (16 B of counts and the line)
+    // + 41 of heap, measured 261 (342 when lines were values, 611 before
     // that)
-    assert!(usage.retained / LINES <= 265, "{usage:?}");
+    assert!(usage.retained / LINES <= 273, "{usage:?}");
     assert_eq!(document.count(), LINES);
 }
 
@@ -295,9 +296,9 @@ fn a_bulk_edit_retains_only_what_it_adds() {
     assert!(usage.peak <= 100_000, "{usage:?}");
 
     // inserting 1000 lines into the room delete left (the Vec keeps its
-    // capacity) retains each line's Arc (200 B: the counts and the line)
+    // capacity) retains each line's Arc (208 B: the counts and the line)
     // and its heap (text, the actor), minus the 8000 bytes of selection
-    // that insert_line drops; measured 232_600 (39_600 when lines were
+    // that insert_line drops; measured 240_600 (39_600 when lines were
     // values and lived in the Vec's slots)
     let ((), usage) = common::measure(|| {
         for index in 0..1000 {
@@ -306,7 +307,7 @@ fn a_bulk_edit_retains_only_what_it_adds() {
         }
     });
     eprintln!("insert 1000: {usage:?}");
-    assert!(usage.retained <= 1000 * 240, "{usage:?}");
+    assert!(usage.retained <= 1000 * 248, "{usage:?}");
 }
 
 #[test]
