@@ -9,6 +9,7 @@
 mod cmdline;
 mod set;
 mod substitute;
+mod tabs;
 mod undo;
 
 pub(crate) use crate::cmd::document::substitute::substitute_words;
@@ -17,6 +18,7 @@ use crate::cmd::{CommandError, Registry};
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    tabs::register(registry)?;
     substitute::register(registry)?;
     set::register(registry)?;
     undo::register(registry)?;
