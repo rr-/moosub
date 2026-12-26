@@ -52,6 +52,24 @@
 //! may hold an `Rc` (a Lua state), and the registry takes new ones at run
 //! time ([`Registry::register`]). Undo groups (`joins_undo`, nudges) and
 //! the usage log are not ported yet.
+//!
+//! # Where the built-in commands live
+//!
+//! [`builtin::register`] registers them from one module per group of
+//! bubblesub2's `commands/` files, each with its own `register`:
+//!
+//! | module | bubblesub2/commands/ |
+//! |---|---|
+//! | `grid` | `grid_commands` |
+//! | `grid_motion` | `grid_motions`, `grid_operators` |
+//! | `field` | `field_commands`, `field_helpers`, `field_operators`, `field_visual`, `field_base` |
+//! | `field_motion` | `field_motions`, `text_jump` |
+//! | `timing` | `karaoke`, `merged`, `timing_ex`, `timing_selection`, `fade` |
+//! | `style` | `style`, `metadata`, `actor`, `language` |
+//! | `document` | `include`, `document`, `substitute`, `undo`, `set`, `theme`, `keybinding`, `bindings`, `help`, the rest of `command_line_edit` |
+//!
+//! (`*_commands` dropped from the names.) What more than one of them
+//! needs goes in `util`; test helpers in `testing`.
 
 #![expect(
     clippy::similar_names,
@@ -60,7 +78,17 @@
 
 pub mod builtin;
 mod cx;
+mod document;
 pub mod ex;
+mod field;
+mod field_motion;
+mod grid;
+mod grid_motion;
+mod style;
+#[cfg(test)]
+mod testing;
+mod timing;
+mod util;
 
 pub use crate::cmd::cx::{Cx, Handler};
 
@@ -359,6 +387,18 @@ impl Registry {
         }
         self.entries.push(Entry { spec, handler });
         Ok(id)
+    }
+
+    /// [`register`](Self::register)s each command in turn, stopping at
+    /// the first error.
+    pub fn register_all(
+        &mut self,
+        commands: impl IntoIterator<Item = (Spec, Handler)>,
+    ) -> Result<(), CommandError> {
+        for (spec, handler) in commands {
+            self.register(spec, handler)?;
+        }
+        Ok(())
     }
 
     pub fn resolve(&self, name: &str) -> Option<CommandId> {
