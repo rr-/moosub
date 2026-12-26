@@ -85,12 +85,59 @@ impl From<fmt::Error> for BsubError {
 
 // ---- writing ------------------------------------------------------------
 
+/// How a document's lines read as a .bsub: which language `text` is in,
+/// what the note is called, and whether the lines' own `texts` and view
+/// count (a single-language document written as .bsub has neither: see
+/// [`write_bsub_single`]).
+struct Shape<'a> {
+    editing: &'a str,
+    side: &'a str,
+    languages: &'a [String],
+    columns: Option<&'a [String]>,
+    own_texts: bool,
+}
+
 /// `document` as .bsub into `out`, line by line, with no intermediate
 /// strings but the few of its header.
 pub fn write_bsub(out: &mut impl Write, document: &Document) -> Result<(), BsubError> {
     let view = document.view.as_ref().ok_or(BsubError::NotMultilingual)?;
-    let languages = document.languages.join(", ");
-    let side = document.columns.as_ref().map(|columns| {
+    let shape = Shape {
+        editing: &view.0,
+        side: &view.1,
+        languages: &document.languages,
+        columns: document.columns.as_deref(),
+        own_texts: true,
+    };
+    write_bsub_shaped(out, document, &shape)
+}
+
+/// A single-language `document` as the multilingual .bsub
+/// [`make_multilingual`] would make of it, without making it: its texts
+/// become the document's language (`Language` in Script Info, "en" if
+/// none or "ja"), its notes the "ja" ones.
+pub fn write_bsub_single(out: &mut impl Write, document: &Document) -> Result<(), BsubError> {
+    let mut language = language_of(document);
+    if language == "ja" {
+        "en".clone_into(&mut language);
+    }
+    let languages = ["ja".to_owned(), language];
+    let shape = Shape {
+        editing: &languages[1],
+        side: "ja",
+        languages: &languages,
+        columns: None,
+        own_texts: false,
+    };
+    write_bsub_shaped(out, document, &shape)
+}
+
+fn write_bsub_shaped(
+    out: &mut impl Write,
+    document: &Document,
+    shape: &Shape<'_>,
+) -> Result<(), BsubError> {
+    let languages = shape.languages.join(", ");
+    let side = shape.columns.map(|columns| {
         let listed = columns.join(", ");
         // a list of one still has its comma, or it reads back as one side
         // column
@@ -100,12 +147,12 @@ pub fn write_bsub(out: &mut impl Write, document: &Document) -> Result<(), BsubE
             listed
         }
     });
-    let side = side.as_deref().unwrap_or(&view.1);
+    let side = side.as_deref().unwrap_or(shape.side);
     // the three keys keep their place if the document has them, else they
     // come last, as assigning to a dict does
     let overlay = [
         (LANGUAGES_KEY, languages.as_str()),
-        (EDITING_KEY, view.0.as_str()),
+        (EDITING_KEY, shape.editing),
         (SIDE_KEY, side),
     ];
     let mut info: Vec<(&str, &str)> = Vec::with_capacity(document.script_info.len() + 3);
@@ -136,7 +183,7 @@ pub fn write_bsub(out: &mut impl Write, document: &Document) -> Result<(), BsubE
     out.write_str("\n[Events]\n")?;
     for line in &document.subs.lines {
         out.write_char('\n')?;
-        write_event(out, line, &document.languages)?;
+        write_event(out, line, shape)?;
     }
     Ok(())
 }
@@ -172,7 +219,8 @@ fn write_field(out: &mut impl Write, key: &str, value: &str) -> fmt::Result {
     out.write_char('\n')
 }
 
-fn write_event(out: &mut impl Write, line: &SubtitleLine, languages: &[String]) -> fmt::Result {
+fn write_event(out: &mut impl Write, line: &SubtitleLine, shape: &Shape<'_>) -> fmt::Result {
+    let languages = shape.languages;
     if line.kind == LineKind::Comment {
         out.write_str("# ")?;
     }
@@ -209,11 +257,19 @@ fn write_event(out: &mut impl Write, line: &SubtitleLine, languages: &[String]) 
 
     // the neutral text, then the languages in the document's order, then
     // any other sorted; empty keys and the note aside
-    let find = |wanted: &str| {
-        line.entries()
-            .find(|(key, _)| *key == wanted)
-            .map(|(_, v)| v)
+    let (texts, (active, side)) = if shape.own_texts {
+        (line.texts.as_slice(), line.active_and_side())
+    } else {
+        (&[][..], (shape.editing, shape.side))
     };
+    let entries = || {
+        texts
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .chain([(active, line.text.as_str()), (side, line.note.as_str())])
+            .filter(|(_, value)| !value.is_empty())
+    };
+    let find = |wanted: &str| entries().find(|(key, _)| *key == wanted).map(|(_, v)| v);
     for key in std::iter::once(NEUTRAL).chain(languages.iter().map(String::as_str)) {
         if let Some(value) = find(key)
             && !key.is_empty()
@@ -224,8 +280,7 @@ fn write_event(out: &mut impl Write, line: &SubtitleLine, languages: &[String]) 
     let listed = |key: &str| key == NEUTRAL || languages.iter().any(|l| l == key);
     let mut last: Option<&str> = None;
     loop {
-        let next = line
-            .entries()
+        let next = entries()
             .filter(|(key, _)| !listed(key) && *key != NOTE && last.is_none_or(|l| *key > l))
             .min_by_key(|(key, _)| *key);
         let Some((key, value)) = next else { break };

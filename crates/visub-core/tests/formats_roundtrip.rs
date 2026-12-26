@@ -4,7 +4,9 @@
 use visub_core::ass::{
     DumpOptions, ass_color_to_rgb_hex, dump_ass, parse_ass, rgb_hex_to_ass_color,
 };
-use visub_core::bsub_format::{dump_bsub, export_ass, parse_bsub};
+use visub_core::bsub_format::{
+    dump_bsub, export_ass, make_multilingual, parse_bsub, write_bsub_single,
+};
 use visub_core::document::languages::{NOTE, apply_view};
 use visub_core::document::subtitle::LineKind;
 use visub_core::includes::IncludeCache;
@@ -353,4 +355,15 @@ fn export_writes_only_that_language() {
         exported.script_info.get("Language").map(String::as_str),
         Some("en")
     );
+}
+
+#[test]
+fn a_single_language_document_is_written_as_bsub_without_a_copy() {
+    let document = parse_ass(SAMPLE_ASS, None).expect("parses");
+    let mut copy = parse_ass(SAMPLE_ASS, None).expect("parses");
+    make_multilingual(&mut copy);
+    let mut written = String::new();
+    write_bsub_single(&mut written, &document).expect("writes");
+    assert_eq!(written, dump_bsub(&copy).expect("dumps"));
+    assert!(document.view.is_none());
 }

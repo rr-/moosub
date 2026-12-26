@@ -12,8 +12,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::ass::{DumpError, DumpOptions, ParseError, parse_ass, write_ass};
-use crate::bsub_format::{BsubError, is_bsub_path, make_multilingual, parse_bsub, write_bsub};
-use crate::document::{Document, SubsNamespace};
+use crate::bsub_format::{BsubError, is_bsub_path, parse_bsub, write_bsub, write_bsub_single};
+use crate::document::Document;
 use crate::includes::IncludeCache;
 
 #[derive(Debug)]
@@ -62,7 +62,7 @@ pub fn converts(document: &Document, path: &str) -> bool {
 
 /// `document` as the text [`save_subtitles`] writes to `path`. A
 /// single-language document written as .bsub is written as a
-/// multilingual copy (see `make_multilingual`), leaving it be.
+/// multilingual one (see `write_bsub_single`), leaving it be.
 pub fn write_subtitles(
     out: &mut impl Write,
     document: &Document,
@@ -72,19 +72,7 @@ pub fn write_subtitles(
 ) -> Result<(), SaveError> {
     if is_bsub_path(path) {
         if document.view.is_none() {
-            let mut copy = Document {
-                subs: SubsNamespace::new(document.subs.lines.clone()),
-                source_path: document.source_path.clone(),
-                script_info: document.script_info.clone(),
-                script_info_comments: document.script_info_comments.clone(),
-                style_format: document.style_format.clone(),
-                styles: document.styles.clone(),
-                event_format: document.event_format.clone(),
-                extra_sections: document.extra_sections.clone(),
-                ..Document::default()
-            };
-            make_multilingual(&mut copy);
-            return write_bsub(out, &copy).map_err(SaveError::Bsub);
+            return write_bsub_single(out, document).map_err(SaveError::Bsub);
         }
         return write_bsub(out, document).map_err(SaveError::Bsub);
     }
