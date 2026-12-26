@@ -22,6 +22,7 @@ use visub_core::media::backend::{
 use visub_core::media::bin_cache::{BinCache, BinStore};
 use visub_core::media::playback::{Playback, PlayerSession};
 use visub_core::media::spectrogram::{Geometry, LAYER, SpectrogramBins};
+use visub_core::media::video_band::{self, STRIPE_LEN, VideoBand};
 use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool};
 
 install!();
@@ -187,4 +188,20 @@ fn a_steady_stream_of_playback_frames_allocates_nothing() {
     assert_eq!(usage.allocations, 240); // measured 240
     assert!(usage.peak < 4096, "{usage:?}"); // measured 0
     assert_eq!(usage.retained, 0); // measured 0
+}
+
+#[test]
+fn a_video_band_keeps_its_bins_and_reads_a_view_without_allocating() {
+    // a 24-minute episode at 23.976 fps
+    let frames = 34_528;
+    let (store, built) = common::measure(|| video_band::store(frames));
+    let per_frame = built.retained / frames;
+    assert!(per_frame <= 569, "{built:?}"); // stripe 135 + thumb 432 + done 1
+    let band = VideoBand::new(BinCache::new(store));
+    let view: Vec<usize> = (0..1920).map(|x| x * 17).collect();
+    let (mut stripes, mut computed) = (Vec::new(), Vec::new());
+    band.stripes(&view, &mut stripes, &mut computed);
+    let ((), usage) = common::measure(|| band.stripes(&view, &mut stripes, &mut computed));
+    assert_eq!(usage.allocations, 0); // measured 0
+    assert_eq!(stripes.len(), 1920 * STRIPE_LEN);
 }
