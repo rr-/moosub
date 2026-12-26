@@ -491,8 +491,8 @@ mod tests {
     #[test]
     fn a_digit_after_a_failed_prefix_starts_a_count() {
         let mut m = Machine::new(6);
-        // `g` waits for `g`; `2` is no binding after it, so it counts
-        m.press("g 2 j");
+        // `g` waits for a second key; `q` is none, so `2` starts afresh
+        m.press("g q 2 j");
         assert_eq!(m.current(), Some(2));
     }
 
