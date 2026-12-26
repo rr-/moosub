@@ -24,6 +24,17 @@
 //! TODO: a libass-backed measurer (bigger dependency, behind the trait),
 //! and the on-disk width store keyed per document and language.
 //!
+//! Differences from Python:
+//!
+//! - Python calibrates once over all included lines together, in the
+//!   main document's Script Info. visub plans once per included file, in
+//!   that file's own context (`ass::write_ass`), so a file's hand breaks
+//!   say how that file breaks. It shows when several small files reach
+//!   `CALIBRATE_MIN` (20) hand-broken lines only together: Python gives
+//!   them the pooled threshold, visub gives each the corpus default (pinned
+//!   by `small_included_files_do_not_calibrate_together` in
+//!   `tests/formats_includes.rs`).
+//!
 //! [`Plan`] works a line at a time and a line that needs no break costs no
 //! allocation: its words are borrowed from its text, and its one-line
 //! width is measured on the text itself when that already is its words

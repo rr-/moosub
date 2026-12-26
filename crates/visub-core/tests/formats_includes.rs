@@ -2,6 +2,7 @@
 //! libass or the script runner: a fake `ScriptHost` stands in).
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -183,6 +184,15 @@ fn an_export_shows_included_lines_with_their_own_scripts() {
     );
 }
 
+/// 10 per character.
+struct Tenfold;
+
+impl TextMeasurer for Tenfold {
+    fn width(&mut self, _document: &Document, _style: &str, text: &str) -> i64 {
+        10 * i64::try_from(text.chars().count()).unwrap()
+    }
+}
+
 /// 100 per character: every line is too wide for its room.
 struct Hundredfold;
 
@@ -292,4 +302,79 @@ fn an_unreadable_include_leaves_the_documents_own_styles() {
     let document = load_subtitles(&dir.path().join("ep.bsub")).expect("loads");
     let styles = IncludeCache::new().styles_in_effect(&document);
     assert_eq!(styles, document.styles);
+}
+
+// ---- autobreak calibration over included files ----------------------------
+
+/// Hand-broken lines in the house style: 57 characters in one line, a
+/// ratio of 0.58 of the 980 units of room.
+const HAND_BROKEN: &str = "alpha bravo delta gamma sigma\\Nomega kappa theta zeta iota";
+/// 69 characters (ratio 0.70): under the corpus default (0.76), over a
+/// threshold calibrated from `HAND_BROKEN`.
+const PROBE: &str = "probe bravo delta gamma sigma omega kappa theta zeta iota alpha bravo";
+
+/// An include with `hand` hand-broken lines, then `probe` lines at the
+/// end.
+fn include_file(hand: usize, probe: usize) -> String {
+    let mut text = format!(
+        "[Script Info]\nPlayResX: 1000\nPlayResY: 480\nLanguages: en\n\n[V4+ Styles]\n{FORMAT}\n{}\n\n\
+         [Events]\n",
+        style("Default", "Arial", 20)
+    );
+    let lines = std::iter::repeat_n(HAND_BROKEN, hand).chain(std::iter::repeat_n(PROBE, probe));
+    for (at, line) in lines.enumerate() {
+        let _ = write!(
+            text,
+            "\n0:00:{at:02}.000 0:00:{at:02}.900 Default | x\n  en: {line}\n"
+        );
+    }
+    text
+}
+
+/// A document including each of `files`, a minute apart, exported with
+/// autobreak; how many of the included lines got a soft break.
+fn soft_breaks_over(files: &[(&str, String)]) -> usize {
+    let dir = Dir::new(&format!("calibrate-{}", files.len()));
+    let mut episode = format!(
+        "[Script Info]\nPlayResX: 1000\nLanguages: en\n\n[V4+ Styles]\n{FORMAT}\n{}\n\n[Events]\n",
+        style("Default", "Arial", 20)
+    );
+    for (at, (name, content)) in files.iter().enumerate() {
+        fs::write(dir.path().join(name), content).expect("writes");
+        let _ = write!(
+            episode,
+            "\n0:{at:02}:00.000 0:{at:02}:59.000 Default | [inc]\n  include: {name}\n"
+        );
+    }
+    fs::write(dir.path().join("ep.bsub"), episode).expect("writes");
+    let document = load_subtitles(&dir.path().join("ep.bsub")).expect("loads");
+    let mut measurer = Tenfold;
+    let mut breaker = AutoBreak::new(&mut measurer);
+    let options = DumpOptions {
+        autobreak: Some(&mut breaker),
+        export: true,
+        ..DumpOptions::default()
+    };
+    let text = export_ass(&document, "en", &mut IncludeCache::new(), options).expect("exports");
+    events(&text)
+        .iter()
+        .filter(|event| event.contains("probe") && event.contains("\\N"))
+        .count()
+}
+
+/// Three files of eight hand breaks each reach `CALIBRATE_MIN` (20) only
+/// together. Python calibrates over all included lines at once; visub
+/// plans per file, so each file keeps the corpus default, and the same
+/// lines in one file calibrate.
+#[test]
+fn small_included_files_do_not_calibrate_together() {
+    let split = soft_breaks_over(&[
+        ("a.bsub", include_file(8, 0)),
+        ("b.bsub", include_file(8, 0)),
+        ("c.bsub", include_file(8, 0)),
+        ("probe.bsub", include_file(0, 1)),
+    ]);
+    assert_eq!(split, 0, "the default threshold lets the probe be");
+    let one = soft_breaks_over(&[("a.bsub", include_file(24, 1))]);
+    assert_eq!(one, 1, "24 hand breaks in one file calibrate it");
 }
