@@ -53,7 +53,8 @@ pub struct OpenDocument {
 pub enum SessionEvent {
     ActiveDocumentChanged(Option<usize>),
     PathChanged(usize),
-    DocumentEvicted,
+    /// The document with this [`OpenDocument::key`] closed.
+    DocumentEvicted(u64),
 }
 
 impl SessionEvent {
@@ -64,7 +65,7 @@ impl SessionEvent {
                 Topic::CURSOR | Topic::DOCUMENT | Topic::MODE | Topic::MEDIA | Topic::VIEWPORT
             }
             Self::PathChanged(_) => Topic::CURSOR,
-            Self::DocumentEvicted => Topic::ALL,
+            Self::DocumentEvicted(_) => Topic::ALL,
         }
     }
 }
@@ -186,7 +187,7 @@ impl Documents {
         let mut closed = self.open.remove(index);
         closed.sync.forget(&mut closed.history);
         self.paths_changed = true;
-        self.outbox.push(SessionEvent::DocumentEvicted);
+        self.outbox.push(SessionEvent::DocumentEvicted(closed.key));
         let active = match self.active {
             _ if self.open.is_empty() => None,
             Some(active) if active > index => Some(active - 1),

@@ -25,6 +25,7 @@ use crate::event_hook::Outbox;
 use crate::media::bin_cache::{BinCache, FillEvent};
 use crate::media::video_band::VideoBand;
 use crate::media_entries::MediaEntry;
+use crate::session::{Documents, SessionEvent};
 
 /// Python's `first_existing_entry`: the first entry whose resolved path
 /// exists on disk.
@@ -500,6 +501,62 @@ impl<S: DocumentVideo> VideoManager<S> {
     }
 }
 
+/// A manager that follows the session's active document.
+pub trait DocumentScoped {
+    fn set_active_document(&mut self, document: Option<(u64, &Document)>) -> Topic;
+    fn evict_document(&mut self, key: u64);
+}
+
+impl<T: ManagedBins> DocumentScoped for BinManager<T> {
+    fn set_active_document(&mut self, document: Option<(u64, &Document)>) -> Topic {
+        Self::set_active_document(self, document)
+    }
+
+    fn evict_document(&mut self, key: u64) {
+        Self::evict_document(self, key);
+    }
+}
+
+impl<S: DocumentAudio> DocumentScoped for AudioManager<S> {
+    fn set_active_document(&mut self, document: Option<(u64, &Document)>) -> Topic {
+        Self::set_active_document(self, document)
+    }
+
+    fn evict_document(&mut self, key: u64) {
+        Self::evict_document(self, key);
+    }
+}
+
+impl<S: DocumentVideo> DocumentScoped for VideoManager<S> {
+    fn set_active_document(&mut self, document: Option<(u64, &Document)>) -> Topic {
+        Self::set_active_document(self, document)
+    }
+
+    fn evict_document(&mut self, key: u64) {
+        Self::evict_document(self, key);
+    }
+}
+
+/// Pass a session event on to a manager: what Python's `Session` does
+/// by calling `_set_active_document` and `evict_document` itself.
+pub fn follow(
+    manager: &mut dyn DocumentScoped,
+    event: SessionEvent,
+    documents: &Documents,
+) -> Topic {
+    match event {
+        SessionEvent::ActiveDocumentChanged(_) => {
+            let active = documents.active().map(|open| (open.key, &open.document));
+            manager.set_active_document(active)
+        }
+        SessionEvent::DocumentEvicted(key) => {
+            manager.evict_document(key);
+            Topic::NONE
+        }
+        SessionEvent::PathChanged(_) => Topic::NONE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -680,6 +737,35 @@ mod tests {
                 log: Rc::clone(&log),
             }
         }
+    }
+
+    #[test]
+    fn a_manager_follows_the_session_and_forgets_closed_documents() {
+        let dir = TempDir::new();
+        let log = Rc::new(RefCell::new(Log::default()));
+        let mut manager = VideoManager::new(opener(&log));
+        let mut documents = Documents::default();
+        documents.add(document(&dir, &["one.mkv"], &[], &["one.mkv"]), 10);
+        let event = |documents: &mut Documents| {
+            let events = documents.outbox.as_slice().to_vec();
+            documents.outbox.clear();
+            events
+        };
+        for each in event(&mut documents) {
+            follow(&mut manager, each, &documents);
+        }
+        assert!(manager.current_path().unwrap().ends_with("one.mkv"));
+        documents.close(0).unwrap();
+        let mut topic = Topic::NONE;
+        for each in event(&mut documents) {
+            topic |= follow(&mut manager, each, &documents);
+        }
+        assert_eq!(topic, Topic::MEDIA);
+        assert_eq!(manager.current_path(), None);
+        assert_eq!(
+            log.borrow().0.last().map(String::as_str),
+            Some("stop one.mkv")
+        );
     }
 
     #[test]
