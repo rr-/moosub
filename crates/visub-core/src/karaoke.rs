@@ -203,7 +203,7 @@ pub fn boundaries_ms(syllables: &[Syllable]) -> Vec<i64> {
 )]
 pub fn move_boundary(text: &str, index: usize, offset_ms: i64, duration_ms: i64) -> String {
     let syllables = parse_syllables(text);
-    if index + 1 >= syllables.len() {
+    if index >= syllables.len().saturating_sub(1) {
         return text.to_owned();
     }
     let mut starts: Vec<i64> = syllables.iter().map(|s| s.start_ms / 10).collect();
@@ -287,7 +287,7 @@ pub fn split_syllable(text: &str, offset_ms: i64) -> Option<(String, usize)> {
 /// block too, when nothing else is in it). None without both.
 pub fn join_syllable(text: &str, index: usize) -> Option<String> {
     let syllables = parse_syllables(text);
-    if index + 1 >= syllables.len() {
+    if index >= syllables.len().saturating_sub(1) {
         return None;
     }
     let (first, second) = (&syllables[index], &syllables[index + 1]);
