@@ -34,6 +34,33 @@ impl<V> OrderedMap<V> {
         }
     }
 
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut V> {
+        self.entries
+            .iter_mut()
+            .find_map(|(name, value)| (name == key).then_some(value))
+    }
+
+    /// The value of `key`, appended with `make()` if it is missing (like
+    /// `dict.setdefault`).
+    pub fn get_or_insert_with(&mut self, key: &str, make: impl FnOnce() -> V) -> &mut V {
+        let at = if let Some(at) = self.entries.iter().position(|(name, _)| name == key) {
+            at
+        } else {
+            self.entries.push((key.to_owned(), make()));
+            self.entries.len() - 1
+        };
+        &mut self.entries[at].1
+    }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.entries.iter_mut().map(|(_, value)| value)
+    }
+
+    /// Keeps the entries `keep` says yes to, in order.
+    pub fn retain(&mut self, mut keep: impl FnMut(&str, &V) -> bool) {
+        self.entries.retain(|(key, value)| keep(key, value));
+    }
+
     pub fn remove(&mut self, key: &str) -> Option<V> {
         let at = self.entries.iter().position(|(name, _)| name == key)?;
         Some(self.entries.remove(at).1)

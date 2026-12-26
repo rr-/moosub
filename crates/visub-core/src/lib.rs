@@ -1,8 +1,15 @@
 //! visub's editor core: documents, formats, commands and the headless
 //! session, with no UI and no media backend of its own.
 
+pub mod ass;
+pub mod bsub_format;
+pub mod burned;
 pub mod changes;
 pub mod document;
 pub mod event_hook;
+pub mod includes;
 pub mod media_entries;
+pub mod pytext;
+pub mod scripting;
+pub mod subtitle_files;
 pub mod timeparse;
