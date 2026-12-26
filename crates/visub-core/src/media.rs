@@ -7,5 +7,6 @@
 
 pub mod backend;
 pub mod playback;
+pub mod scene_changes;
 pub mod video_aspect;
 pub mod video_crop;
