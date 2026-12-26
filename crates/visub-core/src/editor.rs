@@ -186,6 +186,14 @@ impl Editor {
         }
     }
 
+    /// Scrolls the grid so that line `top` is its first row.
+    pub fn set_viewport_top(&mut self, top: usize) {
+        if self.viewport.top != top {
+            self.viewport.top = top;
+            self.changes.notify(Topic::VIEWPORT);
+        }
+    }
+
     pub fn set_mode(&mut self, mode: VimMode) {
         if self.mode != mode {
             self.mode = mode;

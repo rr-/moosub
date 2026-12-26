@@ -7,7 +7,8 @@
 //! - [`Edit`]: a plain command (`:set`, `enter_mode`). Runs with a [`Cx`]:
 //!   the active document, the editor state and the registry.
 //! - [`Motion`]: reads where the cursor goes (`j`). Never changes the
-//!   document, so a motion key never goes through the undo history.
+//!   document, so a motion key never goes through the undo history; it
+//!   may change the editor state (scroll the viewport, flash a message).
 //! - [`Operator`]: acts on the lines up to a motion's target, or on the
 //!   current ones when doubled (`dd`).
 //! - [`TopLevel`]: needs the whole session (`:undo`, `:redo`, running an
@@ -218,12 +219,47 @@ pub trait Edit: ParseArgs {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, args: Self::Args<'_>) -> CommandResult;
 }
 
+/// What a motion gets of the editor: all of it to read, and only the
+/// viewport and the flash to change. A motion can run in the middle of an
+/// operator, so it must not start or finish one, or change the mode.
+#[derive(Debug)]
+pub struct MotionCx<'a> {
+    editor: &'a mut Editor,
+}
+
+impl<'a> MotionCx<'a> {
+    pub(crate) fn new(editor: &'a mut Editor) -> Self {
+        Self { editor }
+    }
+
+    pub fn set_viewport_top(&mut self, top: usize) {
+        self.editor.set_viewport_top(top);
+    }
+
+    pub fn flash(&mut self, message: impl Into<String>) {
+        self.editor.flash(message);
+    }
+
+    pub fn clear_flash(&mut self) {
+        self.editor.clear_flash();
+    }
+}
+
+impl std::ops::Deref for MotionCx<'_> {
+    type Target = Editor;
+
+    fn deref(&self) -> &Editor {
+        self.editor
+    }
+}
+
 pub trait Motion: ParseArgs {
-    /// Where the cursor goes; `None` to stay.
+    /// Where the cursor goes; `None` to stay. May scroll the viewport or
+    /// flash a message, never change the document.
     fn target(
         &self,
         document: &Document,
-        editor: &Editor,
+        editor: &mut MotionCx<'_>,
         count: Option<u32>,
         args: Self::Args<'_>,
     ) -> Option<usize>;
@@ -500,10 +536,13 @@ pub fn run_operator(
 }
 
 /// Where motion `id` goes in the active document, without moving the
-/// cursor: an operator's span, or the end a visual selection extends to.
-/// `None` when it goes nowhere or `id` is no motion.
+/// cursor (it may scroll the viewport or flash): an operator's span, or
+/// the end a visual selection extends to.
+/// `None` when it goes nowhere or `id` is no motion. Its scrolling and
+/// flash stay when the operator then fails (`d<c-d>` scrolls even if the
+/// delete errors), as in bubblesub2.
 pub fn motion_target(
-    core: &Core,
+    core: &mut Core,
     registry: &Registry,
     id: CommandId,
     count: Option<u32>,
@@ -515,9 +554,12 @@ pub fn motion_target(
     }
     let open = core.documents.active().ok_or(CommandError::NoDocument)?;
     let count = entry.spec.count(count);
-    Ok(entry
-        .handler
-        .target(&open.document, &core.editor, count, argv))
+    Ok(entry.handler.target(
+        &open.document,
+        &mut MotionCx::new(&mut core.editor),
+        count,
+        argv,
+    ))
 }
 
 #[cfg(test)]

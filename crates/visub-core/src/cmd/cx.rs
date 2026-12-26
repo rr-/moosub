@@ -14,8 +14,8 @@ use std::fmt;
 
 use crate::changes::Topic;
 use crate::cmd::{
-    Argv, CommandError, CommandId, CommandResult, Edit, MAX_DEPTH, Motion, Operator, Registry,
-    Span, Top, TopLevel, args_error, motion_target,
+    Argv, CommandError, CommandId, CommandResult, Edit, MAX_DEPTH, Motion, MotionCx, Operator,
+    Registry, Span, Top, TopLevel, args_error, motion_target,
 };
 use crate::document::Document;
 use crate::editor::Editor;
@@ -128,7 +128,9 @@ impl<'a> Cx<'a> {
                 let (document, editor, _) = self.parts();
                 match document {
                     Some(document) => {
-                        if let Some(target) = command.target_dyn(document, editor, count, argv) {
+                        if let Some(target) =
+                            command.target_dyn(document, &mut MotionCx::new(editor), count, argv)
+                        {
                             document.subs.goto(target);
                         }
                         Ok(())
@@ -230,7 +232,7 @@ trait DynMotion {
     fn target_dyn(
         &self,
         document: &Document,
-        editor: &Editor,
+        editor: &mut MotionCx<'_>,
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Option<usize>;
@@ -243,7 +245,7 @@ impl<T: Motion> DynMotion for T {
     fn target_dyn(
         &self,
         document: &Document,
-        editor: &Editor,
+        editor: &mut MotionCx<'_>,
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Option<usize> {
@@ -422,12 +424,12 @@ impl Handler {
     }
 
     /// Where the command, a motion, sends the cursor; `None` when it goes
-    /// nowhere or is no motion. A motion only reads, so this is no way
-    /// around [`Cx::run`].
+    /// nowhere or is no motion. A motion never changes the document, so
+    /// this is no way around [`Cx::run`].
     pub(super) fn target(
         &self,
         document: &Document,
-        editor: &Editor,
+        editor: &mut MotionCx<'_>,
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Option<usize> {

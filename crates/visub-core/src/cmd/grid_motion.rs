@@ -2,11 +2,10 @@
 //! `bubblesub2/commands/grid_motions.py` and `grid_operators.py`.
 
 use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Handler, Motion, Operator, ParseArgs, Registry, Span,
-    Spec, no_args,
+    Argv, CommandError, CommandResult, Cx, Handler, Motion, MotionCx, Operator, ParseArgs,
+    Registry, Span, Spec, no_args,
 };
 use crate::document::Document;
-use crate::editor::Editor;
 use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
@@ -45,7 +44,7 @@ impl Motion for Relative {
     fn target(
         &self,
         document: &Document,
-        _: &Editor,
+        _: &mut MotionCx<'_>,
         count: Option<u32>,
         delta: isize,
     ) -> Option<usize> {
