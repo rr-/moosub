@@ -22,6 +22,7 @@ use visub_core::media::backend::{
 use visub_core::media::bin_cache::{BinCache, BinStore};
 use visub_core::media::playback::{Playback, PlayerSession};
 use visub_core::media::spectrogram::{Geometry, LAYER, SpectrogramBins};
+use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool};
 
 install!();
 
@@ -155,4 +156,35 @@ fn a_spectrogram_keeps_its_bins_and_one_bins_scratch() {
     // once (1 MB, decoded straight between its silences), an FFT plan,
     // and the bin itself to copy in
     assert!(warmed.retained < 3_800_000); // measured 3_692_176
+}
+
+#[test]
+fn a_steady_stream_of_playback_frames_allocates_nothing() {
+    let layout = FrameLayout {
+        width: 1920,
+        height: 1080,
+        bits: 10,
+        chroma_shift: (1, 1),
+    };
+    // a decode queue of 8 frames ahead, as the video spike keeps
+    let pool = FramePool::new(8);
+    let mut queue = std::collections::VecDeque::with_capacity(8);
+    let mut turn = |pts| {
+        if queue.len() == 8 {
+            queue.pop_front();
+        }
+        queue.push_back(Arc::new(pool.frame(layout, ColorInfo::default(), pts, 0)));
+    };
+    for pts in 0..16 {
+        turn(pts);
+    }
+    let ((), usage) = common::measure(|| {
+        for pts in 16..256 {
+            turn(pts);
+        }
+    });
+    // one small Arc per frame; the 6 MB of planes are reused
+    assert_eq!(usage.allocations, 240); // measured 240
+    assert!(usage.peak < 4096, "{usage:?}"); // measured 0
+    assert_eq!(usage.retained, 0); // measured 0
 }

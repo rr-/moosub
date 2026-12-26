@@ -28,7 +28,8 @@
 //! raw screenshot), where the consumer downsamples or copies it at once
 //! on the same thread. Playback pictures cross threads and outlive the
 //! call (decode queue, back-step cache, the paint callback), so a
-//! backend's player hands out owned, pooled `VideoFrame`s instead; the
+//! backend's player hands out owned, pooled
+//! [`VideoFrame`](crate::media::video_frame::VideoFrame)s instead; the
 //! [`Player`] trait itself stays free of painting.
 
 use std::fmt;

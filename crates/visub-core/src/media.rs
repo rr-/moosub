@@ -13,3 +13,4 @@ pub mod scene_changes;
 pub mod spectrogram;
 pub mod video_aspect;
 pub mod video_crop;
+pub mod video_frame;
