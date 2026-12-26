@@ -3,8 +3,8 @@
 //!
 //! A motion key allocates nothing once warm, however big the document;
 //! a search allocates for its query and its matches, not for the lines
-//! it reads.
-//! Each budget sits at or a little above the number measured when it was
+//! it reads; a merge's undo step costs about the lines it touched. Each
+//! budget sits at or a little above the number measured when it was
 //! written (noted beside it).
 
 mod common;
@@ -116,4 +116,21 @@ fn a_search_allocates_for_its_matches_not_the_document() {
     assert!(usage.allocations <= 280, "{usage:?}"); // measured 261
     assert!(usage.peak <= 16_000, "{usage:?}"); // measured 13_730 B
     assert!(usage.retained <= 64, "{usage:?}"); // measured 26 B, the flash
+}
+
+#[test]
+fn a_merge_retains_about_the_lines_it_touched() {
+    let mut session = big_session();
+    let (registry, keymap) = commands();
+    press(&mut session, &registry, &keymap, &["_", "_"]);
+    session.pump().unwrap();
+    let ((), usage) = common::measure(|| press(&mut session, &registry, &keymap, &["_", "2", "j"]));
+    let open = session.core.documents.active().unwrap();
+    assert_eq!(open.document.subs.count(), LINES - 3);
+    // the merged line and the undo step keeping the three it replaced;
+    // the undo mirror is a list of pointers, not a copy of the lines
+    assert!(usage.retained <= 600, "{usage:?}"); // measured 479 B
+    assert!(usage.allocations <= 16, "{usage:?}"); // measured 14
+    // at its peak, one pointer per line while the undo step diffs
+    assert!(usage.peak <= LINES * 8 + 2_000, "{usage:?}"); // measured 80_559 B
 }
