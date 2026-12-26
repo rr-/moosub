@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Borrow-focused picks.
+redundant_clone = "warn"
+needless_pass_by_value = "warn"
+clone_on_ref_ptr = "warn"
+rc_buffer = "warn"
+# Restriction picks.
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+# Pedantic allows.
+# Every getter and builder would carry #[must_use]: noise, not signal.
+must_use_candidate = "allow"
+# Errors are typed enums whose variants already say when they happen.
+missing_errors_doc = "allow"
+# Panics are invariant checks, not conditions callers must handle.
+missing_panics_doc = "allow"
+# assert_eq!(x, [] as [T; 0]) reads worse than assert!(x.is_empty()).
+assert_is_empty = "allow"

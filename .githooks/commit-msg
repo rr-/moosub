@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Enforce visub's commit message rules (see CLAUDE.md, "Commits").
+set -euo pipefail
+
+msg_file=$1
+# Drop comment lines and trailing blank lines, as git does on commit.
+mapfile -t lines < <(grep -v '^#' "$msg_file" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
+
+fail() {
+	printf 'commit-msg: %s\n' "$*" >&2
+	printf '  subject: %s\n' "${lines[0]:-}" >&2
+	exit 1
+}
+
+subject=${lines[0]:-}
+[ -n "$subject" ] || fail "empty subject"
+
+case $subject in
+	fixup!* | squash! | squash!* | amend!*) exit 0 ;;
+esac
+
+scope_re='[a-z0-9_]+(/[a-z0-9_]+)?'
+if ! [[ $subject =~ ^${scope_re}(\+${scope_re})*:\ [a-z] ]]; then
+	fail "subject must be '<module>: <imperative verb> ...' (lowercase module, '+' joins several)"
+fi
+
+scopes=${subject%%: *}
+IFS='+' read -ra parts <<<"$scopes"
+for part in "${parts[@]}"; do
+	case ${part%%/*} in
+		feat | fix | docs | test | tests | chore | refactor | style | perf | ci | build | revert)
+			fail "'$part' is a Conventional Commits type, name the module instead"
+			;;
+	esac
+done
+
+rest=${subject#*: }
+verb=${rest%% *}
+case $verb in
+	*ed | *ing)
+		fail "'$verb' is not imperative: write 'add', not 'added' or 'adding'"
+		;;
+	adds | fixes | makes | moves | ports | uses | removes | changes | updates | \
+		keeps | lets | shares | tests | budgets | renames | drops | splits | \
+		reads | writes | returns | stores | handles | supports | skips | \
+		allows | improves | replaces | cleans | sets | gets | runs | builds)
+		fail "'$verb' is third person: write it as an imperative"
+		;;
+esac
+
+[ "${#subject}" -le 50 ] || fail "subject is ${#subject} characters, at most 50"
+case $subject in *.) fail "subject ends with a period" ;; esac
+
+if [ "${#lines[@]}" -gt 1 ]; then
+	[ -z "${lines[1]}" ] || fail "line 2 must be blank"
+fi
+
+n=0
+for line in "${lines[@]}"; do
+	n=$((n + 1))
+	[ "$n" -gt 1 ] || continue
+	if [ "${#line}" -gt 72 ] && [[ $line == *" "* ]]; then
+		fail "body line $n is ${#line} characters, wrap at 72"
+	fi
+	if [[ $line =~ ^[A-Za-z-]+:\ .+ ]] && [[ $line =~ ^(Co-authored-by|Co-Authored-By|Signed-off-by|Reviewed-by|Acked-by|Tested-by|Reported-by|Suggested-by|Helped-by|Change-Id|Refs|Fixes|Closes): ]]; then
+		fail "no trailers ('${line%%:*}:')"
+	fi
+done
+exit 0
