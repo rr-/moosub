@@ -21,6 +21,7 @@
 
 mod args;
 mod boundaries;
+mod cycle;
 mod lines;
 mod navigation;
 mod view;
@@ -42,7 +43,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all(lines::commands())?;
     registry.register_all(boundaries::commands())?;
     registry.register_all(navigation::commands())?;
-    registry.register_all(view::commands())
+    registry.register_all(view::commands())?;
+    registry.register_all(cycle::commands())
 }
 
 struct EnterMode;
