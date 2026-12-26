@@ -10,7 +10,8 @@
 //! - **Model types never hold or call subscribers.** A mutator pushes a
 //!   typed event into an [`Outbox`] the model owns (a reused `Vec`: a
 //!   steady state allocates nothing). With nobody draining, the outbox
-//!   just grows, so every owner of a model must drain it.
+//!   just grows (a model may coalesce state-only events), so every owner
+//!   of a model must drain it.
 //! - **The owner dispatches.** An [`EventBus<C, E>`] holds the
 //!   subscribers. After a mutation or command the owner calls
 //!   [`EventBus::dispatch`], which moves the events out of the model's
@@ -71,6 +72,11 @@ impl<E> Outbox<E> {
 
     pub fn push(&mut self, event: E) {
         self.events.push(event);
+    }
+
+    /// The newest queued event, to overwrite when it only carries state.
+    pub fn last_mut(&mut self) -> Option<&mut E> {
+        self.events.last_mut()
     }
 
     pub fn len(&self) -> usize {

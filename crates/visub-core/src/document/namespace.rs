@@ -52,8 +52,14 @@ impl SubsNamespace {
     fn set_current_sub(&mut self, value: Option<usize>) {
         let changed = value != self.current_sub;
         self.current_sub = value;
-        if changed {
-            self.outbox.push(SubsEvent::CurrentSubChanged(value));
+        if !changed {
+            return;
+        }
+        // The event carries state, not history: a newer one replaces an
+        // undrained older one, so the outbox stays bounded.
+        match self.outbox.last_mut() {
+            Some(SubsEvent::CurrentSubChanged(queued)) => *queued = value,
+            None => self.outbox.push(SubsEvent::CurrentSubChanged(value)),
         }
     }
 
@@ -384,12 +390,31 @@ mod tests {
         bus.dispatch(&mut subs, |subs| &mut subs.outbox); // the initial move to 0
         seen.borrow_mut().clear();
         subs.set_current(Some(0)); // unchanged
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
+        assert!(seen.borrow().is_empty());
         subs.goto(2);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
         subs.move_current(-1);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
         subs.move_current(-9);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
         subs.set_current(None);
         bus.dispatch(&mut subs, |subs| &mut subs.outbox);
         assert_eq!(*seen.borrow(), [Some(2), Some(1), Some(0), None]);
+    }
+
+    #[test]
+    fn undrained_current_sub_events_coalesce() {
+        let mut subs = SubsNamespace::new(lines(&["a", "b", "c"]));
+        for _ in 0..1000 {
+            subs.goto(2);
+            subs.goto(1);
+        }
+        assert_eq!(subs.outbox.len(), 1);
+        assert_eq!(
+            subs.outbox.as_slice(),
+            [SubsEvent::CurrentSubChanged(Some(1))]
+        );
     }
 
     #[test]
