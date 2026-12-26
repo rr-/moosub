@@ -11,9 +11,10 @@
 //! Differences from Python:
 //! - modes are a [`Mode`] enum; a bindings file naming another mode is
 //!   refused (bubblesub2 would take any word and never match it);
-//! - the command registry isn't ported yet, so what Python reads from it
-//!   (does a target exist, do its arguments parse, is it a motion) is a
-//!   [`CommandCatalog`] the caller supplies; one catalog serves both
+//! - what Python reads from the command registry (does a target exist,
+//!   do its arguments parse, is it a motion) is a [`CommandCatalog`] the
+//!   caller supplies, which [`crate::cmd::Registry`] implements, so the
+//!   keymap does not depend on the commands; one catalog serves both
 //!   `check_target` and the kind resolver;
 //! - the overlay reports skipped lines as returned warnings, and a bad
 //!   `unbind` key spec is such a warning too (Python raises);
@@ -631,37 +632,15 @@ impl UserBindings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::Registry;
+    use crate::cmd::builtin;
     use crate::test_support::TempDir;
 
-    /// Knows the commands the Python tests use.
-    struct Catalog;
-
-    impl CommandCatalog for Catalog {
-        fn kind(&self, target: &str) -> Option<CommandKind> {
-            match target {
-                "relative" | "char" | "word_end" => Some(CommandKind::Motion),
-                "undo"
-                | "sort_subs"
-                | "top"
-                | "enter_insert"
-                | "swap_selection_ends"
-                | "sub_seek_to_other_boundary"
-                | "x" => Some(CommandKind::Command),
-                _ => None,
-            }
-        }
-
-        fn check_args(&self, target: &str, args: &[String]) -> Result<(), String> {
-            let allowed = match target {
-                "sort_subs" => ["start", "end"].as_slice(),
-                _ => return Ok(()),
-            };
-            match args {
-                [] => Ok(()),
-                [arg] if allowed.contains(&arg.as_str()) => Ok(()),
-                _ => Err(format!("invalid arguments for {target}: {args:?}")),
-            }
-        }
+    /// The real registry, with the commands ported so far.
+    fn catalog() -> Registry {
+        let mut registry = Registry::new();
+        builtin::register(&mut registry).expect("registers");
+        registry
     }
 
     fn keys(spec: &[&str]) -> Vec<String> {
@@ -833,7 +812,7 @@ mod tests {
 
     #[test]
     fn parse_binding_fields_matches_the_load_grammar() {
-        let binding = parse_binding_fields(&Catalog, "normal", "gg", &["sort_subs", "start"])
+        let binding = parse_binding_fields(&catalog(), "normal", "gg", &["enter_mode", "normal"])
             .expect("parses");
         assert_eq!(
             binding,
@@ -841,15 +820,16 @@ mod tests {
                 mode: Mode::Normal,
                 keys: keys(&["g", "g"]),
                 kind: CommandKind::Command,
-                target: "sort_subs".to_owned(),
-                args: keys(&["start"]),
+                target: "enter_mode".to_owned(),
+                args: keys(&["normal"]),
             }
         );
     }
 
     #[test]
     fn parse_binding_fields_takes_the_kind_from_the_catalog() {
-        let binding = parse_binding_fields(&Catalog, "normal", "j", &["relative"]).expect("parses");
+        let binding =
+            parse_binding_fields(&catalog(), "normal", "j", &["relative", "1"]).expect("parses");
         assert!(matches!(
             binding,
             Binding::Command {
@@ -862,10 +842,10 @@ mod tests {
     #[test]
     fn parse_binding_fields_builds_a_sequence() {
         let binding = parse_binding_fields(
-            &Catalog,
+            &catalog(),
             "normal",
             "x",
-            &["undo", "|", "sort_subs", "end", "|", "|"],
+            &["undo", "|", "enter_mode", "visual", "|", "|"],
         )
         .expect("parses");
         let Binding::Sequence { steps, .. } = binding else {
@@ -879,8 +859,8 @@ mod tests {
                     args: vec![]
                 },
                 Step {
-                    target: "sort_subs".to_owned(),
-                    args: keys(&["end"])
+                    target: "enter_mode".to_owned(),
+                    args: keys(&["visual"])
                 }
             ]
         );
@@ -894,24 +874,24 @@ mod tests {
             ("sideways", &["undo"], "Unknown mode: sideways"),
             ("normal", &["undo", "|", "nope"], "Unknown command: nope"),
         ] {
-            let error = parse_binding_fields(&Catalog, mode, "x", rest).expect_err("refused");
+            let error = parse_binding_fields(&catalog(), mode, "x", rest).expect_err("refused");
             assert_eq!(error.to_string(), message);
         }
     }
 
     fn overlaid(keymap: &mut Keymap, text: &str) -> Vec<String> {
-        load_keymap_overlay(keymap, text, "bindings.txt", &Catalog)
+        load_keymap_overlay(keymap, text, "bindings.txt", &catalog())
     }
 
     #[test]
     fn an_overlay_adds_a_new_binding() {
         let mut keymap = Keymap::new();
-        let warnings = overlaid(&mut keymap, "normal X sort_subs start\n");
+        let warnings = overlaid(&mut keymap, "normal X enter_mode normal\n");
         let binding = keymap.get(Mode::Normal, &["X"]).expect("bound");
         assert!(matches!(
             binding,
             Binding::Command { target, args, .. }
-                if target == "sort_subs" && args == &["start".to_owned()]
+                if target == "enter_mode" && args == &["normal".to_owned()]
         ));
         assert!(warnings.is_empty());
     }
@@ -927,7 +907,7 @@ mod tests {
     #[test]
     fn an_overlay_comments_and_blank_lines_are_ignored() {
         let mut keymap = Keymap::new();
-        let warnings = overlaid(&mut keymap, "# a comment\n\nnormal X sort_subs start\n");
+        let warnings = overlaid(&mut keymap, "# a comment\n\nnormal X enter_mode normal\n");
         assert!(keymap.get(Mode::Normal, &["X"]).is_some());
         assert!(warnings.is_empty());
     }
@@ -938,13 +918,16 @@ mod tests {
             ("normal X", "missing target"),
             ("normal", "incomplete line"),
             ("normal X nope", "Unknown command: nope"),
-            ("normal X sort_subs sideways", "invalid arguments"),
+            ("normal X enter_mode sideways", "unknown mode: sideways"),
             ("normal X undo | nope", "Unknown command: nope"),
             ("sideways X undo", "Unknown mode: sideways"),
             ("normal <X undo", "Unterminated key token"),
         ] {
             let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
-            let warnings = overlaid(&mut keymap, &format!("{line}\nnormal Y sort_subs start\n"));
+            let warnings = overlaid(
+                &mut keymap,
+                &format!("{line}\nnormal Y enter_mode normal\n"),
+            );
             assert_eq!(keymap.get(Mode::Normal, &["X"]), None, "{line}");
             assert!(keymap.get(Mode::Normal, &["Y"]).is_some(), "{line}");
             assert_eq!(warnings.len(), 1, "{line}");
@@ -964,12 +947,17 @@ mod tests {
 
     #[test]
     fn load_keymap_names_the_line_it_refuses() {
-        let error =
-            load_keymap("normal j relative\nnormal x\n", "b.txt", &Catalog).expect_err("refused");
+        let error = load_keymap("normal j relative 1\nnormal x\n", "b.txt", &catalog())
+            .expect_err("refused");
         assert!(error.0.starts_with("b.txt:2: "), "{error}");
-        let error = load_keymap("normal x nope\n", "b.txt", &Catalog).expect_err("refused");
+        let error = load_keymap("normal x nope\n", "b.txt", &catalog()).expect_err("refused");
         assert_eq!(error.0, "b.txt:1: Unknown command: nope: \"normal x nope\"");
-        let keymap = load_keymap("# c\nnormal j relative\n", "b.txt", &Catalog).expect("loads");
+        let keymap = load_keymap(
+            "# c\nnormal j relative 1\nnormal d sub_delete\n",
+            "b.txt",
+            &catalog(),
+        )
+        .expect("loads");
         assert!(keymap.get(Mode::Normal, &["j"]).is_some());
     }
 
@@ -984,6 +972,38 @@ mod tests {
         fn check_args(&self, _target: &str, _args: &[String]) -> Result<(), String> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn the_bundled_bindings_of_ported_commands_take_the_registry_kinds() {
+        let registry = catalog();
+        let mut keymap = Keymap::new();
+        let mut bound = 0;
+        for line in BUNDLED_BINDINGS.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            // search mode isn't ported, so `enter_mode` refuses it
+            if let [mode, keys, target, rest @ ..] = words.as_slice()
+                && registry.resolve(target).is_some()
+                && !rest.first().is_some_and(|arg| arg.starts_with("search"))
+            {
+                let mut fields = vec![*target];
+                fields.extend_from_slice(rest);
+                keymap.add(parse_binding_fields(&registry, mode, keys, &fields).expect(line));
+                bound += 1;
+            }
+        }
+        assert!(bound > 20, "{bound}");
+        let kind = |mode, keys: &[&str]| match keymap.get(mode, keys) {
+            Some(Binding::Command { kind, .. }) => Some(*kind),
+            _ => None,
+        };
+        assert_eq!(kind(Mode::Normal, &["j"]), Some(CommandKind::Motion));
+        assert_eq!(kind(Mode::Timing, &["d"]), Some(CommandKind::Operator));
+        assert_eq!(kind(Mode::Normal, &["u"]), Some(CommandKind::Command));
+        assert_eq!(kind(Mode::Visual, &["k"]), Some(CommandKind::Motion));
+        // and the real arguments are checked
+        let error = parse_binding_fields(&registry, "normal", "j", &["relative", "x"]);
+        assert_eq!(error.expect_err("refused").to_string(), "not a number: x");
     }
 
     #[test]
@@ -1009,18 +1029,18 @@ mod tests {
         let dir = TempDir::new();
         let path = user_file(&dir);
         let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
-        let (user, warnings) = UserBindings::apply(&mut keymap, &path, &Catalog);
+        let (user, warnings) = UserBindings::apply(&mut keymap, &path, &catalog());
         assert!(warnings.is_empty());
         assert!(keymap.get(Mode::Normal, &["u"]).is_some());
 
         fs::create_dir_all(path.parent().expect("dir")).expect("makes the dir");
-        fs::write(&path, "unbind normal u\nnormal X sort_subs start\n").expect("writes");
-        assert!(user.reload(&mut keymap, &Catalog).is_empty());
+        fs::write(&path, "unbind normal u\nnormal X enter_mode normal\n").expect("writes");
+        assert!(user.reload(&mut keymap, &catalog()).is_empty());
         assert_eq!(keymap.get(Mode::Normal, &["u"]), None);
         assert!(keymap.get(Mode::Normal, &["X"]).is_some());
 
         fs::remove_file(&path).expect("removes");
-        user.reload(&mut keymap, &Catalog);
+        user.reload(&mut keymap, &catalog());
         assert!(keymap.get(Mode::Normal, &["u"]).is_some());
         assert_eq!(keymap.get(Mode::Normal, &["X"]), None);
     }
@@ -1030,17 +1050,17 @@ mod tests {
         let dir = TempDir::new();
         let path = user_file(&dir);
         let mut keymap = Keymap::new();
-        let (user, _) = UserBindings::apply(&mut keymap, &path, &Catalog);
+        let (user, _) = UserBindings::apply(&mut keymap, &path, &catalog());
 
-        user.persist_bind("normal", "X", &["sort_subs", "start"])
+        user.persist_bind("normal", "X", &["enter_mode", "normal"])
             .expect("writes");
         user.persist_bind("normal", "Y", &["undo"]).expect("writes");
-        user.persist_bind("normal", "X", &["sort_subs", "end"])
+        user.persist_bind("normal", "X", &["enter_mode", "visual"])
             .expect("writes");
 
         assert_eq!(
             fs::read_to_string(&path).expect("reads"),
-            "normal Y undo\nnormal X sort_subs end\n"
+            "normal Y undo\nnormal X enter_mode visual\n"
         );
     }
 
@@ -1049,7 +1069,7 @@ mod tests {
         let dir = TempDir::new();
         let path = user_file(&dir);
         let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["u"], "undo")]);
-        let (user, _) = UserBindings::apply(&mut keymap, &path, &Catalog);
+        let (user, _) = UserBindings::apply(&mut keymap, &path, &catalog());
 
         user.persist_bind("normal", "X", &["undo"]).expect("writes");
         user.persist_unbind("normal", "X").expect("writes");
@@ -1070,7 +1090,7 @@ mod tests {
         fs::create_dir_all(path.parent().expect("dir")).expect("makes the dir");
         fs::write(&path, "# mine\nnormal Y undo\nnormal <bad\nnormal X undo\n").expect("writes");
         let mut keymap = Keymap::new();
-        let (user, _) = UserBindings::apply(&mut keymap, &path, &Catalog);
+        let (user, _) = UserBindings::apply(&mut keymap, &path, &catalog());
 
         user.persist_bind("normal", "X", &["sort_subs"])
             .expect("writes");
