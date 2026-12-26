@@ -20,6 +20,7 @@ pub mod settings;
 pub mod subtitle_files;
 pub mod theme;
 pub mod timeparse;
+pub mod usage_log;
 
 #[cfg(test)]
 mod test_support;
