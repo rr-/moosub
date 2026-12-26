@@ -2,7 +2,25 @@
 //! `bubblesub2/commands/grid_commands.py`.
 //!
 //! Differences from Python: `enter_mode` knows normal, timing, visual and
-//! `command_line` (search and the field editor are not ported yet).
+//! `command_line` (search and the field editor are not ported yet). Not
+//! ported:
+//!
+//! - `move`, `move_visual`, `start_operator`, `apply_operator`: the key
+//!   loop (`input.rs`) does them itself, as calls;
+//! - `unglue_next`, `timing_once`: they arm state the key loop settles;
+//! - `sub_paste`: there is no clipboard yet;
+//! - `start_field_edit`: the field editor;
+//! - everything on the video or audio: `toggle_pause`,
+//!   `play_current_subtitle`, `play_region_around`, `sub_set_time`,
+//!   `sub_seek_to_boundary`, `sub_seek_to_other_boundary`,
+//!   `seek_relative`, `seek_to_keyframe`, `seek_to_scene_change`,
+//!   `snap_to_keyframe`, `snap_to_scene_change`, `sub_place_at_frame`,
+//!   `align`; and of what is ported, the frame steps, the timing preview
+//!   and the playhead's default position for `split_sub` and
+//!   `new_sub_at_pts`.
+
+mod args;
+mod lines;
 
 use std::borrow::Cow;
 
@@ -17,7 +35,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([(
         Spec::new("enter_mode").describe("switch to the given editor mode"),
         Handler::edit(EnterMode),
-    )])
+    )])?;
+    registry.register_all(lines::commands())
 }
 
 struct EnterMode;
@@ -69,5 +88,29 @@ impl Edit for EnterMode {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testing {
+    use crate::cmd::{self, Argv, Registry};
+    use crate::session::Core;
+
+    /// Runs ex `line` as the tests' `ex` does, except that a count glued to
+    /// the command's name (`3sub_move --below`) is a count, as a key press
+    /// gives it, not the line range it would be on the command line.
+    pub(super) fn ex(core: &mut Core, registry: &Registry, line: &str) {
+        let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+        let glued = line[digits..].starts_with(|c: char| c.is_ascii_alphabetic());
+        if digits == 0 || !glued {
+            return cmd::testing::ex(core, registry, line);
+        }
+        let count = line[..digits].parse().unwrap();
+        let mut words = line[digits..].split_whitespace();
+        let id = registry.resolve(words.next().unwrap()).unwrap();
+        let words: Vec<&str> = words.collect();
+        if let Err(error) = cmd::run(core, registry, id, Some(count), Argv::Strs(&words)) {
+            core.editor.flash(error.to_string());
+        }
     }
 }
