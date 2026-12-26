@@ -14,5 +14,9 @@ pub mod karaoke;
 pub mod media_entries;
 pub mod pytext;
 pub mod scripting;
+pub mod settings;
 pub mod subtitle_files;
 pub mod timeparse;
+
+#[cfg(test)]
+mod test_support;
