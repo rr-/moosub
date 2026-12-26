@@ -6,7 +6,9 @@
 //!
 //! Differences from Python: `enter_mode` knows normal, timing, visual and
 //! `command_line` (search and the field editor are not ported yet); the
-//! `:set` list goes to [`Editor::overlay`] as plain rows.
+//! `:set` list goes to [`Editor::overlay`] as plain rows. There is no
+//! clipboard yet, so `cmdline_paste` (`<c-v>`) fails, saying so, until
+//! yank and paste are ported.
 
 use std::borrow::Cow;
 
@@ -64,6 +66,18 @@ pub fn register(registry: &mut Registry) -> Result<(), CommandError> {
                 .hidden()
                 .describe("run the command line"),
             Handler::top_level(CmdlineExecute),
+        ),
+        (
+            Spec::new("cmdline_complete")
+                .hidden()
+                .describe("complete the command line's current word"),
+            Handler::edit(CmdlineComplete),
+        ),
+        (
+            Spec::new("cmdline_paste")
+                .hidden()
+                .describe("paste the clipboard into the command line"),
+            Handler::edit(CmdlinePaste),
         ),
     ];
     for (spec, handler) in commands {
@@ -512,6 +526,60 @@ impl Edit for CmdlineEdit {
     }
 }
 
+/// Completes the word at the command line's cursor: ex command names
+/// first, then what the named command offers for its words.
+struct CmdlineComplete;
+
+impl ParseArgs for CmdlineComplete {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        no_args(argv)
+    }
+}
+
+impl Edit for CmdlineComplete {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let (_, editor, registry) = cx.parts();
+        // out of the editor for the while, so the candidates can read it
+        let Some(mut line) = editor.command_line.take() else {
+            return Ok(());
+        };
+        line.complete(|command| match command {
+            None => registry
+                .ex_names()
+                .into_iter()
+                .map(|name| Cow::Owned(name.to_owned()))
+                .collect(),
+            Some(name) => registry
+                .get(name)
+                .filter(|entry| entry.spec.ex_visible)
+                .map_or_else(Vec::new, |entry| entry.handler.arg_candidates(editor)),
+        });
+        editor.command_line = Some(line);
+        Ok(())
+    }
+}
+
+/// `<c-v>` on the command line; there is no clipboard to paste from yet.
+struct CmdlinePaste;
+
+impl ParseArgs for CmdlinePaste {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        no_args(argv)
+    }
+}
+
+impl Edit for CmdlinePaste {
+    fn run(&self, _: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        Err(CommandError::Failed(
+            "cmdline_paste: there is no clipboard yet".to_owned(),
+        ))
+    }
+}
+
 struct CmdlineExecute;
 
 impl ParseArgs for CmdlineExecute {
@@ -770,6 +838,57 @@ mod tests {
         assert_eq!(core.editor.mode, VimMode::Overlay);
         ex(&mut core, &registry, "set all");
         assert!(core.editor.overlay.as_ref().unwrap().rows.len() > 10);
+    }
+
+    /// Types `text` on a fresh command line, then runs `keys` on it.
+    fn on_command_line(
+        core: &mut Core,
+        registry: &Registry,
+        text: &str,
+        keys: &[&str],
+    ) -> CommandResult {
+        core.editor.enter_command_line();
+        let line = core.editor.command_line.as_mut().unwrap();
+        line.insert_text(text);
+        for key in keys {
+            let id = registry.resolve(key).unwrap();
+            crate::cmd::run(core, registry, id, None, Argv::NONE)?;
+        }
+        Ok(())
+    }
+
+    fn prompt(core: &Core) -> &str {
+        core.editor.command_line.as_ref().unwrap().buffer()
+    }
+
+    #[test]
+    fn tab_completes_names_and_words_and_cycles() {
+        let (mut core, registry) = setup(1);
+        let complete = ["cmdline_complete"];
+        let cases = [
+            ("en", &complete[..], "enter_mode"),
+            ("set scrollo", &complete, "set scrolloff"),
+            ("enter_mode vis", &complete, "enter_mode visual"),
+            ("re", &complete, "red"),
+            ("re", &[complete[0]; 2], "redo"),
+            ("re", &[complete[0]; 3], "red"),
+            // hidden commands are neither offered nor asked for words
+            ("cmdline_ex", &complete, "cmdline_ex"),
+            ("relative x", &complete, "relative x"),
+        ];
+        for (typed, keys, expected) in cases {
+            on_command_line(&mut core, &registry, typed, keys).unwrap();
+            assert_eq!(prompt(&core), expected, "{typed} {keys:?}");
+        }
+    }
+
+    #[test]
+    fn paste_says_there_is_no_clipboard() {
+        let (mut core, registry) = setup(1);
+        let result = on_command_line(&mut core, &registry, "e ", &["cmdline_paste"]);
+        let message = result.unwrap_err().to_string();
+        assert_eq!(message, "cmdline_paste: there is no clipboard yet");
+        assert_eq!(prompt(&core), "e ");
     }
 
     #[test]

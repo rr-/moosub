@@ -5,15 +5,20 @@
 //! boundary (Python's is a code point index), so edits splice the buffer
 //! in place instead of rebuilding it; [`CommandLineState::render_cursor_col`]
 //! counts chars. Completion takes its candidates from a closure, so it
-//! does not depend on the registry.
+//! does not depend on the registry, and it remembers the completed word
+//! as a range of the buffer instead of copies of the text around it
+//! (Python's `before`, `prefix` and `after`).
 
 use std::borrow::Cow;
 
+/// A completion being cycled: which match is in the buffer, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionState {
-    pub before: String,
-    pub prefix: String,
-    pub after: String,
+    /// Where the completed word starts; the buffer before it is as typed.
+    start: usize,
+    /// How many bytes at the end of the buffer, after the word, are as
+    /// typed.
+    after_len: usize,
     pub matches: Vec<Cow<'static, str>>,
     pub index: usize,
 }
@@ -188,6 +193,32 @@ impl CommandLineState {
     pub fn reset_completion(&mut self) {
         self.completion = None;
     }
+
+    /// Port of `Editor.complete_command_line`: the first call puts the
+    /// first match for the word at the cursor in its place (see
+    /// [`build_completion`]), each next one the next match, round. The
+    /// search prompts complete nothing.
+    pub fn complete(&mut self, candidates: impl FnOnce(Option<&str>) -> Vec<Cow<'static, str>>) {
+        if matches!(self.prompt, "/" | "?") {
+            return;
+        }
+        match self.completion.as_mut() {
+            Some(completion) => {
+                completion.index = (completion.index + 1) % completion.matches.len();
+            }
+            None => match build_completion(&self.buffer, self.cursor, candidates) {
+                Some(completion) => self.completion = Some(completion),
+                None => return,
+            },
+        }
+        let Some(completion) = &self.completion else {
+            return;
+        };
+        let word = &completion.matches[completion.index];
+        let end = self.buffer.len() - completion.after_len;
+        self.buffer.replace_range(completion.start..end, word);
+        self.cursor = completion.start + word.len();
+    }
 }
 
 /// Completes the whitespace-delimited word that ends at `cursor`: command
@@ -223,9 +254,8 @@ pub fn build_completion(
         return None;
     }
     Some(CompletionState {
-        before: buffer[..token_start].to_owned(),
-        prefix: prefix.to_owned(),
-        after: buffer[token_end..].to_owned(),
+        start: token_start,
+        after_len: buffer.len() - token_end,
         matches,
         index: 0,
     })
@@ -305,13 +335,35 @@ mod tests {
     fn completion_completes_command_names_and_arguments() {
         let first = build_completion("un", 2, names).expect("matches");
         assert_eq!(first.matches, ["undo", "unset"]);
-        assert_eq!(first.before, "");
+        assert_eq!((first.start, first.after_len), (0, 0));
         let argument = build_completion("set sc x", 6, names).expect("matches");
         assert_eq!(argument.matches, ["scrolloff"]);
-        assert_eq!(
-            (argument.before.as_str(), argument.after.as_str()),
-            ("set ", " x")
-        );
+        assert_eq!((argument.start, argument.after_len), (4, 2));
         assert_eq!(build_completion("zz", 2, names), None);
+    }
+
+    #[test]
+    fn completing_cycles_the_matches_in_place() {
+        let mut line = typed("un x");
+        line.set_cursor(2);
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            line.complete(names);
+            seen.push((line.buffer().to_owned(), line.cursor()));
+        }
+        let expected = [("undo x", 4), ("unset x", 5), ("undo x", 4)];
+        assert_eq!(seen, expected.map(|(text, at)| (text.to_owned(), at)));
+        // an edit ends the cycle: the next one starts over from the word
+        line.delete_backward();
+        line.delete_backward();
+        line.complete(names);
+        assert_eq!(line.buffer(), "undo x");
+        line.set_buffer("zz");
+        line.complete(names);
+        assert_eq!((line.buffer(), line.completion.is_none()), ("zz", true));
+        let mut search = CommandLineState::new("/");
+        search.insert_text("un");
+        search.complete(names);
+        assert_eq!(search.buffer(), "un");
     }
 }
