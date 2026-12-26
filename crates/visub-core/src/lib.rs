@@ -12,6 +12,7 @@ pub mod event_hook;
 pub mod history_persistence;
 pub mod includes;
 pub mod karaoke;
+pub mod keymap;
 pub mod media_entries;
 pub mod pytext;
 pub mod scripting;

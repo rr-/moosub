@@ -1,0 +1,582 @@
+# mode keys target [args...]
+any <esc> enter_mode normal
+any <c-q> q
+any <c-s> w
+# one timing-mode key (or chord) from any mode, then back, as vim's <c-o>
+any <c-t> timing_once
+# ctrl is for text and the app, alt for time and media: the alt keys
+# work in every mode, text insert and the command line included
+any <a-r> play_current_subtitle
+any <a-s-r> sel_play
+any <a-p> toggle_pause
+# left hand, beside <a-r>
+any <a-w> toggle_pause
+any <a-[> sub_set_time --start
+any <a-]> sub_set_time --end --chain
+any <a-,> seek_relative -1 --frames
+any <a-.> seek_relative 1 --frames
+any <a-h> seek_relative -1 --seconds
+any <a-l> seek_relative 1 --seconds
+any <a-s-h> seek_relative -5 --seconds
+any <a-s-l> seek_relative 5 --seconds
+any <a-1> play_region_around --start --before
+any <a-2> play_region_around --start --after
+any <a-3> play_region_around --end --before
+any <a-4> play_region_around --end --after
+
+normal  r          play_current_subtitle
+normal  u          undo
+normal  <c-r>      redo
+normal  <c-l>      unselect
+normal  p          toggle_pause
+normal  :          enter_mode command_line
+normal  <enter>    goto_counted_subtitle
+normal  e          start_field_edit text
+normal  E          start_field_edit text --clear
+normal  gg         goto_first
+normal  gn         new_tab
+normal  gt         next_tab
+normal  gT         prev_tab
+normal  j          relative 1
+normal  k          relative -1
+normal  G          goto_absolute
+normal  zt         scroll_cursor --top
+normal  zb         scroll_cursor --bottom
+normal  z.         scroll_cursor --middle
+normal  zz         scroll_cursor --middle
+normal  <c-d>      half_page_down
+normal  <c-u>      half_page_up
+normal  <pagedown> page_down
+normal  <pageup>   page_up
+normal  /          enter_mode search
+normal  ?          enter_mode search_backward
+normal  n          search_next --all
+normal  N          search_previous --all
+normal  ]s         spellcheck_next
+normal  [s         spellcheck_previous
+normal  ]p         problem_next
+normal  [p         problem_previous
+normal  gf         fix
+normal  gi         open_include
+normal  .          seek_relative 1 --frames
+normal  ,          seek_relative -1 --frames
+normal  h          seek_relative -1 --seconds
+normal  l          seek_relative 1 --seconds
+normal  H          seek_relative -5 --seconds
+normal  L          seek_relative 5 --seconds
+normal  F          scroll_waveform -0.1
+normal  f          scroll_waveform 0.1
+normal  gK          sub_move --above
+normal  gJ          sub_move --below
+normal  ga         cycle_actor
+normal  gA         cycle_actor --reverse
+normal  gs         cycle_style
+normal  gS         cycle_style --reverse
+normal  -          zoom_waveform 1 --seconds
+normal  =          zoom_waveform -1 --seconds
+normal  z0         reset_waveform_zoom
+normal  ct         start_field_edit text
+normal  cc         start_field_edit text --clear
+normal  ca         start_field_edit actor
+normal  cA         start_field_edit actor --clear
+normal  cs         start_field_edit style
+normal  cS         start_field_edit style --clear
+normal  cn         start_field_edit note
+normal  cN         start_field_edit note --clear
+normal  S          sub_set_time --start
+normal  X          sub_set_time --end
+normal  ;          sub_seek_to_boundary --start
+normal  '          sub_seek_to_boundary --end
+normal  o          sub_seek_to_other_boundary
+normal  <bar>      split_sub
+normal  gh         sub_glue_prev
+normal  gl         sub_glue_next
+normal  _          sub_merge
+normal  d          sub_delete
+normal  y          sub_yank
+normal  P          sub_paste --before
+normal  <c-enter>  sub_insert --after
+normal  <c-s-enter> sub_insert --before
+normal  T          enter_mode timing
+normal  v          enter_mode visual
+normal  t          toggle_current_selection
+normal  <lt>       snap_sub_boundary --start --prev
+normal  <gt>       snap_sub_boundary --end --next
+normal  g[         adjust_volume -5
+normal  g]         adjust_volume 5
+normal  g(         adjust_playback_speed -0.1
+normal  g)         adjust_playback_speed 0.1
+normal  gm         toggle_mute
+normal  gc         toggle_comment
+normal  gp         save_screenshot
+normal  gw         save_audio_sample
+
+# timing: digit-row cluster (bubblesub1 muscle memory; bare digits are counts)
+normal  !          sub_shift_time -1 --frames --start
+normal  @          sub_shift_time 1 --frames --start
+normal  #          sub_shift_time -1 --frames --end
+normal  $          sub_shift_time 1 --frames --end
+# ] next, [ previous: k keyframe, c scene cut, g gap between lines
+# (} and { are short for ]g and [g)
+normal  ]k         seek_to_keyframe --next
+normal  [k         seek_to_keyframe --prev
+normal  ]c         seek_to_scene_change --next
+normal  [c         seek_to_scene_change --prev
+normal  ]g         goto_silence 1
+normal  [g         goto_silence -1
+normal  }          goto_silence 1
+normal  {          goto_silence -1
+
+# timing: boundary grammar -- s = start, x = end, then a seek-style motion
+normal  s,         sub_shift_time -1 --frames --start
+normal  s.         sub_shift_time 1 --frames --start
+normal  sh         sub_shift_time -500 --ms --start
+normal  sl         sub_shift_time 500 --ms --start
+normal  s(         snap_to_keyframe --start --prev
+normal  s)         snap_to_keyframe --start --next
+normal  ss         sub_set_time --start
+normal  sb         snap_sub_boundary --start --prev
+normal  sp         play_region_around --start
+normal  x,         sub_shift_time -1 --frames --end
+normal  x.         sub_shift_time 1 --frames --end
+normal  xh         sub_shift_time -500 --ms --end
+normal  xl         sub_shift_time 500 --ms --end
+normal  x(         snap_to_keyframe --end --prev
+normal  x)         snap_to_keyframe --end --next
+normal  xx         sub_set_time --end
+normal  xw         snap_sub_boundary --end --next
+normal  xp         play_region_around --end
+
+timing  :          enter_mode command_line
+timing  G          goto_absolute
+timing  d          sub_delete
+# a new line in timing mode: right before (I) or after (A) the current
+# one, glued to it; at the playhead with <enter>
+timing  I          sub_insert --before --timed
+timing  A          sub_insert --after --timed
+timing  <enter>    new_sub_at_pts
+timing  <c-enter>  new_sub_at_pts
+timing  j          relative 1
+timing  k          relative -1
+timing  .          seek_relative 1 --frames
+timing  ,          seek_relative -1 --frames
+timing  h          seek_relative -1 --seconds
+timing  l          seek_relative 1 --seconds
+timing  H          seek_relative -5 --seconds
+timing  L          seek_relative 5 --seconds
+timing  ;          sub_seek_to_boundary --start
+timing  '          sub_seek_to_boundary --end
+timing  o          sub_seek_to_other_boundary
+timing  -          zoom_waveform 1 --seconds
+timing  =          zoom_waveform -1 --seconds
+timing  z0         reset_waveform_zoom
+
+# visual inherits motions from normal; only overrides listed here
+visual  v          enter_mode normal
+visual  o          swap_selection_ends
+
+command_line <esc>       cmdline_cancel
+command_line <enter>     cmdline_execute
+command_line <left>      cmdline_move_left
+command_line <c-b>       cmdline_move_left
+command_line <right>     cmdline_move_right
+command_line <c-f>       cmdline_move_right
+command_line <home>      cmdline_move_home
+command_line <c-a>       cmdline_move_home
+command_line <end>       cmdline_move_end
+command_line <c-e>       cmdline_move_end
+command_line <backspace> cmdline_delete_backward
+command_line <c-h>       cmdline_delete_backward
+command_line <delete>    cmdline_delete_forward
+command_line <c-d>       cmdline_delete_forward
+command_line <a-b>       cmdline_move_word_left
+command_line <a-f>       cmdline_move_word_right
+command_line <c-w>       cmdline_delete_previous_word
+command_line <c-u>       cmdline_delete_to_start
+command_line <up>        cmdline_history_previous
+command_line <down>      cmdline_history_next
+command_line <tab>       cmdline_complete
+command_line <c-v>       cmdline_paste
+
+text_normal  <esc>  exit_to_grid
+text_normal  <c-c>  abort_edit
+text_normal  :      enter_mode command_line
+text_normal  u      undo
+text_normal  <c-r>  redo
+text_normal  c      field_change
+text_normal  d      field_delete
+text_normal  y      field_yank
+text_normal  gu     field_lowercase
+text_normal  gU     field_uppercase
+text_normal  g~     field_swap_case
+text_normal  guu    field_case_line lower
+text_normal  gugu   field_case_line lower
+text_normal  gUU    field_case_line upper
+text_normal  gUgU   field_case_line upper
+text_normal  g~~    field_case_line swap
+text_normal  g~g~   field_case_line swap
+text_normal  cc     change_line
+text_normal  C      change_to_end
+text_normal  D      delete_to_end
+text_normal  x      delete_character
+text_normal  X      delete_previous_character
+text_normal  r      start_replace_character
+text_normal  s      substitute_character
+text_normal  S      change_line
+text_normal  ~      toggle_case
+text_normal  i      enter_insert --before
+text_normal  a      enter_insert --after
+text_normal  I      enter_insert --line-start
+text_normal  A      enter_insert --line-end
+text_normal  <c-j>  relative 1
+text_normal  <c-k>  relative -1
+text_normal  h      char -1
+text_normal  l      char 1
+text_normal  0      home
+text_normal  $      end
+text_normal  <home> home
+text_normal  <end>  end
+text_normal  b      word -1
+text_normal  B      big_word -1
+text_normal  ge     word_end -1
+text_normal  gE     big_word_end -1
+text_normal  w      word 1
+text_normal  W      big_word 1
+text_normal  e      word_end 1
+text_normal  E      big_word_end 1
+text_normal  f      find 1
+text_normal  F      find -1
+text_normal  t      till 1
+text_normal  ;      repeat_find
+text_normal  ,      repeat_find_opposite
+text_normal  %      matching_delimiter
+text_normal  iw     inner_word
+text_normal  aw     around_word
+text_normal  iW     inner_big_word
+text_normal  aW     around_big_word
+text_normal  ib     inner_delimited ( )
+text_normal  i(     inner_delimited ( )
+text_normal  i)     inner_delimited ( )
+text_normal  ab     around_delimited ( )
+text_normal  a(     around_delimited ( )
+text_normal  a)     around_delimited ( )
+text_normal  i[     inner_delimited [ ]
+text_normal  i]     inner_delimited [ ]
+text_normal  a[     around_delimited [ ]
+text_normal  a]     around_delimited [ ]
+text_normal  iB     inner_delimited { }
+text_normal  i{     inner_delimited { }
+text_normal  i}     inner_delimited { }
+text_normal  aB     around_delimited { }
+text_normal  a{     around_delimited { }
+text_normal  a}     around_delimited { }
+text_normal  i<lt>  inner_delimited < >
+text_normal  i<gt>  inner_delimited < >
+text_normal  a<lt>  around_delimited < >
+text_normal  a<gt>  around_delimited < >
+# typographic quotes: „” and “” share their closer
+text_normal  i„     inner_delimited „“ ”
+text_normal  i“     inner_delimited „“ ”
+text_normal  i”     inner_delimited „“ ”
+text_normal  a„     around_delimited „“ ”
+text_normal  a“     around_delimited „“ ”
+text_normal  a”     around_delimited „“ ”
+text_normal  i«     inner_delimited « »
+text_normal  i»     inner_delimited « »
+text_normal  a«     around_delimited « »
+text_normal  a»     around_delimited « »
+text_normal  i"     inner_quote "
+text_normal  a"     around_quote "
+text_normal  i'     inner_quote '
+text_normal  a'     around_quote '
+text_normal  v      enter_field_visual
+text_normal  zg     spell_add_word
+text_normal  zG     spell_add_word_global
+text_normal  zw     spell_mark_wrong
+text_normal  zW     spell_mark_wrong_global
+text_normal  zu     spell_remove_word
+text_normal  zU     spell_remove_word_global
+text_normal  ]s     spell_next_misspelled
+text_normal  [s     spell_previous_misspelled
+text_normal  ]p     problem_next_in_text
+text_normal  [p     problem_previous_in_text
+text_normal  gf     fix
+text_normal  gi     open_include
+
+# text_visual inherits motions from text_normal; only overrides listed here
+text_visual  <esc>  exit_field_visual
+text_visual  v      exit_field_visual
+text_visual  d      field_visual_delete
+text_visual  x      field_visual_delete
+text_visual  y      field_visual_yank
+text_visual  p      field_visual_paste
+text_visual  P      field_visual_paste
+text_visual  c      field_visual_change
+text_visual  s      field_visual_change
+text_visual  ~      field_visual_toggle_case
+text_visual  o      swap_visual_ends
+text_visual  r      start_visual_replace
+
+text_insert  <esc>       exit_to_text_normal
+text_insert  <c-c>       abort_edit
+text_insert  <backspace> delete_backward
+text_insert  <c-h>       delete_backward
+text_insert  <delete>    delete_forward
+text_insert  <c-d>       delete_forward
+text_insert  <c-w>       delete_previous_word
+text_insert  <c-u>       delete_to_start
+text_insert  <c-j>       exit_to_grid | move relative 1 | start_field_edit text --normal
+text_insert  <c-k>       exit_to_grid | move relative -1 | start_field_edit text --normal
+text_insert  <left>      char -1
+text_insert  <c-b>       char -1
+text_insert  <right>     char 1
+text_insert  <c-f>       char 1
+text_insert  <up>        up
+text_insert  <down>      down
+text_insert  <home>      home
+text_insert  <c-a>       home
+text_insert  <end>       end
+text_insert  <c-e>       end
+text_insert  <a-b>       word -1
+text_insert  <a-f>       word 1
+
+# <esc> is deliberately NOT bound globally here: popups with nested state
+# (e.g. the style edit popup's per-field text entry) need <esc> to mean
+# "cancel the inner thing" before it means "close the popup", which only
+# each concrete OverlayState.handle_key can decide. Each OverlayState binds
+# its own close key(s) for the same reason.
+
+# merged normal mode: a subtitle is a line, the rest edits its text
+text_normal  j          flow 1
+text_normal  k          flow -1
+text_normal  J          relative 1
+text_normal  K          relative -1
+text_normal  gj         join_lines
+text_normal  dd         delete_line_or_sub
+text_normal  yy         field_yank_line
+text_normal  p          smart_paste --after
+text_normal  P          smart_paste --before
+text_normal  o          enter_insert --open-below
+text_normal  O          enter_insert --open-above
+text_normal  V          enter_mode visual
+text_normal  <space>    toggle_pause
+text_normal  T          enter_mode timing
+text_normal  <tab>      switch_field
+text_normal  <s-tab>    switch_field --back
+text_insert  <tab>      switch_field
+text_insert  <s-tab>    switch_field --back
+text_normal  <c-l>      unselect
+text_normal  <enter>    goto_counted_subtitle
+text_normal  gg         goto_first
+text_normal  gn         new_tab
+text_normal  gt         next_tab
+text_normal  gT         prev_tab
+text_normal  G          goto_absolute
+text_normal  zt         scroll_cursor --top
+text_normal  zb         scroll_cursor --bottom
+text_normal  z.         scroll_cursor --middle
+text_normal  zz         scroll_cursor --middle
+text_normal  <c-d>      half_page_down
+text_normal  <c-u>      half_page_up
+text_normal  <pagedown> page_down
+text_normal  <pageup>   page_up
+text_normal  gK         sub_move --above
+text_normal  gJ         sub_move --below
+text_normal  ga         cycle_actor
+text_normal  gA         cycle_actor --reverse
+text_normal  gs         cycle_style
+text_normal  gS         cycle_style --reverse
+text_normal  z0         reset_waveform_zoom
+text_normal  gh         sub_glue_prev
+text_normal  gl         sub_glue_next
+text_normal  <c-enter>  sub_insert --after
+text_normal  <c-s-enter> sub_insert --before
+text_normal  g[         adjust_volume -5
+text_normal  g]         adjust_volume 5
+text_normal  g(         adjust_playback_speed -0.1
+text_normal  g)         adjust_playback_speed 0.1
+text_normal  gm         toggle_mute
+text_normal  gc         toggle_comment
+text_normal  gp         save_screenshot
+text_normal  gw         save_audio_sample
+timing       u          undo
+timing       <c-r>      redo
+timing       <c-l>      unselect
+timing       gg         goto_first
+timing       gn         new_tab
+timing       gt         next_tab
+timing       gT         prev_tab
+timing       zt         scroll_cursor --top
+timing       zb         scroll_cursor --bottom
+timing       z.         scroll_cursor --middle
+timing       zz         scroll_cursor --middle
+timing       <c-d>      half_page_down
+timing       <c-u>      half_page_up
+timing       <pagedown> page_down
+timing       <pageup>   page_up
+timing       /          enter_mode search
+timing       ?          enter_mode search_backward
+# n places the sub at the frame here, so search-next moves to <c-n>
+timing       <c-n>      search_next --all
+timing       <c-p>      search_previous --all
+timing       N          search_previous --all
+timing       gK         sub_move --above
+timing       gJ         sub_move --below
+timing       ga         cycle_actor
+timing       gA         cycle_actor --reverse
+timing       gs         cycle_style
+timing       gS         cycle_style --reverse
+timing       <bar>      split_sub
+timing       x          split_sub
+timing       gh         sub_glue_prev
+timing       gl         sub_glue_next
+timing       _          sub_merge
+timing       y          sub_yank
+timing       P          sub_paste --before
+timing       ]p         sub_paste --after
+timing       v          enter_mode visual
+timing       g[         adjust_volume -5
+timing       g]         adjust_volume 5
+timing       g(         adjust_playback_speed -0.1
+timing       g)         adjust_playback_speed 0.1
+timing       gm         toggle_mute
+timing       gc         toggle_comment
+timing       gp         save_screenshot
+timing       gw         save_audio_sample
+timing       gi         open_include
+text_normal  /          enter_mode search
+text_normal  ?          enter_mode search_backward
+text_normal  *          search_word
+text_normal  #          search_word --backward
+normal  ?          enter_mode search_backward
+text_normal  n          search_next --all
+text_normal  N          search_previous --all
+text_normal  'a         focus_field actor
+text_normal  'A         start_field_edit actor --clear
+text_normal  's         focus_field style
+text_normal  'S         start_field_edit style --clear
+visual  d          visual_apply sub_delete
+visual  x          visual_apply sub_delete
+visual  y          visual_apply sub_yank
+visual  p          sub_paste_text
+visual  P          sub_paste_text
+visual  _          visual_apply sub_merge
+visual  J          relative 1
+visual  K          relative -1
+visual  V          enter_mode normal
+text_normal  R          play_current_subtitle
+
+# keys that mean something else right after an operator (d, c, y)
+text_operator  T          till -1
+text_normal  ]k         seek_to_keyframe --next
+text_normal  [k         seek_to_keyframe --prev
+text_normal  ]c         seek_to_scene_change --next
+text_normal  [c         seek_to_scene_change --prev
+text_normal  ]g         goto_silence 1
+text_normal  [g         goto_silence -1
+text_normal  }          goto_silence 1
+text_normal  {          goto_silence -1
+
+# timing mode: edits go to the subtitle; ]k [k ]c [c seek to keyframes
+# and cuts as in normal mode (bk ec and friends snap the subtitle to them)
+timing       n          sub_place_at_frame
+timing       ]k         seek_to_keyframe --next
+timing       [k         seek_to_keyframe --prev
+timing       ]c         seek_to_scene_change --next
+timing       [c         seek_to_scene_change --prev
+timing       ]g         goto_silence 1
+timing       [g         goto_silence -1
+timing       }          goto_silence 1
+timing       {          goto_silence -1
+timing       <lt>       seek_relative -0.5 --seconds
+timing       <gt>       seek_relative 0.5 --seconds
+timing       p          toggle_pause
+timing       w          toggle_pause
+timing       <space>    toggle_pause
+timing       a          scroll_waveform -0.1
+timing       f          scroll_waveform 0.1
+timing       F          scroll_waveform -0.1
+visual  t          toggle_current_selection
+
+# timing mode: b<key> moves the subtitle's beginning, e<key> its end;
+# lowercase goes forward or later, uppercase back or earlier
+timing       b,         sub_shift_time -1 --frames --start
+timing       b.         sub_shift_time 1 --frames --start
+timing       bf         sub_shift_time 1 --frames --start
+timing       bF         sub_shift_time -1 --frames --start
+timing       bh         sub_shift_time -500 --ms --start
+timing       bl         sub_shift_time 500 --ms --start
+timing       bk         snap_to_keyframe --start --next
+timing       bK         snap_to_keyframe --start --prev
+timing       b(         snap_to_keyframe --start --prev
+timing       b)         snap_to_keyframe --start --next
+timing       bc         snap_to_scene_change --start --next
+timing       bC         snap_to_scene_change --start --prev
+timing       b{         snap_sub_boundary --start --prev
+timing       bg         sub_glue_prev
+timing       bp         play_region_around --start
+timing       bb         sub_set_time --start
+timing       e,         sub_shift_time -1 --frames --end
+timing       e.         sub_shift_time 1 --frames --end
+timing       ef         sub_shift_time 1 --frames --end
+timing       eF         sub_shift_time -1 --frames --end
+timing       eh         sub_shift_time -500 --ms --end
+timing       el         sub_shift_time 500 --ms --end
+timing       ek         snap_to_keyframe --end --next
+timing       eK         snap_to_keyframe --end --prev
+timing       e(         snap_to_keyframe --end --prev
+timing       e)         snap_to_keyframe --end --next
+timing       ec         snap_to_scene_change --end --next
+timing       eC         snap_to_scene_change --end --prev
+timing       e}         snap_sub_boundary --end --next
+timing       eg         sub_glue_next
+timing       ep         play_region_around --end
+timing       ee         sub_set_time --end
+# karaoke: s<key> works on a syllable boundary of the current line's
+# \k tags -- h/l pick the previous/next one (and seek to it), then as
+# with b/e: , . F f a frame, H L a centisecond, s to the playhead, p plays
+# around it; r plays the syllable after it; x splits the syllable under
+# the playhead there, j joins the one after the boundary with the next
+timing       sh         karaoke_previous_boundary
+timing       sl         karaoke_next_boundary
+timing       s,         karaoke_shift_boundary -1 --frames
+timing       s.         karaoke_shift_boundary 1 --frames
+timing       sF         karaoke_shift_boundary -1 --frames
+timing       sf         karaoke_shift_boundary 1 --frames
+timing       sH         karaoke_shift_boundary -10 --ms
+timing       sL         karaoke_shift_boundary 10 --ms
+timing       ss         karaoke_set_boundary
+timing       sp         karaoke_play_boundary
+timing       sr         karaoke_play_syllable
+timing       sx         karaoke_split_syllable
+timing       sj         karaoke_join_syllable
+# \ before any of these: that one move leaves a glued neighbour where it is
+timing       \          unglue_next
+# one key each, for spotting during playback; E goes on to the next line
+# while playing (timing_autochain)
+timing       B          sub_set_time --start
+timing       E          sub_set_time --end --chain
+timing       r          play_current_subtitle
+timing       R          sel_play
+text_normal  <lt>       seek_relative -0.5 --seconds
+text_normal  <gt>       seek_relative 0.5 --seconds
+timing       J          merge_next
+
+# the same key does the same in normal, timing and text_normal mode where it
+# can: the grid and video commands, which don't need the text field open
+text_normal  .            seek_relative 1 --frames
+text_normal  -            zoom_waveform 1 --seconds
+text_normal  =            zoom_waveform -1 --seconds
+text_normal  H            seek_relative -5 --seconds
+text_normal  L            seek_relative 5 --seconds
+text_normal  <bar>        split_sub
+text_normal  \            unglue_next
+text_normal  <c-p>        search_previous --all
+text_normal  <c-n>        search_next --all
+timing       T            enter_mode timing
+timing       gj           merge_next
+timing       <c-s-enter>  sub_insert --before
+normal       gj           merge_next
+normal       \            unglue_next
+normal       <c-p>        search_previous --all
+normal       <c-n>        search_next --all
