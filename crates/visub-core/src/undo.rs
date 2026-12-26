@@ -803,6 +803,10 @@ impl std::error::Error for UndoError {}
 pub struct InCommand(());
 
 impl InCommand {
+    /// The token of a command that runs with no document open, so with no
+    /// history: it refuses the same.
+    pub(crate) const NO_HISTORY: Self = Self(());
+
     pub const fn undo(&self) -> Result<bool, UndoError> {
         Err(UndoError::InsideCommand)
     }

@@ -3,8 +3,8 @@
 //! that touch only them) and `input_dispatch.py`'s `DispatchState`.
 //!
 //! What changes a document, or runs a command, lives in [`crate::cmd`]
-//! and `session`; this module never sees a document, so a
-//! command's `cmd::Cx` can lend it next to one.
+//! and [`crate::session`]; this module never sees a document, so a
+//! command's [`Cx`](crate::cmd::Cx) can lend it next to one.
 //!
 //! Differences from Python: counts are numbers, not digit strings (`0` is
 //! still only a count after a first digit; see [`InputState::push_digit`]);

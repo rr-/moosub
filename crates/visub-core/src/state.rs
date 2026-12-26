@@ -5,8 +5,8 @@
 //! keymap's own [`Mode`] adds `any` and `text_operator`, which are
 //! binding sections, not modes, and [`VimMode::keymap_mode`] maps one onto
 //! the other. A pending operator holds the operator's registry id, not
-//! its name (see `cmd::CommandId`); its trigger keys live in the
-//! input state's reused buffer.
+//! its name (see [`CommandId`](crate::cmd::CommandId)); its trigger
+//! keys live in the input state's reused buffer.
 
 use crate::keymap::Mode;
 
