@@ -36,10 +36,21 @@
 //!   `UndoManager` keys histories by `id(document)`, and `forget` is
 //!   dropping the history). Version numbers come from the history, so
 //!   they are only comparable within one document.
-//! - No nesting counter: `dispatch` takes `&mut self` and the body gets
-//!   the document, so a nested command cannot reach the history and
-//!   contributes to the outer step by construction. Undo and redo are
-//!   called outside a `dispatch`, so there is no restore counter either.
+//! - No nesting counter; instead a contract the command framework keeps:
+//!   - only the top level calls [`UndoHistory::dispatch`], once per
+//!     command it runs; a command running another calls the inner one's
+//!     body directly, which becomes part of the outer step (`dispatch`
+//!     takes `&mut self` and the body gets only the document, so a body
+//!     cannot reach the history to nest a step);
+//!   - `:undo` and `:redo` run outside any `dispatch`, as
+//!     [`UndoHistory::undo`] and [`UndoHistory::redo`], so there is no
+//!     restore counter either;
+//!   - an undo or redo requested from inside a command (a command running
+//!     `:undo`) goes to the [`InCommand`] its body got from
+//!     [`UndoHistory::dispatch_with`], which refuses it with
+//!     [`UndoError::InsideCommand`] and changes nothing. Python would
+//!     restore mid-command and then record the restored lines as part of
+//!     the running step.
 //! - Changes made to the document outside a `dispatch` are absorbed into
 //!   the mirror at the next one (as Python's per-command snapshot does)
 //!   and never become a step.
@@ -671,6 +682,40 @@ impl Anchors {
     }
 }
 
+/// Why the history refused a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoError {
+    /// An undo or redo asked for while a command runs: it would restore
+    /// a document the running step has not recorded yet.
+    InsideCommand,
+}
+
+impl std::fmt::Display for UndoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InsideCommand => f.write_str("cannot undo or redo inside a command"),
+        }
+    }
+}
+
+impl std::error::Error for UndoError {}
+
+/// What a running command has of the history, made only by
+/// [`UndoHistory::dispatch_with`]: undo and redo are refused, as only the
+/// top level runs them (see the module doc).
+#[derive(Debug)]
+pub struct InCommand(());
+
+impl InCommand {
+    pub const fn undo(&self) -> Result<bool, UndoError> {
+        Err(UndoError::InsideCommand)
+    }
+
+    pub const fn redo(&self) -> Result<bool, UndoError> {
+        Err(UndoError::InsideCommand)
+    }
+}
+
 /// One stack entry: the patch to apply, and the version to land on.
 #[derive(Debug)]
 struct Entry {
@@ -772,16 +817,32 @@ impl UndoHistory {
     ///
     /// `group` names a nudge (`Command::joins_undo`): its steps on the
     /// same lines, one after another, become one undo step.
+    ///
+    /// Only the top level calls it (see the module doc): a body never
+    /// reaches the history, so a command run from inside another is part
+    /// of the outer step.
     pub fn dispatch<R>(
         &mut self,
         document: &mut Document,
         group: Option<&str>,
         body: impl FnOnce(&mut Document) -> R,
     ) -> R {
+        self.dispatch_with(document, group, |document, _| body(document))
+    }
+
+    /// [`dispatch`](Self::dispatch) for a body that may be asked to undo
+    /// or redo (a command running other commands, such as `:undo`): it
+    /// asks [`InCommand`], which refuses.
+    pub fn dispatch_with<R>(
+        &mut self,
+        document: &mut Document,
+        group: Option<&str>,
+        body: impl FnOnce(&mut Document, &InCommand) -> R,
+    ) -> R {
         let mirror = absorb(&mut self.mirror, &mut self.anchors, document);
         let selection = document.subs.selection.clone();
         let current_sub = document.subs.current_sub();
-        let result = body(document);
+        let result = body(document, &InCommand(()));
         settle(document);
         let diffed = mirror.catch_up(document);
         self.anchors.follow(diffed.lines.as_ref(), false);
@@ -1491,6 +1552,25 @@ mod tests {
         assert_eq!(history.anchor_position(anchor), Some(3));
         history.redo(&mut document);
         assert_eq!(history.anchor_position(anchor), Some(2));
+    }
+
+    #[test]
+    fn an_undo_asked_for_inside_a_command_is_refused() {
+        let (mut history, mut document) = (UndoHistory::new(), document(3));
+        delete_first(&mut history, &mut document);
+        let asked = history.dispatch_with(&mut document, None, |d, history| {
+            d.subs.line_mut(0).text = "edited".to_owned();
+            (history.undo(), history.redo())
+        });
+        let refused = Err(UndoError::InsideCommand);
+        assert_eq!(asked, (refused, refused));
+        // the command's own edit is its step; the one before is untouched
+        assert_eq!(texts(&document), ["edited", "line 2"]);
+        assert_eq!(history.undo_len(), 2);
+        assert!(history.undo(&mut document));
+        assert_eq!(texts(&document), ["line 1", "line 2"]);
+        assert!(history.undo(&mut document));
+        assert_eq!(texts(&document), ["line 0", "line 1", "line 2"]);
     }
 
     #[test]
