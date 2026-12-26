@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use crate::ass::{
     DumpError, DumpOptions, ParseError, StyleInterner, dump_ass, parse_ass_lines, parse_timestamp,
-    write_ass_head, write_other_sections,
+    strip_bom, write_ass_head, write_other_sections,
 };
 use crate::burned::is_burned_in;
 use crate::document::Document;
@@ -346,6 +346,7 @@ fn language_of(document: &Document) -> String {
     reason = "one pass over the file, as bubblesub2's parser"
 )]
 pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, ParseError> {
+    let text = strip_bom(text);
     let mut lines = splitlines(text);
     let mut head = text;
     let mut events = "";

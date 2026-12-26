@@ -364,3 +364,16 @@ fn a_single_language_document_is_written_as_bsub_without_a_copy() {
     assert_eq!(written, dump_bsub(&copy).expect("dumps"));
     assert!(document.view.is_none());
 }
+
+#[test]
+fn a_leading_byte_order_mark_is_ignored() {
+    for (sample, name) in [(SAMPLE_ASS, "demo.ass"), (BSUB, "demo.bsub")] {
+        let bytes = [&b"\xef\xbb\xbf"[..], sample.as_bytes()].concat();
+        let with_bom = parse_subtitles(&bytes, Path::new(name)).expect("parses");
+        let without = parse_subtitles(sample.as_bytes(), Path::new(name)).expect("parses");
+        assert_eq!(with_bom.script_info, without.script_info, "{name}");
+        assert!(with_bom.extra_sections.get("").is_none(), "{name}");
+        assert_eq!(with_bom.subs.count(), without.subs.count(), "{name}");
+        assert!(!dump(&with_bom).starts_with('\u{feff}'), "{name}");
+    }
+}

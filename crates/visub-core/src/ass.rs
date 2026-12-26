@@ -298,7 +298,15 @@ struct Parser<'a> {
 }
 
 pub fn parse_ass(text: &str, source_path: Option<&Path>) -> Result<Document, ParseError> {
-    parse_ass_lines(pytext::splitlines(text), source_path)
+    parse_ass_lines(pytext::splitlines(strip_bom(text)), source_path)
+}
+
+/// `text` without a leading byte order mark. Python's reader keeps it, so
+/// a file saved with one (Aegisub on Windows does) loses its
+/// `[Script Info]` to a nameless section; here it is dropped instead, and
+/// saving never writes one.
+pub fn strip_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 /// [`parse_ass`] over lines already split (what .bsub does with the part
