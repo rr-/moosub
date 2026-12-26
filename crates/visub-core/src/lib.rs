@@ -11,6 +11,7 @@ pub mod debounce;
 pub mod disk_merge;
 pub mod document;
 pub mod event_hook;
+pub mod file_watch;
 pub mod history_persistence;
 pub mod includes;
 pub mod karaoke;

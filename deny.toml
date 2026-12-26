@@ -21,6 +21,8 @@ allow = [
   "CC0-1.0",
   # File-level copyleft (dirs-sys): fine for an unmodified dependency.
   "MPL-2.0",
+  # Boost, permissive (xxhash-rust, through notify).
+  "BSL-1.0",
 ]
 confidence-threshold = 0.9
 
