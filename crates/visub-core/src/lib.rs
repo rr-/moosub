@@ -18,6 +18,7 @@ pub mod event_hook;
 pub mod file_watch;
 pub mod history_persistence;
 pub mod includes;
+pub mod input;
 pub mod karaoke;
 pub mod keymap;
 pub mod media_entries;
