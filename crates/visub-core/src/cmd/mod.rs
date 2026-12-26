@@ -320,6 +320,12 @@ pub trait FieldMotion: ParseArgs {
         args: Self::Args<'_>,
     ) -> Option<Range<usize>>;
 
+    /// What the motion leaves behind when an operator takes the range it
+    /// spans, before the operator runs: `dfx` makes `x` the last find for
+    /// `;`. [`range`](Self::range) only reads, so this is where such a
+    /// motion writes. The default leaves nothing.
+    fn spanned(&self, _edit: &mut FieldEdit, _args: Self::Args<'_>) {}
+
     /// Moves the cursor; `false` when it did not. The default does not
     /// move, as in Python: a motion that only spans (`line`) keeps it.
     fn navigate(
@@ -632,8 +638,9 @@ pub fn motion_range(
 /// Runs field operator `operator` on what field motion `motion` spans
 /// (its words are `argv`; the operator gets none), inside one undo
 /// dispatch: Python's `FieldEditController.apply_operator`. `Ok(false)`
-/// when the motion spans nothing, so nothing ran. Leaving the pending
-/// mode is the caller's, as the operator may switch modes itself.
+/// when the motion spans nothing, so nothing ran. The motion's
+/// [`FieldMotion::spanned`] runs first. Leaving the pending mode is the
+/// caller's, as the operator may switch modes itself.
 pub fn apply_field_operator(
     core: &mut Core,
     registry: &Registry,
@@ -652,6 +659,9 @@ pub fn apply_field_operator(
     let Some(range) = motion_range(core, registry, motion, Some(operator), count, argv)? else {
         return Ok(false);
     };
+    if let Some(edit) = core.editor.field_edit.as_mut() {
+        registry.entry(motion).handler.field_spanned(edit, argv);
+    }
     cx::dispatch(
         core,
         registry,
@@ -715,7 +725,7 @@ mod tests {
     use super::*;
     use crate::cmd::testing;
     use crate::document::SubtitleLine;
-    use crate::field_edit::{CursorAt, FieldName};
+    use crate::field_edit::{CursorAt, FieldName, LastFind};
 
     struct Insert;
     impl ParseArgs for Insert {
@@ -944,6 +954,13 @@ mod tests {
             };
             (start < edit.buffer().len()).then_some(start..edit.buffer().len())
         }
+        fn spanned(&self, edit: &mut FieldEdit, (): ()) {
+            edit.last_find = Some(LastFind {
+                character: 'r',
+                backward: false,
+                till: false,
+            });
+        }
     }
 
     /// Past the end down to the middle of a character, backward.
@@ -1028,6 +1045,8 @@ mod tests {
             Ok(true)
         );
         assert_eq!(testing::texts(&core), ["ABC"]);
+        let last_find = core.editor.field_edit.as_ref().unwrap().last_find;
+        assert_eq!(last_find.map(|find| find.character), Some('r'));
         testing::ex(&mut core, &registry, "undo");
         assert_eq!(testing::texts(&core), ["0"]);
     }
@@ -1041,6 +1060,7 @@ mod tests {
         let applied = apply_field_operator(&mut core, &registry, shout, rest, None, Argv::NONE);
         assert_eq!(applied, Ok(false));
         assert_eq!(testing::texts(&core), ["0"]);
+        assert_eq!(core.editor.field_edit.as_ref().unwrap().last_find, None);
         assert_eq!(
             motion_target(&mut core, &registry, rest, None, Argv::NONE),
             Ok(None)

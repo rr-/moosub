@@ -342,6 +342,7 @@ trait DynFieldMotion {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<Option<Range<usize>>, CommandError>;
+    fn spanned_dyn(&self, edit: &mut FieldEdit, argv: Argv<'_>);
     fn navigate_dyn(
         &self,
         name: &str,
@@ -368,6 +369,11 @@ impl<T: FieldMotion> DynFieldMotion for T {
             .parse(argv)
             .map_err(|message| args_error(name, message))?;
         Ok(self.range(edit, operator, count, args))
+    }
+    fn spanned_dyn(&self, edit: &mut FieldEdit, argv: Argv<'_>) {
+        if let Ok(args) = self.parse(argv) {
+            self.spanned(edit, args);
+        }
     }
     fn navigate_dyn(
         &self,
@@ -604,6 +610,14 @@ impl Handler {
         match &self.erased {
             Erased::FieldMotion(command) => command.range_dyn(name, edit, operator, count, argv),
             _ => Ok(None),
+        }
+    }
+
+    /// What the command, a field motion, leaves in `edit` when an
+    /// operator takes its range ([`FieldMotion::spanned`]).
+    pub(super) fn field_spanned(&self, edit: &mut FieldEdit, argv: Argv<'_>) {
+        if let Erased::FieldMotion(command) = &self.erased {
+            command.spanned_dyn(edit, argv);
         }
     }
 
