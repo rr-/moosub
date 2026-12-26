@@ -10,5 +10,6 @@ pub mod bin_cache;
 pub mod npz;
 pub mod playback;
 pub mod scene_changes;
+pub mod spectrogram;
 pub mod video_aspect;
 pub mod video_crop;
