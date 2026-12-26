@@ -331,20 +331,17 @@ pub fn report(path: &Path, keymap: &Keymap) -> io::Result<String> {
         .collect();
     let mut used = Counter::new();
     for entry in &presses {
-        let mode = entry
-            .defined_in
-            .clone()
-            .unwrap_or_else(|| entry.mode.clone());
-        used.add((mode, entry.keys.clone()));
+        let mode = entry.defined_in.as_deref().unwrap_or(&entry.mode);
+        used.add((mode, entry.keys.as_str()));
     }
     let mut misses = Counter::new();
     for entry in entries.iter().filter(|entry| entry.miss) {
-        misses.add((entry.mode.clone(), entry.keys.clone()));
+        misses.add((entry.mode.as_str(), entry.keys.as_str()));
     }
     let mut flashes = Counter::new();
     for entry in &entries {
         if let Some(flash) = &entry.flash {
-            flashes.add((entry.mode.clone(), flash.clone()));
+            flashes.add((entry.mode.as_str(), flash.as_str()));
         }
     }
 
@@ -385,7 +382,7 @@ pub fn report(path: &Path, keymap: &Keymap) -> io::Result<String> {
     for binding in bindings {
         let keys: String = binding.keys().concat();
         let mode = binding.mode().name();
-        if used.contains(&(mode.to_owned(), keys.clone())) {
+        if used.contains(&(mode, keys.as_str())) {
             continue;
         }
         let line = format!("{keys:<10} {}", binding_command(binding));
@@ -405,9 +402,9 @@ pub fn report(path: &Path, keymap: &Keymap) -> io::Result<String> {
 
 /// The edits taken back by an undo right after: each undo takes the latest
 /// edit not yet taken, while that's recent.
-pub fn undone_soon(presses: &[&LogEntry]) -> Counter<(String, String, String)> {
+pub fn undone_soon<'a>(presses: &[&'a LogEntry]) -> Counter<(&'a str, &'a str, &'a str)> {
     let mut undone = Counter::new();
-    let mut edits: Vec<&LogEntry> = Vec::new();
+    let mut edits: Vec<&'a LogEntry> = Vec::new();
     for entry in presses {
         let command = entry.command.as_deref().unwrap_or("None");
         let name = command.split(' ').next().unwrap_or_default();
@@ -420,9 +417,9 @@ pub fn undone_soon(presses: &[&LogEntry]) -> Counter<(String, String, String)> {
             }
             if let Some(edit) = edits.pop() {
                 undone.add((
-                    edit.mode.clone(),
-                    edit.keys.clone(),
-                    edit.command.clone().unwrap_or_default(),
+                    edit.mode.as_str(),
+                    edit.keys.as_str(),
+                    edit.command.as_deref().unwrap_or_default(),
                 ));
             }
         } else if !NOT_EDITS.iter().any(|prefix| name.starts_with(prefix)) {
@@ -555,7 +552,7 @@ mod tests {
         let mut keys: Vec<&str> = undone
             .counts
             .iter()
-            .map(|((_, keys, _), _)| keys.as_str())
+            .map(|((_, keys, _), _)| *keys)
             .collect();
         keys.sort_unstable();
         assert_eq!(keys, ["bl", "eh"]);

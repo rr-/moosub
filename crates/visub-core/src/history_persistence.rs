@@ -15,7 +15,8 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::config::write_atomic;
 use crate::settings::Loaded;
@@ -73,11 +74,17 @@ pub struct History {
 
 /// Writes `history` to `path`, creating its directory.
 pub fn save_history(history: &History, path: &Path) -> io::Result<()> {
-    let payload = json!({
-        "command_history": history.command.tail(),
-        "search_history": history.search.tail(),
-    });
-    write_atomic(path, payload.to_string().as_bytes())
+    #[derive(Serialize)]
+    struct Payload<'a> {
+        command_history: &'a [String],
+        search_history: &'a [String],
+    }
+    let payload = Payload {
+        command_history: history.command.tail(),
+        search_history: history.search.tail(),
+    };
+    let bytes = serde_json::to_vec(&payload).map_err(io::Error::other)?;
+    write_atomic(path, &bytes)
 }
 
 /// Reads `path`; a missing file is empty history, a bad one is empty
