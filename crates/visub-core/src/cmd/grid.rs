@@ -22,6 +22,8 @@
 mod args;
 mod boundaries;
 mod lines;
+mod navigation;
+mod view;
 
 use std::borrow::Cow;
 
@@ -38,7 +40,9 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         Handler::edit(EnterMode),
     )])?;
     registry.register_all(lines::commands())?;
-    registry.register_all(boundaries::commands())
+    registry.register_all(boundaries::commands())?;
+    registry.register_all(navigation::commands())?;
+    registry.register_all(view::commands())
 }
 
 struct EnterMode;
