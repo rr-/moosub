@@ -175,6 +175,8 @@ impl fmt::Display for Value {
 trait SettingType: Clone + PartialEq {
     const KIND: Kind;
     fn to_value(&self) -> Value;
+    /// [`SettingType::to_value`] that moves the value instead of copying it.
+    fn into_value(self) -> Value;
     fn from_value(value: Value) -> Option<Self>;
     fn parse(raw: &str) -> Option<Self>;
     fn at_least(self, _min: f64) -> Self {
@@ -187,6 +189,9 @@ impl SettingType for bool {
     fn to_value(&self) -> Value {
         Value::Bool(*self)
     }
+    fn into_value(self) -> Value {
+        Value::Bool(self)
+    }
     fn from_value(value: Value) -> Option<Self> {
         match value {
             Value::Bool(value) => Some(value),
@@ -194,11 +199,14 @@ impl SettingType for bool {
         }
     }
     fn parse(raw: &str) -> Option<Self> {
-        let lowered = raw.trim().to_lowercase();
-        match lowered.as_str() {
-            "1" | "true" | "yes" | "on" => Some(true),
-            "0" | "false" | "no" | "off" => Some(false),
-            _ => None,
+        let raw = raw.trim();
+        let is = |words: [&str; 4]| words.iter().any(|word| raw.eq_ignore_ascii_case(word));
+        if is(["1", "true", "yes", "on"]) {
+            Some(true)
+        } else if is(["0", "false", "no", "off"]) {
+            Some(false)
+        } else {
+            None
         }
     }
 }
@@ -207,6 +215,9 @@ impl SettingType for i64 {
     const KIND: Kind = Kind::Int;
     fn to_value(&self) -> Value {
         Value::Int(*self)
+    }
+    fn into_value(self) -> Value {
+        Value::Int(self)
     }
     fn from_value(value: Value) -> Option<Self> {
         match value {
@@ -231,6 +242,9 @@ impl SettingType for f64 {
     fn to_value(&self) -> Value {
         Value::Float(*self)
     }
+    fn into_value(self) -> Value {
+        Value::Float(self)
+    }
     fn from_value(value: Value) -> Option<Self> {
         match value {
             Value::Float(value) => Some(value),
@@ -250,6 +264,9 @@ impl SettingType for String {
     fn to_value(&self) -> Value {
         Value::Text(self.clone())
     }
+    fn into_value(self) -> Value {
+        Value::Text(self)
+    }
     fn from_value(value: Value) -> Option<Self> {
         match value {
             Value::Text(value) => Some(value),
@@ -266,6 +283,9 @@ impl SettingType for Color {
     fn to_value(&self) -> Value {
         Value::Color(*self)
     }
+    fn into_value(self) -> Value {
+        Value::Color(self)
+    }
     fn from_value(value: Value) -> Option<Self> {
         match value {
             Value::Color(value) => Some(value),
@@ -281,6 +301,9 @@ impl SettingType for u8 {
     const KIND: Kind = Kind::Xterm;
     fn to_value(&self) -> Value {
         Value::Xterm(*self)
+    }
+    fn into_value(self) -> Value {
+        Value::Xterm(self)
     }
     fn from_value(value: Value) -> Option<Self> {
         match value {
@@ -451,6 +474,7 @@ macro_rules! settings_group {
                           `same` compares values exactly on purpose"
             )]
             fn register(out: &mut Vec<Entry>) {
+                $(<$nested_type>::register(out);)*
                 $(
                     out.push(Entry {
                         name: concat!($prefix, stringify!($field)),
@@ -468,7 +492,7 @@ macro_rules! settings_group {
                             })
                         },
                         same: |a, b| ($get)(a).$field == ($get)(b).$field,
-                        parse: |raw| <$type as SettingType>::parse(raw).map(|v| <$type as SettingType>::to_value(&v)),
+                        parse: |raw| <$type as SettingType>::parse(raw).map(<$type as SettingType>::into_value),
                     });
                 )*
             }
@@ -691,9 +715,6 @@ pub const THEME: &str = "theme";
 /// Every named setting, in file order: palette, `ui.*`, then the rest.
 static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
     let mut entries = Vec::new();
-    TerminalPaletteSettings::register(&mut entries);
-    UiPaletteSettings::register(&mut entries);
-    UiSettings::register(&mut entries);
     Settings::register(&mut entries);
     entries
 });
@@ -1083,6 +1104,32 @@ mod tests {
             settings.ui.scale = 0.1;
         });
         assert_eq!((store.undolevels, store.ui.scale), (1, 0.5));
+    }
+
+    #[test]
+    fn every_group_reports_its_changes() {
+        let mut store = SettingsStore::default();
+        store.edit(|settings| {
+            settings.palette.term.bg = 1;
+            settings.palette.ui.window_bg = color!("#010203");
+            settings.ui.scale = 0.75;
+            settings.scrolloff = 9;
+        });
+        let names: Vec<_> = store
+            .outbox_mut()
+            .as_slice()
+            .iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "palette.term.bg",
+                "palette.ui.window_bg",
+                "ui.scale",
+                "scrolloff"
+            ]
+        );
     }
 
     #[test]
