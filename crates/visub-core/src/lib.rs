@@ -24,6 +24,7 @@ pub mod media_entries;
 pub mod pytext;
 pub mod recovery;
 pub mod scripting;
+pub mod session;
 pub mod settings;
 pub mod state;
 pub mod subtitle_files;

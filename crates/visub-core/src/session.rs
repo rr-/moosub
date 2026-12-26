@@ -1,0 +1,682 @@
+//! The open documents and the loop turn that keeps them in step: port of
+//! bubblesub2/session.py, plus the event plumbing Python spreads over
+//! `EventHook` subscriptions (editor.py, `app_setup.py`, `disk_sync.py`,
+//! recovery.py).
+//!
+//! A [`Session`] owns a [`Core`] (documents and editor state: what
+//! commands and subscribers see) and the event buses whose subscribers
+//! get that core. The buses cannot live inside the core they are handed,
+//! hence the split. Frontends call only [`Session::pump`] once per loop
+//! turn (and after feeding input): it drains every outbox through its bus,
+//! asks the file watcher what changed on disk and folds that in, and lets
+//! recovery write its copies, then hands back the [`Topic`]s to redraw.
+//!
+//! Differences from Python: the session's own events go through an
+//! [`Outbox`] and [`EventBus`] like every other model's, and the change
+//! topics they mean are announced by a subscriber [`Session::new`]
+//! installs (Python's `_announce_*` handlers). Delivery is capped at
+//! [`MAX_ROUNDS`] per pump, for all buses and all of the pump's
+//! deliveries together, where Python would recurse until
+//! `RecursionError`. Media and the field editor are not ported yet.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use crate::changes::Topic;
+use crate::config::Paths;
+use crate::disk_sync::{DiskSync, DiskSyncEvent, Viewer};
+use crate::document::Document;
+use crate::document::namespace::SubsEvent;
+use crate::editor::Editor;
+use crate::event_hook::{EventBus, MAX_ROUNDS, Outbox, Runaway};
+use crate::file_watch::{PathWatcher, WatchFailure};
+use crate::recovery::{Recovery, RecoveryEvent, RecoverySource};
+use crate::settings::{SettingChanged, SettingsStore};
+use crate::state::VimMode;
+use crate::theme::react_to_theme_change;
+use crate::undo::UndoHistory;
+
+const UNDOLEVELS: &str = "undolevels";
+
+/// A document and what keeps it company while it is open.
+#[derive(Debug)]
+pub struct OpenDocument {
+    pub document: Document,
+    pub history: UndoHistory,
+    pub sync: DiskSync,
+    /// Identifies the document while it is open (recovery's key).
+    pub key: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionEvent {
+    ActiveDocumentChanged(Option<usize>),
+    PathChanged(usize),
+    DocumentEvicted,
+}
+
+impl SessionEvent {
+    /// What a frontend redraws for it, as Python's `_announce_*` handlers.
+    pub fn topics(self) -> Topic {
+        match self {
+            Self::ActiveDocumentChanged(_) => {
+                Topic::CURSOR | Topic::DOCUMENT | Topic::MODE | Topic::MEDIA | Topic::VIEWPORT
+            }
+            Self::PathChanged(_) => Topic::CURSOR,
+            Self::DocumentEvicted => Topic::ALL,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionError {
+    NoSuchDocument(usize),
+}
+
+impl std::fmt::Display for SessionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoSuchDocument(index) => write!(f, "No document at index {index}"),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+/// Port of `SessionState`'s document list.
+#[derive(Debug, Default)]
+pub struct Documents {
+    open: Vec<OpenDocument>,
+    active: Option<usize>,
+    next_key: u64,
+    /// A document opened, closed or changed its file since the session
+    /// last set the watched paths.
+    paths_changed: bool,
+    pub outbox: Outbox<SessionEvent>,
+}
+
+impl Documents {
+    pub fn len(&self) -> usize {
+        self.open.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.open.is_empty()
+    }
+
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &OpenDocument> {
+        self.open.iter()
+    }
+
+    pub fn get(&self, index: usize) -> Option<&OpenDocument> {
+        self.open.get(index)
+    }
+
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut OpenDocument> {
+        self.open.get_mut(index)
+    }
+
+    pub const fn active_index(&self) -> Option<usize> {
+        self.active
+    }
+
+    pub fn active(&self) -> Option<&OpenDocument> {
+        self.open.get(self.active?)
+    }
+
+    pub fn active_mut(&mut self) -> Option<&mut OpenDocument> {
+        self.open.get_mut(self.active?)
+    }
+
+    /// Opens `document`; the first one becomes active. Returns its index.
+    pub fn add(&mut self, document: Document, undolevels: usize) -> usize {
+        let mut history = UndoHistory::new();
+        history.set_levels(undolevels);
+        let sync = DiskSync::open(&document, &mut history);
+        self.next_key += 1;
+        self.open.push(OpenDocument {
+            document,
+            history,
+            sync,
+            key: self.next_key,
+        });
+        let index = self.open.len() - 1;
+        self.paths_changed = true;
+        if self.active.is_none() {
+            self.active = Some(index);
+            self.outbox
+                .push(SessionEvent::ActiveDocumentChanged(Some(index)));
+        }
+        index
+    }
+
+    pub fn set_active(&mut self, index: Option<usize>) -> Result<(), SessionError> {
+        if let Some(index) = index
+            && index >= self.open.len()
+        {
+            return Err(SessionError::NoSuchDocument(index));
+        }
+        if self.active != index {
+            self.active = index;
+            self.outbox.push(SessionEvent::ActiveDocumentChanged(index));
+        }
+        Ok(())
+    }
+
+    /// Records that the document at `index` now has `path` as its file.
+    pub fn set_path(&mut self, index: usize, path: Option<PathBuf>) -> Result<(), SessionError> {
+        let open = self
+            .open
+            .get_mut(index)
+            .ok_or(SessionError::NoSuchDocument(index))?;
+        open.document.source_path = path;
+        open.sync = DiskSync::open(&open.document, &mut open.history);
+        self.paths_changed = true;
+        self.outbox.push(SessionEvent::PathChanged(index));
+        Ok(())
+    }
+
+    /// Closes the document at `index`, forgetting its history, and moves
+    /// the active document to its neighbour.
+    pub fn close(&mut self, index: usize) -> Result<OpenDocument, SessionError> {
+        if index >= self.open.len() {
+            return Err(SessionError::NoSuchDocument(index));
+        }
+        let mut closed = self.open.remove(index);
+        closed.sync.forget(&mut closed.history);
+        self.paths_changed = true;
+        self.outbox.push(SessionEvent::DocumentEvicted);
+        let active = match self.active {
+            _ if self.open.is_empty() => None,
+            Some(active) if active > index => Some(active - 1),
+            Some(active) => Some(active.min(self.open.len() - 1)),
+            None => None,
+        };
+        if active != self.active || self.active == Some(index) {
+            self.active = active;
+            self.outbox
+                .push(SessionEvent::ActiveDocumentChanged(active));
+        }
+        Ok(closed)
+    }
+
+    fn recovery_sources(&self) -> impl Iterator<Item = RecoverySource<'_>> + Clone {
+        self.open.iter().map(|open| RecoverySource {
+            key: open.key,
+            document: &open.document,
+            history: &open.history,
+        })
+    }
+}
+
+/// What commands and subscribers work on.
+#[derive(Debug, Default)]
+pub struct Core {
+    pub documents: Documents,
+    pub editor: Editor,
+    pub recovery: Option<Recovery>,
+    pub paths: Option<Paths>,
+}
+
+impl Core {
+    pub fn new(settings: SettingsStore) -> Self {
+        Self {
+            editor: Editor::new(settings),
+            ..Self::default()
+        }
+    }
+
+    pub fn undolevels(&self) -> usize {
+        usize::try_from(self.editor.settings.undolevels).unwrap_or(1)
+    }
+
+    /// Opens `document` with the configured undo levels.
+    pub fn open(&mut self, document: Document) -> usize {
+        let levels = self.undolevels();
+        self.documents.add(document, levels)
+    }
+}
+
+/// The event buses, one per kind of model event. Frontends add their own
+/// subscribers here; [`Session::new`] adds the ones that turn events into
+/// change topics.
+#[derive(Default)]
+pub struct Buses {
+    pub subs: EventBus<Core, SubsEvent>,
+    pub settings: EventBus<Core, SettingChanged>,
+    pub session: EventBus<Core, SessionEvent>,
+    pub disk_sync: EventBus<Core, DiskSyncEvent>,
+    pub recovery: EventBus<Core, RecoveryEvent>,
+}
+
+impl std::fmt::Debug for Buses {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Buses").finish_non_exhaustive()
+    }
+}
+
+impl Buses {
+    /// One round over every outbox; whether anything was delivered.
+    fn round(&mut self, core: &mut Core) -> bool {
+        let mut any = false;
+        for index in 0..core.documents.len() {
+            any |= self.subs.round(core, |core| {
+                Some(&mut core.documents.get_mut(index)?.document.subs.outbox)
+            });
+            any |= self.disk_sync.round(core, |core| {
+                Some(&mut core.documents.get_mut(index)?.sync.outbox)
+            });
+        }
+        any |= self
+            .settings
+            .round(core, |core| Some(core.editor.settings.outbox_mut()));
+        any |= self
+            .session
+            .round(core, |core| Some(&mut core.documents.outbox));
+        any |= self.recovery.round(core, |core| {
+            core.recovery.as_mut().map(|recovery| &mut recovery.outbox)
+        });
+        any
+    }
+
+    fn drop_queued(core: &mut Core) {
+        for open in &mut core.documents.open {
+            open.document.subs.outbox.clear();
+            open.sync.outbox.clear();
+        }
+        core.editor.settings.outbox_mut().clear();
+        core.documents.outbox.clear();
+        if let Some(recovery) = core.recovery.as_mut() {
+            recovery.outbox.clear();
+        }
+    }
+
+    fn install_announcers(&mut self) {
+        self.subs
+            .subscribe(|core, _| core.editor.changes.notify(Topic::CURSOR));
+        self.session
+            .subscribe(|core, event| core.editor.changes.notify(event.topics()));
+        self.settings.subscribe(|core, event| {
+            core.editor.changes.notify(Topic::SETTINGS);
+            if event.name == UNDOLEVELS {
+                let levels = core.undolevels();
+                for open in &mut core.documents.open {
+                    open.history.set_levels(levels);
+                }
+            }
+            if event.is_theme()
+                && let Some(paths) = core.paths.as_ref()
+                && let Err(error) = react_to_theme_change(&mut core.editor.settings, paths, event)
+            {
+                core.editor.flash(error.to_string());
+            }
+        });
+        self.disk_sync.subscribe(|core, event| {
+            core.editor.changes.notify(Topic::DOCUMENT | Topic::CURSOR);
+            if let Some(message) = event.message() {
+                core.editor.flash(message);
+            }
+        });
+        self.recovery.subscribe(|core, event| {
+            if let Some(message) = event.message() {
+                core.editor.flash(message);
+            }
+        });
+    }
+}
+
+pub struct Session {
+    pub core: Core,
+    pub buses: Buses,
+    watcher: Option<Box<dyn PathWatcher>>,
+    changed_paths: Vec<PathBuf>,
+    from_threads: Option<Receiver<Topic>>,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("core", &self.core)
+            .field("watching", &self.watcher.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    pub fn new(core: Core) -> Self {
+        let mut buses = Buses::default();
+        buses.install_announcers();
+        Self {
+            core,
+            buses,
+            watcher: None,
+            changed_paths: Vec::new(),
+            from_threads: None,
+        }
+    }
+
+    pub fn set_watcher(&mut self, watcher: Box<dyn PathWatcher>) {
+        self.watcher = Some(watcher);
+        self.core.documents.paths_changed = true;
+    }
+
+    /// Topics worker threads send (a job finished) join the next pump's.
+    pub fn set_thread_topics(&mut self, from_threads: Receiver<Topic>) {
+        self.from_threads = Some(from_threads);
+    }
+
+    /// One loop turn: delivers every queued event, folds in files changed
+    /// on disk, lets recovery write, and returns what to redraw. Allocates
+    /// nothing when there is nothing to do.
+    ///
+    /// When subscribers keep emitting for [`MAX_ROUNDS`] rounds, counted
+    /// over the whole pump (its three deliveries share one count), the
+    /// events still queued are dropped, everything is marked for redraw,
+    /// and the error says so (the frontend logs it).
+    pub fn pump(&mut self) -> Result<Topic, Runaway> {
+        if let Some(from_threads) = &self.from_threads {
+            self.core.editor.changes.receive(from_threads);
+        }
+        let mut rounds = 0;
+        let mut result = self.deliver(&mut rounds);
+        if self.core.documents.paths_changed && self.watcher.is_some() {
+            self.core.documents.paths_changed = false;
+            for failure in self.watch_paths() {
+                let message = format!(
+                    "Cannot watch {}: {}",
+                    failure.directory.display(),
+                    failure.error
+                );
+                self.core.editor.flash(message);
+            }
+        }
+        self.pump_watcher();
+        if result.is_ok() {
+            result = self.deliver(&mut rounds);
+        }
+        let topics = self.core.editor.changes.take();
+        let core = &mut self.core;
+        if let Some(recovery) = core.recovery.as_mut() {
+            recovery.on_changed(topics, core.documents.recovery_sources());
+            recovery.pump(core.documents.recovery_sources());
+        }
+        if result.is_ok()
+            && !self
+                .core
+                .recovery
+                .as_ref()
+                .is_none_or(|r| r.outbox.is_empty())
+        {
+            result = self.deliver(&mut rounds);
+        }
+        let topics = topics | self.core.editor.changes.take();
+        if result.is_err() {
+            // what the dropped events would have announced is unknown
+            self.core.editor.changes.notify(Topic::ALL);
+        }
+        result.map(|()| topics)
+    }
+
+    /// How long the frontend may sleep before the next [`pump`](Self::pump)
+    /// has timed work to do.
+    pub fn next_wake(&self) -> Option<Duration> {
+        let watcher = self
+            .watcher
+            .as_ref()
+            .and_then(|watcher| watcher.next_wake());
+        let recovery = self.core.recovery.as_ref().and_then(Recovery::next_wake);
+        match (watcher, recovery) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Delivers until nothing is queued, counting each round that
+    /// delivered something in `rounds`, which one pump shares across its
+    /// phases: at [`MAX_ROUNDS`] the rest is dropped.
+    fn deliver(&mut self, rounds: &mut usize) -> Result<(), Runaway> {
+        while self.buses.round(&mut self.core) {
+            *rounds += 1;
+            if *rounds >= MAX_ROUNDS {
+                Buses::drop_queued(&mut self.core);
+                return Err(Runaway);
+            }
+        }
+        Ok(())
+    }
+
+    fn watch_paths(&mut self) -> Vec<WatchFailure> {
+        let Some(watcher) = self.watcher.as_mut() else {
+            return Vec::new();
+        };
+        let paths: Vec<&Path> = self
+            .core
+            .documents
+            .open
+            .iter()
+            .filter_map(|open| open.sync.watched_path())
+            .collect();
+        watcher.set_paths(&paths)
+    }
+
+    fn pump_watcher(&mut self) {
+        let Some(watcher) = self.watcher.as_mut() else {
+            return;
+        };
+        watcher.pump(&mut self.changed_paths);
+        if self.changed_paths.is_empty() {
+            return;
+        }
+        let list_may_open = self.core.editor.mode == VimMode::Normal;
+        for path in self.changed_paths.drain(..) {
+            for open in &mut self.core.documents.open {
+                let viewer = Viewer {
+                    edit: None,
+                    list_may_open,
+                };
+                open.sync
+                    .file_changed(&path, &mut open.document, &mut open.history, viewer);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::test_support::TempDir;
+
+    fn session() -> Session {
+        Session::new(Core::default())
+    }
+
+    #[test]
+    fn add_document_activates_the_first_and_announces_it() {
+        let mut session = session();
+        let first = session.core.open(Document::new());
+        let second = session.core.open(Document::new());
+        assert_eq!((first, second), (0, 1));
+        assert_eq!(session.core.documents.active_index(), Some(0));
+        let topics = session.pump().unwrap();
+        assert!(topics.contains(SessionEvent::ActiveDocumentChanged(None).topics()));
+        assert_eq!(session.pump(), Ok(Topic::NONE));
+    }
+
+    #[test]
+    fn set_active_switches_clears_and_rejects_bad_indices() {
+        let mut session = session();
+        session.core.open(Document::new());
+        session.core.open(Document::new());
+        session.pump().unwrap();
+        session.core.documents.set_active(Some(1)).unwrap();
+        assert_eq!(session.core.documents.active_index(), Some(1));
+        session.core.documents.set_active(None).unwrap();
+        assert!(session.core.documents.active().is_none());
+        assert_eq!(
+            session.core.documents.set_active(Some(5)),
+            Err(SessionError::NoSuchDocument(5))
+        );
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&seen);
+        session
+            .buses
+            .session
+            .subscribe(move |_, event| log.borrow_mut().push(*event));
+        session.pump().unwrap();
+        assert_eq!(
+            *seen.borrow(),
+            [
+                SessionEvent::ActiveDocumentChanged(Some(1)),
+                SessionEvent::ActiveDocumentChanged(None)
+            ]
+        );
+    }
+
+    #[test]
+    fn close_moves_the_active_document_and_evicts() {
+        let mut session = session();
+        for _ in 0..3 {
+            session.core.open(Document::new());
+        }
+        session.core.documents.set_active(Some(2)).unwrap();
+        session.core.documents.close(2).unwrap();
+        assert_eq!(session.core.documents.active_index(), Some(1));
+        session.core.documents.close(0).unwrap();
+        assert_eq!(session.core.documents.active_index(), Some(0));
+        session.core.documents.close(0).unwrap();
+        assert_eq!(session.core.documents.active_index(), None);
+        assert_eq!(session.pump(), Ok(Topic::ALL));
+        assert!(session.core.documents.close(0).is_err());
+    }
+
+    #[test]
+    fn subs_events_mean_cursor_and_undolevels_reach_every_history() {
+        let mut session = session();
+        session.core.open(Document::new());
+        session.pump().unwrap();
+        let open = session.core.documents.active_mut().unwrap();
+        open.document.subs.insert_line(0, None);
+        open.document.subs.set_current(Some(0));
+        assert!(session.pump().unwrap().contains(Topic::CURSOR));
+        session
+            .core
+            .editor
+            .settings
+            .set_by_name(UNDOLEVELS, "1")
+            .unwrap();
+        assert_eq!(session.pump(), Ok(Topic::SETTINGS));
+        let open = session.core.documents.active_mut().unwrap();
+        for text in ["a", "b"] {
+            open.history.dispatch(&mut open.document, None, |document| {
+                document.subs.insert_line(0, None);
+                let _ = text;
+            });
+        }
+        assert_eq!(open.history.undo_len(), 1);
+    }
+
+    #[test]
+    fn subscribers_that_keep_emitting_are_stopped() {
+        let mut session = session();
+        session.buses.settings.subscribe(|core, _| {
+            let next = core.editor.settings.scrolloff + 1;
+            core.editor
+                .settings
+                .edit(|settings| settings.scrolloff = next);
+        });
+        session
+            .core
+            .editor
+            .settings
+            .edit(|settings| settings.scrolloff = 1);
+        assert_eq!(session.pump(), Err(Runaway));
+        assert_eq!(
+            session.core.editor.settings.scrolloff,
+            1 + i64::try_from(MAX_ROUNDS).unwrap()
+        );
+        assert_eq!(session.pump(), Ok(Topic::ALL));
+    }
+
+    #[test]
+    fn deliveries_share_one_round_cap() {
+        // `pump` delivers up to three times with one count; two bursts of
+        // two thirds of the cap each fit alone but not together
+        let stop = i64::try_from(MAX_ROUNDS * 2 / 3).unwrap();
+        let mut session = session();
+        session.buses.settings.subscribe(move |core, _| {
+            let next = core.editor.settings.scrolloff + 1;
+            if next < stop {
+                core.editor
+                    .settings
+                    .edit(|settings| settings.scrolloff = next);
+            }
+        });
+        let mut rounds = 0;
+        session
+            .core
+            .editor
+            .settings
+            .edit(|settings| settings.scrolloff = 1);
+        assert_eq!(session.deliver(&mut rounds), Ok(()));
+        assert_eq!(rounds, usize::try_from(stop - 1).unwrap());
+        session
+            .core
+            .editor
+            .settings
+            .edit(|settings| settings.scrolloff = 1);
+        assert_eq!(session.deliver(&mut rounds), Err(Runaway));
+        assert_eq!(rounds, MAX_ROUNDS);
+    }
+
+    #[derive(Default)]
+    struct FakeWatcher {
+        set: Rc<RefCell<Vec<PathBuf>>>,
+        changed: Rc<RefCell<Vec<PathBuf>>>,
+    }
+
+    impl PathWatcher for FakeWatcher {
+        fn set_paths(&mut self, paths: &[&Path]) -> Vec<WatchFailure> {
+            *self.set.borrow_mut() = paths.iter().map(|path| path.to_path_buf()).collect();
+            Vec::new()
+        }
+
+        fn pump(&mut self, changed: &mut Vec<PathBuf>) {
+            changed.append(&mut self.changed.borrow_mut());
+        }
+
+        fn next_wake(&self) -> Option<Duration> {
+            None
+        }
+    }
+
+    #[test]
+    fn the_watcher_follows_the_documents_paths() {
+        let mut session = session();
+        let watcher = FakeWatcher::default();
+        let set = Rc::clone(&watcher.set);
+        let changed = Rc::clone(&watcher.changed);
+        session.set_watcher(Box::new(watcher));
+        let index = session.core.open(Document::new());
+        session.pump().unwrap();
+        assert!(set.borrow().is_empty());
+        let dir = TempDir::new();
+        let path = dir.path().join("a.bsub");
+        std::fs::write(&path, "").unwrap();
+        session
+            .core
+            .documents
+            .set_path(index, Some(path.clone()))
+            .unwrap();
+        session.pump().unwrap();
+        assert_eq!(set.borrow().as_slice(), std::slice::from_ref(&path));
+        std::fs::remove_file(&path).unwrap();
+        // a change to a file that cannot be read keeps the document
+        changed.borrow_mut().push(path);
+        session.pump().unwrap();
+        assert_eq!(session.core.documents.len(), 1);
+    }
+}
