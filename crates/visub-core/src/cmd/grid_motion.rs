@@ -385,6 +385,8 @@ impl Operator for SubMerge {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use crate::ass::DumpOptions;
     use crate::changes::Topic;
     use crate::cmd::testing::{setup, texts};
@@ -404,19 +406,15 @@ mod tests {
     struct Machine {
         core: Core,
         registry: Registry,
-        keymap: Keymap,
     }
 
     impl Machine {
         fn new(lines: usize) -> Self {
-            let (core, registry) = setup(lines);
+            let (mut core, registry) = setup(lines);
             let mut keymap = Keymap::new();
             load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
-            Self {
-                core,
-                registry,
-                keymap,
-            }
+            core.editor.keymap = Rc::new(keymap);
+            Self { core, registry }
         }
 
         /// One line per `(text, start, end)`.
@@ -442,7 +440,7 @@ mod tests {
         /// Types `keys`, one token per space-separated word.
         fn press(&mut self, keys: &str) {
             for key in keys.split(' ') {
-                dispatch_key(&mut self.core, &self.registry, &self.keymap, key).unwrap();
+                dispatch_key(&mut self.core, &self.registry, key).unwrap();
             }
         }
 

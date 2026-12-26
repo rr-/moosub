@@ -171,7 +171,7 @@ pub trait CommandCatalog {
     fn check_args(&self, target: &str, args: &[String]) -> Result<(), String>;
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Node {
     binding: Option<Rc<Binding>>,
     children: HashMap<Box<str>, Node>,
@@ -210,8 +210,9 @@ impl Node {
     }
 }
 
-/// The key bindings of every mode.
-#[derive(Debug, Default)]
+/// The key bindings of every mode. Cloning shares the bindings (`Rc`)
+/// and copies only the trie.
+#[derive(Debug, Default, Clone)]
 pub struct Keymap {
     modes: [Node; Mode::ALL.len()],
 }

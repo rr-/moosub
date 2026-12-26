@@ -629,6 +629,8 @@ fn join_next(subs: &mut SubsNamespace, editor: &mut Editor, media: Media<'_>) ->
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
     use crate::cmd::builtin;
     use crate::cmd::testing::texts;
@@ -650,7 +652,6 @@ mod tests {
     struct Machine {
         core: Core,
         registry: Registry,
-        keymap: Keymap,
     }
 
     impl Machine {
@@ -670,12 +671,9 @@ mod tests {
             let mut document = Document::new();
             document.subs = SubsNamespace::new(lines);
             let mut core = Core::default();
+            core.editor.keymap = Rc::new(keymap);
             core.open(document);
-            Self {
-                core,
-                registry,
-                keymap,
-            }
+            Self { core, registry }
         }
 
         fn song() -> Self {
@@ -688,7 +686,7 @@ mod tests {
         /// Types `keys`, one token per space-separated word.
         fn press(&mut self, keys: &str) {
             for key in keys.split(' ') {
-                let result = dispatch_key(&mut self.core, &self.registry, &self.keymap, key);
+                let result = dispatch_key(&mut self.core, &self.registry, key);
                 if let Err(error) = result {
                     self.core.editor.flash(error.to_string());
                 }

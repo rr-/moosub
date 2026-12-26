@@ -25,14 +25,17 @@
 //! `tests/memory_cmd.rs`).
 //!
 //! Differences from Python: the dispatch state lives in the editor
-//! ([`Editor::input`](crate::editor::Editor::input)) and the keymap and
-//! registry are passed in, so there is no `KeyDispatcher` object; the
+//! ([`Editor::input`](crate::editor::Editor::input)), the keymap is the
+//! editor's ([`Editor::keymap`](crate::editor::Editor::keymap)) and the
+//! registry is passed in, so there is no `KeyDispatcher` object; the
 //! glue commands `move`, `move_visual`, `start_operator` and
 //! `apply_operator` are calls here instead of registered commands. A
 //! failing command's error comes back to the caller to flash; a bound
 //! sequence stops at its first failing step. Not ported yet: the text
 //! modes (the field editor), overlay popups' own keys (an overlay only
 //! closes on `<esc>` or `q`) and the usage log.
+
+use std::rc::Rc;
 
 use crate::cmd::{self, Argv, CommandError, CommandId, CommandResult, Registry, Span};
 use crate::document::subs_query::ensure_visual_selection;
@@ -41,16 +44,14 @@ use crate::session::Core;
 use crate::state::VimMode;
 
 /// Feeds one key press to the editor.
-pub fn dispatch_key(
-    core: &mut Core,
-    registry: &Registry,
-    keymap: &Keymap,
-    key: &str,
-) -> CommandResult {
+pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandResult {
+    // a second handle, not a borrow of the editor: the command a key runs
+    // may change the keymap (`:bind`)
+    let keymap = Rc::clone(&core.editor.keymap);
     let mut input = Input {
         core,
         registry,
-        keymap,
+        keymap: &keymap,
     };
     input.key(key)
 }
@@ -341,7 +342,6 @@ mod tests {
     struct Machine {
         core: Core,
         registry: Registry,
-        keymap: Keymap,
     }
 
     impl Machine {
@@ -367,12 +367,9 @@ mod tests {
                     .collect(),
             );
             let mut core = Core::default();
+            core.editor.keymap = Rc::new(keymap);
             core.open(document);
-            Self {
-                core,
-                registry,
-                keymap,
-            }
+            Self { core, registry }
         }
 
         /// Types `keys`, one token per space-separated word (`<space>` for
@@ -380,7 +377,7 @@ mod tests {
         fn press(&mut self, keys: &str) {
             for key in keys.split(' ') {
                 let key = if key == "<space>" { " " } else { key };
-                dispatch_key(&mut self.core, &self.registry, &self.keymap, key).unwrap();
+                dispatch_key(&mut self.core, &self.registry, key).unwrap();
             }
         }
 
@@ -553,7 +550,7 @@ mod tests {
     fn an_unknown_command_comes_back_as_an_error() {
         let mut m = Machine::new(3);
         m.press(": n o p e");
-        let result = dispatch_key(&mut m.core, &m.registry, &m.keymap, "<enter>");
+        let result = dispatch_key(&mut m.core, &m.registry, "<enter>");
         assert_eq!(result, Err(CommandError::Unknown("nope".to_owned())));
     }
 }

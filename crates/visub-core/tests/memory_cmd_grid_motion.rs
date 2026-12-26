@@ -9,6 +9,8 @@
 
 mod common;
 
+use std::rc::Rc;
+
 use visub_core::cmd::{Registry, builtin};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::input::dispatch_key;
@@ -50,9 +52,9 @@ fn commands() -> (Registry, Keymap) {
     (registry, keymap)
 }
 
-fn press(session: &mut Session, registry: &Registry, keymap: &Keymap, keys: &[&str]) {
+fn press(session: &mut Session, registry: &Registry, keys: &[&str]) {
     for key in keys {
-        dispatch_key(&mut session.core, registry, keymap, key).unwrap();
+        dispatch_key(&mut session.core, registry, key).unwrap();
     }
 }
 
@@ -65,6 +67,7 @@ fn current(session: &Session) -> Option<usize> {
 fn motion_keys_allocate_nothing() {
     let mut session = big_session();
     let (registry, keymap) = commands();
+    session.core.editor.keymap = Rc::new(keymap);
     let motions: [&[&str]; 8] = [
         &["G"],
         &["g", "g"],
@@ -77,12 +80,12 @@ fn motion_keys_allocate_nothing() {
     ];
     // warm: the key buffer grows its slot, the outboxes their buffers
     for keys in motions {
-        press(&mut session, &registry, &keymap, keys);
+        press(&mut session, &registry, keys);
         session.pump().unwrap();
     }
     for keys in motions {
         let before = current(&session);
-        let ((), usage) = common::measure(|| press(&mut session, &registry, &keymap, keys));
+        let ((), usage) = common::measure(|| press(&mut session, &registry, keys));
         session.pump().unwrap();
         assert_ne!(current(&session), before, "{keys:?} went nowhere");
         assert_eq!(usage.allocations, 0, "{keys:?}: {usage:?}"); // measured 0
@@ -94,14 +97,15 @@ fn motion_keys_allocate_nothing() {
 fn measure_search(lines: usize) -> common::Usage {
     let mut session = session_of(lines);
     let (registry, keymap) = commands();
+    session.core.editor.keymap = Rc::new(keymap);
     let target = lines / 2 + 1;
     format!("{target:05} the").clone_into(&mut session.core.editor.search.query);
-    press(&mut session, &registry, &keymap, &["n"]);
+    press(&mut session, &registry, &["n"]);
     session.pump().unwrap();
     session.core.editor.clear_flash();
     let open = session.core.documents.active_mut().unwrap();
     open.document.subs.set_current(Some(lines / 2));
-    let ((), usage) = common::measure(|| press(&mut session, &registry, &keymap, &["n"]));
+    let ((), usage) = common::measure(|| press(&mut session, &registry, &["n"]));
     assert_eq!(current(&session), Some(target));
     usage
 }
@@ -122,9 +126,10 @@ fn a_search_allocates_for_its_matches_not_the_document() {
 fn a_merge_retains_about_the_lines_it_touched() {
     let mut session = big_session();
     let (registry, keymap) = commands();
-    press(&mut session, &registry, &keymap, &["_", "_"]);
+    session.core.editor.keymap = Rc::new(keymap);
+    press(&mut session, &registry, &["_", "_"]);
     session.pump().unwrap();
-    let ((), usage) = common::measure(|| press(&mut session, &registry, &keymap, &["_", "2", "j"]));
+    let ((), usage) = common::measure(|| press(&mut session, &registry, &["_", "2", "j"]));
     let open = session.core.documents.active().unwrap();
     assert_eq!(open.document.subs.count(), LINES - 3);
     // the merged line and the undo step keeping the three it replaced;
