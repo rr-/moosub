@@ -19,6 +19,7 @@
 )]
 mod edit;
 mod list;
+mod metadata;
 
 use crate::cmd::{CommandError, Registry};
 use crate::editor::{Editor, Overlay};
@@ -26,7 +27,8 @@ use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    list::register(registry)
+    list::register(registry)?;
+    metadata::register(registry)
 }
 
 /// Shows `rows` over the grid under `title`, as the popups' lists.
