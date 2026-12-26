@@ -178,6 +178,8 @@ pub fn react_to_theme_change(
     event: &SettingChanged,
 ) -> Result<Loaded<bool>, ThemeError> {
     match &event.new_value {
+        // `switch_theme` queued this event itself, after applying
+        Value::Text(_) if event.is_theme() && store.take_theme_applied() => Ok(Loaded::default()),
         Value::Text(name) if event.is_theme() => switch_theme(store, paths, name),
         _ => Ok(Loaded::default()),
     }
@@ -415,6 +417,26 @@ mod tests {
         dispatch(&mut editor, &mut bus);
         assert_eq!(editor.store.palette.ui.window_bg, colour("#1e1e1e"));
         assert!(editor.store.outbox_mut().is_empty());
+    }
+
+    #[test]
+    fn switching_directly_applies_the_theme_once() {
+        let dir = TempDir::new();
+        let paths = Paths::under(dir.path());
+        let (mut editor, mut bus) = wired(paths);
+        let paths = Paths::under(dir.path());
+        switch_theme(&mut editor.store, &paths, "light").expect("applies");
+        // a second application would put the palette back
+        editor.store.settings_mut().palette.ui.window_bg = colour("#dedede");
+
+        dispatch(&mut editor, &mut bus);
+
+        assert_eq!(editor.store.palette.ui.window_bg, colour("#dedede"));
+        assert_eq!(editor.store.theme, "light");
+        // and the mark is spent: the next `:set theme` applies again
+        editor.store.set_by_name("theme", "light").expect("sets");
+        dispatch(&mut editor, &mut bus);
+        assert_eq!(editor.store.palette.ui.window_bg, colour("#fafafa"));
     }
 
     #[test]

@@ -817,6 +817,9 @@ impl SettingChanged {
 pub struct SettingsStore {
     settings: Settings,
     outbox: Outbox<SettingChanged>,
+    /// The queued `theme` event comes from a theme switch that already
+    /// applied the palette; see [`SettingsStore::take_theme_applied`].
+    theme_applied: bool,
 }
 
 impl Deref for SettingsStore {
@@ -832,6 +835,7 @@ impl SettingsStore {
         Self {
             settings,
             outbox: Outbox::new(),
+            theme_applied: false,
         }
     }
 
@@ -887,6 +891,7 @@ impl SettingsStore {
         entry.apply(&mut self.settings, value)?;
         let new_value = entry.get(&self.settings);
         if new_value != old_value || entry.name == THEME {
+            self.theme_applied &= entry.name != THEME;
             self.outbox.push(SettingChanged {
                 name: entry.name,
                 old_value,
@@ -903,11 +908,19 @@ impl SettingsStore {
             return;
         }
         let old_value = Value::Text(std::mem::replace(&mut self.settings.theme, name.to_owned()));
+        self.theme_applied = true;
         self.outbox.push(SettingChanged {
             name: THEME,
             old_value,
             new_value: Value::Text(name.to_owned()),
         });
+    }
+
+    /// Whether the last `theme` event comes from a switch that applied
+    /// the palette already, so reacting to it must not apply it again;
+    /// clears the mark.
+    pub(crate) fn take_theme_applied(&mut self) -> bool {
+        std::mem::take(&mut self.theme_applied)
     }
 
     /// For the theme code: the settings, changed without events.
