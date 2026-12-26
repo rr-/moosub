@@ -9,6 +9,7 @@ pub mod changes;
 pub mod config;
 pub mod document;
 pub mod event_hook;
+pub mod history_persistence;
 pub mod includes;
 pub mod karaoke;
 pub mod media_entries;
