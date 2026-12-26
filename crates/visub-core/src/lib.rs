@@ -9,6 +9,7 @@ pub mod changes;
 pub mod config;
 pub mod debounce;
 pub mod disk_merge;
+pub mod disk_sync;
 pub mod document;
 pub mod event_hook;
 pub mod file_watch;

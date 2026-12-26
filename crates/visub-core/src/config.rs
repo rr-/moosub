@@ -117,6 +117,30 @@ impl Paths {
     pub fn view_dir(&self) -> PathBuf {
         self.state.join("views")
     }
+
+    /// Where `recovery` keeps the copies of documents with unsaved changes.
+    pub fn recovery_dir(&self) -> PathBuf {
+        self.state.join("recovery")
+    }
+}
+
+/// `os.path.abspath`: absolute, with `.`, `..` and repeated separators
+/// folded away lexically (symlinks are not looked at).
+pub fn abspath(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
+    let mut folded = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::ParentDir => {
+                if matches!(folded.components().next_back(), Some(Component::Normal(_))) {
+                    folded.pop();
+                }
+            }
+            Component::CurDir => {}
+            other => folded.push(other),
+        }
+    }
+    folded
 }
 
 /// Writes `data` to `path` (making its directory) so that a reader sees

@@ -16,34 +16,15 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
-use crate::config::{Paths, write_atomic};
+use crate::config::{Paths, abspath, write_atomic};
 use crate::document::Document;
 use crate::document::languages::{ALL_COLUMNS, NOTE, apply_view};
-
-/// `os.path.abspath`: absolute, with `.`, `..` and repeated separators
-/// folded away lexically (symlinks are not looked at).
-fn abspath(path: &Path) -> PathBuf {
-    let absolute = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
-    let mut folded = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::ParentDir => {
-                if matches!(folded.components().next_back(), Some(Component::Normal(_))) {
-                    folded.pop();
-                }
-            }
-            Component::CurDir => {}
-            other => folded.push(other),
-        }
-    }
-    folded
-}
 
 fn path_for(paths: &Paths, source_path: &Path) -> (PathBuf, PathBuf) {
     let absolute = abspath(source_path);

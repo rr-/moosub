@@ -360,6 +360,18 @@ impl DiskContent {
         }
     }
 
+    /// What `document` holds, moved out of it.
+    pub fn from_document(document: Document) -> Self {
+        Self {
+            lines: document.subs.lines,
+            styles: document.styles,
+            script_info: document.script_info,
+            script_info_comments: document.script_info_comments,
+            extra_sections: document.extra_sections,
+            languages: document.languages,
+        }
+    }
+
     /// Whether both hold the same subtitles, wherever each line keeps its
     /// texts.
     pub fn same_as(&self, other: &Self) -> bool {
@@ -439,11 +451,7 @@ impl Conflict {
                 .is_some(),
             Take::SetText(key, text) => at
                 .and_then(|i| document.subs.lines.get_mut(i))
-                .map(|l| {
-                    let mut contents = l.contents();
-                    contents.insert(key.clone(), text.clone());
-                    set_contents(l, l.view.clone().as_ref(), contents);
-                })
+                .map(|l| set_text_in(l, key, text))
                 .is_some(),
             Take::DeleteLine => match at.filter(|&i| i < document.subs.lines.len()) {
                 Some(i) => {
@@ -602,6 +610,82 @@ pub fn merge(
         mapping: lines.mapping,
         kept: lines.kept,
         conflicts,
+    }
+}
+
+/// Puts `text` into the text of `line` called `key` (a language, or
+/// `"note"`; `""` in a single-language line).
+fn set_text_in(line: &mut SubtitleLine, key: &str, text: &str) {
+    let mut contents = line.contents();
+    contents.insert(key.to_owned(), text.to_owned());
+    set_contents(line, line.view.clone().as_ref(), contents);
+}
+
+/// Something of a line a person types into, to compare, show and put
+/// back: one of its texts, or one of its other fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditField {
+    /// The text called this (see [`SubtitleLine::contents`]).
+    Text(String),
+    Field(LineField),
+}
+
+impl EditField {
+    pub fn get(&self, line: &SubtitleLine) -> FieldValue {
+        match self {
+            Self::Text(key) => FieldValue::Text(line.text_in(key).to_owned()),
+            Self::Field(field) => field.get(line),
+        }
+    }
+
+    pub fn set(&self, line: &mut SubtitleLine, value: &FieldValue) {
+        match (self, value) {
+            (Self::Text(key), FieldValue::Text(text)) => set_text_in(line, key, text),
+            (Self::Text(_), FieldValue::Number(_)) => {}
+            (Self::Field(field), value) => field.set(line, value),
+        }
+    }
+
+    fn label(&self, view: Option<&SharedView>) -> String {
+        match self {
+            Self::Text(key) => content_label(key, view),
+            Self::Field(field) => field.name().to_owned(),
+        }
+    }
+
+    fn show(&self, value: &FieldValue) -> String {
+        match (self, value) {
+            (Self::Field(field), value) => field.show(value),
+            (Self::Text(_), FieldValue::Text(text)) => excerpt(text),
+            (Self::Text(_), FieldValue::Number(number)) => number.to_string(),
+        }
+    }
+
+    fn take(&self, theirs: FieldValue) -> Take {
+        match (self, theirs) {
+            (Self::Text(key), FieldValue::Text(text)) => Take::SetText(key.clone(), text),
+            (Self::Text(_), FieldValue::Number(_)) => Take::Nothing,
+            (Self::Field(field), value) => Take::SetField(*field, value),
+        }
+    }
+}
+
+/// A conflict over `field` of the line at `index` (of the merged lines),
+/// as `disk_merge` makes them for fields both sides changed: for what
+/// `disk_sync` keeps of a text being typed in. `view` is the document's.
+pub fn field_conflict(
+    index: usize,
+    field: &EditField,
+    ours: &FieldValue,
+    theirs: FieldValue,
+    view: Option<&SharedView>,
+) -> Conflict {
+    Conflict {
+        label: field.label(view),
+        ours: field.show(ours),
+        theirs: field.show(&theirs),
+        index: Some(index),
+        take: field.take(theirs),
     }
 }
 
@@ -1308,5 +1392,28 @@ mod tests {
                 (true, 4, 5, 4, 5),
             ]
         );
+    }
+
+    #[test]
+    fn field_conflict_names_the_field_and_takes_theirs() {
+        let mut document = Document::new();
+        document.subs.lines = vec![line("typed", 0)];
+        let conflict = field_conflict(
+            0,
+            &EditField::Text(String::new()),
+            &FieldValue::Text("typed".into()),
+            FieldValue::Text("disk".into()),
+            None,
+        );
+        assert_eq!(
+            (
+                conflict.label.as_str(),
+                conflict.ours.as_str(),
+                conflict.theirs.as_str()
+            ),
+            ("text", "typed", "disk")
+        );
+        assert!(conflict.take(&mut document, Some(0)));
+        assert_eq!(document.subs.lines[0].text, "disk");
     }
 }
