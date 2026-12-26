@@ -6,6 +6,7 @@ pub mod autobreak;
 pub mod bsub_format;
 pub mod burned;
 pub mod changes;
+pub mod command_line;
 pub mod config;
 pub mod debounce;
 pub mod disk_merge;

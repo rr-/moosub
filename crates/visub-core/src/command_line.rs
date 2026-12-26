@@ -1,0 +1,317 @@
+//! Port of `bubblesub2/command_line.py` and `command_line_completion.py`: the
+//! `:` prompt's buffer, and completing the word under its cursor.
+//!
+//! Differences from Python: the cursor is a byte offset kept on a char
+//! boundary (Python's is a code point index), so edits splice the buffer
+//! in place instead of rebuilding it; [`CommandLineState::render_cursor_col`]
+//! counts chars. Completion takes its candidates from a closure, so it
+//! does not depend on the registry.
+
+use std::borrow::Cow;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionState {
+    pub before: String,
+    pub prefix: String,
+    pub after: String,
+    pub matches: Vec<Cow<'static, str>>,
+    pub index: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandLineState {
+    pub prompt: &'static str,
+    buffer: String,
+    /// A byte offset on a char boundary of `buffer`.
+    cursor: usize,
+    pub history_index: Option<usize>,
+    pub history_saved_buffer: String,
+    pub completion: Option<CompletionState>,
+}
+
+impl Default for CommandLineState {
+    fn default() -> Self {
+        Self::new(":")
+    }
+}
+
+impl CommandLineState {
+    pub const fn new(prompt: &'static str) -> Self {
+        Self {
+            prompt,
+            buffer: String::new(),
+            cursor: 0,
+            history_index: None,
+            history_saved_buffer: String::new(),
+            completion: None,
+        }
+    }
+
+    fn prev_boundary(&self, at: usize) -> usize {
+        self.buffer[..at]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(i, _)| i)
+    }
+
+    fn next_boundary(&self, at: usize) -> usize {
+        self.buffer[at..]
+            .chars()
+            .next()
+            .map_or(at, |c| at + c.len_utf8())
+    }
+
+    pub fn buffer(&self) -> &str {
+        &self.buffer
+    }
+
+    /// What was typed, closing the prompt.
+    pub fn into_buffer(self) -> String {
+        self.buffer
+    }
+
+    /// A byte offset on a char boundary of the buffer.
+    pub const fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// Puts the cursor at byte `at`, clamped to the buffer and moved back
+    /// to a char boundary.
+    pub fn set_cursor(&mut self, at: usize) {
+        let mut at = at.min(self.buffer.len());
+        while !self.buffer.is_char_boundary(at) {
+            at -= 1;
+        }
+        self.cursor = at;
+    }
+
+    /// Keeps what is typed now, to come back to after stepping through
+    /// the history.
+    pub fn save_for_history(&mut self) {
+        self.history_saved_buffer.clone_from(&self.buffer);
+    }
+
+    pub fn insert_text(&mut self, text: &str) {
+        self.buffer.insert_str(self.cursor, text);
+        self.cursor += text.len();
+        self.reset_completion();
+    }
+
+    pub fn move_left(&mut self) {
+        self.cursor = self.prev_boundary(self.cursor);
+    }
+
+    pub fn move_right(&mut self) {
+        self.cursor = self.next_boundary(self.cursor);
+    }
+
+    pub const fn move_home(&mut self) {
+        self.cursor = 0;
+    }
+
+    pub const fn move_end(&mut self) {
+        self.cursor = self.buffer.len();
+    }
+
+    pub fn delete_backward(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        let start = self.prev_boundary(self.cursor);
+        self.buffer.replace_range(start..self.cursor, "");
+        self.cursor = start;
+        self.reset_completion();
+    }
+
+    pub fn delete_forward(&mut self) {
+        if self.cursor >= self.buffer.len() {
+            return;
+        }
+        let end = self.next_boundary(self.cursor);
+        self.buffer.replace_range(self.cursor..end, "");
+        self.reset_completion();
+    }
+
+    fn word_left_of(&self, cursor: usize) -> usize {
+        let before = &self.buffer[..cursor];
+        let trimmed = before.trim_end();
+        trimmed
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+            .map_or(0, |(i, c)| i + c.len_utf8())
+    }
+
+    pub fn move_word_left(&mut self) {
+        self.cursor = self.word_left_of(self.cursor);
+    }
+
+    pub fn move_word_right(&mut self) {
+        let rest = &self.buffer[self.cursor..];
+        let skipped = rest.len() - rest.trim_start().len();
+        let word = rest[skipped..]
+            .find(char::is_whitespace)
+            .unwrap_or(rest.len() - skipped);
+        self.cursor += skipped + word;
+    }
+
+    pub fn delete_previous_word(&mut self) {
+        let start = self.word_left_of(self.cursor);
+        self.buffer.replace_range(start..self.cursor, "");
+        self.cursor = start;
+        self.reset_completion();
+    }
+
+    pub fn delete_to_start(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        self.buffer.replace_range(..self.cursor, "");
+        self.cursor = 0;
+        self.reset_completion();
+    }
+
+    pub fn set_buffer(&mut self, value: &str) {
+        value.clone_into(&mut self.buffer);
+        self.cursor = self.buffer.len();
+        self.reset_completion();
+    }
+
+    pub fn render(&self) -> String {
+        format!("{}{}", self.prompt, self.buffer)
+    }
+
+    pub fn render_cursor_col(&self) -> usize {
+        self.prompt.chars().count() + self.buffer[..self.cursor].chars().count()
+    }
+
+    pub fn reset_completion(&mut self) {
+        self.completion = None;
+    }
+}
+
+/// Completes the whitespace-delimited word that ends at `cursor`: command
+/// names for the first word, else what `candidates` offers for the
+/// command named first. `None` when nothing matches.
+pub fn build_completion(
+    buffer: &str,
+    cursor: usize,
+    candidates: impl FnOnce(Option<&str>) -> Vec<Cow<'static, str>>,
+) -> Option<CompletionState> {
+    if cursor > buffer.len() || !buffer.is_char_boundary(cursor) {
+        return None;
+    }
+    let token_start = buffer[..cursor]
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_whitespace())
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    let token_end = buffer[cursor..]
+        .find(char::is_whitespace)
+        .map_or(buffer.len(), |i| cursor + i);
+    let prefix = &buffer[token_start..cursor];
+    let command = (token_start > 0)
+        .then(|| buffer[..token_start].split_whitespace().next())
+        .flatten();
+    let mut matches = candidates(if token_start == 0 {
+        None
+    } else {
+        Some(command.unwrap_or(""))
+    });
+    matches.retain(|candidate| candidate.starts_with(prefix));
+    if matches.is_empty() {
+        return None;
+    }
+    Some(CompletionState {
+        before: buffer[..token_start].to_owned(),
+        prefix: prefix.to_owned(),
+        after: buffer[token_end..].to_owned(),
+        matches,
+        index: 0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(text: &str) -> CommandLineState {
+        let mut line = CommandLineState::default();
+        line.insert_text(text);
+        line
+    }
+
+    #[test]
+    fn editing_keys_work() {
+        let mut line = typed("abc");
+        line.move_left();
+        line.insert_text("X");
+        assert_eq!(line.buffer, "abXc");
+        line.move_home();
+        line.delete_forward();
+        line.move_end();
+        line.delete_backward();
+        assert_eq!(line.buffer, "bX");
+        assert_eq!(line.render(), ":bX");
+        assert_eq!(line.render_cursor_col(), 3);
+    }
+
+    #[test]
+    fn ctrl_u_clears_to_start_and_words_move() {
+        let mut line = typed("set  foo bar");
+        line.move_word_left();
+        assert_eq!(&line.buffer[line.cursor..], "bar");
+        line.delete_previous_word();
+        assert_eq!(line.buffer, "set  bar");
+        line.move_home();
+        line.move_word_right();
+        assert_eq!(line.cursor, 3);
+        line.move_end();
+        line.move_left();
+        line.delete_to_start();
+        assert_eq!((line.buffer.as_str(), line.cursor), ("r", 0));
+    }
+
+    #[test]
+    fn the_cursor_steps_over_whole_chars() {
+        let mut line = typed("aé");
+        line.move_left();
+        assert_eq!(line.render_cursor_col(), 2);
+        line.delete_backward();
+        assert_eq!(line.buffer, "é");
+        // a cursor set inside a char or past the end lands on a boundary
+        line.set_cursor(1);
+        assert_eq!(line.cursor(), 0);
+        line.set_cursor(9);
+        assert_eq!(line.cursor(), "é".len());
+        line.insert_text("!");
+        assert_eq!(line.buffer(), "é!");
+    }
+
+    fn names(argument_of: Option<&str>) -> Vec<Cow<'static, str>> {
+        match argument_of {
+            None => vec![
+                "set".into(),
+                "sub_delete".into(),
+                "undo".into(),
+                "unset".into(),
+            ],
+            Some("set") => vec!["all".into(), "scrolloff".into()],
+            Some(_) => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn completion_completes_command_names_and_arguments() {
+        let first = build_completion("un", 2, names).expect("matches");
+        assert_eq!(first.matches, ["undo", "unset"]);
+        assert_eq!(first.before, "");
+        let argument = build_completion("set sc x", 6, names).expect("matches");
+        assert_eq!(argument.matches, ["scrolloff"]);
+        assert_eq!(
+            (argument.before.as_str(), argument.after.as_str()),
+            ("set ", " x")
+        );
+        assert_eq!(build_completion("zz", 2, names), None);
+    }
+}
