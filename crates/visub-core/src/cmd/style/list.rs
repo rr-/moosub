@@ -1,0 +1,410 @@
+//! The style list's commands: port of the command half of
+//! `style_commands.py` (`:styles`, `style_add`, `style_delete`...).
+//!
+//! Differences from Python: the row a command acts on is `--index` only
+//! (see [the parent module](super)), so `style_add` appends and the
+//! others refuse without one; there is no popup selection to follow.
+
+use std::sync::Arc;
+
+use crate::cmd::style::show_list;
+use crate::cmd::util::failed;
+use crate::cmd::{
+    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
+};
+use crate::document::{AssStyle, Document};
+
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.register_all([
+        (
+            Spec::new("styles").describe("open the style list popup"),
+            Handler::edit(Styles),
+        ),
+        (
+            Spec::new("style_add").describe("add a new style after the selected one"),
+            Handler::edit(Add),
+        ),
+        (
+            Spec::new("style_delete").describe("delete a style"),
+            Handler::edit(Delete),
+        ),
+        (
+            Spec::new("style_duplicate")
+                .describe("duplicate a style, inserting the copy right after it"),
+            Handler::edit(Duplicate),
+        ),
+        (
+            Spec::new("style_move").describe("move a style up/down by a relative offset"),
+            Handler::edit(Move),
+        ),
+        (
+            Spec::new("style_rename")
+                .describe("rename a style, updating any events that reference it"),
+            Handler::edit(Rename),
+        ),
+    ])
+}
+
+/// A style command's words: at most one positional word and
+/// `--index N` (or `--index=N`), as its argparse parser takes them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Words<'a> {
+    positional: Option<&'a str>,
+    index: Option<i64>,
+}
+
+fn parse_words<'a>(argv: Argv<'a>, positional: Option<&str>) -> Result<Words<'a>, String> {
+    let mut words = Words::default();
+    let mut iter = argv.iter();
+    while let Some(word) = iter.next() {
+        let value = match word.strip_prefix("--index") {
+            Some("") => Some(iter.next().ok_or("--index needs a number")?),
+            Some(rest) => rest.strip_prefix('='),
+            None => None,
+        };
+        if let Some(value) = value {
+            let index = value
+                .parse()
+                .map_err(|_| format!("--index: not a number: {value}"))?;
+            words.index = Some(index);
+        } else if positional.is_some() && words.positional.is_none() {
+            words.positional = Some(word);
+        } else {
+            return Err(format!("unexpected argument: {word}"));
+        }
+    }
+    match (positional, words.positional) {
+        (Some(name), None) => Err(format!("needs {name}")),
+        _ => Ok(words),
+    }
+}
+
+/// The style `explicit` names, checked; with none, the popup's selection,
+/// which there is none of yet.
+fn resolve_index(document: &Document, explicit: Option<i64>) -> Result<usize, CommandError> {
+    let explicit = explicit.ok_or_else(|| failed("No style selected"))?;
+    usize::try_from(explicit)
+        .ok()
+        .filter(|&index| index < document.styles.len())
+        .ok_or_else(|| failed(format!("No style at index {explicit}")))
+}
+
+/// `Style1`, `Style2`...: the first one no style is called (one of the
+/// first `existing.len() + 1` is free).
+fn default_style_name(existing: &[AssStyle]) -> String {
+    (1..=existing.len() + 1)
+        .map(|index| format!("Style{index}"))
+        .find(|name| existing.iter().all(|style| style.name != *name))
+        .expect("an unused number")
+}
+
+/// `NAME (copy)`, `NAME (copy 2)`...: the first one no style is called
+/// (one of the first `existing.len() + 1` is free).
+fn duplicate_name(name: &str, existing: &[AssStyle]) -> String {
+    std::iter::once(format!("{name} (copy)"))
+        .chain((2..=existing.len() + 1).map(|index| format!("{name} (copy {index})")))
+        .find(|candidate| existing.iter().all(|style| style.name != *candidate))
+        .expect("an unused number")
+}
+
+struct Styles;
+
+impl ParseArgs for Styles {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        no_args(argv)
+    }
+}
+
+impl Edit for Styles {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let rows = cx
+            .document()?
+            .styles
+            .iter()
+            .map(|style| style.name.clone())
+            .collect();
+        show_list(cx.editor_mut(), "Styles", rows);
+        Ok(())
+    }
+}
+
+struct Add;
+
+impl ParseArgs for Add {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        no_args(argv)
+    }
+}
+
+impl Edit for Add {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let styles = &mut cx.document()?.styles;
+        let name = default_style_name(styles);
+        styles.push(AssStyle {
+            name,
+            ..AssStyle::default()
+        });
+        Ok(())
+    }
+}
+
+/// Parses `[--index N]` only.
+fn parse_index(argv: Argv<'_>) -> Result<Option<i64>, String> {
+    parse_words(argv, None).map(|words| words.index)
+}
+
+struct Delete;
+
+impl ParseArgs for Delete {
+    type Args<'a> = Option<i64>;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+        parse_index(argv)
+    }
+}
+
+impl Edit for Delete {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, index: Option<i64>) -> CommandResult {
+        let document = cx.document()?;
+        let index = resolve_index(document, index)?;
+        document.styles.remove(index);
+        Ok(())
+    }
+}
+
+struct Duplicate;
+
+impl ParseArgs for Duplicate {
+    type Args<'a> = Option<i64>;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+        parse_index(argv)
+    }
+}
+
+impl Edit for Duplicate {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, index: Option<i64>) -> CommandResult {
+        let document = cx.document()?;
+        let index = resolve_index(document, index)?;
+        let styles = &mut document.styles;
+        let copy = AssStyle {
+            name: duplicate_name(&styles[index].name, styles),
+            ..styles[index].clone()
+        };
+        styles.insert(index + 1, copy);
+        Ok(())
+    }
+}
+
+struct Move;
+
+impl ParseArgs for Move {
+    type Args<'a> = (i64, Option<i64>);
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(i64, Option<i64>), String> {
+        let words = parse_words(argv, Some("a delta"))?;
+        let delta = words.positional.unwrap_or_default();
+        let delta = delta
+            .parse()
+            .map_err(|_| format!("delta: not a number: {delta}"))?;
+        Ok((delta, words.index))
+    }
+}
+
+impl Edit for Move {
+    fn run(
+        &self,
+        cx: &mut Cx<'_>,
+        _: Option<u32>,
+        (delta, index): (i64, Option<i64>),
+    ) -> CommandResult {
+        let document = cx.document()?;
+        let index = resolve_index(document, index)?;
+        let target = i64::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_add(delta))
+            .and_then(|target| usize::try_from(target).ok())
+            .filter(|&target| target < document.styles.len())
+            .ok_or_else(|| failed("Can't move style past the start/end of the list"))?;
+        let style = document.styles.remove(index);
+        document.styles.insert(target, style);
+        Ok(())
+    }
+}
+
+struct Rename;
+
+impl ParseArgs for Rename {
+    type Args<'a> = Words<'a>;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Words<'a>, String> {
+        parse_words(argv, Some("a new name"))
+    }
+}
+
+impl Edit for Rename {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, words: Words<'_>) -> CommandResult {
+        let new_name = words.positional.unwrap_or_default();
+        let document = cx.document()?;
+        let index = resolve_index(document, words.index)?;
+        let taken = document
+            .styles
+            .iter()
+            .enumerate()
+            .any(|(other, style)| other != index && style.name == new_name);
+        if taken {
+            return Err(failed(format!("\"{new_name}\" already exists")));
+        }
+        let old_name = std::mem::replace(&mut document.styles[index].name, new_name.to_owned());
+        // one shared name for every line that takes it
+        let shared: Arc<str> = Arc::from(new_name);
+        let subs = &mut document.subs;
+        for line in 0..subs.count() {
+            if *subs.line(line).style == *old_name {
+                subs.line_mut(line).style = Arc::clone(&shared);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd::testing::{ex, setup};
+    use crate::session::Core;
+    use crate::state::VimMode;
+
+    fn document(core: &mut Core) -> &mut Document {
+        &mut core.documents.active_mut().unwrap().document
+    }
+
+    fn names(core: &mut Core) -> Vec<String> {
+        let styles = &document(core).styles;
+        styles.iter().map(|style| style.name.clone()).collect()
+    }
+
+    fn with_styles(lines: usize, names: &[&str]) -> (Core, Registry) {
+        let (mut core, registry) = setup(lines);
+        document(&mut core).styles = names
+            .iter()
+            .map(|name| AssStyle {
+                name: (*name).to_owned(),
+                ..AssStyle::default()
+            })
+            .collect();
+        (core, registry)
+    }
+
+    #[test]
+    fn styles_lists_the_style_names() {
+        let (mut core, registry) = with_styles(0, &["Default", "Alt"]);
+        ex(&mut core, &registry, "styles");
+        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(overlay.title, "Styles");
+        assert_eq!(overlay.rows, ["Default", "Alt"]);
+        assert_eq!(core.editor.mode, VimMode::Overlay);
+    }
+
+    #[test]
+    fn styles_says_when_there_is_no_document() {
+        let (mut core, registry) = setup(0);
+        core.documents.close(0).unwrap();
+        ex(&mut core, &registry, "styles");
+        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.flash.as_deref(), Some("No document open"));
+    }
+
+    #[test]
+    fn list_edits_undo_and_redo() {
+        let cases: [(&str, &[&str], &[&str]); 6] = [
+            ("style_add", &["Default"], &["Default", "Style1"]),
+            (
+                "style_add",
+                &["Style1", "Style3"],
+                &["Style1", "Style3", "Style2"],
+            ),
+            ("style_delete --index 0", &["Default", "Extra"], &["Extra"]),
+            (
+                "style_duplicate --index=0",
+                &["Default", "Default (copy)"],
+                &["Default", "Default (copy 2)", "Default (copy)"],
+            ),
+            ("style_move 1 --index 0", &["A", "B"], &["B", "A"]),
+            ("style_move --index 1 -1", &["A", "B"], &["B", "A"]),
+        ];
+        for (line, before, after) in cases {
+            let (mut core, registry) = with_styles(0, before);
+            ex(&mut core, &registry, line);
+            assert_eq!(names(&mut core), after, "{line}");
+            ex(&mut core, &registry, "undo");
+            assert_eq!(names(&mut core), before, "{line}");
+            ex(&mut core, &registry, "redo");
+            assert_eq!(names(&mut core), after, "{line}");
+        }
+    }
+
+    #[test]
+    fn list_edits_refuse_a_missing_or_bad_index() {
+        let cases = [
+            ("style_delete", "No style selected"),
+            ("style_delete --index 2", "No style at index 2"),
+            ("style_duplicate --index -1", "No style at index -1"),
+            (
+                "style_move 1 --index 1",
+                "Can't move style past the start/end of the list",
+            ),
+            (
+                "style_move -2 --index 1",
+                "Can't move style past the start/end of the list",
+            ),
+            ("style_move --index 1", "style_move: needs a delta"),
+            (
+                "style_move x --index 1",
+                "style_move: delta: not a number: x",
+            ),
+            (
+                "style_delete --index",
+                "style_delete: --index needs a number",
+            ),
+            ("style_delete 3", "style_delete: unexpected argument: 3"),
+        ];
+        for (line, message) in cases {
+            let (mut core, registry) = with_styles(0, &["A", "B"]);
+            ex(&mut core, &registry, line);
+            assert_eq!(core.editor.flash.as_deref(), Some(message), "{line}");
+            assert_eq!(names(&mut core), ["A", "B"], "{line}");
+        }
+    }
+
+    #[test]
+    fn rename_updates_the_lines_using_it_and_undoes() {
+        let (mut core, registry) = with_styles(2, &["Default", "Alt"]);
+        document(&mut core).subs.line_mut(1).style = Arc::from("Alt");
+        ex(&mut core, &registry, "style_rename Narrator --index 0");
+        assert_eq!(names(&mut core), ["Narrator", "Alt"]);
+        let styles = |core: &mut Core| -> Vec<String> {
+            let subs = &document(core).subs;
+            subs.iter().map(|line| line.style.to_string()).collect()
+        };
+        assert_eq!(styles(&mut core), ["Narrator", "Alt"]);
+        ex(&mut core, &registry, "undo");
+        assert_eq!(names(&mut core), ["Default", "Alt"]);
+        assert_eq!(styles(&mut core), ["Default", "Alt"]);
+    }
+
+    #[test]
+    fn rename_refuses_a_taken_name() {
+        let (mut core, registry) = with_styles(0, &["Default", "Alt"]);
+        ex(&mut core, &registry, "style_rename Alt --index 0");
+        assert_eq!(names(&mut core), ["Default", "Alt"]);
+        assert_eq!(core.editor.flash.as_deref(), Some("\"Alt\" already exists"));
+        // its own name is no clash
+        ex(&mut core, &registry, "style_rename Alt --index 1");
+        assert_eq!(names(&mut core), ["Default", "Alt"]);
+    }
+}
