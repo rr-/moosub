@@ -1,11 +1,14 @@
-//! Key bindings at run time and their list: ports of
-//! `bubblesub2/commands/keybinding_commands.py` and
-//! `bindings_commands.py`.
+//! Key bindings at run time and the lists of commands and bindings: ports
+//! of `bubblesub2/commands/keybinding_commands.py`,
+//! `bindings_commands.py` and `help_commands.py`.
 //!
-//! Differences from Python: the list is plain [`Overlay`] rows, and
-//! overlay keys are not ported yet, so `/` does not filter it and
-//! `<enter>` does not open a command's help from it. Refusals are errors
-//! for the caller to flash.
+//! Differences from Python: the popups are plain [`Overlay`] rows, and
+//! overlay keys are not ported yet, so `/` does not filter them and
+//! `<enter>` does not open a command's help from them. There is no
+//! argparse, so a command's help is its name, description, aliases and
+//! keys, with no usage line of its arguments. `:help` completes no
+//! command names (argument completion sees the editor, not the registry).
+//! Refusals are errors for the caller to flash.
 
 use std::rc::Rc;
 
@@ -198,6 +201,96 @@ impl Edit for Bindings {
     }
 }
 
+/// `mode keys [args]` of every binding that runs command `name`.
+fn bound_keys(editor: &Editor, name: &str) -> Vec<String> {
+    sorted_bindings(editor)
+        .into_iter()
+        .filter_map(|binding| {
+            let (_, args) = steps(binding)
+                .into_iter()
+                .find(|(target, _)| *target == name)?;
+            let mut row = format!("{} {}", binding.mode().name(), binding.keys().concat());
+            push_words(&mut row, args.iter().map(String::as_str));
+            Some(row)
+        })
+        .collect()
+}
+
+/// `:help [command]`: every ex command, or one's help.
+pub(super) struct Help;
+
+impl ParseArgs for Help {
+    type Args<'a> = Argv<'a>;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+        Ok(argv)
+    }
+}
+
+impl Help {
+    /// One row per ex-visible command (not per alias), by name.
+    fn overview(registry: &Registry) -> Vec<String> {
+        let entries: Vec<_> = registry
+            .ex_names()
+            .into_iter()
+            .filter_map(|name| registry.get(name).filter(|entry| &*entry.spec.name == name))
+            .collect();
+        let width = entries
+            .iter()
+            .map(|entry| entry.spec.name.chars().count())
+            .max()
+            .unwrap_or(0);
+        entries
+            .into_iter()
+            .map(|entry| format!("{:<width$}  {}", entry.spec.name, entry.spec.description))
+            .collect()
+    }
+}
+
+impl Edit for Help {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, words: Argv<'_>) -> CommandResult {
+        let (_, editor, registry) = cx.parts();
+        if words.len() > 1 {
+            // unprefixed, as Python's own check flashes it
+            return Err(CommandError::Failed("Usage: help [command]".to_owned()));
+        }
+        let Some(name) = words.get(0) else {
+            let rows = Self::overview(registry);
+            show(editor, "Help: all commands".to_owned(), rows);
+            return Ok(());
+        };
+        let Some(entry) = registry.get(name).filter(|entry| entry.spec.ex_visible) else {
+            return Err(CommandError::Unknown(name.to_owned()));
+        };
+        let spec = &entry.spec;
+        let aliases = if spec.aliases.is_empty() {
+            "(none)".to_owned()
+        } else {
+            spec.aliases.join(", ")
+        };
+        let mut rows = vec![
+            format!("usage: {}", spec.name),
+            String::new(),
+            spec.description.to_string(),
+            String::new(),
+            format!("aliases: {aliases}"),
+        ];
+        let keys = bound_keys(editor, &spec.name);
+        if keys.is_empty() {
+            rows.push("keys: (none)".to_owned());
+        }
+        for (at, key) in keys.into_iter().enumerate() {
+            rows.push(if at == 0 {
+                format!("keys: {key}")
+            } else {
+                format!("      {key}")
+            });
+        }
+        show(editor, format!("Help: {}", spec.name), rows);
+        Ok(())
+    }
+}
+
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([
@@ -222,6 +315,11 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("bindings").describe("list every current keybinding"),
             Handler::edit(Bindings),
+        ),
+        (
+            Spec::new("help")
+                .describe("list all commands, or show one's full help and the keys bound to it"),
+            Handler::edit(Help),
         ),
     ])
 }
@@ -340,5 +438,55 @@ mod tests {
                 "visual        Z         undo | redo",
             ]
         );
+    }
+
+    // test_help_commands.py
+
+    #[test]
+    fn help_alone_lists_the_ex_commands() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "help");
+        assert_eq!(core.editor.mode, VimMode::Overlay);
+        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(overlay.title, "Help: all commands");
+        let rows = &overlay.rows;
+        assert!(rows.iter().any(|row| row.starts_with("themes ")));
+        assert!(!rows.iter().any(|row| row.starts_with("cmdline_")));
+        assert!(!rows.iter().any(|row| row.starts_with("u ")));
+        assert!(rows.is_sorted());
+    }
+
+    #[test]
+    fn help_refuses_without_opening_anything() {
+        let cases = [
+            ("help themes bindings", "Usage: help [command]"),
+            ("help bogus_command", "Unknown command: bogus_command"),
+            ("help cmdline_execute", "Unknown command: cmdline_execute"),
+        ];
+        for (line, message) in cases {
+            let (mut core, registry) = setup(1);
+            ex(&mut core, &registry, line);
+            assert_ne!(core.editor.mode, VimMode::Overlay, "{line}");
+            assert_eq!(core.editor.flash.as_deref(), Some(message), "{line}");
+        }
+    }
+
+    #[test]
+    fn help_shows_a_commands_description_aliases_and_keys() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "bind normal Z undo");
+        ex(&mut core, &registry, "bind normal Y undo | redo");
+        ex(&mut core, &registry, "help u");
+        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(overlay.title, "Help: undo");
+        assert_eq!(overlay.rows[0], "usage: undo");
+        assert!(overlay.rows.iter().any(|row| row == "aliases: u"));
+        assert_eq!(
+            &overlay.rows[overlay.rows.len() - 2..],
+            ["keys: normal Y", "      normal Z"]
+        );
+        ex(&mut core, &registry, "help help");
+        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(overlay.rows.last().unwrap(), "keys: (none)");
     }
 }
