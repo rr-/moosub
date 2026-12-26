@@ -6,4 +6,5 @@
 //! the crate's test support.
 
 pub mod backend;
+pub mod playback;
 pub mod video_crop;

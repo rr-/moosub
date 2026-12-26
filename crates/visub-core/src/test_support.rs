@@ -204,6 +204,17 @@ pub(crate) mod fake_media {
         pub(crate) stopped: bool,
     }
 
+    impl FakePlayer {
+        /// A player whose open on its own thread has finished, as a real
+        /// backend reports it.
+        pub(crate) fn opened() -> Self {
+            Self {
+                pending: VecDeque::from([PlayerEvent::BackendCreated]),
+                ..Self::default()
+            }
+        }
+    }
+
     impl Player for FakePlayer {
         fn apply(&mut self, command: PlayerCommand) {
             match command {
