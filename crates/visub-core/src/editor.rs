@@ -17,6 +17,7 @@ use crate::changes::{ChangeBus, Topic};
 use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
+use crate::field_edit::FieldEdit;
 use crate::settings::SettingsStore;
 use crate::state::{SearchState, ViewportState, VimMode};
 
@@ -165,6 +166,8 @@ pub struct Editor {
     /// Where leaving the command line returns to.
     pub command_line_return: VimMode,
     pub command_line: Option<CommandLineState>,
+    /// The text being typed into a line's field (Python's `field_edit`).
+    pub field_edit: Option<FieldEdit>,
     pub command_history: Vec<String>,
     pub flash: Option<String>,
     pub overlay: Option<Overlay>,

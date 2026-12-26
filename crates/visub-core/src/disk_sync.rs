@@ -50,11 +50,12 @@ use sha1::{Digest, Sha1};
 
 use crate::config::abspath;
 use crate::disk_merge::{
-    Conflict, DiskContent, EditField, FieldValue, MergeResult, Take, count_changed_lines,
-    field_conflict, merge,
+    Conflict, DiskContent, FieldValue, MergeResult, Take, count_changed_lines, field_conflict,
+    merge,
 };
 use crate::document::{Document, LineId, Selection};
 use crate::event_hook::Outbox;
+use crate::field_edit::FieldEdit;
 use crate::subtitle_files::parse_subtitles;
 use crate::undo::{AnchorId, UndoHistory};
 
@@ -75,34 +76,6 @@ fn read_into(path: &Path, buffer: &mut Vec<u8>) -> io::Result<()> {
     }
     file.read_to_end(buffer)?;
     Ok(())
-}
-
-/// A text being typed into a line: Python's `FieldEditState`, the part
-/// the merge reads and moves.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FieldEdit {
-    pub field: EditField,
-    pub subtitle_index: usize,
-    /// The other lines the edit goes to (a multi-line edit).
-    pub target_indices: Vec<usize>,
-    pub buffer: String,
-    /// What the field held when the edit began.
-    pub original_buffer: String,
-    /// In characters.
-    pub cursor: usize,
-}
-
-impl FieldEdit {
-    /// Whether anything was typed.
-    pub fn is_dirty(&self) -> bool {
-        self.buffer != self.original_buffer
-    }
-
-    fn show(&mut self, text: String) {
-        self.cursor = self.cursor.min(text.chars().count());
-        self.original_buffer.clone_from(&text);
-        self.buffer = text;
-    }
 }
 
 /// What the editor shows of the document being synced, as far as a merge
@@ -487,11 +460,7 @@ impl DiskSync {
         if mid_edit {
             return;
         }
-        let text = match edit.field.get(subs.line(edit.subtitle_index)) {
-            FieldValue::Text(text) => text,
-            FieldValue::Number(number) => number.to_string(),
-        };
-        edit.show(text);
+        edit.show(edit.field.get(subs.line(edit.subtitle_index)));
     }
 
     fn drop_conflicts(&mut self, history: &mut UndoHistory) {
@@ -649,16 +618,17 @@ fn keep_typed_field(
             continue;
         };
         let line = &mut result.content.lines[merged_index];
-        let mine = edit.field.get(&ours.lines[index]);
-        let disk = edit.field.get(line);
+        let field = edit.field.merge_field(&ours.lines[index]);
+        let mine = field.get(&ours.lines[index]);
+        let disk = field.get(line);
         if disk == mine {
             continue;
         }
-        edit.field.set(Arc::make_mut(line), &mine);
+        field.set(Arc::make_mut(line), &mine);
         let conflict = field_conflict(
             merged_index,
-            &edit.field,
-            &FieldValue::Text(edit.buffer.clone()),
+            &field,
+            &FieldValue::Text(edit.buffer().to_owned()),
             disk,
             document.view.as_ref(),
         );
@@ -712,6 +682,7 @@ mod tests {
     use super::*;
     use crate::ass::DumpOptions;
     use crate::document::SubtitleLine;
+    use crate::field_edit::FieldName;
     use crate::includes::IncludeCache;
     use crate::subtitle_files::{load_subtitles, save_subtitles};
     use crate::test_support::TempDir;
@@ -837,24 +808,14 @@ mod tests {
     #[test]
     fn reload_refreshes_an_open_edit_nothing_was_typed_in() {
         let mut m = opened();
-        let mut edit = FieldEdit {
-            field: EditField::Text(String::new()),
-            subtitle_index: 1,
-            target_indices: vec![],
-            buffer: "line 1".into(),
-            original_buffer: "line 1".into(),
-            cursor: 99,
-        };
+        let mut edit = FieldEdit::new(FieldName::Text, 1, "line 1".into(), 99);
         m.write_elsewhere(set_text(1, "new"));
         m.check_with(Viewer {
             edit: Some(&mut edit),
             list_may_open: true,
         });
-        assert_eq!(
-            (edit.buffer.as_str(), edit.original_buffer.as_str()),
-            ("new", "new")
-        );
-        assert_eq!((edit.subtitle_index, edit.cursor), (1, 3));
+        assert_eq!((edit.buffer(), edit.original_buffer()), ("new", "new"));
+        assert_eq!((edit.subtitle_index, edit.cursor()), (1, 3));
     }
 
     #[test]
@@ -1067,14 +1028,8 @@ mod tests {
     #[test]
     fn line_being_typed_in_keeps_what_is_typed() {
         let mut m = opened();
-        let mut edit = FieldEdit {
-            field: EditField::Text(String::new()),
-            subtitle_index: 2,
-            target_indices: vec![],
-            buffer: "line 2 typed".into(),
-            original_buffer: "line 2".into(),
-            cursor: 12,
-        };
+        let mut edit = FieldEdit::new(FieldName::Text, 2, "line 2".into(), 6);
+        edit.insert_text(" typed");
         m.write_elsewhere(|d| {
             d.subs.line_mut(2).text = "theirs".into();
             d.subs.line_mut(4).text = "also theirs".into();
@@ -1083,7 +1038,7 @@ mod tests {
             edit: Some(&mut edit),
             list_may_open: false,
         });
-        assert_eq!(edit.buffer, "line 2 typed");
+        assert_eq!(edit.buffer(), "line 2 typed");
         assert_eq!((m.texts()[2], m.texts()[4]), ("line 2", "also theirs"));
         let conflict = m.sync.conflicts().next().expect("a conflict");
         assert_eq!(

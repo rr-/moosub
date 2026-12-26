@@ -15,6 +15,7 @@ pub mod disk_sync;
 pub mod document;
 pub mod editor;
 pub mod event_hook;
+pub mod field_edit;
 pub mod file_watch;
 pub mod history_persistence;
 pub mod includes;
