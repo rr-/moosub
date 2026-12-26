@@ -1,5 +1,6 @@
 //! What more than one command module needs.
 
+use crate::cmd::CommandError;
 use crate::document::SubsNamespace;
 
 /// Which end of a line's timing a command moves.
@@ -50,6 +51,11 @@ pub(crate) fn set_boundary(
         Edge::Start => line.start_time_ms = target_ms,
         Edge::End => line.end_time_ms = target_ms,
     }
+}
+
+/// A command's refusal, flashed as it is.
+pub(crate) fn failed(message: impl Into<String>) -> CommandError {
+    CommandError::Failed(message.into())
 }
 
 #[cfg(test)]

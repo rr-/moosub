@@ -12,7 +12,7 @@
 use std::fmt::Write as _;
 
 use crate::ass::ass_color_to_rgb_hex;
-use crate::cmd::timing::failed;
+use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::includes::IncludeCache;
 use crate::state::VimMode;

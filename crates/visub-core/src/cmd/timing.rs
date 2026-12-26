@@ -57,10 +57,6 @@ impl Media<'_> {
     }
 }
 
-fn failed(message: impl Into<String>) -> CommandError {
-    CommandError::Failed(message.into())
-}
-
 /// Python's `round(value)` of a float: ties to even.
 #[expect(
     clippy::cast_possible_truncation,

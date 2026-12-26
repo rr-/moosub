@@ -14,7 +14,8 @@
 //! playback); a word starting with `-` is a time, not an option, with no
 //! `--` needed, since these commands take no options.
 
-use crate::cmd::timing::{Media, failed, round_ms};
+use crate::cmd::timing::{Media, round_ms};
+use crate::cmd::util::failed;
 use crate::cmd::util::{Edge, set_boundary};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::document::SubsNamespace;

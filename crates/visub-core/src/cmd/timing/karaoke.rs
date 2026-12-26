@@ -15,7 +15,8 @@ use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 
-use crate::cmd::timing::{Media, failed};
+use crate::cmd::timing::Media;
+use crate::cmd::util::failed;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
 };
