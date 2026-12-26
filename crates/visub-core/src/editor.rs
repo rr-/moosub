@@ -16,6 +16,7 @@
 use std::rc::Rc;
 
 use crate::changes::{ChangeBus, Topic};
+use crate::clipboard::Clipboard;
 use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
@@ -171,6 +172,8 @@ pub struct Editor {
     pub command_line: Option<CommandLineState>,
     /// The text being typed into a line's field (Python's `field_edit`).
     pub field_edit: Option<FieldEdit>,
+    /// The unnamed yank register.
+    pub clipboard: Clipboard,
     pub command_history: Vec<String>,
     pub flash: Option<String>,
     pub overlay: Option<Overlay>,
