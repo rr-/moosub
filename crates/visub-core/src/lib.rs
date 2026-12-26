@@ -8,6 +8,7 @@ pub mod changes;
 pub mod document;
 pub mod event_hook;
 pub mod includes;
+pub mod karaoke;
 pub mod media_entries;
 pub mod pytext;
 pub mod scripting;

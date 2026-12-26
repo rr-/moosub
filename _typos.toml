@@ -2,3 +2,5 @@
 extend-exclude = ["*.json", "*.lock", "target/"]
 
 [default.extend-words]
+# karaoke test syllables
+Hel = "Hel"
