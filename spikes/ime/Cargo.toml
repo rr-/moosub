@@ -1,0 +1,12 @@
+# Standalone on purpose: its own workspace and target dir, so building it
+# never contends with the core crate's builds.
+[workspace]
+
+[package]
+name = "visub-spike-ime"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[dependencies]
+eframe = "*"
