@@ -21,6 +21,7 @@ pub mod subtitle_files;
 pub mod theme;
 pub mod timeparse;
 pub mod usage_log;
+pub mod view_memory;
 
 #[cfg(test)]
 mod test_support;
