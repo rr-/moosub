@@ -16,6 +16,7 @@
 use crate::changes::{ChangeBus, Topic};
 use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
+use crate::document::LineId;
 use crate::settings::SettingsStore;
 use crate::state::{SearchState, ViewportState, VimMode};
 
@@ -157,6 +158,11 @@ pub struct Editor {
     pub viewport: ViewportState,
     pub search: SearchState,
     pub quit_requested: bool,
+    /// The karaoke syllable boundary picked (`sl`, `sh`): the line it is
+    /// on, by id, and which boundary, 0 being between the first two
+    /// syllables. Python keys it by document and line index; an id says
+    /// both and survives lines inserted above.
+    pub karaoke_boundary: Option<(LineId, usize)>,
     pub settings: SettingsStore,
     pub changes: ChangeBus,
 }
