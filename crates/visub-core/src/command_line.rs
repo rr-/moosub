@@ -19,8 +19,22 @@ pub struct CompletionState {
     /// How many bytes at the end of the buffer, after the word, are as
     /// typed.
     after_len: usize,
-    pub matches: Vec<Cow<'static, str>>,
-    pub index: usize,
+    /// Never empty: [`build_completion`] makes none for no match.
+    matches: Vec<Cow<'static, str>>,
+    /// Below `matches.len()`.
+    index: usize,
+}
+
+impl CompletionState {
+    /// Every word the completion cycles through, in order.
+    pub fn matches(&self) -> &[Cow<'static, str>] {
+        &self.matches
+    }
+
+    /// Which of [`matches`](Self::matches) is in the buffer.
+    pub const fn index(&self) -> usize {
+        self.index
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,7 +45,9 @@ pub struct CommandLineState {
     cursor: usize,
     pub history_index: Option<usize>,
     pub history_saved_buffer: String,
-    pub completion: Option<CompletionState>,
+    /// Private: its ranges are into `buffer`, which only this type keeps
+    /// in step.
+    completion: Option<CompletionState>,
 }
 
 impl Default for CommandLineState {
@@ -188,6 +204,11 @@ impl CommandLineState {
 
     pub fn render_cursor_col(&self) -> usize {
         self.prompt.chars().count() + self.buffer[..self.cursor].chars().count()
+    }
+
+    /// The completion being cycled, if any.
+    pub const fn completion(&self) -> Option<&CompletionState> {
+        self.completion.as_ref()
     }
 
     pub fn reset_completion(&mut self) {

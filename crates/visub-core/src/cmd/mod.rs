@@ -62,7 +62,7 @@ pub mod builtin;
 mod cx;
 pub mod ex;
 
-pub use crate::cmd::cx::Cx;
+pub use crate::cmd::cx::{Cx, Handler};
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -78,9 +78,23 @@ use crate::undo::UndoError;
 pub const MAX_DEPTH: u8 = 32;
 
 /// A command's place in its [`Registry`]: stable while the registry
-/// lives, cheap to copy and to hold in pending input.
+/// lives, cheap to copy and to hold in pending input. Only
+/// [`Registry::register`] and [`Registry::resolve`] make one, so an id
+/// cannot be made up:
+///
+/// ```compile_fail
+/// let id = visub_core::cmd::CommandId(3);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CommandId(pub u32);
+pub struct CommandId(u32);
+
+impl CommandId {
+    /// An id with no registry behind it, for tests that only carry one.
+    #[cfg(test)]
+    pub(crate) const fn for_tests(index: u32) -> Self {
+        Self(index)
+    }
+}
 
 /// A command's words, borrowed from an ex line or a binding.
 #[derive(Debug, Clone, Copy)]
@@ -213,6 +227,9 @@ pub struct Top<'a> {
     pub registry: &'a Registry,
 }
 
+/// A command that needs the whole session. Only Rust code writes these
+/// (scripted commands are [`Edit`]s), so one that calls [`run`] on itself
+/// through its [`Top`] is ordinary recursion, with no depth cap.
 pub trait TopLevel: ParseArgs {
     fn run(&self, top: Top<'_>, count: Option<u32>, args: Self::Args<'_>) -> CommandResult;
 
@@ -231,218 +248,10 @@ pub trait TopLevel: ParseArgs {
     }
 }
 
-fn args_error(name: &str, message: String) -> CommandError {
+pub(super) fn args_error(name: &str, message: String) -> CommandError {
     CommandError::Args {
         command: name.to_owned(),
         message,
-    }
-}
-
-// The kinds, erased: each parses its words, then runs.
-
-pub trait DynEdit {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
-    fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>>;
-    fn run_dyn(
-        &self,
-        name: &str,
-        cx: &mut Cx<'_>,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult;
-}
-
-impl<T: Edit> DynEdit for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
-        self.parse(argv).map(drop)
-    }
-    fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>> {
-        self.arg_candidates(editor)
-    }
-    fn run_dyn(
-        &self,
-        name: &str,
-        cx: &mut Cx<'_>,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
-        self.run(cx, count, args)
-    }
-}
-
-pub trait DynMotion {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
-    fn target_dyn(
-        &self,
-        document: &Document,
-        editor: &Editor,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> Option<usize>;
-}
-
-impl<T: Motion> DynMotion for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
-        self.parse(argv).map(drop)
-    }
-    fn target_dyn(
-        &self,
-        document: &Document,
-        editor: &Editor,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> Option<usize> {
-        // the keymap checked a binding's words when it loaded
-        let args = self.parse(argv).ok()?;
-        self.target(document, editor, count, args)
-    }
-}
-
-pub trait DynOperator {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
-    fn run_dyn(
-        &self,
-        name: &str,
-        cx: &mut Cx<'_>,
-        span: Span,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult;
-}
-
-impl<T: Operator> DynOperator for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
-        self.parse(argv).map(drop)
-    }
-    fn run_dyn(
-        &self,
-        name: &str,
-        cx: &mut Cx<'_>,
-        span: Span,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
-        self.run(cx, span, count, args)
-    }
-}
-
-pub trait DynTopLevel {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
-    fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>>;
-    fn run_dyn(
-        &self,
-        name: &str,
-        top: Top<'_>,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult;
-    fn run_nested_dyn(
-        &self,
-        name: &str,
-        cx: &mut Cx<'_>,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult;
-}
-
-impl<T: TopLevel> DynTopLevel for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
-        self.parse(argv).map(drop)
-    }
-    fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>> {
-        self.arg_candidates(editor)
-    }
-    fn run_dyn(
-        &self,
-        name: &str,
-        top: Top<'_>,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
-        self.run(top, count, args)
-    }
-    fn run_nested_dyn(
-        &self,
-        name: &str,
-        cx: &mut Cx<'_>,
-        count: Option<u32>,
-        argv: Argv<'_>,
-    ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
-        self.run_nested(cx, count, args)
-            .unwrap_or_else(|| Err(CommandError::NotAtTopLevel(name.to_owned())))
-    }
-}
-
-impl fmt::Debug for Handler {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Edit(_) => "Edit",
-            Self::Motion(_) => "Motion",
-            Self::Operator(_) => "Operator",
-            Self::TopLevel(_) => "TopLevel",
-        })
-    }
-}
-
-pub enum Handler {
-    Edit(Box<dyn DynEdit>),
-    Motion(Box<dyn DynMotion>),
-    Operator(Box<dyn DynOperator>),
-    TopLevel(Box<dyn DynTopLevel>),
-}
-
-impl Handler {
-    pub fn edit(command: impl Edit + 'static) -> Self {
-        Self::Edit(Box::new(command))
-    }
-
-    pub fn motion(command: impl Motion + 'static) -> Self {
-        Self::Motion(Box::new(command))
-    }
-
-    pub fn operator(command: impl Operator + 'static) -> Self {
-        Self::Operator(Box::new(command))
-    }
-
-    pub fn top_level(command: impl TopLevel + 'static) -> Self {
-        Self::TopLevel(Box::new(command))
-    }
-
-    pub const fn kind(&self) -> CommandKind {
-        match self {
-            Self::Edit(_) | Self::TopLevel(_) => CommandKind::Command,
-            Self::Motion(_) => CommandKind::Motion,
-            Self::Operator(_) => CommandKind::Operator,
-        }
-    }
-
-    pub fn check(&self, argv: Argv<'_>) -> Result<(), String> {
-        match self {
-            Self::Edit(command) => command.check(argv),
-            Self::Motion(command) => command.check(argv),
-            Self::Operator(command) => command.check(argv),
-            Self::TopLevel(command) => command.check(argv),
-        }
-    }
-
-    pub fn arg_candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>> {
-        match self {
-            Self::Edit(command) => command.candidates(editor),
-            Self::TopLevel(command) => command.candidates(editor),
-            Self::Motion(_) | Self::Operator(_) => Vec::new(),
-        }
     }
 }
 
@@ -661,12 +470,14 @@ pub fn motion_target(
     argv: Argv<'_>,
 ) -> Result<Option<usize>, CommandError> {
     let entry = registry.entry(id);
-    let Handler::Motion(command) = &entry.handler else {
+    if entry.handler.kind() != CommandKind::Motion {
         return Ok(None);
-    };
+    }
     let open = core.documents.active().ok_or(CommandError::NoDocument)?;
     let count = entry.spec.count(count);
-    Ok(command.target_dyn(&open.document, &core.editor, count, argv))
+    Ok(entry
+        .handler
+        .target(&open.document, &core.editor, count, argv))
 }
 
 #[cfg(test)]

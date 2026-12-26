@@ -11,8 +11,9 @@
 //! moves the cursor itself instead of running `goto_subtitle_number`,
 //! which is not ported yet. `:s/a/b/` (substitute) is not ported yet.
 
-use crate::cmd::{self, Argv, CommandError, CommandResult, Handler, Registry, Span};
+use crate::cmd::{self, Argv, CommandError, CommandResult, Registry, Span};
 use crate::document::{Selection, SubsNamespace};
+use crate::keymap::CommandKind;
 use crate::session::Core;
 
 /// Splits `raw` as Python's `shlex.split`; `None` for an unclosed quote
@@ -134,7 +135,7 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
     let Some((start, end)) = range else {
         return cmd::run(core, registry, id, None, argv);
     };
-    let is_operator = matches!(entry.handler, Handler::Operator(_));
+    let is_operator = entry.handler.kind() == CommandKind::Operator;
     if !is_operator && !entry.spec.takes_range {
         return Err(CommandError::Failed(format!(
             "{} does not accept a range",
@@ -184,7 +185,7 @@ fn goto_address(core: &mut Core, address: Address, raw: &str) -> CommandResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::{Cx, Edit, Operator, ParseArgs, Spec, no_args};
+    use crate::cmd::{Cx, Edit, Handler, Operator, ParseArgs, Spec, no_args};
     use crate::document::{Document, SubtitleLine};
 
     #[test]

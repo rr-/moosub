@@ -313,7 +313,7 @@ mod tests {
     fn operators_return_to_where_they_started() {
         let mut editor = Editor::default();
         editor.set_mode(VimMode::Timing);
-        editor.start_operator(CommandId(3), Some(2), &["d".to_owned()]);
+        editor.start_operator(CommandId::for_tests(3), Some(2), &["d".to_owned()]);
         assert_eq!(editor.mode, VimMode::OpPending);
         assert_eq!(editor.input.operator.trigger, *["d"].as_slice());
         editor.finish_operator();
