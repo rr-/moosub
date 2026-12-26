@@ -13,6 +13,11 @@
 //! style edit popup's field logic is ported, in `edit`. Yanking and
 //! pasting a style wait for a clipboard.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "for the style edit popup, not ported yet")
+)]
+mod edit;
 mod list;
 
 use crate::cmd::{CommandError, Registry};
