@@ -59,6 +59,7 @@
 )]
 
 mod cx;
+pub mod ex;
 
 pub use crate::cmd::cx::Cx;
 
