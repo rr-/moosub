@@ -20,10 +20,11 @@
 //! unseen). Emptied, the neutral text is gone and the line shows the
 //! language's own text again.
 //!
-//! Differences from Python: `merge_into` takes the lines to merge as a
-//! slice separate from `target` (Rust won't alias them; a caller merging
-//! a line into itself passes a clone of its contents first), and
-//! `tail_fields` returns a struct rather than a dict of overrides.
+//! Differences from Python: `merge_into(target, lines)` is split in two,
+//! [`merged_contents`] (reads the lines, the target among them) and
+//! [`arrange_keeping_text`] (writes the target), so merging a line with
+//! its neighbours in place needs no clone; and `tail_fields` returns a
+//! struct rather than a dict of overrides.
 
 use crate::document::Document;
 use crate::document::subtitle::{Contents, SubtitleLine, View};
@@ -127,44 +128,44 @@ pub fn apply_view(document: &mut Document, view: View) {
 /// was listed, the note only if it was. The language edited always has one
 /// (first, if it wasn't listed); languages the document doesn't have are
 /// left out.
-pub fn column_keys(document: &Document) -> Option<Vec<String>> {
+pub fn column_keys(document: &Document) -> Option<Vec<&str>> {
+    fn push<'a>(keys: &mut Vec<&'a str>, key: &'a str) {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
     let spec = document.columns.as_ref()?;
     let (editing, _) = document.view.as_ref()?;
-    let mut keys: Vec<String> = Vec::new();
-    let mut push = |key: &str| {
-        if !keys.iter().any(|known| known == key) {
-            keys.push(key.to_owned());
-        }
-    };
+    let mut keys: Vec<&str> = Vec::new();
     if spec.len() == 1 && spec[0] == ALL_COLUMNS {
         document
             .languages
             .iter()
-            .for_each(|language| push(language));
-        push(NOTE);
+            .for_each(|language| push(&mut keys, language));
+        push(&mut keys, NOTE);
     } else {
         spec.iter()
             .filter(|key| *key == NOTE || document.languages.contains(key))
-            .for_each(|key| push(key));
+            .for_each(|key| push(&mut keys, key));
     }
-    if !keys.contains(editing) {
-        keys.insert(0, editing.clone());
+    if !keys.contains(&editing.as_str()) {
+        keys.insert(0, editing);
     }
     Some(keys)
 }
 
 /// The side column `column_keys` starts on: the first column after the
 /// language edited (wrapping around); the note if there's none.
-pub fn first_side(document: &Document) -> String {
+pub fn first_side(document: &Document) -> &str {
     let keys = column_keys(document);
     let (Some(keys), Some((editing, _))) = (keys, document.view.as_ref()) else {
-        return NOTE.to_owned();
+        return NOTE;
     };
     if keys.len() < 2 {
-        return NOTE.to_owned();
+        return NOTE;
     }
     let at = keys.iter().position(|key| key == editing).unwrap_or(0);
-    keys[(at + 1) % keys.len()].clone()
+    keys[(at + 1) % keys.len()]
 }
 
 /// What a piece cut from a multilingual line by its karaoke leaves out:
@@ -195,7 +196,7 @@ pub fn trim_breaks(text: &str) -> &str {
 
 /// `parts` stacked a row each: their own leading and trailing breaks
 /// trimmed, and the empty ones left out, so no row comes out blank.
-pub fn join_rows(parts: &[String]) -> String {
+pub fn join_rows(parts: &[&str]) -> String {
     parts
         .iter()
         .map(|part| trim_breaks(part))
@@ -204,14 +205,15 @@ pub fn join_rows(parts: &[String]) -> String {
         .join("\n")
 }
 
-/// Each text of `lines` joined across them with `join`.
+/// Each text of `lines` joined across them with `join`. Borrows the
+/// texts; only the joined results are allocated.
 pub fn merged_contents<'a>(
     lines: impl IntoIterator<Item = &'a SubtitleLine>,
-    join: impl Fn(&[String]) -> String,
+    join: impl Fn(&[&str]) -> String,
 ) -> Contents {
-    let mut parts: Vec<(String, Vec<String>)> = Vec::new();
+    let mut parts: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in lines {
-        for (key, value) in line.contents() {
+        for (key, value) in line.entries() {
             match parts.iter_mut().find(|(name, _)| *name == key) {
                 Some((_, values)) => values.push(value),
                 None => parts.push((key, vec![value])),
@@ -220,22 +222,20 @@ pub fn merged_contents<'a>(
     }
     parts
         .into_iter()
-        .map(|(key, values)| (key, join(&values)))
+        .map(|(key, values)| (key.to_owned(), join(&values)))
         .collect()
 }
 
-/// Gives `target` (laid out like the first of `lines`) every text and
-/// note of `lines` joined, except its `text`, which the caller sets.
-pub fn merge_into<'a>(
-    target: &mut SubtitleLine,
-    lines: impl IntoIterator<Item = &'a SubtitleLine>,
-    join: impl Fn(&[String]) -> String,
-) {
+/// Gives `target` (laid out as it is) the `merged` contents (see
+/// [`merged_contents`]), except its `text`, which the caller sets. The
+/// caller computes `merged` under shared borrows of the lines, target
+/// among them, and applies it here under `&mut`: no clone, no aliasing.
+pub fn arrange_keeping_text(target: &mut SubtitleLine, merged: Contents) {
     let Some(view) = target.view.clone() else {
         return;
     };
     let text = std::mem::take(&mut target.text);
-    arrange(target, &view, merged_contents(lines, join));
+    arrange(target, &view, merged);
     target.text = text;
 }
 
@@ -392,7 +392,8 @@ mod tests {
             let mut document = multilingual();
             document.view = Some(view(editing, side));
             document.columns = spec.map(strings);
-            assert_eq!(column_keys(&document), expected.map(strings), "{spec:?}");
+            let expected: Option<Vec<&str>> = expected.map(<[&str]>::to_vec);
+            assert_eq!(column_keys(&document), expected, "{spec:?}");
         }
         let mut document = multilingual();
         document.columns = Some(strings(&["all"]));
@@ -428,7 +429,7 @@ mod tests {
     #[test]
     fn rows_are_trimmed_and_blank_ones_dropped() {
         assert_eq!(trim_breaks("\nab\n\n"), "ab");
-        assert_eq!(join_rows(&strings(&["\na\n", "", "\n", "b"])), "a\nb");
+        assert_eq!(join_rows(&["\na\n", "", "\n", "b"]), "a\nb");
         assert_eq!(join_rows(&[]), "");
     }
 
@@ -448,18 +449,26 @@ mod tests {
         );
         let mut target = a.clone();
         target.text = "CALLER".into();
-        merge_into(&mut target, [&a, &b], join_rows);
+        arrange_keeping_text(&mut target, merged_contents([&a, &b], join_rows));
         assert_eq!(target.text, "CALLER");
         assert_eq!(target.note, "ichi");
         assert_eq!(target.texts, [("pl".to_owned(), "dwa".to_owned())]);
 
         let mut plain = SubtitleLine::with_text("keep");
-        merge_into(&mut plain, [&a], join_rows);
+        arrange_keeping_text(&mut plain, merged_contents([&a], join_rows));
         assert_eq!(plain, SubtitleLine::with_text("keep"));
 
         assert_eq!(
             merged_contents([&a, &b], join_rows),
             contents(&[("en", "one\ntwo"), ("ja", "ichi"), ("pl", "dwa")])
         );
+
+        // merging a line with its neighbour in place, as the commands do
+        let mut lines = vec![a, b];
+        let merged = merged_contents(&lines, join_rows);
+        arrange_keeping_text(&mut lines[0], merged);
+        assert_eq!(lines[0].text, "one");
+        assert_eq!(lines[0].note, "ichi");
+        assert_eq!(lines[0].texts, [("pl".to_owned(), "dwa".to_owned())]);
     }
 }
