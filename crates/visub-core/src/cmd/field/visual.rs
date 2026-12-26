@@ -1,0 +1,285 @@
+//! Port of `bubblesub2/commands/field_visual.py`: what text visual mode's
+//! keys do to the selection.
+
+use std::ops::Range;
+
+use crate::clipboard::Clipboard;
+use crate::cmd::field::helpers::toggle_case_range;
+use crate::cmd::field::{Plain, commit_to, cut, flash_yanked, text_in, visible_spec};
+use crate::cmd::field_base::spec;
+use crate::cmd::{CommandResult, Cx, Handler, Spec};
+use crate::editor::Editor;
+use crate::field_edit::FieldEdit;
+use crate::state::VimMode;
+
+pub(super) fn all() -> [(Spec, Handler); 7] {
+    let plain = |spec, run: Plain| (spec, Handler::edit(run));
+    [
+        plain(
+            spec("field_visual_delete", "delete the visual selection"),
+            Plain::Cx(delete),
+        ),
+        plain(
+            visible_spec(
+                "field_visual_yank",
+                "yank the visual selection to the clipboard",
+            ),
+            Plain::Editor(yank),
+        ),
+        plain(
+            spec(
+                "field_visual_change",
+                "delete the visual selection and enter insert mode",
+            ),
+            Plain::Editor(change),
+        ),
+        plain(
+            spec(
+                "field_visual_paste",
+                "replace the visual selection with the clipboard",
+            ),
+            Plain::Cx(paste),
+        ),
+        plain(
+            spec(
+                "field_visual_toggle_case",
+                "toggle the case of the visual selection",
+            ),
+            Plain::Cx(toggle_case),
+        ),
+        plain(
+            spec(
+                "swap_visual_ends",
+                "swap the active end of the visual selection",
+            ),
+            Plain::Editor(swap_ends),
+        ),
+        plain(
+            spec(
+                "start_visual_replace",
+                "await a character to replace the visual selection with",
+            ),
+            Plain::Editor(start_replace),
+        ),
+    ]
+}
+
+/// Back to text normal mode, the selection gone (`_exit_visual`).
+fn exit(editor: &mut Editor) {
+    if let Some(edit) = editor.field_edit.as_mut() {
+        edit.set_visual_anchor(None);
+    }
+    editor.set_mode(VimMode::TextNormal);
+}
+
+/// The selection and the edit and clipboard to change it with; ends
+/// visual mode when there is none.
+fn selected(editor: &mut Editor) -> Option<(&mut FieldEdit, &mut Clipboard, Range<usize>)> {
+    let range = editor.field_edit.as_ref().and_then(FieldEdit::selection);
+    let Some(range) = range else {
+        exit(editor);
+        return None;
+    };
+    let Editor {
+        field_edit: Some(edit),
+        clipboard,
+        ..
+    } = editor
+    else {
+        return None;
+    };
+    Some((edit, clipboard, range))
+}
+
+fn delete(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    let Some((edit, clipboard, range)) = selected(cx.editor_mut()) else {
+        return Ok(());
+    };
+    cut(edit, clipboard, range);
+    exit(cx.editor_mut());
+    commit_to(cx, VimMode::TextNormal)
+}
+
+fn yank(editor: &mut Editor, _: usize) {
+    if let Some((edit, clipboard, range)) = selected(editor) {
+        if let Some(text) = text_in(edit, range) {
+            clipboard.set_text(text, false);
+        }
+        flash_yanked(editor);
+    }
+    exit(editor);
+}
+
+fn change(editor: &mut Editor, _: usize) {
+    let Some((edit, clipboard, range)) = selected(editor) else {
+        return;
+    };
+    cut(edit, clipboard, range);
+    edit.set_visual_anchor(None);
+    // no write-back yet: leaving insert mode commits the change and the
+    // typing as one undo step, as in vim
+    editor.set_mode(VimMode::TextInsert);
+}
+
+fn paste(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    let editor = cx.editor_mut();
+    let Some((edit, clipboard, range)) = selected(editor) else {
+        return Ok(());
+    };
+    if clipboard.text().is_empty() {
+        exit(editor);
+        return Ok(());
+    }
+    // unlike vim, the replaced text doesn't go to the clipboard, so the
+    // same text can be pasted over one selection after another
+    let start = range.start;
+    edit.replace_range(range, clipboard.text());
+    edit.set_cursor(edit.prev_boundary(edit.cursor()).max(start));
+    exit(editor);
+    commit_to(cx, VimMode::TextNormal)
+}
+
+fn toggle_case(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    let editor = cx.editor_mut();
+    let Some((edit, _, range)) = selected(editor) else {
+        return Ok(());
+    };
+    let start = range.start;
+    toggle_case_range(edit, range);
+    edit.set_cursor(start);
+    exit(editor);
+    commit_to(cx, VimMode::TextNormal)
+}
+
+fn swap_ends(editor: &mut Editor, _: usize) {
+    let Some(edit) = editor.field_edit.as_mut() else {
+        return;
+    };
+    let Some(anchor) = edit.visual_anchor() else {
+        return;
+    };
+    edit.set_visual_anchor(Some(edit.cursor()));
+    edit.place_cursor(anchor);
+}
+
+fn start_replace(editor: &mut Editor, _: usize) {
+    if let Some(edit) = editor.field_edit.as_mut() {
+        edit.pending_replace_visual = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cmd::field::testing::{clipboard, edit, edit_mut, run, setup, state, text, undo};
+    use crate::state::VimMode;
+
+    /// A field edit of `text` in visual mode, anchored at `anchor` with
+    /// the cursor at `cursor`.
+    fn visual(
+        text: &str,
+        anchor: usize,
+        cursor: usize,
+    ) -> (crate::session::Core, crate::cmd::Registry) {
+        let (mut core, registry) = setup(text, anchor);
+        run(&mut core, &registry, "enter_field_visual", &[]);
+        edit_mut(&mut core).place_cursor(cursor);
+        (core, registry)
+    }
+
+    fn assert_normal(core: &crate::session::Core) {
+        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(edit(core).visual_anchor(), None);
+    }
+
+    #[test]
+    fn d_cuts_the_selection_both_ends_in() {
+        // test_text_visual_delete_removes_selection_inclusive
+        let (mut core, registry) = visual("foo bar", 6, 4);
+        run(&mut core, &registry, "field_visual_delete", &[]);
+        assert_eq!(state(&core), ("foo ", 4));
+        assert_eq!(clipboard(&core), ("bar", false));
+        assert_eq!(text(&core), "foo ");
+        assert_normal(&core);
+        undo(&mut core, &registry);
+        assert_eq!(text(&core), "foo bar");
+    }
+
+    #[test]
+    fn y_yanks_the_selection() {
+        // test_text_visual_yank_copies_selection
+        let (mut core, registry) = visual("foo bar", 0, 2);
+        run(&mut core, &registry, "field_visual_yank", &[]);
+        assert_eq!(clipboard(&core), ("foo", false));
+        assert_eq!(core.editor.flash.as_deref(), Some("yanked: foo"));
+        assert_eq!(state(&core), ("foo bar", 2));
+        assert_normal(&core);
+    }
+
+    #[test]
+    fn c_cuts_the_selection_for_typing() {
+        // test_text_visual_change_enters_insert
+        let (mut core, registry) = visual("foo bar", 4, 6);
+        run(&mut core, &registry, "field_visual_change", &[]);
+        assert_eq!(state(&core), ("foo ", 4));
+        assert_eq!(core.editor.mode, VimMode::TextInsert);
+        assert_eq!(edit(&core).visual_anchor(), None);
+        assert_eq!(text(&core), "foo bar");
+    }
+
+    #[test]
+    fn p_pastes_over_the_selection_keeping_the_clipboard() {
+        // test_text_visual_paste_replaces_selection
+        let (mut core, registry) = visual("foo bar", 4, 6);
+        core.editor.clipboard.set_text("baz", false);
+        run(&mut core, &registry, "field_visual_paste", &[]);
+        assert_eq!(state(&core), ("foo baz", 6));
+        assert_eq!(clipboard(&core), ("baz", false));
+        assert_eq!(text(&core), "foo baz");
+        assert_normal(&core);
+        // an empty clipboard leaves the selection be
+        let (mut core, registry) = visual("foo", 0, 2);
+        run(&mut core, &registry, "field_visual_paste", &[]);
+        assert_eq!(state(&core), ("foo", 2));
+        assert_normal(&core);
+    }
+
+    #[test]
+    fn tilde_toggles_the_selection() {
+        let (mut core, registry) = visual("one Two", 6, 2);
+        run(&mut core, &registry, "field_visual_toggle_case", &[]);
+        assert_eq!(state(&core), ("onE tWO", 2));
+        assert_eq!(text(&core), "onE tWO");
+        assert_normal(&core);
+    }
+
+    #[test]
+    fn o_swaps_the_ends() {
+        // test_text_visual_o_swaps_ends
+        let (mut core, registry) = visual("foo bar", 1, 5);
+        run(&mut core, &registry, "swap_visual_ends", &[]);
+        assert_eq!(edit(&core).visual_anchor(), Some(5));
+        assert_eq!(state(&core).1, 1);
+        assert_eq!(core.editor.mode, VimMode::TextVisual);
+    }
+
+    #[test]
+    fn r_waits_for_its_character() {
+        let (mut core, registry) = visual("foo", 0, 1);
+        run(&mut core, &registry, "start_visual_replace", &[]);
+        assert!(edit(&core).pending_replace_visual);
+    }
+
+    #[test]
+    fn without_a_selection_the_commands_just_leave_visual_mode() {
+        for name in [
+            "field_visual_delete",
+            "field_visual_change",
+            "field_visual_toggle_case",
+        ] {
+            let (mut core, registry) = setup("", 0);
+            run(&mut core, &registry, "enter_field_visual", &[]);
+            run(&mut core, &registry, name, &[]);
+            assert_normal(&core);
+        }
+    }
+}

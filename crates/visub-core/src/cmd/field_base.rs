@@ -17,10 +17,6 @@ use crate::state::VimMode;
 
 /// A field command's spec: only a binding runs it, since it means
 /// nothing outside a field edit, and it always gets a count.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the field and field_motion modules are its users")
-)]
 pub(super) fn spec(name: &str, description: &str) -> Spec {
     Spec::new(name)
         .describe(description)
@@ -85,7 +81,6 @@ pub(super) fn parts<'c>(
 /// Writes what was typed into the field's lines, inside the running
 /// command's undo step, and clears the flash when it changed anything
 /// (`FieldEditController.commit`).
-#[expect(dead_code, reason = "the field and field_motion modules are its users")]
 pub(super) fn commit(cx: &mut Cx<'_>) -> CommandResult {
     let (document, editor, _) = cx.parts();
     let document = document.ok_or(CommandError::NoDocument)?;
