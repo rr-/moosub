@@ -7,6 +7,7 @@ pub mod bsub_format;
 pub mod burned;
 pub mod changes;
 pub mod config;
+pub mod debounce;
 pub mod disk_merge;
 pub mod document;
 pub mod event_hook;
