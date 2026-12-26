@@ -1,5 +1,5 @@
 //! Timing commands: ports of `bubblesub2/commands/karaoke_commands.py`
-//! ([`karaoke`]).
+//! ([`karaoke`]) and `timing_ex_commands.py` ([`times`]).
 //!
 //! Differences from Python: the core has no video or playback yet, so
 //! [`Media::NONE`] stands in for them: no playhead and no frame times.
@@ -15,12 +15,14 @@
 //! need the clipboard, the field editor or the grid's operators.
 
 mod karaoke;
+mod times;
 
 use crate::cmd::{CommandError, Registry};
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    karaoke::register(registry)
+    karaoke::register(registry)?;
+    times::register(registry)
 }
 
 /// What the commands read from the video and playback.
@@ -54,6 +56,15 @@ impl Media<'_> {
 
 fn failed(message: impl Into<String>) -> CommandError {
     CommandError::Failed(message.into())
+}
+
+/// Python's `round(value)` of a float: ties to even.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "times in ms are far below 2^52"
+)]
+fn round_ms(value: f64) -> i64 {
+    value.round_ties_even() as i64
 }
 
 #[cfg(test)]

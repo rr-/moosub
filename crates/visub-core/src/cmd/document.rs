@@ -685,7 +685,7 @@ mod tests {
         let (mut core, registry) = setup(1);
         let complete = ["cmdline_complete"];
         let cases = [
-            ("en", &complete[..], "enter_mode"),
+            ("ent", &complete[..], "enter_mode"),
             ("set scrollo", &complete, "set scrolloff"),
             ("enter_mode vis", &complete, "enter_mode visual"),
             ("re", &complete, "red"),

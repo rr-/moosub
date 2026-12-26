@@ -3,10 +3,6 @@
 use crate::document::SubsNamespace;
 
 /// Which end of a line's timing a command moves.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for the grid and timing commands, not ported yet")
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Edge {
     Start,
@@ -21,10 +17,6 @@ pub(crate) enum Edge {
 ///
 /// Differences from Python: there is no video in the core yet, so "the
 /// same frame" is the same millisecond, as Python has it without video.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for the grid and timing commands, not ported yet")
-)]
 pub(crate) fn set_boundary(
     subs: &mut SubsNamespace,
     index: usize,
