@@ -1,8 +1,10 @@
 //! Port of bubblesub2/document/namespace.py.
 //!
 //! `current_sub` is private and read through [`SubsNamespace::current_sub`]:
-//! every change goes through one setter that fires `current_sub_changed`,
-//! which Python only enforced by convention.
+//! every change goes through one setter that records a
+//! [`SubsEvent::CurrentSubChanged`] in the namespace's [`Outbox`], which
+//! Python only enforced by convention. The owner drains the outbox with
+//! an `EventBus` (see `event_hook`); nothing is called from in here.
 //!
 //! `move_indices` finds the current line and the selected lines again
 //! after the swaps by tracking where each original position ends up,
@@ -12,15 +14,22 @@
 
 use crate::document::selection::Selection;
 use crate::document::subtitle::SubtitleLine;
-use crate::event_hook::EventHook;
+use crate::event_hook::Outbox;
+
+/// What a [`SubsNamespace`] mutator records for its owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubsEvent {
+    /// The current line changed to this one.
+    CurrentSubChanged(Option<usize>),
+}
 
 #[derive(Debug, Default)]
 pub struct SubsNamespace {
     pub lines: Vec<SubtitleLine>,
     pub selection: Option<Selection>,
     current_sub: Option<usize>,
-    /// Fires with the new current line whenever it changes.
-    pub current_sub_changed: EventHook<Option<usize>>,
+    /// Events recorded since the owner last drained it.
+    pub outbox: Outbox<SubsEvent>,
 }
 
 impl SubsNamespace {
@@ -44,7 +53,7 @@ impl SubsNamespace {
         let changed = value != self.current_sub;
         self.current_sub = value;
         if changed {
-            self.current_sub_changed.emit(&value);
+            self.outbox.push(SubsEvent::CurrentSubChanged(value));
         }
     }
 
@@ -264,7 +273,10 @@ impl SubsNamespace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use crate::event_hook::EventBus;
 
     fn lines(labels: &[&str]) -> Vec<SubtitleLine> {
         labels
@@ -364,17 +376,20 @@ mod tests {
 
     #[test]
     fn current_sub_changed_fires_only_on_change() {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&seen);
         let mut subs = SubsNamespace::new(lines(&["a", "b", "c"]));
-        subs.current_sub_changed
-            .subscribe(move |value| sink.lock().unwrap().push(*value));
+        let mut bus = EventBus::<SubsNamespace, SubsEvent>::new();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&seen);
+        bus.subscribe(move |_, SubsEvent::CurrentSubChanged(value)| sink.borrow_mut().push(*value));
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox); // the initial move to 0
+        seen.borrow_mut().clear();
         subs.set_current(Some(0)); // unchanged
         subs.goto(2);
         subs.move_current(-1);
         subs.move_current(-9);
         subs.set_current(None);
-        assert_eq!(*seen.lock().unwrap(), [Some(2), Some(1), Some(0), None]);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
+        assert_eq!(*seen.borrow(), [Some(2), Some(1), Some(0), None]);
     }
 
     #[test]

@@ -113,13 +113,40 @@ impl SubtitleLine {
 
     /// Every non-empty text by language, with the note under `"note"`;
     /// for a single-language line, its text under `""` and its note.
+    /// Owned; [`SubtitleLine::entries`] borrows.
     pub fn contents(&self) -> Contents {
+        self.entries()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect()
+    }
+
+    /// The pairs of [`SubtitleLine::contents`], borrowed and unsorted.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
         let (active, side) = self.active_and_side();
-        let mut found: Contents = self.texts.iter().cloned().collect();
-        found.insert(active.to_owned(), self.text.clone());
-        found.insert(side.to_owned(), self.note.clone());
-        found.retain(|_, value| !value.is_empty());
-        found
+        self.texts
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .chain([(active, self.text.as_str()), (side, self.note.as_str())])
+            .filter(|(_, value)| !value.is_empty())
+    }
+
+    /// The line's text in language `key` (or its note, for `"note"`);
+    /// empty if it has none.
+    pub fn text_in(&self, key: &str) -> &str {
+        if key.is_empty() && self.view.is_some() {
+            return "";
+        }
+        let (active, side) = self.active_and_side();
+        if key == side {
+            &self.note
+        } else if key == active {
+            &self.text
+        } else {
+            self.texts
+                .iter()
+                .find_map(|(name, text)| (name == key).then_some(text.as_str()))
+                .unwrap_or("")
+        }
     }
 
     /// The keys `text` and `note` stand for.
@@ -157,7 +184,9 @@ impl PartialEq for SubtitleLine {
         if self.view == other.view {
             return self.text == other.text && self.note == other.note && self.texts == other.texts;
         }
-        self.contents() == other.contents()
+        let covered_by =
+            |one: &Self, two: &Self| one.entries().all(|(key, value)| two.text_in(key) == value);
+        covered_by(self, other) && covered_by(other, self)
     }
 }
 

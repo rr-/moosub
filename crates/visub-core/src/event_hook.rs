@@ -1,74 +1,134 @@
-//! Port of `bubblesub2/event_hook.py`.
+//! Port of `bubblesub2/event_hook.py`, reshaped for ownership.
 //!
-//! A multi-subscriber callback list. Python's `EventHook` takes any
-//! arguments; here the hook is generic over one payload type `A`
-//! (`()` for none, a tuple for several) and callbacks receive `&A`.
+//! Python's `EventHook` stores callbacks and calls them from inside the
+//! mutator that changed something. In Rust that call-from-inside shape
+//! hands subscribers a `'static`, `Send` closure with no way to reach the
+//! document (the mutator holds `&mut` to it), which pushes `Arc<Mutex<_>>`
+//! onto every subscriber and keeps `!Send` Lua functions out. So the
+//! work is split in two:
 //!
-//! # Design: how subscribers are held
+//! - **Model types never hold or call subscribers.** A mutator pushes a
+//!   typed event into an [`Outbox`] the model owns (a reused `Vec`: a
+//!   steady state allocates nothing). With nobody draining, the outbox
+//!   just grows, so every owner of a model must drain it.
+//! - **The owner dispatches.** An [`EventBus<C, E>`] holds the
+//!   subscribers. After a mutation or command the owner calls
+//!   [`EventBus::dispatch`], which moves the events out of the model's
+//!   outbox (a move into a reused buffer, no steady-state allocation) and calls each subscriber as
+//!   `FnMut(&mut C, &E)`. `C` is the context the owner passes in,
+//!   typically the session or editor that owns the document. Because the
+//!   events were moved out first, nothing is borrowed from the model while
+//!   subscribers run, so a subscriber can read and change the document
+//!   through `C` (a plugin reacting to a changed current line can read
+//!   it). Events its changes produce are dispatched in the same call,
+//!   until the outbox is quiet.
 //!
-//! The hook owns its callbacks as `Box<dyn FnMut(&A) + Send>` in a `Vec`,
-//! each tagged with a [`SubscriptionId`] handed back by
-//! [`EventHook::subscribe`]. Unsubscribing is explicit, by id.
+//! Subscribers are `Box<dyn FnMut(&mut C, &E)>`: no `Send`, no `Sync`.
+//! The boxed closure is `'static` only because a `Box<dyn ..>` defaults
+//! to it; it owns what it captures (an `mlua::Function`, a frontend
+//! handle) and borrows the owner's state through `C` when called, not
+//! through captures.
 //!
-//! A drop-guard (`Subscription` that unsubscribes when dropped) was
-//! rejected: it would need a back-reference to the hook, i.e. the very
-//! `Rc<RefCell<EventHook>>` web this design avoids. An id is `Copy`, owns
-//! nothing, and stays valid to hold after the hook is gone (unsubscribing
-//! from a different hook, or twice, is a harmless `false`).
+//! Ids: [`SubscriptionId`] is `Copy`, owns nothing, and comes from one
+//! process-wide counter, so an id handed to another bus's `unsubscribe`
+//! is a harmless `false`. Unsubscribing is explicit: a drop guard would
+//! need a back-reference to the bus. `dispatch` takes `&mut self` and
+//! subscribers never see the bus, so they cannot subscribe or
+//! unsubscribe mid-dispatch; a subscriber that wants that queues it on
+//! `C`.
 //!
-//! Consequences worth knowing:
-//!
-//! - `emit` takes `&mut self`, so a callback cannot subscribe, unsubscribe
-//!   or emit on the same hook while it runs. The borrow checker rules out
-//!   the reentrancy that Python handled by iterating over a copy of the
-//!   list. A subscriber that needs to react by changing a hook queues the
-//!   work and does it after `emit` returns.
-//! - Callbacks are `'static` and `Send`: they cannot borrow the owner's
-//!   state. A subscriber shares state with its owner through a channel, an
-//!   `Arc<Mutex<_>>` or an atomic, which makes the sharing explicit at
-//!   each site instead of hidden in the hook. `Send` keeps a hook
-//!   usable from another thread (see `changes::ChangeBus`).
-//! - Emitting with no subscribers walks an empty `Vec`: no allocation.
-//! - Python's rule "a subscriber tied to the hook's own lifetime may skip
-//!   `unsubscribe()`" holds trivially: callbacks are dropped with the hook.
+//! Cross-thread delivery is not built in. A worker thread sends events
+//! (they are plain data) over an `mpsc` channel; the owner drains the
+//! receiver into the same [`Outbox`] (`outbox.push(event)`) before it
+//! dispatches, so subscribers always run on the owner's thread. The
+//! only `Send` piece is a waker (e.g. egui's `request_repaint`).
 
-/// Identifies one subscription for [`EventHook::unsubscribe`].
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Identifies one subscription for [`EventBus::unsubscribe`]. Unique
+/// across all buses in the process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SubscriptionId(u64);
 
-type Callback<A> = Box<dyn FnMut(&A) + Send>;
-
-pub struct EventHook<A> {
-    subscribers: Vec<(SubscriptionId, Callback<A>)>,
-    next_id: u64,
+/// Events a model recorded and its owner has not dispatched yet.
+#[derive(Debug)]
+pub struct Outbox<E> {
+    events: Vec<E>,
 }
 
-impl<A> Default for EventHook<A> {
+impl<E> Default for Outbox<E> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<A> std::fmt::Debug for EventHook<A> {
+impl<E> Outbox<E> {
+    pub const fn new() -> Self {
+        Self { events: Vec::new() }
+    }
+
+    pub fn push(&mut self, event: E) {
+        self.events.push(event);
+    }
+
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    /// Drops the events, as an owner with no subscribers does.
+    pub fn clear(&mut self) {
+        self.events.clear();
+    }
+
+    pub fn as_slice(&self) -> &[E] {
+        &self.events
+    }
+
+    /// Moves the events to the end of `into`; both sides keep their
+    /// capacity.
+    fn move_to(&mut self, into: &mut Vec<E>) {
+        into.append(&mut self.events);
+    }
+}
+
+type Subscriber<C, E> = Box<dyn FnMut(&mut C, &E)>;
+
+pub struct EventBus<C, E> {
+    subscribers: Vec<(SubscriptionId, Subscriber<C, E>)>,
+    batch: Vec<E>,
+}
+
+impl<C, E> Default for EventBus<C, E> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<C, E> std::fmt::Debug for EventBus<C, E> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EventHook")
-            .field("next_id", &self.next_id)
+        f.debug_struct("EventBus")
             .field("subscribers", &self.subscribers.len())
+            .field("batch", &self.batch.len())
             .finish()
     }
 }
 
-impl<A> EventHook<A> {
+impl<C, E> EventBus<C, E> {
     pub const fn new() -> Self {
         Self {
             subscribers: Vec::new(),
-            next_id: 0,
+            batch: Vec::new(),
         }
     }
 
-    pub fn subscribe(&mut self, callback: impl FnMut(&A) + Send + 'static) -> SubscriptionId {
-        let id = SubscriptionId(self.next_id);
-        self.next_id += 1;
+    pub fn subscribe(&mut self, callback: impl FnMut(&mut C, &E) + 'static) -> SubscriptionId {
+        let id = SubscriptionId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
         self.subscribers.push((id, Box::new(callback)));
         id
     }
@@ -86,10 +146,31 @@ impl<A> EventHook<A> {
         }
     }
 
-    /// Calls every subscriber, in subscription order.
-    pub fn emit(&mut self, args: &A) {
-        for (_, callback) in &mut self.subscribers {
-            callback(args);
+    /// Calls every subscriber with every event in `events`, event by
+    /// event, subscribers in subscription order.
+    pub fn deliver(&mut self, ctx: &mut C, events: &[E]) {
+        for event in events {
+            for (_, callback) in &mut self.subscribers {
+                callback(ctx, event);
+            }
+        }
+    }
+
+    /// Drains the outbox that `outbox_of` finds in `ctx` and delivers its
+    /// events with `ctx` handed to each subscriber, repeating while the
+    /// subscribers' own changes record more. Nothing is borrowed from
+    /// `ctx` while a subscriber runs.
+    pub fn dispatch(&mut self, ctx: &mut C, outbox_of: impl Fn(&mut C) -> &mut Outbox<E>) {
+        loop {
+            let mut batch = std::mem::take(&mut self.batch);
+            outbox_of(ctx).move_to(&mut batch);
+            if batch.is_empty() {
+                self.batch = batch;
+                return;
+            }
+            self.deliver(ctx, &batch);
+            batch.clear();
+            self.batch = batch;
         }
     }
 
@@ -105,65 +186,110 @@ impl<A> EventHook<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
-    fn recorder() -> (Arc<Mutex<Vec<String>>>, impl FnMut(&i32) + Send + 'static) {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&log);
-        (log, move |value: &i32| {
-            sink.lock().unwrap().push(format!("{value}"));
-        })
+    #[derive(Default)]
+    struct Ctx {
+        outbox: Outbox<i32>,
+        log: Vec<String>,
+    }
+
+    fn outbox(ctx: &mut Ctx) -> &mut Outbox<i32> {
+        &mut ctx.outbox
     }
 
     #[test]
-    fn emit_calls_subscribers_in_order() {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let mut hook = EventHook::<i32>::new();
+    fn dispatch_calls_subscribers_in_order() {
+        let mut bus = EventBus::<Ctx, i32>::new();
         for name in ["a", "b"] {
-            let sink = Arc::clone(&log);
-            hook.subscribe(move |value| sink.lock().unwrap().push(format!("{name}{value}")));
+            bus.subscribe(move |ctx, value| ctx.log.push(format!("{name}{value}")));
         }
-        hook.emit(&1);
-        hook.emit(&2);
-        assert_eq!(*log.lock().unwrap(), ["a1", "b1", "a2", "b2"]);
+        let mut ctx = Ctx::default();
+        ctx.outbox.push(1);
+        ctx.outbox.push(2);
+        bus.dispatch(&mut ctx, outbox);
+        assert_eq!(ctx.log, ["a1", "b1", "a2", "b2"]);
+        assert!(ctx.outbox.is_empty());
+    }
+
+    #[test]
+    fn subscribers_need_not_be_send() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&seen);
+        let mut bus = EventBus::<Ctx, i32>::new();
+        bus.subscribe(move |_, value| sink.borrow_mut().push(*value));
+        let mut ctx = Ctx::default();
+        ctx.outbox.push(7);
+        bus.dispatch(&mut ctx, outbox);
+        assert_eq!(*seen.borrow(), [7]);
+    }
+
+    #[test]
+    fn a_subscriber_may_act_on_the_context_and_queue_more() {
+        let mut bus = EventBus::<Ctx, i32>::new();
+        bus.subscribe(|ctx, value| {
+            ctx.log.push(format!("saw {value}"));
+            if *value < 3 {
+                ctx.outbox.push(value + 1);
+            }
+        });
+        let mut ctx = Ctx::default();
+        ctx.outbox.push(1);
+        bus.dispatch(&mut ctx, outbox);
+        assert_eq!(ctx.log, ["saw 1", "saw 2", "saw 3"]);
     }
 
     #[test]
     fn unsubscribe_stops_delivery_and_reports() {
-        let (log, callback) = recorder();
-        let mut hook = EventHook::new();
-        let id = hook.subscribe(callback);
-        hook.emit(&1);
-        assert!(hook.unsubscribe(id));
-        assert!(!hook.unsubscribe(id));
-        hook.emit(&2);
-        assert_eq!(*log.lock().unwrap(), ["1"]);
-        assert!(hook.is_empty());
+        let mut bus = EventBus::<Ctx, i32>::new();
+        let id = bus.subscribe(|ctx, value| ctx.log.push(value.to_string()));
+        let mut ctx = Ctx::default();
+        ctx.outbox.push(1);
+        bus.dispatch(&mut ctx, outbox);
+        assert!(bus.unsubscribe(id));
+        assert!(!bus.unsubscribe(id));
+        ctx.outbox.push(2);
+        bus.dispatch(&mut ctx, outbox);
+        assert_eq!(ctx.log, ["1"]);
+        assert!(bus.is_empty());
     }
 
     #[test]
     fn ids_are_not_reused() {
-        let mut hook = EventHook::<()>::new();
-        let first = hook.subscribe(|()| {});
-        hook.unsubscribe(first);
-        let second = hook.subscribe(|()| {});
+        let mut bus = EventBus::<(), ()>::new();
+        let first = bus.subscribe(|(), ()| {});
+        bus.unsubscribe(first);
+        let second = bus.subscribe(|(), ()| {});
         assert_ne!(first, second);
-        assert!(!hook.unsubscribe(first));
-        assert_eq!(hook.len(), 1);
+        assert!(!bus.unsubscribe(first));
+        assert_eq!(bus.len(), 1);
+    }
+
+    #[test]
+    fn a_foreign_id_unsubscribes_nothing() {
+        let mut a = EventBus::<(), ()>::new();
+        let mut b = EventBus::<(), ()>::new();
+        let from_a = a.subscribe(|(), ()| {});
+        let from_b = b.subscribe(|(), ()| {});
+        assert_ne!(from_a, from_b);
+        assert!(!b.unsubscribe(from_a));
+        assert!(!a.unsubscribe(from_b));
+        assert_eq!((a.len(), b.len()), (1, 1));
     }
 
     #[test]
     fn callbacks_may_keep_state() {
-        let total = Arc::new(Mutex::new(0));
-        let sink = Arc::clone(&total);
-        let mut hook = EventHook::<i32>::new();
+        let mut bus = EventBus::<Ctx, i32>::new();
         let mut seen = 0;
-        hook.subscribe(move |value| {
+        bus.subscribe(move |ctx, value| {
             seen += value;
-            *sink.lock().unwrap() = seen;
+            ctx.log = vec![seen.to_string()];
         });
-        hook.emit(&2);
-        hook.emit(&3);
-        assert_eq!(*total.lock().unwrap(), 5);
+        let mut ctx = Ctx::default();
+        ctx.outbox.push(2);
+        ctx.outbox.push(3);
+        bus.dispatch(&mut ctx, outbox);
+        assert_eq!(ctx.log, ["5"]);
     }
 }

@@ -55,19 +55,16 @@ pub fn layout(view: &View, contents: &Contents) -> View {
 
 /// Puts `contents` (as [`SubtitleLine::contents`] gives them) into
 /// `line`, laid out for `view` -- for its neutral text, if it shows that.
-pub fn arrange(line: &mut SubtitleLine, view: &View, contents: &Contents) {
-    let view = layout(view, contents);
+/// Takes the contents by value and moves the strings into the line.
+pub fn arrange(line: &mut SubtitleLine, view: &View, mut contents: Contents) {
+    let view = layout(view, &contents);
     let (active, side) = &view;
-    let pick = |key: &str| contents.get(key).cloned().unwrap_or_default();
-    line.text = pick(active);
-    line.note = pick(side);
+    line.text = contents.remove(active).unwrap_or_default();
+    line.note = contents.remove(side).unwrap_or_default();
     // the map is sorted by key, as `texts` must be
     line.texts = contents
-        .iter()
-        .filter(|(key, value)| {
-            !value.is_empty() && !key.is_empty() && *key != active && *key != side
-        })
-        .map(|(key, value)| (key.clone(), value.clone()))
+        .into_iter()
+        .filter(|(key, value)| !value.is_empty() && !key.is_empty())
         .collect();
     line.view = Some(view);
 }
@@ -75,35 +72,47 @@ pub fn arrange(line: &mut SubtitleLine, view: &View, contents: &Contents) {
 /// `line`'s text in language `key` (or its note, for `"note"`); empty if
 /// it has none. Borrows from the line instead of building its contents.
 pub fn text_of<'a>(line: &'a SubtitleLine, key: &str) -> &'a str {
-    if key.is_empty() && line.view.is_some() {
-        return "";
-    }
-    let (active, side) = line.active_and_side();
-    if key == side {
-        &line.note
-    } else if key == active {
-        &line.text
+    line.text_in(key)
+}
+
+/// Whether `line`, laid out as it says, is laid out for `view` already
+/// (see [`layout`]). Reads the line in place.
+fn is_settled(line: &SubtitleLine, view: &View) -> bool {
+    let (active, side) = view;
+    let has = |key: &str| !line.text_in(key).is_empty();
+    let wanted_active = if has(NEUTRAL) && !has(active) {
+        NEUTRAL
     } else {
-        line.texts
-            .iter()
-            .find_map(|(name, text)| (name == key).then_some(text.as_str()))
-            .unwrap_or("")
-    }
+        active
+    };
+    line.view
+        .as_ref()
+        .is_some_and(|(now_active, now_side)| now_active == wanted_active && now_side == side)
+}
+
+/// Moves a line's texts out into [`Contents`], leaving it empty.
+fn take_contents(line: &mut SubtitleLine) -> Contents {
+    let (active, side) = line.view.take().unwrap_or_default();
+    let mut found: Contents = line.texts.drain(..).collect();
+    found.insert(active, std::mem::take(&mut line.text));
+    found.insert(side, std::mem::take(&mut line.note));
+    found.retain(|_, value| !value.is_empty());
+    found
 }
 
 /// Lays out every line the way the document's view says: a line made
 /// since (no view) is taken to be laid out that way already.
 pub fn settle(document: &mut Document) {
-    let Some(view) = document.view.clone() else {
+    let Some(view) = document.view.as_ref() else {
         return;
     };
     for line in &mut document.subs.lines {
         if line.view.is_none() {
             line.view = Some(view.clone());
         }
-        let contents = line.contents();
-        if line.view.as_ref() != Some(&layout(&view, &contents)) {
-            arrange(line, &view, &contents);
+        if !is_settled(line, view) {
+            let contents = take_contents(line);
+            arrange(line, view, contents);
         }
     }
 }
@@ -226,7 +235,7 @@ pub fn merge_into<'a>(
         return;
     };
     let text = std::mem::take(&mut target.text);
-    arrange(target, &view, &merged_contents(lines, join));
+    arrange(target, &view, merged_contents(lines, join));
     target.text = text;
 }
 
@@ -259,7 +268,7 @@ mod tests {
         arrange(
             &mut line,
             &view("en", "ja"),
-            &contents(&[
+            contents(&[
                 ("ja", "mako"),
                 ("pl", "po polsku"),
                 ("en", "english"),
@@ -310,7 +319,7 @@ mod tests {
         arrange(
             &mut foreign,
             &view("ja", "en"),
-            &contents(&[("ja", "j"), ("en", "e")]),
+            contents(&[("ja", "j"), ("en", "e")]),
         );
         document.subs.lines.push(foreign);
         settle(&mut document);
@@ -340,7 +349,7 @@ mod tests {
         );
 
         let mut line = SubtitleLine::default();
-        arrange(&mut line, &view("en", "note"), &neutral_only);
+        arrange(&mut line, &view("en", "note"), neutral_only);
         assert!(shows_neutral(&line));
         assert_eq!(line.text, "romaji");
         assert_eq!(line.texts, [("pl".to_owned(), "polski".to_owned())]);
@@ -429,13 +438,13 @@ mod tests {
         arrange(
             &mut a,
             &view("en", "ja"),
-            &contents(&[("en", "one"), ("ja", "ichi")]),
+            contents(&[("en", "one"), ("ja", "ichi")]),
         );
         let mut b = SubtitleLine::default();
         arrange(
             &mut b,
             &view("en", "ja"),
-            &contents(&[("en", "two"), ("pl", "dwa")]),
+            contents(&[("en", "two"), ("pl", "dwa")]),
         );
         let mut target = a.clone();
         target.text = "CALLER".into();

@@ -7,10 +7,11 @@
 mod common;
 
 use visub_core::changes::{ChangeBus, Topic};
-use visub_core::document::languages::text_of;
+use visub_core::document::languages::{settle, text_of};
+use visub_core::document::namespace::SubsEvent;
 use visub_core::document::subs_query::{SearchOptions, find_matches};
 use visub_core::document::{Document, Selection, SubsNamespace, SubtitleLine};
-use visub_core::event_hook::EventHook;
+use visub_core::event_hook::{EventBus, Outbox};
 
 install!();
 
@@ -122,50 +123,122 @@ fn searching_allocates_per_query_not_per_line() {
     assert!(per_hit <= 270, "{per_hit} B/hit");
 }
 
+#[derive(Default)]
+struct Ctx {
+    subs: SubsNamespace,
+    hits: usize,
+}
+
+fn outbox_of(ctx: &mut Ctx) -> &mut Outbox<SubsEvent> {
+    &mut ctx.subs.outbox
+}
+
 #[test]
-fn emitting_with_no_subscribers_allocates_nothing() {
-    let mut hook = EventHook::<Option<usize>>::new();
-    let mut bus = ChangeBus::default();
-    let mut subs = SubsNamespace::new(sample_lines(10));
+fn dispatching_with_no_subscribers_allocates_nothing() {
+    let mut bus = EventBus::<Ctx, SubsEvent>::new();
+    let mut changes = ChangeBus::default();
+    let mut ctx = Ctx {
+        subs: SubsNamespace::new(sample_lines(10)),
+        hits: 0,
+    };
+    // warm-up: the outbox and the bus's batch buffer reach their capacity
+    ctx.subs.goto(1);
+    bus.dispatch(&mut ctx, outbox_of);
     let ((), usage) = common::measure(|| {
         for round in 0..1000 {
-            hook.emit(&Some(round));
-            bus.notify(Topic::DOCUMENT | Topic::CURSOR);
-            subs.goto(round % 10);
-            subs.move_current(1);
+            changes.notify(Topic::DOCUMENT | Topic::CURSOR);
+            changes.take();
+            ctx.subs.goto(round % 10);
+            ctx.subs.move_current(1);
+            bus.dispatch(&mut ctx, outbox_of);
         }
     });
     assert_eq!(usage.allocations, 0, "{usage:?}");
 }
 
 #[test]
-fn an_emit_with_subscribers_allocates_nothing_either() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let hits = Arc::new(AtomicUsize::new(0));
-    let mut hook = EventHook::<usize>::new();
+fn a_dispatch_with_subscribers_allocates_nothing_either() {
+    let mut bus = EventBus::<Ctx, SubsEvent>::new();
     for _ in 0..4 {
-        let hits = Arc::clone(&hits);
-        hook.subscribe(move |value| {
-            hits.fetch_add(*value, Ordering::Relaxed);
+        bus.subscribe(|ctx, SubsEvent::CurrentSubChanged(value)| {
+            ctx.hits += value.unwrap_or(0);
         });
     }
-    let ((), usage) = common::measure(|| (0..1000).for_each(|n| hook.emit(&n)));
+    let mut ctx = Ctx {
+        subs: SubsNamespace::new(sample_lines(10)),
+        hits: 0,
+    };
+    ctx.subs.goto(1);
+    bus.dispatch(&mut ctx, outbox_of);
+    ctx.hits = 0;
+    let ((), usage) = common::measure(|| {
+        for round in 0..1000 {
+            ctx.subs.goto(round % 10);
+            bus.dispatch(&mut ctx, outbox_of);
+        }
+    });
     assert_eq!(usage.allocations, 0, "{usage:?}");
-    assert_eq!(hits.load(Ordering::Relaxed), 4 * 499_500);
+    // 1000 gotos; the ones onto the current line record nothing
+    assert!(ctx.hits > 0);
 }
 
 #[test]
 fn a_subscription_costs_one_vec_growth() {
-    let mut hook = EventHook::<()>::new();
+    let mut bus = EventBus::<(), ()>::new();
     let ((), usage) = common::measure(|| {
-        let id = hook.subscribe(|()| {});
-        hook.unsubscribe(id);
+        let id = bus.subscribe(|(), ()| {});
+        bus.unsubscribe(id);
     });
     eprintln!("subscribe+unsubscribe: {usage:?}");
-    // the Vec grows once (4 slots of 24 bytes); a capture-free closure is zero-sized
+    // the Vec grows once; a capture-free closure is zero-sized
     assert!(usage.allocations <= 1, "{usage:?}");
-    assert!(hook.is_empty());
+    assert!(bus.is_empty());
+}
+
+/// 10k lines in two languages, `en` edited and `pl` on the side.
+fn bilingual_document() -> Document {
+    let mut document = sample_document(LINES);
+    document.languages = vec!["en".to_owned(), "pl".to_owned()];
+    document.view = Some(("en".to_owned(), "pl".to_owned()));
+    for line in &mut document.subs.lines {
+        "po polsku".clone_into(&mut line.note);
+        line.view.clone_from(&document.view);
+    }
+    document
+}
+
+#[test]
+fn settling_a_settled_multilingual_document_allocates_nothing() {
+    let mut document = bilingual_document();
+    let ((), usage) = common::measure(|| settle(&mut document));
+    eprintln!("settle, nothing moves: {usage:?}");
+    assert_eq!(usage.allocations, 0, "{usage:?}");
+}
+
+#[test]
+fn settling_allocates_for_the_lines_that_move_only() {
+    const MOVED: usize = 50;
+    let mut document = bilingual_document();
+    // lines that came from elsewhere laid out the other way round
+    for line in document.subs.lines.iter_mut().take(MOVED) {
+        std::mem::swap(&mut line.text, &mut line.note);
+        line.view = Some(("pl".to_owned(), "en".to_owned()));
+    }
+    let before: Vec<SubtitleLine> = document.subs.lines[..MOVED].to_vec();
+    let ((), usage) = common::measure(|| settle(&mut document));
+    eprintln!("settle, {MOVED} move: {usage:?}");
+    // per moved line: a map node and the new view's two strings; measured 3
+    assert!(usage.allocations <= 4 * MOVED, "{usage:?}");
+    assert!(usage.peak <= MOVED * 400, "{usage:?}");
+    assert_eq!(
+        document.subs.lines[0].text,
+        "00000 the quick brown fox jumps over it"
+    );
+    assert_eq!(document.subs.lines[0].view, document.view);
+    // rearranging is no edit
+    assert_eq!(document.subs.lines[..MOVED], before[..]);
+    let ((), again) = common::measure(|| settle(&mut document));
+    assert_eq!(again.allocations, 0, "{again:?}");
 }
 
 #[test]
@@ -210,6 +283,7 @@ fn a_bulk_edit_retains_only_what_it_adds() {
     let ((), usage) = common::measure(|| {
         for index in 0..1000 {
             document.subs.insert_line(index, Some(sample_line(index)));
+            document.subs.outbox.clear(); // the owner drains after each command
         }
     });
     eprintln!("insert 1000: {usage:?}");

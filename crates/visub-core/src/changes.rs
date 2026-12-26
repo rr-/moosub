@@ -4,13 +4,14 @@
 //! A frontend that redraws on every poll does the work whether or not
 //! anything happened. [`ChangeBus`] lets the core say what changed
 //! instead, in a few coarse [`Topic`]s, so a frontend can refresh just
-//! those parts once per turn of its event loop. It is an
-//! [`EventHook`] carrying a `Topic` set, nothing more.
+//! those parts once per turn of its event loop.
 //!
-//! Python's `notify` may be called from any thread. Here the hook's
-//! callbacks are `Send`, so a bus shared as `Arc<Mutex<ChangeBus>>` works
-//! the same way: a subscriber must only note the topics and wake its own
-//! thread.
+//! Python calls subscribers from whatever thread called `notify`. Here
+//! `notify` only ORs the topics into a pending set; the frontend calls
+//! [`ChangeBus::take`] once per frame or loop turn, on its own thread. A
+//! worker thread owns a `Sender<Topic>` instead and the owner moves what
+//! arrived into the bus with [`ChangeBus::receive`]; the only `Send`
+//! piece is a waker such as egui's `request_repaint`.
 //!
 //! `Topic` is a hand-rolled flag set (a `u16` newtype) instead of the
 //! `bitflags` crate: nine flags and four operators don't earn a
@@ -18,7 +19,7 @@
 
 use std::ops::{BitAnd, BitOr, BitOrAssign};
 
-use crate::event_hook::EventHook;
+use std::sync::mpsc::Receiver;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Topic(u16);
@@ -87,19 +88,31 @@ impl BitOrAssign for Topic {
 
 #[derive(Debug, Default)]
 pub struct ChangeBus {
-    pub changed: EventHook<Topic>,
+    pending: Topic,
 }
 
 impl ChangeBus {
     pub fn notify(&mut self, topics: Topic) {
-        self.changed.emit(&topics);
+        self.pending |= topics;
+    }
+
+    /// The topics noted since the last call, which are cleared.
+    pub fn take(&mut self) -> Topic {
+        std::mem::take(&mut self.pending)
+    }
+
+    /// Notes every topic that worker threads have sent so far.
+    pub fn receive(&mut self, from_threads: &Receiver<Topic>) {
+        while let Ok(topics) = from_threads.try_recv() {
+            self.notify(topics);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::sync::mpsc;
 
     #[test]
     fn topics_combine_like_flags() {
@@ -133,17 +146,26 @@ mod tests {
     }
 
     #[test]
-    fn notify_reaches_subscribers_with_the_topics() {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&seen);
+    fn take_returns_the_noted_topics_once() {
         let mut bus = ChangeBus::default();
-        bus.changed
-            .subscribe(move |topics| sink.lock().unwrap().push(*topics));
+        assert!(bus.take().is_empty());
         bus.notify(Topic::FLASH);
         bus.notify(Topic::DOCUMENT | Topic::MODE);
-        assert_eq!(
-            *seen.lock().unwrap(),
-            [Topic::FLASH, Topic::DOCUMENT | Topic::MODE]
-        );
+        assert_eq!(bus.take(), Topic::FLASH | Topic::DOCUMENT | Topic::MODE);
+        assert!(bus.take().is_empty());
+    }
+
+    #[test]
+    fn worker_threads_send_topics_over_a_channel() {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            sender.send(Topic::JOBS).unwrap();
+            sender.send(Topic::MEDIA).unwrap();
+        })
+        .join()
+        .unwrap();
+        let mut bus = ChangeBus::default();
+        bus.receive(&receiver);
+        assert_eq!(bus.take(), Topic::JOBS | Topic::MEDIA);
     }
 }
