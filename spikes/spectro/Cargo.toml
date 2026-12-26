@@ -1,0 +1,20 @@
+# Standalone on purpose: its own workspace and target dir, so building it
+# never contends with the core crate's builds.
+[workspace]
+
+[package]
+name = "visub-spike-spectro"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+eframe = "0.38"
+rustfft = "6"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
