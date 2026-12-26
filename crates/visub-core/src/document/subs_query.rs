@@ -131,16 +131,21 @@ pub fn find_matches(lines: &[SubtitleLine], query: &str, options: SearchOptions)
     if query.is_empty() {
         return Vec::new();
     }
-    let fields: Vec<SearchField> = options.fields().collect();
-    if fields.is_empty() {
-        return Vec::new();
-    }
-    let pattern = compile_query(query);
+    find_matches_with(lines, &compile_query(query), options)
+}
+
+/// [`find_matches`] for a query already compiled with [`compile_query`]:
+/// "next match" and incremental search compile once and search often.
+pub fn find_matches_with(
+    lines: &[SubtitleLine],
+    pattern: &Regex,
+    options: SearchOptions,
+) -> Vec<LineMatch> {
     let mut results = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let found: Vec<FieldMatch> = fields
-            .iter()
-            .filter_map(|&field| {
+        let found: Vec<FieldMatch> = options
+            .fields()
+            .filter_map(|field| {
                 let spans: Spans = pattern
                     .find_iter(field.of(line))
                     .filter(|found| found.end() > found.start())
@@ -259,6 +264,19 @@ mod tests {
         let lines = [SubtitleLine::with_text("line 2 and line 4")];
         let results = find_matches(&lines, r"line \d", SearchOptions::default());
         assert_eq!(results[0].spans_for(SearchField::Text), [(0, 6), (11, 17)]);
+    }
+
+    #[test]
+    fn a_compiled_query_is_searched_again_without_recompiling() {
+        let pattern = compile_query("hello");
+        let first = find_matches_with(&lines(), &pattern, SearchOptions::default());
+        let again = find_matches_with(&lines(), &pattern, SearchOptions::default());
+        assert!(!first.is_empty());
+        assert_eq!(first, again);
+        assert_eq!(
+            first,
+            find_matches(&lines(), "hello", SearchOptions::default())
+        );
     }
 
     #[test]
