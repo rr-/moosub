@@ -9,8 +9,9 @@
 //! command does not take) come back as [`CommandError`]s for the caller
 //! to flash, where Python flashes them here. A bare address (`:5`, `:$`)
 //! moves the cursor itself instead of running `goto_subtitle_number`,
-//! which is not ported yet. `:s/a/b/` (substitute) is not ported yet.
+//! which is not ported yet.
 
+use crate::cmd::document::substitute_words;
 use crate::cmd::{self, Argv, CommandError, CommandResult, Registry, Span};
 use crate::document::{Selection, SubsNamespace};
 use crate::keymap::CommandKind;
@@ -115,7 +116,11 @@ fn split_range(word: &str) -> Option<((Address, Address), &str)> {
 /// Runs the ex line `raw` (without its `:`).
 pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult {
     let unknown = || CommandError::Unknown(raw.to_owned());
-    let words = split_words(raw).ok_or_else(unknown)?;
+    // `:s` takes its pattern as typed: shlex would eat the backslashes
+    let words = match substitute_words(raw) {
+        Some(words) => words.into(),
+        None => split_words(raw).ok_or_else(unknown)?,
+    };
     let Some(first) = words.first() else {
         return Ok(());
     };

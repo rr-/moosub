@@ -1,0 +1,385 @@
+//! `:s/pattern/replacement/flags`: port of
+//! `bubblesub2/commands/substitute_commands.py`.
+//!
+//! Search and replace in the subtitles' text, with plain regexes (not
+//! vim's dialect): `\.` is a dot, `(...)` a group, `\1` or `\g<name>` a
+//! group in the replacement, and `\n` a hand break. Flags: `g` replaces
+//! every match in a line, not just the first; `i` ignores case. Without a
+//! range it works on the current line (or the selection); `:%s` on every
+//! line.
+//!
+//! Differences from Python: patterns are the `regex` crate's, which has
+//! Python's syntax for what both have but no backreferences or
+//! lookaround (such a pattern is a bad regex). The pattern and the
+//! replacement are checked as the command's arguments, so a bad one is an
+//! argument error and makes no undo step; so is an unknown flag, and
+//! "pattern not found" is an error, as in vim, not a flash.
+
+use std::borrow::Cow;
+
+use regex::{Captures, Regex, RegexBuilder};
+
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+
+/// The words ex runs for a `:s` line (`2,$s#a#b#g`): the range and
+/// `substitute`, then the pattern, the replacement and the flags, split
+/// off as typed (shlex would eat the regex's backslashes). `None` when
+/// `raw` is no `:s` line.
+pub(crate) fn substitute_words(raw: &str) -> Option<[String; 4]> {
+    let raw = raw.trim();
+    let range_len = range_prefix_len(raw);
+    let (range, rest) = raw.split_at(range_len);
+    let rest = rest.strip_prefix('s')?;
+    let rest = rest.strip_prefix("ubstitute").unwrap_or(rest);
+    let delimiter = rest.chars().next()?;
+    if delimiter.is_alphanumeric() || delimiter == '_' || delimiter.is_whitespace() {
+        return None;
+    }
+    if delimiter == '\\' {
+        return None;
+    }
+    let [pattern, replacement, flags] = split_substitute(delimiter, &rest[delimiter.len_utf8()..]);
+    Some([format!("{range}substitute"), pattern, replacement, flags])
+}
+
+/// How long the range at the front of `raw` is: `%`, or `A` or `A,B`
+/// with each a number, `.` or `$`; 0 for none.
+fn range_prefix_len(raw: &str) -> usize {
+    if raw.starts_with('%') {
+        return 1;
+    }
+    let address = |text: &str| {
+        if text.starts_with(['.', '$']) {
+            1
+        } else {
+            text.bytes().take_while(u8::is_ascii_digit).count()
+        }
+    };
+    let first = address(raw);
+    if first == 0 {
+        return 0;
+    }
+    match raw[first..].strip_prefix(',').map(address) {
+        Some(second) if second > 0 => first + 1 + second,
+        _ => first,
+    }
+}
+
+/// `pattern`, `replacement` and `flags` out of what follows `:s/`; a
+/// backslash before the delimiter makes it literal, every other backslash
+/// is left for the regex.
+fn split_substitute(delimiter: char, body: &str) -> [String; 3] {
+    let mut parts: [String; 3] = Default::default();
+    let mut part = 0;
+    let mut chars = body.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(next) if next == delimiter => parts[part].push(next),
+                Some(next) => {
+                    parts[part].push('\\');
+                    parts[part].push(next);
+                }
+                None => parts[part].push('\\'),
+            },
+            c if c == delimiter && part < 2 => part += 1,
+            c => parts[part].push(c),
+        }
+    }
+    parts
+}
+
+/// One piece of a replacement template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Piece<'a> {
+    Text(&'a str),
+    Char(char),
+    Group(usize),
+}
+
+/// Reads Python's `re.sub` template syntax: `\1`, `\12`, `\g<1>`,
+/// `\g<name>`, the escapes `\n \t \r \a \b \f \v \\`; another escaped
+/// ASCII letter is an error, any other escaped character stays as typed.
+fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>, String> {
+    let groups = regex.captures_len();
+    let group = |index: usize| {
+        if index < groups {
+            Ok(Piece::Group(index))
+        } else {
+            Err(format!("invalid group reference {index}"))
+        }
+    };
+    let mut pieces = Vec::new();
+    let mut rest = template;
+    while let Some(at) = rest.find('\\') {
+        if at > 0 {
+            pieces.push(Piece::Text(&rest[..at]));
+        }
+        let escaped = &rest[at + 1..];
+        let mut chars = escaped.chars();
+        let Some(c) = chars.next() else {
+            return Err("bad escape (end of pattern)".to_owned());
+        };
+        let mut used = c.len_utf8();
+        let piece = match c {
+            'n' => Piece::Char('\n'),
+            't' => Piece::Char('\t'),
+            'r' => Piece::Char('\r'),
+            'a' => Piece::Char('\x07'),
+            'b' => Piece::Char('\x08'),
+            'f' => Piece::Char('\x0c'),
+            'v' => Piece::Char('\x0b'),
+            '\\' => Piece::Char('\\'),
+            '0' => Piece::Char('\0'),
+            '1'..='9' => {
+                let digits = escaped
+                    .bytes()
+                    .take(2)
+                    .take_while(u8::is_ascii_digit)
+                    .count();
+                used = digits;
+                group(escaped[..digits].parse().unwrap_or(usize::MAX))?
+            }
+            'g' => {
+                let name = escaped[1..]
+                    .strip_prefix('<')
+                    .and_then(|name| name.split_once('>'))
+                    .map(|(name, _)| name)
+                    .ok_or_else(|| "missing group name".to_owned())?;
+                used = name.len() + 3;
+                match name.parse::<usize>() {
+                    Ok(index) => group(index)?,
+                    Err(_) => regex
+                        .capture_names()
+                        .position(|found| found == Some(name))
+                        .map(Piece::Group)
+                        .ok_or_else(|| format!("unknown group name '{name}'"))?,
+                }
+            }
+            c if c.is_ascii_alphabetic() => return Err(format!("bad escape \\{c}")),
+            _ => Piece::Text(&rest[at..at + 1 + used]),
+        };
+        pieces.push(piece);
+        rest = &escaped[used..];
+    }
+    if !rest.is_empty() {
+        pieces.push(Piece::Text(rest));
+    }
+    Ok(pieces)
+}
+
+/// A checked `:s`: the regex, the template, and whether to replace every
+/// match.
+pub(super) struct Substitution<'a> {
+    pattern: &'a str,
+    regex: Regex,
+    template: Vec<Piece<'a>>,
+    global: bool,
+}
+
+impl Substitution<'_> {
+    /// `text` with the matches replaced, and how many were.
+    fn apply<'t>(&self, text: &'t str) -> (Cow<'t, str>, usize) {
+        // `replacen` allocates its captures even when nothing matches
+        if !self.regex.is_match(text) {
+            return (Cow::Borrowed(text), 0);
+        }
+        let mut found = 0;
+        let replaced =
+            self.regex
+                .replacen(text, usize::from(!self.global), |caps: &Captures<'_>| {
+                    found += 1;
+                    let mut out = String::new();
+                    for piece in &self.template {
+                        match *piece {
+                            Piece::Text(text) => out.push_str(text),
+                            Piece::Char(c) => out.push(c),
+                            Piece::Group(index) => {
+                                out.push_str(caps.get(index).map_or("", |group| group.as_str()));
+                            }
+                        }
+                    }
+                    out
+                });
+        (replaced, found)
+    }
+}
+
+pub(super) struct Substitute;
+
+impl ParseArgs for Substitute {
+    type Args<'a> = Substitution<'a>;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Substitution<'a>, String> {
+        let pattern = argv.get(0).ok_or_else(|| "expected a pattern".to_owned())?;
+        let replacement = argv.get(1).unwrap_or_default();
+        let flags = argv.get(2).unwrap_or_default();
+        if let Some(word) = argv.get(3) {
+            return Err(format!("unexpected argument: {word}"));
+        }
+        let mut unknown: Vec<char> = flags.chars().filter(|c| !"gi".contains(*c)).collect();
+        if !unknown.is_empty() {
+            unknown.sort_unstable();
+            unknown.dedup();
+            return Err(format!("unknown flags: {}", String::from_iter(unknown)));
+        }
+        let regex = RegexBuilder::new(pattern)
+            .case_insensitive(flags.contains('i'))
+            .build()
+            .map_err(|error| format!("bad regex: {error}"))?;
+        let template = parse_template(&regex, replacement)
+            .map_err(|error| format!("bad replacement: {error}"))?;
+        Ok(Substitution {
+            pattern,
+            regex,
+            template,
+            global: flags.contains('g'),
+        })
+    }
+}
+
+impl Edit for Substitute {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: Substitution<'_>) -> CommandResult {
+        let subs = &mut cx.document()?.subs;
+        if subs.count() == 0 {
+            return Ok(());
+        }
+        let current = subs.current_sub().map(|index| [index]);
+        let indices: &[usize] = match (&subs.selection, &current) {
+            (Some(selection), _) => selection.ordered_indices(),
+            (None, Some(current)) => current,
+            (None, None) => return Ok(()),
+        };
+        let (mut replacements, mut changed) = (0, Vec::new());
+        for &index in indices {
+            let (text, found) = args.apply(&subs.line(index).text);
+            if found > 0 {
+                replacements += found;
+                changed.push((index, text.into_owned()));
+            }
+        }
+        if changed.is_empty() {
+            return Err(CommandError::Failed(format!(
+                "pattern not found: {}",
+                args.pattern
+            )));
+        }
+        let lines = changed.len();
+        for (index, text) in changed {
+            subs.line_mut(index).text = text;
+        }
+        cx.run("enter_mode", None, Argv::Strs(&["normal"]))?;
+        let plural = |n: usize| if n == 1 { "" } else { "s" };
+        cx.editor_mut().flash(format!(
+            "{replacements} substitution{} on {lines} line{}",
+            plural(replacements),
+            plural(lines)
+        ));
+        Ok(())
+    }
+}
+
+/// Adds this module's commands to `registry`.
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.register_all([(
+        Spec::new("substitute")
+            .takes_range()
+            .describe("replace a regex in the subtitles' text (:s/pattern/replacement/gi)"),
+        Handler::edit(Substitute),
+    )])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd::Registry;
+    use crate::cmd::testing::{ex, setup, texts};
+    use crate::session::Core;
+
+    // test_substitute.py
+
+    fn with_texts(lines: &[&str]) -> (Core, Registry) {
+        let (mut core, registry) = setup(lines.len());
+        let subs = &mut core.documents.active_mut().unwrap().document.subs;
+        for (index, text) in lines.iter().enumerate() {
+            subs.line_mut(index).text = (*text).to_owned();
+        }
+        (core, registry)
+    }
+
+    #[test]
+    fn substitutes() {
+        let cases: [(&[&str], &[&str], &[&str]); 11] = [
+            (
+                &["Wait... what...", "No.", "Hmm..."],
+                &[r"%s/\.\.\./…/g"],
+                &["Wait… what…", "No.", "Hmm…"],
+            ),
+            (&["a a a"], &["s/a/b/"], &["b a a"]),
+            (&["x", "x"], &["s/x/y/"], &["y", "x"]),
+            (
+                &["Hello World", "one two"],
+                &[r"%s/(\w+) (\w+)/\2\n\1/", "%s/WORLD/earth/i"],
+                &["earth\nHello", "two\none"],
+            ),
+            (&["a", "a", "a"], &["2,$s/a/b/"], &["a", "b", "b"]),
+            (&["a", "a", "a"], &["2s/a/b/"], &["a", "b", "a"]),
+            (&["a", "a", "a"], &["$s/a/b/"], &["a", "a", "b"]),
+            (&["a", "a", "a"], &[".s/a/b/"], &["b", "a", "a"]),
+            (&["a/b"], &[r"s#/#\##"], &["a#b"]),
+            (&["ab"], &[r"s/(?P<x>a)/[\g<x>\g<0>]/"], &["[aa]b"]),
+            (&["a.b"], &[r"s/\./\\/"], &[r"a\b"]),
+        ];
+        for (lines, commands, expected) in cases {
+            let (mut core, registry) = with_texts(lines);
+            for command in commands {
+                ex(&mut core, &registry, command);
+            }
+            assert_eq!(texts(&core), expected, "{commands:?}");
+        }
+    }
+
+    #[test]
+    fn refusals_change_nothing_and_say_why() {
+        let cases = [
+            ("s/(/x/", "substitute: bad regex: "),
+            ("s/a/x/q", "substitute: unknown flags: q"),
+            (
+                r"s/a/\2/",
+                "substitute: bad replacement: invalid group reference 2",
+            ),
+            ("s/z/x/", "pattern not found: z"),
+        ];
+        for (command, message) in cases {
+            let (mut core, registry) = with_texts(&["abc"]);
+            ex(&mut core, &registry, command);
+            assert_eq!(texts(&core), ["abc"], "{command}");
+            let flash = core.editor.flash.clone().unwrap_or_default();
+            assert!(flash.starts_with(message), "{command}: {flash}");
+        }
+    }
+
+    #[test]
+    fn counts_in_the_flash_and_is_one_undo_step() {
+        let (mut core, registry) = with_texts(&["a a", "a"]);
+        ex(&mut core, &registry, "%s/a/b/g");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("3 substitutions on 2 lines")
+        );
+        ex(&mut core, &registry, "undo");
+        assert_eq!(texts(&core), ["a a", "a"]);
+    }
+
+    #[test]
+    fn split_keeps_regex_backslashes() {
+        let cases = [
+            (r"\.\.\./…/g", [r"\.\.\.", "…", "g"]),
+            ("a/b", ["a", "b", ""]),
+            (r"a\/b/c/", ["a/b", "c", ""]),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(split_substitute('/', body), expected, "{body}");
+        }
+    }
+}
