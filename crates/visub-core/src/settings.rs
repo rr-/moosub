@@ -874,6 +874,25 @@ impl SettingsStore {
         }
         Ok(())
     }
+
+    /// Makes `theme` `name` and queues the one event for it, unless it
+    /// already was `name`; the palette was set by the caller, silently.
+    pub(crate) fn finish_theme_switch(&mut self, name: &str) {
+        if self.settings.theme == name {
+            return;
+        }
+        let old_value = Value::Text(std::mem::replace(&mut self.settings.theme, name.to_owned()));
+        self.outbox.push(SettingChanged {
+            name: THEME,
+            old_value,
+            new_value: Value::Text(name.to_owned()),
+        });
+    }
+
+    /// For the theme code: the settings, changed without events.
+    pub(crate) fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.settings
+    }
 }
 
 // ---- the file --------------------------------------------------------------
