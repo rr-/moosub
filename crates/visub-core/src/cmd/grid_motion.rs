@@ -3,8 +3,12 @@
 //!
 //! Not ported yet: `search_word` (it needs the field editor),
 //! `spellcheck_next` and `spellcheck_previous` (spellcheck), and the
-//! operators but `sub_delete`.
+//! operators but `sub_delete`. `search_next` and
+//! `search_previous` step through the grid only (see [`search`]).
 
+mod search;
+
+use crate::cmd::grid_motion::search::SearchStep;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Handler, Motion, MotionCx, Operator, ParseArgs,
     Registry, Span, Spec, no_args,
@@ -79,6 +83,16 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             "page_up",
             "scroll up by a full viewport",
             |subs, editor, _| Some(scroll(subs, editor, page(editor), false)),
+        ),
+        (
+            Spec::new("search_next")
+                .describe("move to the next search match, in the search's direction"),
+            Handler::motion(SearchStep { reverse: false }),
+        ),
+        (
+            Spec::new("search_previous")
+                .describe("move to the previous search match, against the search's direction"),
+            Handler::motion(SearchStep { reverse: true }),
         ),
         (
             Spec::new("goto_silence")
@@ -320,6 +334,7 @@ mod tests {
     use crate::input::dispatch_key;
     use crate::keymap::{BUNDLED_BINDINGS, Keymap, load_keymap_overlay};
     use crate::session::Core;
+    use crate::state::VimMode;
 
     /// A core with `lines` lines and the bundled bindings of the commands
     /// ported so far.
@@ -357,6 +372,10 @@ mod tests {
             machine
         }
 
+        fn with_texts(lines: &[&str]) -> Self {
+            Self::timed(&lines.iter().map(|&text| (text, 0, 0)).collect::<Vec<_>>())
+        }
+
         /// Types `keys`, one token per space-separated word.
         fn press(&mut self, keys: &str) {
             for key in keys.split(' ') {
@@ -384,6 +403,10 @@ mod tests {
 
         fn set_current(&mut self, index: usize) {
             self.subs_mut().set_current(Some(index));
+        }
+
+        fn flash(&self) -> Option<&str> {
+            self.core.editor.flash.as_deref()
         }
     }
 
@@ -520,7 +543,7 @@ mod tests {
         assert!(m.core.editor.changes.take().contains(Topic::VIEWPORT));
     }
 
-    // test_vim_search.py: goto_silence
+    // test_vim_search.py
 
     /// Gaps after lines 1 and 3: the groups start at 2 and 4.
     fn silences() -> Machine {
@@ -562,5 +585,133 @@ mod tests {
         m.set_current(1);
         m.press("}");
         assert_eq!(m.current(), Some(1));
+    }
+
+    fn searching(query: &str) -> Machine {
+        let mut m =
+            Machine::with_texts(&["line 0", "line 1", "line 2", "line 3", "line 4", "line 5"]);
+        query.clone_into(&mut m.core.editor.search.query);
+        m
+    }
+
+    #[test]
+    fn n_jumps_to_the_next_match_and_wraps() {
+        let mut m = searching("line");
+        m.set_current(2);
+        for expected in [3, 4, 5, 0] {
+            m.press("n");
+            assert_eq!(m.current(), Some(expected));
+        }
+        assert_eq!(m.flash(), Some("search hit BOTTOM, continuing at TOP"));
+        m.press("n");
+        assert_eq!(m.flash(), None);
+    }
+
+    #[test]
+    fn search_previous_jumps_to_the_previous_match_and_wraps() {
+        let mut m = searching("line");
+        m.set_current(2);
+        for expected in [1, 0, 5] {
+            m.run("search_previous", None, &[]);
+            assert_eq!(m.current(), Some(expected));
+        }
+        assert_eq!(m.flash(), Some("search hit TOP, continuing at BOTTOM"));
+    }
+
+    #[test]
+    fn a_backward_search_turns_n_and_n_around() {
+        let mut m = searching("line");
+        m.core.editor.search.backward = true;
+        m.set_current(2);
+        m.press("n");
+        assert_eq!(m.current(), Some(1));
+        m.press("N");
+        assert_eq!(m.current(), Some(2));
+    }
+
+    #[test]
+    fn the_only_match_says_the_search_wrapped() {
+        for name in ["search_next", "search_previous"] {
+            let mut m = searching("line 3");
+            m.set_current(3);
+            m.run(name, None, &[]);
+            assert_eq!(m.current(), Some(3));
+            assert_eq!(m.flash(), Some("Search wrapped: only match"), "{name}");
+        }
+    }
+
+    #[test]
+    fn n_finds_a_match_only_in_the_actor() {
+        let mut m = searching("narrator");
+        m.subs_mut().line_mut(3).actor = "Narrator".into();
+        m.set_current(0);
+        m.press("n");
+        assert_eq!(m.current(), Some(3));
+    }
+
+    #[test]
+    fn the_fields_searched_follow_the_flags() {
+        let mut m = searching("narrator");
+        m.subs_mut().line_mut(3).actor = "Narrator".into();
+        m.subs_mut().line_mut(4).text = "the narrator".into();
+        m.set_current(0);
+        // (flags, expected)
+        for (flags, expected) in [(&[][..], 4), (&["--actor"][..], 3), (&["--all"][..], 3)] {
+            m.set_current(0);
+            m.run("search_next", None, flags);
+            assert_eq!(m.current(), Some(expected), "{flags:?}");
+        }
+    }
+
+    #[test]
+    fn no_match_flashes_and_stays() {
+        let mut m = searching("zzz");
+        m.set_current(1);
+        m.press("n");
+        assert_eq!(m.current(), Some(1));
+        assert_eq!(m.flash(), Some("No matches: zzz"));
+    }
+
+    #[test]
+    fn n_without_a_query_does_nothing() {
+        let mut m = searching("");
+        m.set_current(2);
+        m.press("n");
+        assert_eq!((m.current(), m.flash()), (Some(2), None));
+    }
+
+    #[test]
+    fn n_searches_the_lines_as_they_are_now() {
+        let mut m = searching("unique");
+        m.set_current(0);
+        m.press("n");
+        assert_eq!(m.current(), Some(0));
+        m.subs_mut().line_mut(3).text = "unique subtitle".into();
+        m.press("n");
+        assert_eq!(m.current(), Some(3));
+    }
+
+    #[test]
+    fn a_count_steps_over_each_match_in_the_text() {
+        // two matches in line 1: 2n from line 0 stops on its second
+        let mut m = Machine::with_texts(&["bar foo", "foo foo", "baz"]);
+        "foo".clone_into(&mut m.core.editor.search.query);
+        m.set_current(2);
+        m.press("2 n");
+        assert_eq!(m.current(), Some(1));
+        m.press("3 n");
+        assert_eq!(m.current(), Some(1));
+    }
+
+    #[test]
+    fn timing_mode_steps_through_search_matches() {
+        for (key, expected) in [("<c-n>", 3), ("<c-p>", 1), ("N", 1)] {
+            let mut m = searching("line");
+            m.set_current(2);
+            m.press("T");
+            m.press(key);
+            assert_eq!(m.core.editor.mode, VimMode::Timing, "{key}");
+            assert_eq!(m.current(), Some(expected), "{key}");
+        }
     }
 }
