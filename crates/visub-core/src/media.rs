@@ -6,6 +6,7 @@
 //! the crate's test support.
 
 pub mod backend;
+pub mod bin_cache;
 pub mod npz;
 pub mod playback;
 pub mod scene_changes;
