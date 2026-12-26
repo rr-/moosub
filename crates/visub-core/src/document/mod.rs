@@ -16,11 +16,13 @@ pub mod languages;
 pub mod namespace;
 pub mod ordered_map;
 pub mod selection;
+pub mod subs_query;
 pub mod subtitle;
 
 pub use namespace::SubsNamespace;
 pub use ordered_map::OrderedMap;
 pub use selection::Selection;
+pub use subs_query::SearchField;
 pub use subtitle::{LineKind, SubtitleLine, View};
 
 use crate::media_entries::{AudioEntry, VideoEntry, build_audio_entries, build_video_entries};

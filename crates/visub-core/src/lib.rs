@@ -1,4 +1,5 @@
-//! visub core.
+//! visub's editor core: documents, formats, commands and the headless
+//! session, with no UI and no media backend of its own.
 
 pub mod changes;
 pub mod document;

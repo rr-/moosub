@@ -1,0 +1,328 @@
+//! Port of `bubblesub2/document/subs_query.py`: searching lines, and the
+//! small questions about "where am I" the commands ask.
+//!
+//! Differences from Python:
+//!
+//! - Queries use the `regex` crate (a dependency worth having: writing a
+//!   regex engine is not the job). It has no backreferences or
+//!   look-around; a query using them is not valid there, so it falls
+//!   back to a literal match, exactly as an invalid Python regex does.
+//! - Spans are byte offsets into the field, not Python's code-point
+//!   offsets, so they slice the `&str` directly. They agree for ASCII.
+//! - Python's keyword flags (`text=True, note=False, ...`) are
+//!   [`SearchOptions`]; its defaults are `SearchOptions::default()`.
+
+use regex::{Regex, RegexBuilder};
+
+use crate::document::namespace::SubsNamespace;
+use crate::document::selection::Selection;
+use crate::document::subtitle::SubtitleLine;
+
+/// Compile a search query as a case-insensitive regex. Falls back to a
+/// literal match if the query isn't valid regex syntax, so a stray
+/// unescaped `(` or `[` doesn't just error out the search.
+pub fn compile_query(query: &str) -> Regex {
+    let build = |pattern: &str| {
+        RegexBuilder::new(pattern)
+            .case_insensitive(true)
+            .build()
+            .ok()
+    };
+    build(query)
+        .or_else(|| build(&regex::escape(query)))
+        .expect("an escaped literal is always a valid pattern")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SearchField {
+    Text,
+    Note,
+    Style,
+    Actor,
+}
+
+impl SearchField {
+    pub const ALL: [Self; 4] = [Self::Text, Self::Note, Self::Style, Self::Actor];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Note => "note",
+            Self::Style => "style",
+            Self::Actor => "actor",
+        }
+    }
+
+    fn of(self, line: &SubtitleLine) -> &str {
+        match self {
+            Self::Text => &line.text,
+            Self::Note => &line.note,
+            Self::Style => &line.style,
+            Self::Actor => &line.actor,
+        }
+    }
+}
+
+/// Byte spans of the non-empty matches in one field.
+pub type Spans = Vec<(usize, usize)>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldMatch {
+    pub field: SearchField,
+    pub spans: Spans,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineMatch {
+    pub index: usize,
+    pub fields: Vec<FieldMatch>,
+}
+
+impl LineMatch {
+    pub fn spans_for(&self, field: SearchField) -> &[(usize, usize)] {
+        self.fields
+            .iter()
+            .find(|found| found.field == field)
+            .map_or(&[], |found| &found.spans)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent field toggles, as bubblesub2's search options"
+)]
+pub struct SearchOptions {
+    pub text: bool,
+    pub note: bool,
+    pub style: bool,
+    pub actor: bool,
+    /// Search every field, whatever the flags above say.
+    pub all_fields: bool,
+}
+
+impl Default for SearchOptions {
+    fn default() -> Self {
+        Self {
+            text: true,
+            note: false,
+            style: false,
+            actor: false,
+            all_fields: false,
+        }
+    }
+}
+
+impl SearchOptions {
+    fn fields(self) -> impl Iterator<Item = SearchField> {
+        SearchField::ALL.into_iter().filter(move |field| {
+            self.all_fields
+                || match field {
+                    SearchField::Text => self.text,
+                    SearchField::Note => self.note,
+                    SearchField::Style => self.style,
+                    SearchField::Actor => self.actor,
+                }
+        })
+    }
+}
+
+pub fn find_matches(lines: &[SubtitleLine], query: &str, options: SearchOptions) -> Vec<LineMatch> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let fields: Vec<SearchField> = options.fields().collect();
+    if fields.is_empty() {
+        return Vec::new();
+    }
+    let pattern = compile_query(query);
+    let mut results = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let found: Vec<FieldMatch> = fields
+            .iter()
+            .filter_map(|&field| {
+                let spans: Spans = pattern
+                    .find_iter(field.of(line))
+                    .filter(|found| found.end() > found.start())
+                    .map(|found| (found.start(), found.end()))
+                    .collect();
+                (!spans.is_empty()).then_some(FieldMatch { field, spans })
+            })
+            .collect();
+        if !found.is_empty() {
+            results.push(LineMatch {
+                index,
+                fields: found,
+            });
+        }
+    }
+    results
+}
+
+pub fn current_or_default(subs: &SubsNamespace) -> usize {
+    subs.current_sub().unwrap_or(0)
+}
+
+pub fn resolved_selection_start(subs: &SubsNamespace) -> Option<usize> {
+    subs.effective_range().map(|(start, _)| start)
+}
+
+/// Makes the current line a one-line selection if nothing is selected.
+pub fn ensure_visual_selection(subs: &mut SubsNamespace) {
+    let Some(current) = subs.current_sub() else {
+        return;
+    };
+    if subs.lines.is_empty() || subs.selection.is_some() {
+        return;
+    }
+    subs.selection = Some(Selection::range(current, current));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(text: &str, style: &str, actor: &str, note: &str) -> SubtitleLine {
+        SubtitleLine {
+            text: text.into(),
+            style: style.into(),
+            actor: actor.into(),
+            note: note.into(),
+            ..SubtitleLine::default()
+        }
+    }
+
+    fn lines() -> Vec<SubtitleLine> {
+        vec![
+            line("hello world", "Default", "Alice", ""),
+            line("foo bar", "Sign", "Bob", "hello note"),
+            line("baz", "Default", "hello actor", ""),
+        ]
+    }
+
+    fn indices(results: &[LineMatch]) -> Vec<usize> {
+        results.iter().map(|found| found.index).collect()
+    }
+
+    #[test]
+    fn defaults_to_text_only() {
+        let results = find_matches(&lines(), "hello", SearchOptions::default());
+        assert_eq!(indices(&results), [0]);
+    }
+
+    #[test]
+    fn respects_field_flags() {
+        let on = SearchOptions::default();
+        let cases = [
+            (SearchOptions { note: true, ..on }, vec![0, 1]),
+            (SearchOptions { style: true, ..on }, vec![0]),
+            (SearchOptions { actor: true, ..on }, vec![0, 2]),
+            (
+                SearchOptions {
+                    all_fields: true,
+                    ..on
+                },
+                vec![0, 1, 2],
+            ),
+        ];
+        for (options, expected) in cases {
+            let results = find_matches(&lines(), "hello", options);
+            assert_eq!(indices(&results), expected, "{options:?}");
+        }
+    }
+
+    #[test]
+    fn no_fields_enabled_returns_nothing() {
+        let options = SearchOptions {
+            text: false,
+            ..SearchOptions::default()
+        };
+        assert!(find_matches(&lines(), "hello", options).is_empty());
+    }
+
+    #[test]
+    fn reports_which_field_and_spans_matched() {
+        let all = SearchOptions {
+            all_fields: true,
+            ..SearchOptions::default()
+        };
+        let results = find_matches(&lines(), "hello", all);
+        let by_index = |index: usize| results.iter().find(|found| found.index == index).unwrap();
+        assert_eq!(by_index(0).spans_for(SearchField::Text), [(0, 5)]);
+        assert!(by_index(0).spans_for(SearchField::Note).is_empty());
+        assert_eq!(by_index(1).spans_for(SearchField::Note), [(0, 5)]);
+        assert_eq!(by_index(2).spans_for(SearchField::Actor), [(0, 5)]);
+    }
+
+    #[test]
+    fn collects_multiple_spans_in_one_field() {
+        let lines = [SubtitleLine::with_text("line 2 and line 4")];
+        let results = find_matches(&lines, r"line \d", SearchOptions::default());
+        assert_eq!(results[0].spans_for(SearchField::Text), [(0, 6), (11, 17)]);
+    }
+
+    #[test]
+    fn empty_query_returns_nothing() {
+        let all = SearchOptions {
+            all_fields: true,
+            ..SearchOptions::default()
+        };
+        assert!(find_matches(&lines(), "", all).is_empty());
+    }
+
+    #[test]
+    fn matching_ignores_case_and_skips_empty_matches() {
+        let lines = [SubtitleLine::with_text("HeLLo")];
+        let results = find_matches(&lines, "hello", SearchOptions::default());
+        assert_eq!(results.len(), 1);
+        // `x*` matches the empty string everywhere: no span, no match
+        assert!(find_matches(&lines, "x*", SearchOptions::default()).is_empty());
+    }
+
+    #[test]
+    fn invalid_regex_falls_back_to_a_literal() {
+        let lines = [
+            SubtitleLine::with_text("a (b c"),
+            SubtitleLine::with_text("a b c"),
+        ];
+        let results = find_matches(&lines, "(b", SearchOptions::default());
+        assert_eq!(indices(&results), [0]);
+        assert_eq!(results[0].spans_for(SearchField::Text), [(2, 4)]);
+    }
+
+    #[test]
+    fn spans_are_byte_offsets() {
+        let lines = [SubtitleLine::with_text("マコ mako")];
+        let results = find_matches(&lines, "mako", SearchOptions::default());
+        assert_eq!(results[0].spans_for(SearchField::Text), [(7, 11)]);
+    }
+
+    #[test]
+    fn field_names() {
+        let names: Vec<_> = SearchField::ALL.iter().map(|field| field.name()).collect();
+        assert_eq!(names, ["text", "note", "style", "actor"]);
+    }
+
+    fn subs(count: usize) -> SubsNamespace {
+        SubsNamespace::new((0..count).map(|_| SubtitleLine::default()).collect())
+    }
+
+    #[test]
+    fn position_helpers() {
+        let mut empty = subs(0);
+        assert_eq!(current_or_default(&empty), 0);
+        assert_eq!(resolved_selection_start(&empty), None);
+        ensure_visual_selection(&mut empty);
+        assert!(empty.selection.is_none());
+
+        let mut three = subs(3);
+        three.goto(2);
+        assert_eq!(current_or_default(&three), 2);
+        assert_eq!(resolved_selection_start(&three), Some(2));
+        ensure_visual_selection(&mut three);
+        assert_eq!(three.selection.as_ref().unwrap().ordered_indices(), [2]);
+        three.selection = Some(Selection::range(0, 1));
+        ensure_visual_selection(&mut three); // an existing one stays
+        assert_eq!(resolved_selection_start(&three), Some(0));
+    }
+}
