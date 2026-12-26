@@ -173,8 +173,11 @@ thread_local! {
 /// gives a line a new pointer (`Arc::make_mut`), so only a line whose
 /// pointer changed is compared by value, and one that compares equal (a
 /// copy made by an edit that changed nothing) is dropped for the old
-/// pointer, so the document shares it again.
-fn same_line(old: &SharedLine, live: &mut SharedLine) -> bool {
+/// pointer, so the document shares it again. A line that holds the same
+/// laid out for another language view (`:language` switched it) is no
+/// change either, but the document keeps its layout: the mirror takes the
+/// live pointer, so the next command finds it shared and settled.
+fn same_line(old: &mut SharedLine, live: &mut SharedLine) -> bool {
     if Arc::ptr_eq(old, live) {
         return true;
     }
@@ -183,7 +186,11 @@ fn same_line(old: &SharedLine, live: &mut SharedLine) -> bool {
     // the same line (an edit keeps the id), holding the same: a copy
     // that changed nothing; a new line holding the same is still new
     if old.id == live.id && **old == **live {
-        *live = Arc::clone(old);
+        if old.view == live.view {
+            *live = Arc::clone(old);
+        } else {
+            *old = Arc::clone(live);
+        }
         return true;
     }
     false
@@ -206,14 +213,15 @@ pub fn diff_lines(
     live: &mut [SharedLine],
 ) -> Option<ListPatch<SharedLine>> {
     let shortest = mirror.len().min(live.len());
+    let old_len = mirror.len();
     let mut start = 0;
-    while start < shortest && same_line(&mirror[start], &mut live[start]) {
+    while start < shortest && same_line(&mut mirror[start], &mut live[start]) {
         start += 1;
     }
     let mut tail = 0;
     while tail < shortest - start
         && same_line(
-            &mirror[mirror.len() - 1 - tail],
+            &mut mirror[old_len - 1 - tail],
             &mut live[live.len() - 1 - tail],
         )
     {
@@ -228,12 +236,12 @@ pub fn diff_lines(
         // edited in place: one hunk per run of changed lines
         let mut at = start;
         while at < new_end {
-            if same_line(&mirror[at], &mut live[at]) {
+            if same_line(&mut mirror[at], &mut live[at]) {
                 at += 1;
                 continue;
             }
             let mut end = at + 1;
-            while end < new_end && !same_line(&mirror[end], &mut live[end]) {
+            while end < new_end && !same_line(&mut mirror[end], &mut live[end]) {
                 end += 1;
             }
             let old = mirror[at..end].to_vec();
@@ -1138,6 +1146,7 @@ fn apply_patch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::languages::apply_view;
 
     fn document(count: usize) -> Document {
         let mut document = Document::new();
@@ -1320,6 +1329,26 @@ mod tests {
         history.dispatch(&mut document, None, |d| d.subs.move_current(1));
         assert_eq!(VALUE_COMPARES.with(std::cell::Cell::get), 0);
         assert_eq!(history.undo_len(), 1);
+    }
+
+    #[test]
+    fn a_line_laid_out_for_another_view_keeps_its_layout_and_no_step() {
+        let (mut history, mut document) = (UndoHistory::new(), document(3));
+        let view = Arc::new(("pl".to_owned(), "ja".to_owned()));
+        for index in 0..3 {
+            let line = document.subs.line_mut(index);
+            line.view = Some(Arc::clone(&view));
+            "日本語".clone_into(&mut line.note);
+        }
+        delete_first(&mut history, &mut document);
+        let switched = Arc::new(("ja".to_owned(), "pl".to_owned()));
+        history.dispatch(&mut document, None, |d| apply_view(d, switched));
+        assert_eq!(history.undo_len(), 1, "no step for a switch");
+        let line = Arc::clone(&document.subs.lines()[0]);
+        assert_eq!(line.text, "日本語");
+        // the next command finds it shared and laid out: nothing to copy
+        history.dispatch(&mut document, None, |d| d.subs.move_current(1));
+        assert!(Arc::ptr_eq(&document.subs.lines()[0], &line));
     }
 
     #[test]
