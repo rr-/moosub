@@ -11,16 +11,19 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::ops::Range;
 
 use crate::changes::Topic;
 use crate::cmd::{
-    Argv, CommandError, CommandId, CommandResult, Edit, MAX_DEPTH, Motion, MotionCx, Operator,
-    Registry, Span, Top, TopLevel, args_error, motion_target,
+    Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, MAX_DEPTH,
+    Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, args_error, motion_target,
 };
 use crate::document::Document;
 use crate::editor::Editor;
+use crate::field_edit::FieldEdit;
 use crate::keymap::CommandKind;
 use crate::session::{Core, OpenDocument};
+use crate::state::VimMode;
 use crate::undo::InCommand;
 
 /// What a running edit or operator works with. It holds the active
@@ -102,8 +105,10 @@ impl<'a> Cx<'a> {
     }
 
     /// Runs the command `name` from inside this one, in the same undo
-    /// step. A motion moves the cursor; an operator runs doubled; a
-    /// top-level command runs its
+    /// step. A motion moves the cursor (a field motion the cursor of the
+    /// field being edited, if one is); an operator runs doubled, and a
+    /// field operator, which has no range, does nothing; a top-level
+    /// command runs its
     /// [`TopLevel::run_nested`](crate::cmd::TopLevel::run_nested).
     pub fn run(&mut self, name: &str, count: Option<u32>, argv: Argv<'_>) -> CommandResult {
         let id = self
@@ -138,10 +143,38 @@ impl<'a> Cx<'a> {
                     None => Err(CommandError::NoDocument),
                 }
             }
+            Erased::FieldMotion(command) => {
+                navigate(&**command, name, self.editor, count, argv).map(drop)
+            }
+            Erased::FieldOperator(_) => Ok(()),
             Erased::TopLevel(command) => command.run_nested_dyn(name, self, count, argv),
         };
         self.depth -= 1;
         result
+    }
+}
+
+/// What [`dispatch`] runs an operator on: lines for an [`Operator`],
+/// characters of the field being edited for a [`FieldOperator`]. Each
+/// kind ignores the other's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Target {
+    Span(Span),
+    Chars(Range<usize>),
+}
+
+/// Moves the cursor of the field being edited, if one is, by `command`.
+fn navigate(
+    command: &dyn DynFieldMotion,
+    name: &str,
+    editor: &mut Editor,
+    count: Option<u32>,
+    argv: Argv<'_>,
+) -> Result<bool, CommandError> {
+    let mode = editor.mode;
+    match editor.field_edit.as_mut() {
+        Some(edit) => command.navigate_dyn(name, edit, mode, count, argv),
+        None => Ok(false),
     }
 }
 
@@ -150,7 +183,7 @@ pub(super) fn dispatch(
     core: &mut Core,
     registry: &Registry,
     id: CommandId,
-    span: Span,
+    target: &Target,
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> CommandResult {
@@ -158,9 +191,17 @@ pub(super) fn dispatch(
     let name = &*entry.spec.name;
     let count = entry.spec.count(count);
     core.editor.changes.notify(Topic::INPUT);
-    match &entry.handler.erased {
-        Erased::TopLevel(command) => command.run_dyn(name, Top { core, registry }, count, argv),
-        Erased::Motion(_) => {
+    match (&entry.handler.erased, target) {
+        (Erased::TopLevel(command), _) => {
+            command.run_dyn(name, Top { core, registry }, count, argv)
+        }
+        (Erased::FieldMotion(command), _) => {
+            navigate(&**command, name, &mut core.editor, count, argv).map(drop)
+        }
+        (Erased::FieldOperator(_), Target::Span(_)) | (Erased::Operator(_), Target::Chars(_)) => {
+            Ok(())
+        }
+        (Erased::Motion(_), _) => {
             if let Some(target) = motion_target(core, registry, id, count, argv)? {
                 let open = core
                     .documents
@@ -170,14 +211,19 @@ pub(super) fn dispatch(
             }
             Ok(())
         }
-        Erased::Edit(_) | Erased::Operator(_) => {
+        (Erased::Edit(_) | Erased::Operator(_) | Erased::FieldOperator(_), _) => {
             let editor = &mut core.editor;
             let mut body = |document: Option<&mut Document>, in_command: &InCommand| {
                 let mut cx = Cx::new(document, editor, registry, in_command);
-                match &entry.handler.erased {
-                    Erased::Operator(command) => command.run_dyn(name, &mut cx, span, count, argv),
-                    Erased::Edit(command) => command.run_dyn(name, &mut cx, count, argv),
-                    Erased::Motion(_) | Erased::TopLevel(_) => Ok(()),
+                match (&entry.handler.erased, target) {
+                    (Erased::Operator(command), Target::Span(span)) => {
+                        command.run_dyn(name, &mut cx, *span, count, argv)
+                    }
+                    (Erased::FieldOperator(command), Target::Chars(range)) => {
+                        command.run_dyn(name, &mut cx, range.clone(), count, argv)
+                    }
+                    (Erased::Edit(command), _) => command.run_dyn(name, &mut cx, count, argv),
+                    _ => Ok(()),
                 }
             };
             match core.documents.active_mut() {
@@ -286,6 +332,89 @@ impl<T: Operator> DynOperator for T {
     }
 }
 
+trait DynFieldMotion {
+    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn range_dyn(
+        &self,
+        name: &str,
+        edit: &FieldEdit,
+        operator: Option<&str>,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<Option<Range<usize>>, CommandError>;
+    fn navigate_dyn(
+        &self,
+        name: &str,
+        edit: &mut FieldEdit,
+        mode: VimMode,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<bool, CommandError>;
+}
+
+impl<T: FieldMotion> DynFieldMotion for T {
+    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+        self.parse(argv).map(drop)
+    }
+    fn range_dyn(
+        &self,
+        name: &str,
+        edit: &FieldEdit,
+        operator: Option<&str>,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<Option<Range<usize>>, CommandError> {
+        let args = self
+            .parse(argv)
+            .map_err(|message| args_error(name, message))?;
+        Ok(self.range(edit, operator, count, args))
+    }
+    fn navigate_dyn(
+        &self,
+        name: &str,
+        edit: &mut FieldEdit,
+        mode: VimMode,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<bool, CommandError> {
+        let args = self
+            .parse(argv)
+            .map_err(|message| args_error(name, message))?;
+        Ok(self.navigate(edit, mode, count, args))
+    }
+}
+
+trait DynFieldOperator {
+    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn run_dyn(
+        &self,
+        name: &str,
+        cx: &mut Cx<'_>,
+        range: Range<usize>,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> CommandResult;
+}
+
+impl<T: FieldOperator> DynFieldOperator for T {
+    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+        self.parse(argv).map(drop)
+    }
+    fn run_dyn(
+        &self,
+        name: &str,
+        cx: &mut Cx<'_>,
+        range: Range<usize>,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> CommandResult {
+        let args = self
+            .parse(argv)
+            .map_err(|message| args_error(name, message))?;
+        self.run(cx, range, count, args)
+    }
+}
+
 trait DynTopLevel {
     fn check(&self, argv: Argv<'_>) -> Result<(), String>;
     fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>>;
@@ -345,6 +474,8 @@ impl fmt::Debug for Handler {
             Erased::Edit(_) => "Edit",
             Erased::Motion(_) => "Motion",
             Erased::Operator(_) => "Operator",
+            Erased::FieldMotion(_) => "FieldMotion",
+            Erased::FieldOperator(_) => "FieldOperator",
             Erased::TopLevel(_) => "TopLevel",
         })
     }
@@ -352,7 +483,8 @@ impl fmt::Debug for Handler {
 
 /// A registered command, its kind erased: what [`Registry::register`]
 /// takes. Made by [`Handler::edit`], [`Handler::motion`],
-/// [`Handler::operator`] and [`Handler::top_level`]; nothing outside this
+/// [`Handler::operator`], [`Handler::field_motion`],
+/// [`Handler::field_operator`] and [`Handler::top_level`]; nothing outside this
 /// module can run one, so every nested run goes through [`Cx::run`] and
 /// its depth cap:
 ///
@@ -370,6 +502,8 @@ enum Erased {
     Edit(Box<dyn DynEdit>),
     Motion(Box<dyn DynMotion>),
     Operator(Box<dyn DynOperator>),
+    FieldMotion(Box<dyn DynFieldMotion>),
+    FieldOperator(Box<dyn DynFieldOperator>),
     TopLevel(Box<dyn DynTopLevel>),
 }
 
@@ -392,6 +526,18 @@ impl Handler {
         }
     }
 
+    pub fn field_motion(command: impl FieldMotion + 'static) -> Self {
+        Self {
+            erased: Erased::FieldMotion(Box::new(command)),
+        }
+    }
+
+    pub fn field_operator(command: impl FieldOperator + 'static) -> Self {
+        Self {
+            erased: Erased::FieldOperator(Box::new(command)),
+        }
+    }
+
     pub fn top_level(command: impl TopLevel + 'static) -> Self {
         Self {
             erased: Erased::TopLevel(Box::new(command)),
@@ -401,8 +547,8 @@ impl Handler {
     pub const fn kind(&self) -> CommandKind {
         match self.erased {
             Erased::Edit(_) | Erased::TopLevel(_) => CommandKind::Command,
-            Erased::Motion(_) => CommandKind::Motion,
-            Erased::Operator(_) => CommandKind::Operator,
+            Erased::Motion(_) | Erased::FieldMotion(_) => CommandKind::Motion,
+            Erased::Operator(_) | Erased::FieldOperator(_) => CommandKind::Operator,
         }
     }
 
@@ -411,6 +557,8 @@ impl Handler {
             Erased::Edit(command) => command.check(argv),
             Erased::Motion(command) => command.check(argv),
             Erased::Operator(command) => command.check(argv),
+            Erased::FieldMotion(command) => command.check(argv),
+            Erased::FieldOperator(command) => command.check(argv),
             Erased::TopLevel(command) => command.check(argv),
         }
     }
@@ -419,7 +567,10 @@ impl Handler {
         match &self.erased {
             Erased::Edit(command) => command.candidates(editor),
             Erased::TopLevel(command) => command.candidates(editor),
-            Erased::Motion(_) | Erased::Operator(_) => Vec::new(),
+            Erased::Motion(_)
+            | Erased::Operator(_)
+            | Erased::FieldMotion(_)
+            | Erased::FieldOperator(_) => Vec::new(),
         }
     }
 
@@ -435,7 +586,52 @@ impl Handler {
     ) -> Option<usize> {
         match &self.erased {
             Erased::Motion(command) => command.target_dyn(document, editor, count, argv),
-            Erased::Edit(_) | Erased::Operator(_) | Erased::TopLevel(_) => None,
+            _ => None,
         }
+    }
+
+    /// The characters the command, a field motion, spans in `edit` for
+    /// `operator` (or for none); `None` when it spans nothing or is no
+    /// field motion.
+    pub(super) fn field_range(
+        &self,
+        name: &str,
+        edit: &FieldEdit,
+        operator: Option<&str>,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<Option<Range<usize>>, CommandError> {
+        match &self.erased {
+            Erased::FieldMotion(command) => command.range_dyn(name, edit, operator, count, argv),
+            _ => Ok(None),
+        }
+    }
+
+    /// Moves the cursor of the field being edited by the command, a field
+    /// motion; `false` when it did not move, none is being edited or the
+    /// command is no field motion.
+    pub(super) fn navigate(
+        &self,
+        name: &str,
+        editor: &mut Editor,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<bool, CommandError> {
+        match &self.erased {
+            Erased::FieldMotion(command) => navigate(&**command, name, editor, count, argv),
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether the command is a [`FieldMotion`] (else, if a motion, a
+    /// line [`Motion`]).
+    pub const fn is_field_motion(&self) -> bool {
+        matches!(self.erased, Erased::FieldMotion(_))
+    }
+
+    /// Whether the command is a [`FieldOperator`] (else, if an operator,
+    /// a line [`Operator`]).
+    pub const fn is_field_operator(&self) -> bool {
+        matches!(self.erased, Erased::FieldOperator(_))
     }
 }

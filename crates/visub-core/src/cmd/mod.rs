@@ -47,9 +47,24 @@
 //! ([`CommandCatalog::check_args`]). Words come from an ex line or a
 //! binding as an [`Argv`], borrowed either way.
 //!
+//! # Field motions and operators
+//!
+//! Python's `MotionResult` is a line or a character range. Here the two
+//! are separate kinds: a [`Motion`] returns a line index and an
+//! [`Operator`] acts on a [`Span`] of lines, while a [`FieldMotion`]
+//! returns a byte range inside the field being edited
+//! ([`Editor::field_edit`](crate::editor::Editor::field_edit)) and a
+//! [`FieldOperator`] acts on one. The keymap sees them as motions and
+//! operators all the same. [`apply_field_operator`] runs an operator on
+//! a motion's range (Python's `FieldEditController.apply_operator`),
+//! [`motion_range`] only asks for the range, and [`run`] on a field
+//! motion moves the field's cursor ([`FieldMotion::navigate`]). A field
+//! operator run any other way (from the ex line, by [`Cx::run`]) has no
+//! range and does nothing, as in Python; a line operator never gets a
+//! range, nor a field operator a span.
+//!
 //! Differences from Python: no `kind` attribute (see above), no kwargs,
-//! and a motion returns a line index, not a `MotionResult` (ranges come
-//! with text objects). Commands are boxed without a `Send` bound, so one
+//! and the motion result split (see above). Commands are boxed without a `Send` bound, so one
 //! may hold an `Rc` (a Lua state), and the registry takes new ones at run
 //! time ([`Registry::register`]). Undo groups (`joins_undo`, nudges) and
 //! the usage log are not ported yet.
@@ -96,11 +111,16 @@ pub use crate::cmd::cx::{Cx, Handler};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::Range;
 
+use crate::changes::Topic;
+use crate::cmd::cx::Target;
 use crate::document::Document;
 use crate::editor::Editor;
+use crate::field_edit::FieldEdit;
 use crate::keymap::{CommandCatalog, CommandKind};
 use crate::session::Core;
+use crate::state::VimMode;
 use crate::undo::UndoError;
 
 /// How deep [`Cx::run`] may nest.
@@ -279,6 +299,46 @@ pub trait Operator: ParseArgs {
         &self,
         cx: &mut Cx<'_>,
         span: Span,
+        count: Option<u32>,
+        args: Self::Args<'_>,
+    ) -> CommandResult;
+}
+
+/// A motion inside the field being edited. Offsets are bytes of
+/// [`FieldEdit::buffer`], on character boundaries.
+pub trait FieldMotion: ParseArgs {
+    /// The characters an operator acts on; `operator` is its name (`None`
+    /// when a visual selection or a frontend asks), for the motions that
+    /// span differently under one operator (`cw`). `None` spans nothing.
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        operator: Option<&str>,
+        count: Option<u32>,
+        args: Self::Args<'_>,
+    ) -> Option<Range<usize>>;
+
+    /// Moves the cursor; `false` when it did not. The default does not
+    /// move, as in Python: a motion that only spans (`line`) keeps it.
+    fn navigate(
+        &self,
+        edit: &mut FieldEdit,
+        mode: VimMode,
+        count: Option<u32>,
+        args: Self::Args<'_>,
+    ) -> bool {
+        let _ = (edit, mode, count, args);
+        false
+    }
+}
+
+/// An operator on characters of the field being edited, the range a
+/// [`FieldMotion`] spans ([`apply_field_operator`]).
+pub trait FieldOperator: ParseArgs {
+    fn run(
+        &self,
+        cx: &mut Cx<'_>,
+        range: Range<usize>,
         count: Option<u32>,
         args: Self::Args<'_>,
     ) -> CommandResult;
@@ -517,7 +577,14 @@ pub fn run(
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> CommandResult {
-    cx::dispatch(core, registry, id, Span::Doubled, count, argv)
+    cx::dispatch(
+        core,
+        registry,
+        id,
+        &Target::Span(Span::Doubled),
+        count,
+        argv,
+    )
 }
 
 /// Runs operator `id` on `span` at the top level, then leaves
@@ -530,9 +597,85 @@ pub fn run_operator(
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> CommandResult {
-    let result = cx::dispatch(core, registry, id, span, count, argv);
+    let result = cx::dispatch(core, registry, id, &Target::Span(span), count, argv);
     core.editor.finish_operator();
     result
+}
+
+/// The characters field motion `motion` spans in the field being edited,
+/// for `operator` (see [`FieldMotion::range`]), made safe to slice the
+/// buffer with ([`FieldEdit::char_range`]); `None` when none is being
+/// edited, it spans nothing or `motion` is no field motion. A bad word
+/// is an error.
+pub fn motion_range(
+    core: &Core,
+    registry: &Registry,
+    motion: CommandId,
+    operator: Option<CommandId>,
+    count: Option<u32>,
+    argv: Argv<'_>,
+) -> Result<Option<Range<usize>>, CommandError> {
+    let Some(edit) = core.editor.field_edit.as_ref() else {
+        return Ok(None);
+    };
+    let entry = registry.entry(motion);
+    let operator = operator.map(|id| &*registry.entry(id).spec.name);
+    let count = entry.spec.count(count);
+    let range = entry
+        .handler
+        .field_range(&entry.spec.name, edit, operator, count, argv)?;
+    Ok(range.map(|range| edit.char_range(range)))
+}
+
+/// Runs field operator `operator` on what field motion `motion` spans
+/// (its words are `argv`; the operator gets none), inside one undo
+/// dispatch: Python's `FieldEditController.apply_operator`. `Ok(false)`
+/// when the motion spans nothing, so nothing ran. Leaving the pending
+/// mode is the caller's, as the operator may switch modes itself.
+pub fn apply_field_operator(
+    core: &mut Core,
+    registry: &Registry,
+    operator: CommandId,
+    motion: CommandId,
+    count: Option<u32>,
+    argv: Argv<'_>,
+) -> Result<bool, CommandError> {
+    let entry = registry.entry(operator);
+    if !entry.handler.is_field_operator() {
+        return Err(CommandError::Failed(format!(
+            "{} is no field operator",
+            entry.spec.name
+        )));
+    }
+    let Some(range) = motion_range(core, registry, motion, Some(operator), count, argv)? else {
+        return Ok(false);
+    };
+    cx::dispatch(
+        core,
+        registry,
+        operator,
+        &Target::Chars(range),
+        count,
+        Argv::NONE,
+    )?;
+    Ok(true)
+}
+
+/// Moves the cursor of the field being edited by field motion `id`, as
+/// [`run`] does, telling whether it moved. A bad word is an error.
+pub fn navigate(
+    core: &mut Core,
+    registry: &Registry,
+    id: CommandId,
+    count: Option<u32>,
+    argv: Argv<'_>,
+) -> Result<bool, CommandError> {
+    let entry = registry.entry(id);
+    core.editor.changes.notify(Topic::INPUT);
+    let count = entry.spec.count(count);
+    entry
+        .handler
+        .navigate(&entry.spec.name, &mut core.editor, count, argv)
 }
 
 /// Where motion `id` goes in the active document, without moving the
@@ -568,7 +711,9 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::cmd::testing;
     use crate::document::SubtitleLine;
+    use crate::field_edit::{CursorAt, FieldName};
 
     struct Insert;
     impl ParseArgs for Insert {
@@ -771,5 +916,178 @@ mod tests {
         core.documents.close(0).unwrap();
         let result = run_name(&mut core, &registry, "insert", Argv::Strs(&["x"]));
         assert_eq!(result, Err(CommandError::NoDocument));
+    }
+
+    /// From the cursor to the end of the field; the whole field for
+    /// `shout`.
+    struct Rest;
+    impl ParseArgs for Rest {
+        type Args<'a> = ();
+        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+            no_args(argv)
+        }
+    }
+    impl FieldMotion for Rest {
+        fn range(
+            &self,
+            edit: &FieldEdit,
+            operator: Option<&str>,
+            _: Option<u32>,
+            (): (),
+        ) -> Option<Range<usize>> {
+            let start = if operator == Some("shout") {
+                0
+            } else {
+                edit.cursor()
+            };
+            (start < edit.buffer().len()).then_some(start..edit.buffer().len())
+        }
+    }
+
+    /// Past the end down to the middle of a character, backward.
+    struct Wild;
+    impl ParseArgs for Wild {
+        type Args<'a> = ();
+        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+            no_args(argv)
+        }
+    }
+    impl FieldMotion for Wild {
+        fn range(
+            &self,
+            edit: &FieldEdit,
+            _: Option<&str>,
+            _: Option<u32>,
+            (): (),
+        ) -> Option<Range<usize>> {
+            Some(edit.buffer().len() + 7..2)
+        }
+    }
+
+    /// Upper-cases its range and commits the field.
+    struct Shout;
+    impl ParseArgs for Shout {
+        type Args<'a> = ();
+        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+            no_args(argv)
+        }
+    }
+    impl FieldOperator for Shout {
+        fn run(
+            &self,
+            cx: &mut Cx<'_>,
+            range: Range<usize>,
+            _: Option<u32>,
+            (): (),
+        ) -> CommandResult {
+            let (document, editor, _) = cx.parts();
+            let (Some(document), Some(edit)) = (document, editor.field_edit.as_mut()) else {
+                return Err(CommandError::Failed("no field".to_owned()));
+            };
+            let upper = edit.buffer()[range.clone()].to_uppercase();
+            edit.replace_range(range, &upper);
+            edit.commit(&mut document.subs);
+            Ok(())
+        }
+    }
+
+    /// One line, `abc` typed into its emptied text, the cursor on `b`.
+    fn field_setup() -> (Core, Registry) {
+        let (mut core, mut registry) = testing::setup(1);
+        registry
+            .register(Spec::new("rest").hidden(), Handler::field_motion(Rest))
+            .unwrap();
+        registry
+            .register(Spec::new("shout").hidden(), Handler::field_operator(Shout))
+            .unwrap();
+        registry
+            .register(Spec::new("wild").hidden(), Handler::field_motion(Wild))
+            .unwrap();
+        let subs = &mut core.documents.active_mut().unwrap().document.subs;
+        let mut edit = FieldEdit::start(subs, FieldName::Text, true, CursorAt::End).unwrap();
+        edit.insert_text("abc");
+        edit.set_cursor(1);
+        core.editor.field_edit = Some(edit);
+        (core, registry)
+    }
+
+    #[test]
+    fn a_field_operator_acts_on_its_motions_range_in_one_undo_step() {
+        let (mut core, registry) = field_setup();
+        let [rest, shout] = ["rest", "shout"].map(|name| registry.resolve(name).unwrap());
+        assert_eq!(registry.kind("rest"), Some(CommandKind::Motion));
+        assert_eq!(registry.kind("shout"), Some(CommandKind::Operator));
+        let range = motion_range(&core, &registry, rest, None, None, Argv::NONE);
+        assert_eq!(range, Ok(Some(1..3)));
+        assert!(registry.entry(rest).handler.is_field_motion());
+        assert!(registry.entry(shout).handler.is_field_operator());
+        assert_eq!(
+            apply_field_operator(&mut core, &registry, shout, rest, None, Argv::NONE),
+            Ok(true)
+        );
+        assert_eq!(testing::texts(&core), ["ABC"]);
+        testing::ex(&mut core, &registry, "undo");
+        assert_eq!(testing::texts(&core), ["0"]);
+    }
+
+    #[test]
+    fn a_field_operator_without_a_range_does_nothing() {
+        let (mut core, registry) = field_setup();
+        let [rest, shout] = ["rest", "shout"].map(|name| registry.resolve(name).unwrap());
+        assert_eq!(run(&mut core, &registry, shout, None, Argv::NONE), Ok(()));
+        core.editor.field_edit.as_mut().unwrap().set_buffer("");
+        let applied = apply_field_operator(&mut core, &registry, shout, rest, None, Argv::NONE);
+        assert_eq!(applied, Ok(false));
+        assert_eq!(testing::texts(&core), ["0"]);
+        assert_eq!(
+            motion_target(&mut core, &registry, rest, None, Argv::NONE),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn only_a_field_operator_applies_and_bad_words_are_errors() {
+        let (mut core, registry) = field_setup();
+        let [rest, shout] = ["rest", "shout"].map(|name| registry.resolve(name).unwrap());
+        let applied = apply_field_operator(&mut core, &registry, rest, rest, None, Argv::NONE);
+        assert!(matches!(applied, Err(CommandError::Failed(_))));
+        let words = Argv::Strs(&["x"]);
+        let applied = apply_field_operator(&mut core, &registry, shout, rest, None, words);
+        assert!(matches!(applied, Err(CommandError::Args { .. })));
+        assert!(navigate(&mut core, &registry, rest, None, words).is_err());
+        assert_eq!(testing::texts(&core), ["0"]);
+    }
+
+    #[test]
+    fn a_motions_range_is_clamped_to_the_buffer_and_its_characters() {
+        let (mut core, registry) = field_setup();
+        let [wild, shout] = ["wild", "shout"].map(|name| registry.resolve(name).unwrap());
+        core.editor.field_edit.as_mut().unwrap().set_buffer("añc");
+        let range = motion_range(&core, &registry, wild, Some(shout), None, Argv::NONE);
+        assert_eq!(range, Ok(Some(1..4)));
+        let applied = apply_field_operator(&mut core, &registry, shout, wild, None, Argv::NONE);
+        assert_eq!(applied, Ok(true));
+        assert_eq!(testing::texts(&core), ["aÑC"]);
+    }
+
+    #[test]
+    fn a_field_motion_moves_the_cursor_only_if_it_navigates() {
+        let (mut core, registry) = field_setup();
+        let rest = registry.resolve("rest").unwrap();
+        core.editor.mode = VimMode::TextVisual;
+        assert_eq!(
+            navigate(&mut core, &registry, rest, None, Argv::NONE),
+            Ok(false)
+        );
+        assert_eq!(run(&mut core, &registry, rest, None, Argv::NONE), Ok(()));
+        let edit = core.editor.field_edit.as_ref().unwrap();
+        assert_eq!((edit.visual_anchor(), edit.cursor()), (None, 1));
+        core.editor.field_edit = None;
+        assert_eq!(
+            navigate(&mut core, &registry, rest, None, Argv::NONE),
+            Ok(false)
+        );
+        let range = motion_range(&core, &registry, rest, None, None, Argv::NONE);
+        assert_eq!(range, Ok(None));
     }
 }
