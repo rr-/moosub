@@ -20,6 +20,7 @@
 //!   `new_sub_at_pts`.
 
 mod args;
+mod boundaries;
 mod lines;
 
 use std::borrow::Cow;
@@ -36,7 +37,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         Spec::new("enter_mode").describe("switch to the given editor mode"),
         Handler::edit(EnterMode),
     )])?;
-    registry.register_all(lines::commands())
+    registry.register_all(lines::commands())?;
+    registry.register_all(boundaries::commands())
 }
 
 struct EnterMode;
