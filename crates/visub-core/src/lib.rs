@@ -6,6 +6,7 @@ pub mod autobreak;
 pub mod bsub_format;
 pub mod burned;
 pub mod changes;
+pub mod config;
 pub mod document;
 pub mod event_hook;
 pub mod includes;
