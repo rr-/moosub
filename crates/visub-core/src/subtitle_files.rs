@@ -9,7 +9,6 @@ use std::fmt::{self, Write};
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::ass::{DumpError, DumpOptions, ParseError, parse_ass, write_ass};
 use crate::bsub_format::{BsubError, is_bsub_path, parse_bsub, write_bsub, write_bsub_single};
@@ -83,13 +82,13 @@ pub fn write_subtitles(
 }
 
 /// Saves `document` to `path`, as .bsub or ASS by its name, and returns
-/// the bytes written.
+/// the text written (wrap it in an `Arc` to share it).
 pub fn save_subtitles(
     document: &Document,
     path: &Path,
     includes: &mut IncludeCache,
     options: DumpOptions<'_>,
-) -> Result<Arc<[u8]>, SaveError> {
+) -> Result<String, SaveError> {
     let mut text = String::new();
     write_subtitles(
         &mut text,
@@ -99,5 +98,5 @@ pub fn save_subtitles(
         options,
     )?;
     fs::write(path, &text).map_err(SaveError::Io)?;
-    Ok(Arc::from(text.into_bytes()))
+    Ok(text)
 }
