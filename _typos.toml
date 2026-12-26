@@ -4,3 +4,9 @@ extend-exclude = ["*.json", "*.lock", "target/"]
 [default.extend-words]
 # karaoke test syllables
 Hel = "Hel"
+# Polish phrases in autobreak's tables
+tak = "tak"
+
+[default]
+# ASS override tags inside regexes, such as `k[fo]?\d`
+extend-ignore-re = ['k\[fo\]']

@@ -2,6 +2,7 @@
 //! session, with no UI and no media backend of its own.
 
 pub mod ass;
+pub mod autobreak;
 pub mod bsub_format;
 pub mod burned;
 pub mod changes;
