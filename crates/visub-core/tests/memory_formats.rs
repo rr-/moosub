@@ -8,6 +8,7 @@ use visub_core::ass::{DumpOptions, parse_ass, write_ass};
 use visub_core::autobreak::{Plan, TextMeasurer};
 use visub_core::bsub_format::{parse_bsub, write_bsub};
 use visub_core::document::Document;
+use visub_core::document::subtitle::LineExtras;
 use visub_core::includes::IncludeCache;
 
 mod common;
@@ -37,8 +38,9 @@ fn bsub_text() -> String {
     text
 }
 
-/// What the document itself keeps per line: the struct, its strings and
-/// its texts, as the allocator sees them.
+/// What the document itself keeps per line: the struct, its strings, the
+/// `texts` buffer and its strings, and the extras box when there is one,
+/// as the allocator sees them.
 fn own_bytes(document: &Document) -> usize {
     document
         .subs
@@ -49,6 +51,8 @@ fn own_bytes(document: &Document) -> usize {
                 + line.text.capacity()
                 + line.note.capacity()
                 + line.actor.capacity()
+                + line.texts.capacity() * size_of::<(String, String)>()
+                + line.extras.as_ref().map_or(0, |_| size_of::<LineExtras>())
                 + line
                     .texts
                     .iter()
