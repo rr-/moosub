@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::sync::LazyLock;
 use std::time::SystemTime;
 
@@ -183,28 +184,44 @@ impl IncludeCache {
 
     /// `document`'s scripts as they run: its header includes' first.
     pub fn scripts_of(&mut self, document: &Document) -> Result<String, IncludeError> {
-        let mut sources: Vec<String> = self
-            .header_includes(document)?
-            .into_iter()
-            .map(scripts_source)
-            .collect();
-        sources.push(scripts_source(document));
-        sources.retain(|source| !source.trim().is_empty());
-        Ok(sources.join("\n\n"))
+        let paths = self.header_include_paths(document)?;
+        Ok(self.joined_scripts(&paths, Some(document)))
     }
 
-    /// `document`'s styles and those of its includes it lacks (by name).
-    pub fn styles_of(&mut self, document: &Document) -> Result<Vec<AssStyle>, IncludeError> {
-        let mut styles = document.styles.clone();
-        let mut names: HashSet<String> = styles.iter().map(|s| s.name.clone()).collect();
-        for included in self.header_includes(document)?.into_iter().rev() {
+    /// The scripts of the loaded files at `paths`, then `last`'s, as one
+    /// source; files without any are left out.
+    fn joined_scripts(&self, paths: &[PathBuf], last: Option<&Document>) -> String {
+        let sources: Vec<String> = paths
+            .iter()
+            .filter_map(|path| self.get(path))
+            .chain(last)
+            .map(scripts_source)
+            .filter(|source| !source.trim().is_empty())
+            .collect();
+        sources.join("\n\n")
+    }
+
+    /// `styles` and those of the loaded files at `paths` it lacks (by
+    /// name), the first path's winning.
+    fn styles_over<'p>(
+        &self,
+        mut styles: Vec<AssStyle>,
+        paths: impl Iterator<Item = &'p PathBuf>,
+    ) -> Vec<AssStyle> {
+        for included in paths.filter_map(|path| self.get(path)) {
             for style in &included.styles {
-                if names.insert(style.name.clone()) {
+                if !styles.iter().any(|s| s.name == style.name) {
                     styles.push(style.clone());
                 }
             }
         }
-        Ok(styles)
+        styles
+    }
+
+    /// `document`'s styles and those of its includes it lacks (by name).
+    pub fn styles_of(&mut self, document: &Document) -> Result<Vec<AssStyle>, IncludeError> {
+        let paths = self.header_include_paths(document)?;
+        Ok(self.styles_over(document.styles.clone(), paths.iter().rev()))
     }
 
     /// The styles `document`'s lines can use: [`Self::styles_of`], or only
@@ -264,25 +281,56 @@ impl IncludeCache {
             if end <= start {
                 continue;
             }
-            let mut shown = line.clone();
+            // in a language, only what the line shows in it is kept
+            let mut shown = match (language, &line.view) {
+                (Some(language), Some(_)) => {
+                    let own = line.text_in(language);
+                    SubtitleLine {
+                        kind: line.kind.clone(),
+                        layer: line.layer,
+                        style: Arc::clone(&line.style),
+                        actor: line.actor.clone(),
+                        margin_l: line.margin_l,
+                        margin_r: line.margin_r,
+                        margin_v: line.margin_v,
+                        extras: line.extras.clone(),
+                        text: if own.is_empty() {
+                            line.text_in(NEUTRAL)
+                        } else {
+                            own
+                        }
+                        .to_owned(),
+                        ..SubtitleLine::default()
+                    }
+                }
+                _ => line.clone(),
+            };
             shown.start_time_ms = start;
             shown.end_time_ms = end;
-            if let (Some(language), Some(_)) = (language, &line.view) {
-                let own = line.text_in(language);
-                let text = if own.is_empty() {
-                    line.text_in(NEUTRAL)
-                } else {
-                    own
-                };
-                text.clone_into(&mut shown.text);
-                shown.note.clear();
-                shown.texts.clear();
-                shown.view = None;
-            }
             result.lines.push(shown);
             result.sources.push(index);
         }
         Ok(result)
+    }
+
+    /// The file at `path` (loaded, with what it includes) and its header
+    /// includes' paths, deepest first, the file last.
+    fn paths_with(&mut self, path: &Path) -> Result<Vec<PathBuf>, IncludeError> {
+        let mut found = Vec::new();
+        self.visit(vec![path.to_owned()], 0, &mut HashSet::new(), &mut found)?;
+        Ok(found)
+    }
+
+    /// `document`'s styles (its header includes' too) and the styles of
+    /// the file at `path` (and its includes) it lacks.
+    pub fn included_styles(
+        &mut self,
+        document: &Document,
+        path: &Path,
+    ) -> Result<Vec<AssStyle>, IncludeError> {
+        let styles = self.styles_of(document)?;
+        let file = self.paths_with(path)?;
+        Ok(self.styles_over(styles, file.iter().rev()))
     }
 
     /// What an included line's script runs in: the included file's
@@ -292,28 +340,14 @@ impl IncludeCache {
         document: &Document,
         path: &Path,
     ) -> Result<Document, IncludeError> {
-        // taken out of the cache while its own includes load into it
-        let (stamp, included) = self
-            .loaded
-            .remove(path)
-            .ok_or_else(|| IncludeError(format!("no {}", path.display())))?;
-        let result = self.script_document_of(document, &included);
-        self.loaded.insert(path.to_owned(), (stamp, included));
-        result
-    }
-
-    fn script_document_of(
-        &mut self,
-        document: &Document,
-        included: &Document,
-    ) -> Result<Document, IncludeError> {
         let mut context = Document {
             source_path: document.source_path.clone(),
             script_info: self.script_info_of(document)?,
-            styles: self.merged_styles(document, &[included])?,
+            styles: self.included_styles(document, path)?,
             ..Document::default()
         };
-        let source = self.scripts_of(included)?;
+        let file = self.paths_with(path)?;
+        let source = self.joined_scripts(&file, None);
         if !source.is_empty() {
             context.extra_sections.insert(
                 SCRIPTS_SECTION,
@@ -323,25 +357,6 @@ impl IncludeCache {
             );
         }
         Ok(context)
-    }
-
-    /// `document`'s styles (its header includes' too) and the styles of
-    /// `others` it lacks.
-    pub fn merged_styles(
-        &mut self,
-        document: &Document,
-        others: &[&Document],
-    ) -> Result<Vec<AssStyle>, IncludeError> {
-        let mut styles = self.styles_of(document)?;
-        let mut names: HashSet<String> = styles.iter().map(|s| s.name.clone()).collect();
-        for other in others {
-            for style in self.styles_of(other)? {
-                if names.insert(style.name.clone()) {
-                    styles.push(style);
-                }
-            }
-        }
-        Ok(styles)
     }
 }
 

@@ -965,6 +965,8 @@ pub fn write_ass(
 
     // the lines to show: the document's own, and each placeholder's
     // included ones (kept here, with the context of the file they're from)
+    // what a script or autobreak runs in, one per included file
+    let with_contexts = scripts.is_some() || autobreak.is_some();
     let mut contexts: Vec<Document> = Vec::new();
     let mut context_of: HashMap<PathBuf, usize> = HashMap::new();
     let mut included: Vec<SubtitleLine> = Vec::new();
@@ -987,7 +989,15 @@ pub fn write_ass(
                 if let Some(&owner) = context_of.get(&inc.path) {
                     Ok((inc, owner))
                 } else {
-                    contexts.push(includes.script_document(document, &inc.path)?);
+                    contexts.push(if with_contexts {
+                        includes.script_document(document, &inc.path)?
+                    } else {
+                        // only its styles are shown
+                        Document {
+                            styles: includes.included_styles(document, &inc.path)?,
+                            ..Document::default()
+                        }
+                    });
                     context_of.insert(inc.path.clone(), contexts.len() - 1);
                     Ok((inc, contexts.len() - 1))
                 }
