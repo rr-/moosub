@@ -38,6 +38,13 @@
 //! - `ChangeBus::notify(INPUT)` after a command is the caller's.
 //! - The "before" content of a run of nudges is the first step's old
 //!   lines, so no second snapshot is kept.
+//! - Python finds a line again after edits by identity (`line is ...`).
+//!   Lines here are values, so a holder that must follow one (the
+//!   conflicts of `disk_sync`) asks the history for an [`AnchorId`]: the
+//!   history, which sees every insertion and deletion (a command, an
+//!   undo, an edit made outside a command), keeps the index current.
+//!   A line that was deleted stays gone, also when an undo brings it
+//!   back (Python finds it again then).
 
 use std::collections::VecDeque;
 
@@ -298,6 +305,121 @@ fn group_key(command: Option<&str>, patch: &DocumentPatch) -> Option<GroupKey> {
     })
 }
 
+/// A line the history follows, from [`UndoHistory::anchor_line`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnchorId {
+    slot: usize,
+    generation: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AnchorState {
+    Free,
+    Gone,
+    At(usize),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AnchorSlot {
+    generation: u32,
+    state: AnchorState,
+}
+
+/// The lines being followed, by slot, so an id is an index.
+#[derive(Debug, Default)]
+struct Anchors {
+    slots: Vec<AnchorSlot>,
+}
+
+impl Anchors {
+    fn add(&mut self, index: usize) -> AnchorId {
+        let state = AnchorState::At(index);
+        if let Some(slot) = self
+            .slots
+            .iter()
+            .position(|slot| slot.state == AnchorState::Free)
+        {
+            self.slots[slot].state = state;
+            AnchorId {
+                slot,
+                generation: self.slots[slot].generation,
+            }
+        } else {
+            self.slots.push(AnchorSlot {
+                generation: 0,
+                state,
+            });
+            AnchorId {
+                slot: self.slots.len() - 1,
+                generation: 0,
+            }
+        }
+    }
+
+    fn live(&self, id: AnchorId) -> Option<&AnchorSlot> {
+        self.slots
+            .get(id.slot)
+            .filter(|slot| slot.generation == id.generation && slot.state != AnchorState::Free)
+    }
+
+    fn position(&self, id: AnchorId) -> Option<usize> {
+        match self.live(id)?.state {
+            AnchorState::At(index) => Some(index),
+            AnchorState::Free | AnchorState::Gone => None,
+        }
+    }
+
+    fn release(&mut self, id: AnchorId) {
+        if self.live(id).is_some() {
+            let slot = &mut self.slots[id.slot];
+            slot.state = AnchorState::Free;
+            slot.generation = slot.generation.wrapping_add(1);
+        }
+    }
+
+    /// `removed` lines at `start` became `inserted` lines. Lines in the
+    /// run keep their place as far as the shorter side reaches, as
+    /// `difflib` pairs a replace.
+    fn splice(&mut self, start: usize, removed: usize, inserted: usize) {
+        if removed == inserted {
+            return;
+        }
+        for slot in &mut self.slots {
+            let AnchorState::At(index) = slot.state else {
+                continue;
+            };
+            if index < start {
+                continue;
+            }
+            slot.state = if index >= start + removed {
+                AnchorState::At(index + inserted - removed)
+            } else if index - start < inserted {
+                AnchorState::At(index)
+            } else {
+                AnchorState::Gone
+            };
+        }
+    }
+
+    /// Follows the lines of a patch: `applying` when the patch is about to
+    /// be applied (its hunks hold the lines to come, in the coordinates of
+    /// the list as it is), not when it records what a command did.
+    fn follow<T>(&mut self, patch: Option<&ListPatch<T>>, applying: bool) {
+        if self.slots.is_empty() {
+            return;
+        }
+        // last hunk first: each one's start is not moved by the others
+        for hunk in patch.into_iter().flat_map(|p| p.hunks.iter().rev()) {
+            let (removed, inserted) = if applying {
+                (hunk.new_len, hunk.old.len())
+            } else {
+                (hunk.old.len(), hunk.new_len)
+            };
+            self.splice(hunk.start, removed, inserted);
+        }
+    }
+}
+
 /// One stack entry: the patch to apply, and the version to land on.
 #[derive(Debug)]
 struct Entry {
@@ -320,6 +442,7 @@ pub struct UndoHistory {
     next_version: u64,
     group: Option<Group>,
     mirror: Option<Mirror>,
+    anchors: Anchors,
     levels: usize,
 }
 
@@ -339,6 +462,7 @@ impl UndoHistory {
             next_version: 0,
             group: None,
             mirror: None,
+            anchors: Anchors { slots: Vec::new() },
             levels: DEFAULT_UNDO_LEVELS,
         }
     }
@@ -360,6 +484,22 @@ impl UndoHistory {
 
     pub fn redo_len(&self) -> usize {
         self.redo.len()
+    }
+
+    /// Starts following the line at `index`.
+    pub fn anchor_line(&mut self, index: usize) -> AnchorId {
+        self.anchors.add(index)
+    }
+
+    /// Where the followed line is now; `None` once it was deleted, or the
+    /// anchor was released.
+    pub fn anchor_position(&self, id: AnchorId) -> Option<usize> {
+        self.anchors.position(id)
+    }
+
+    /// Stops following; the id is dead afterwards.
+    pub fn release_anchor(&mut self, id: AnchorId) {
+        self.anchors.release(id);
     }
 
     /// Identifies the document's current content.
@@ -394,6 +534,7 @@ impl UndoHistory {
         settle(document);
         let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
         let diffed = mirror.catch_up(document);
+        self.anchors.follow(diffed.lines.as_ref(), false);
         let any = diffed.lines.is_some()
             || diffed.styles.is_some()
             || diffed.script_info.is_some()
@@ -418,7 +559,8 @@ impl UndoHistory {
     /// it, the first time) and returns the mirror, equal to the document.
     fn sync(&mut self, document: &Document) -> &mut Mirror {
         let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
-        mirror.catch_up(document);
+        let diffed = mirror.catch_up(document);
+        self.anchors.follow(diffed.lines.as_ref(), false);
         mirror
     }
 
@@ -503,7 +645,9 @@ impl UndoHistory {
 
     /// Applies `entry` and returns the one for the opposite stack.
     fn restore(&mut self, document: &mut Document, entry: Entry) -> Entry {
-        let mirror = self.sync(document);
+        self.sync(document);
+        self.anchors.follow(entry.patch.lines.as_ref(), true);
+        let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
         let inverse = apply_patch(document, mirror, entry.patch);
         self.group = None;
         let before_version = self.version;
@@ -955,5 +1099,64 @@ mod tests {
         delete_first(&mut history, &mut document);
         history.undo(&mut document);
         assert!(std::ptr::eq(at, &raw const document.subs));
+    }
+
+    #[test]
+    fn an_anchor_follows_its_line_through_edits_and_undo() {
+        let (mut history, mut document) = (UndoHistory::new(), document(6));
+        history.dispatch(&mut document, None, |_| {});
+        let anchor = history.anchor_line(3);
+        delete_first(&mut history, &mut document);
+        assert_eq!(history.anchor_position(anchor), Some(2));
+        history.dispatch(&mut document, None, |d| {
+            d.subs.insert_line(0, Some(SubtitleLine::with_text("new")));
+            d.subs
+                .insert_line(0, Some(SubtitleLine::with_text("newer")));
+        });
+        assert_eq!(history.anchor_position(anchor), Some(4));
+        history.undo(&mut document);
+        assert_eq!(history.anchor_position(anchor), Some(2));
+        history.undo(&mut document);
+        assert_eq!(history.anchor_position(anchor), Some(3));
+        history.redo(&mut document);
+        assert_eq!(history.anchor_position(anchor), Some(2));
+    }
+
+    #[test]
+    fn an_anchor_follows_edits_made_outside_a_command() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        history.dispatch(&mut document, None, |_| {});
+        let anchor = history.anchor_line(2);
+        document.subs.lines.remove(0);
+        history.dispatch(&mut document, None, |d| {
+            d.subs.lines[0].text = "x".to_owned();
+        });
+        assert_eq!(history.anchor_position(anchor), Some(1));
+    }
+
+    #[test]
+    fn a_deleted_line_is_gone_for_good() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        history.dispatch(&mut document, None, |_| {});
+        let anchor = history.anchor_line(0);
+        delete_first(&mut history, &mut document);
+        assert_eq!(history.anchor_position(anchor), None);
+        history.undo(&mut document);
+        assert_eq!(history.anchor_position(anchor), None);
+    }
+
+    #[test]
+    fn a_released_anchor_is_dead_and_its_slot_reused() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        history.dispatch(&mut document, None, |_| {});
+        let first = history.anchor_line(1);
+        history.release_anchor(first);
+        assert_eq!(history.anchor_position(first), None);
+        let second = history.anchor_line(2);
+        assert_ne!(first, second);
+        assert_eq!(history.anchor_position(first), None);
+        assert_eq!(history.anchor_position(second), Some(2));
+        history.release_anchor(first);
+        assert_eq!(history.anchor_position(second), Some(2));
     }
 }
