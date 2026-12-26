@@ -7,7 +7,8 @@
 //! zooming only move quads. Overlays (playhead, selection, fake subtitle
 //! boundaries) are painted with the egui painter on top.
 //!
-//! Usage: visub-spike-spectro [--bench SECS] [--vsync] [--fft] FILE
+//! Usage: visub-spike-spectro [--bench SECS] [--vsync] [--view START SPAN] FILE
+//!        visub-spike-spectro --load FILE | --fft
 //! Wheel pans, Ctrl+wheel zooms, click sets the playhead, drag selects.
 
 mod gpu;
@@ -30,12 +31,17 @@ use crate::spectro::{
 
 const MIN_SPAN_MS: f64 = 100.0;
 
+const USAGE: &str =
+    "usage: visub-spike-spectro [--bench SECS] [--vsync] [--view START SPAN] [--load] [--fft] FILE";
+
 struct Args {
     path: String,
     bench_secs: Option<f64>,
     vsync: bool,
     fft_only: bool,
     load_only: bool,
+    /// Initial view start and span, in seconds.
+    view: Option<(f64, f64)>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -45,6 +51,7 @@ fn parse_args() -> Result<Args, String> {
         vsync: false,
         fft_only: false,
         load_only: false,
+        view: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -56,11 +63,18 @@ fn parse_args() -> Result<Args, String> {
             "--vsync" => args.vsync = true,
             "--fft" => args.fft_only = true,
             "--load" => args.load_only = true,
+            "--view" => {
+                let mut num = || -> Result<f64, String> {
+                    let v = it.next().ok_or("--view needs START SPAN")?;
+                    v.parse().map_err(|_| format!("bad --view value {v}"))
+                };
+                args.view = Some((num()?, num()?));
+            }
             _ => args.path = arg,
         }
     }
     if args.path.is_empty() && !args.fft_only {
-        return Err("usage: visub-spike-spectro [--bench SECS] [--vsync] [--fft] FILE".into());
+        return Err(USAGE.into());
     }
     Ok(args)
 }
@@ -143,6 +157,8 @@ struct Bench {
     secs: f64,
     began: Option<Instant>,
     frames: [Vec<f32>; 3],
+    /// eframe's CPU time per frame: ui, tessellation and paint submission.
+    cpu: [Vec<f32>; 3],
     reported: bool,
 }
 
@@ -193,10 +209,12 @@ impl Spike {
             Arc::clone(&stats),
             move || ctx.request_repaint(),
         );
+        let (view_start, span) = args.view.unwrap_or((0.0, 12.0));
         let bench = args.bench_secs.map(|secs| Bench {
             secs,
             began: None,
             frames: Default::default(),
+            cpu: Default::default(),
             reported: false,
         });
         Self {
@@ -212,8 +230,8 @@ impl Spike {
             first_bin_visible: None,
             all_loaded: None,
             error: None,
-            view_start_ms: 0.0,
-            span_ms: 12_000.0,
+            view_start_ms: view_start * 1000.0,
+            span_ms: span * 1000.0,
             playhead_ms: 3_000.0,
             selection: Some((4_200.0, 7_900.0)),
             subs: fake_subtitles(duration_ms as f64),
@@ -258,7 +276,7 @@ impl Spike {
         self.view_start_ms = self.view_start_ms.clamp(0.0, max_start);
     }
 
-    fn drive_bench(&mut self, ctx: &egui::Context, dt: Option<f32>) {
+    fn drive_bench(&mut self, ctx: &egui::Context, dt: Option<f32>, cpu: Option<f32>) {
         let Some(bench) = &mut self.bench else { return };
         if self.all_loaded.is_none() {
             return;
@@ -279,6 +297,7 @@ impl Spike {
             && t > 0.0
         {
             bench.frames[phase].push(dt);
+            bench.cpu[phase].extend(cpu);
         }
         let p = (t - phase as f64 * phase_len) / phase_len;
         let dur = self.duration_ms;
@@ -303,7 +322,14 @@ impl Spike {
     fn report_bench(&self) {
         let Some(bench) = &self.bench else { return };
         println!("frame interval (ms), vsync={}:", self.args.vsync);
-        for (name, frames) in PHASES.iter().zip(&bench.frames) {
+        let series = PHASES
+            .iter()
+            .zip(&bench.frames)
+            .chain(PHASES.iter().zip(&bench.cpu));
+        for (i, (name, frames)) in series.enumerate() {
+            if i == 3 {
+                println!("eframe cpu time per frame (ms):");
+            }
             let mut sorted = frames.clone();
             sorted.sort_by(f32::total_cmp);
             let pct = |q: f64| sorted[((sorted.len() - 1) as f64 * q) as usize] * 1000.0;
@@ -438,24 +464,47 @@ impl Spike {
             .subs
             .partition_point(|&(_, end)| end < self.view_start_ms);
         let lane = Rect::from_x_y_ranges(rect.x_range(), (rect.bottom() - 18.0)..=rect.bottom());
+        // Zoomed out, hundreds of lines share a pixel: merge what lands
+        // within a pixel of the last thing drawn instead of stacking it.
+        let mut last_edge = f32::NEG_INFINITY;
+        let mut run: Option<(f32, f32)> = None;
+        let fill = |(x0, x1): (f32, f32)| {
+            painter.rect_filled(
+                Rect::from_x_y_ranges(x0..=x1.max(x0 + 1.0), lane.y_range()),
+                0.0,
+                Color32::from_rgba_unmultiplied(120, 200, 120, 60),
+            );
+        };
         for &(start, end) in self.subs[first..]
             .iter()
             .take_while(|&&(s, _)| s <= view_end)
         {
             let (x0, x1) = (x_at(start), x_at(end));
-            painter.rect_filled(
-                Rect::from_x_y_ranges(x0..=x1, lane.y_range()),
-                0.0,
-                Color32::from_rgba_unmultiplied(120, 200, 120, 60),
-            );
-            let edge = |x: f32, color: Color32| {
-                painter.line_segment(
-                    [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                    Stroke::new(1.0, color),
-                );
+            run = match run {
+                Some((a, b)) if x0 - b < 1.0 => Some((a, x1)),
+                Some(done) => {
+                    fill(done);
+                    Some((x0, x1))
+                }
+                None => Some((x0, x1)),
             };
-            edge(x0, Color32::from_rgb(90, 200, 90));
-            edge(x1, Color32::from_rgb(220, 90, 90));
+            for (x, color) in [
+                (x0, Color32::from_rgb(90, 200, 90)),
+                (x1, Color32::from_rgb(220, 90, 90)),
+            ] {
+                // Full-height edges only where a line is wide enough to
+                // read; zoomed out, the lane fill alone marks it.
+                if x1 - x0 >= 3.0 && x - last_edge >= 1.0 {
+                    painter.line_segment(
+                        [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                        Stroke::new(1.0, color),
+                    );
+                    last_edge = x;
+                }
+            }
+        }
+        if let Some(done) = run {
+            fill(done);
         }
         if let Some((a, b)) = self.selection {
             let sel = Rect::from_x_y_ranges(x_at(a)..=x_at(b), rect.y_range()).intersect(rect);
@@ -513,7 +562,7 @@ impl Spike {
 }
 
 impl eframe::App for Spike {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let now = Instant::now();
         let dt = self.last_frame.map(|t| now.duration_since(t).as_secs_f32());
         self.last_frame = Some(now);
@@ -528,7 +577,7 @@ impl eframe::App for Spike {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.drain_events();
-        self.drive_bench(&ctx, dt);
+        self.drive_bench(&ctx, dt, frame.info().cpu_usage);
         egui::Panel::right("stats")
             .default_size(260.0)
             .show(ui, |ui| self.side_panel(ui));
