@@ -25,6 +25,7 @@ const APP_DIR: &str = "bubblesub2";
 pub struct Paths {
     config: PathBuf,
     state: PathBuf,
+    cache: PathBuf,
 }
 
 impl Paths {
@@ -36,19 +37,27 @@ impl Paths {
             return Some(Self {
                 config: base.config_dir().join(APP_DIR),
                 state: base.data_local_dir().join(APP_DIR),
+                cache: base.cache_dir().join(APP_DIR),
             });
         }
         let var = |name| std::env::var_os(name).map(PathBuf::from);
         Some(Self::from_xdg(
             var("XDG_CONFIG_HOME").as_deref(),
             var("XDG_STATE_HOME").as_deref(),
+            var("XDG_CACHE_HOME").as_deref(),
             base.home_dir(),
         ))
     }
 
     /// `$XDG_CONFIG_HOME/bubblesub2` (`~/.config/bubblesub2` when it is
-    /// unset or empty) and `$XDG_STATE_HOME/bubblesub2` (`~/.local/state`).
-    pub fn from_xdg(xdg_config: Option<&Path>, xdg_state: Option<&Path>, home: &Path) -> Self {
+    /// unset or empty), `$XDG_STATE_HOME/bubblesub2` (`~/.local/state`)
+    /// and `$XDG_CACHE_HOME/bubblesub2` (`~/.cache`).
+    pub fn from_xdg(
+        xdg_config: Option<&Path>,
+        xdg_state: Option<&Path>,
+        xdg_cache: Option<&Path>,
+        home: &Path,
+    ) -> Self {
         let set = |dir: Option<&Path>| dir.filter(|d| !d.as_os_str().is_empty()).map(PathBuf::from);
         Self {
             config: set(xdg_config)
@@ -56,6 +65,9 @@ impl Paths {
                 .join(APP_DIR),
             state: set(xdg_state)
                 .unwrap_or_else(|| home.join(".local").join("state"))
+                .join(APP_DIR),
+            cache: set(xdg_cache)
+                .unwrap_or_else(|| home.join(".cache"))
                 .join(APP_DIR),
         }
     }
@@ -65,11 +77,19 @@ impl Paths {
         Self {
             config: root.join("config"),
             state: root.join("state"),
+            cache: root.join("cache"),
         }
     }
 
     pub fn config_dir(&self) -> &Path {
         &self.config
+    }
+
+    /// Where derived media data (spectrogram and video band bins) is
+    /// cached; bubblesub2 keeps its caches here too, so both editors
+    /// share them.
+    pub fn cache_dir(&self) -> &Path {
+        &self.cache
     }
 
     pub fn settings_path(&self) -> PathBuf {
@@ -176,6 +196,7 @@ mod tests {
         let paths = Paths::from_xdg(
             Some(Path::new("/tmp/fake-xdg-config")),
             None,
+            None,
             Path::new(HOME),
         );
         assert_eq!(
@@ -187,7 +208,7 @@ mod tests {
     #[test]
     fn config_dir_falls_back_to_home_config() {
         for unset in [None, Some(Path::new(""))] {
-            let paths = Paths::from_xdg(unset, None, Path::new(HOME));
+            let paths = Paths::from_xdg(unset, None, None, Path::new(HOME));
             assert_eq!(
                 paths.config_dir(),
                 Path::new("/home/someone/.config/bubblesub2")
@@ -200,6 +221,7 @@ mod tests {
         let paths = Paths::from_xdg(
             Some(Path::new("/tmp/fake-xdg-config")),
             None,
+            None,
             Path::new(HOME),
         );
         assert_eq!(
@@ -209,10 +231,21 @@ mod tests {
     }
 
     #[test]
+    fn cache_dir_follows_xdg_cache_home() {
+        let set = Paths::from_xdg(None, None, Some(Path::new("/var/cache")), Path::new(HOME));
+        assert_eq!(set.cache_dir(), Path::new("/var/cache/bubblesub2"));
+        let unset = Paths::from_xdg(None, None, Some(Path::new("")), Path::new(HOME));
+        assert_eq!(
+            unset.cache_dir(),
+            Path::new("/home/someone/.cache/bubblesub2")
+        );
+    }
+
+    #[test]
     fn view_dir_follows_xdg_state_home() {
-        let set = Paths::from_xdg(None, Some(Path::new("/var/state")), Path::new(HOME));
+        let set = Paths::from_xdg(None, Some(Path::new("/var/state")), None, Path::new(HOME));
         assert_eq!(set.view_dir(), Path::new("/var/state/bubblesub2/views"));
-        let unset = Paths::from_xdg(None, None, Path::new(HOME));
+        let unset = Paths::from_xdg(None, None, None, Path::new(HOME));
         assert_eq!(
             unset.view_dir(),
             Path::new("/home/someone/.local/state/bubblesub2/views")
