@@ -22,6 +22,7 @@ pub mod includes;
 pub mod input;
 pub mod karaoke;
 pub mod keymap;
+pub mod media;
 pub mod media_entries;
 pub mod pytext;
 pub mod recovery;

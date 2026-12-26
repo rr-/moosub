@@ -1,0 +1,8 @@
+//! Port of `bubblesub2/media/`: the media logic that needs no backend.
+//!
+//! visub-core decodes nothing itself. The ffmpeg + libass backend lives
+//! in its own crate and plugs in through the traits in `backend`; what
+//! is here is the logic around it, tested against the fake backend in
+//! the crate's test support.
+
+pub mod video_crop;
