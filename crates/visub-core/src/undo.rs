@@ -1,0 +1,959 @@
+//! Port of bubblesub2/undo.py.
+//!
+//! Python snapshots the whole document before and after every command
+//! (a shallow copy of every line) and keeps the diff. Here the history
+//! keeps one **mirror** of the document as of the last command it saw and
+//! compares the live document with it; nothing is copied per command but
+//! the lines that changed:
+//!
+//! - a step holds [`Hunk`]s, the old lines of each changed run, moved out
+//!   of the mirror (so recording a one-line edit clones that one line
+//!   into the mirror and moves the old one into the step);
+//! - an undo or redo moves the hunks' lines between the stacks and the
+//!   mirror, and clones them once into the document: allocations grow
+//!   with the changed lines, not with the document;
+//! - a command that edits lines in place yields one hunk per run of
+//!   changed lines; one that inserts or deletes yields one hunk over the
+//!   whole span between the first and the last difference (as Python's
+//!   `diff_list` does for every edit).
+//!
+//! The mirror is the price: one copy of the document per history, built
+//! on the first [`UndoHistory::dispatch`]. A shared line type (the
+//! document holding `Arc<SubtitleLine>`) would remove it but changes
+//! every consumer of `SubsNamespace::lines`.
+//!
+//! Differences from Python:
+//!
+//! - One [`UndoHistory`] per document, owned next to it (Python's
+//!   `UndoManager` keys histories by `id(document)`, and `forget` is
+//!   dropping the history). Version numbers come from the history, so
+//!   they are only comparable within one document.
+//! - No nesting counter: `dispatch` takes `&mut self` and the body gets
+//!   the document, so a nested command cannot reach the history and
+//!   contributes to the outer step by construction. Undo and redo are
+//!   called outside a `dispatch`, so there is no restore counter either.
+//! - Changes made to the document outside a `dispatch` are absorbed into
+//!   the mirror at the next one (as Python's per-command snapshot does)
+//!   and never become a step.
+//! - `ChangeBus::notify(INPUT)` after a command is the caller's.
+//! - The "before" content of a run of nudges is the first step's old
+//!   lines, so no second snapshot is kept.
+
+use std::collections::VecDeque;
+
+use crate::document::languages::settle;
+use crate::document::{AssStyle, Document, OrderedMap, Selection, SubtitleLine};
+
+/// Changes kept per document, as vim's `undolevels`.
+pub const DEFAULT_UNDO_LEVELS: usize = 1000;
+
+/// A run of lines the patch puts back: `new_len` lines at `start` (in the
+/// document the patch applies to) become `old`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hunk<T> {
+    pub start: usize,
+    pub old: Vec<T>,
+    pub new_len: usize,
+}
+
+/// The hunks that turn the new list back into the old one, ascending.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListPatch<T> {
+    pub hunks: Vec<Hunk<T>>,
+}
+
+impl<T> ListPatch<T> {
+    /// How many old items the patch holds.
+    pub fn old_len(&self) -> usize {
+        self.hunks.iter().map(|hunk| hunk.old.len()).sum()
+    }
+}
+
+/// Old values of changed or removed keys; `None` means the key did not
+/// exist before.
+pub type DictPatch<V> = Vec<(String, Option<V>)>;
+
+/// Brings `mirror` to `live`, and returns the patch that turns `live`
+/// back into what `mirror` held (`None` when they are equal). Only the
+/// changed items are cloned.
+pub fn diff_list<T: PartialEq + Clone>(mirror: &mut Vec<T>, live: &[T]) -> Option<ListPatch<T>> {
+    let shortest = mirror.len().min(live.len());
+    let start = mirror
+        .iter()
+        .zip(live)
+        .take_while(|(old, new)| old == new)
+        .count();
+    let tail = mirror[start..]
+        .iter()
+        .rev()
+        .zip(live[start..].iter().rev())
+        .take_while(|(old, new)| old == new)
+        .count()
+        .min(shortest - start);
+    let (old_end, new_end) = (mirror.len() - tail, live.len() - tail);
+    if start == old_end && start == new_end {
+        return None;
+    }
+    let mut hunks = Vec::new();
+    if old_end == new_end {
+        // edited in place: one hunk per run of changed lines
+        let mut at = start;
+        while at < new_end {
+            if mirror[at] == live[at] {
+                at += 1;
+                continue;
+            }
+            let run = (at..new_end).take_while(|&i| mirror[i] != live[i]).count();
+            let old = mirror[at..at + run].to_vec();
+            mirror[at..at + run].clone_from_slice(&live[at..at + run]);
+            hunks.push(Hunk {
+                start: at,
+                old,
+                new_len: run,
+            });
+            at += run;
+        }
+    } else {
+        let old: Vec<T> = mirror
+            .splice(start..old_end, live[start..new_end].iter().cloned())
+            .collect();
+        hunks.push(Hunk {
+            start,
+            old,
+            new_len: new_end - start,
+        });
+    }
+    Some(ListPatch { hunks })
+}
+
+/// Applies `patch` to `container` and `mirror` (equal on entry) and
+/// returns the inverse patch. The patch's items move into the mirror;
+/// the document gets one clone of each.
+pub fn apply_list_patch<T: Clone>(
+    container: &mut Vec<T>,
+    mirror: &mut Vec<T>,
+    patch: ListPatch<T>,
+) -> ListPatch<T> {
+    // where each hunk sits once all the earlier ones are applied
+    let mut shift = 0isize;
+    let landed: Vec<(usize, usize)> = patch
+        .hunks
+        .iter()
+        .map(|hunk| {
+            let at = hunk.start.saturating_add_signed(shift);
+            shift += hunk.old.len().cast_signed() - hunk.new_len.cast_signed();
+            (at, hunk.old.len())
+        })
+        .collect();
+    let mut inverse: Vec<Hunk<T>> = patch
+        .hunks
+        .into_iter()
+        .zip(landed)
+        .rev()
+        .map(|(hunk, (start, old_len))| {
+            let end = hunk.start + hunk.new_len;
+            container.splice(hunk.start..end, hunk.old.iter().cloned());
+            let replaced = mirror.splice(hunk.start..end, hunk.old).collect();
+            Hunk {
+                start,
+                old: replaced,
+                new_len: old_len,
+            }
+        })
+        .collect();
+    inverse.reverse();
+    ListPatch { hunks: inverse }
+}
+
+/// Old values of the keys of `live` that differ from `mirror`, which is
+/// brought to `live`.
+pub fn diff_dict<V: PartialEq + Clone>(
+    mirror: &mut OrderedMap<V>,
+    live: &OrderedMap<V>,
+) -> Option<DictPatch<V>> {
+    if mirror == live {
+        return None;
+    }
+    let mut changed: DictPatch<V> = mirror
+        .iter()
+        .filter(|&(key, old)| live.get(key) != Some(old))
+        .map(|(key, old)| (key.to_owned(), Some(old.clone())))
+        .collect();
+    changed.extend(
+        live.iter()
+            .filter(|&(key, _)| mirror.get(key).is_none())
+            .map(|(key, _)| (key.to_owned(), None)),
+    );
+    mirror.clone_from(live);
+    Some(changed)
+}
+
+/// Applies `patch`; returns what each of its keys held before.
+pub fn apply_dict_patch<V: Clone>(
+    container: &mut OrderedMap<V>,
+    patch: DictPatch<V>,
+) -> DictPatch<V> {
+    patch
+        .into_iter()
+        .map(|(key, old)| {
+            let current = match old {
+                Some(value) => container.insert(&key, value),
+                None => container.remove(&key),
+            };
+            (key, current)
+        })
+        .collect()
+}
+
+/// One undoable edit. Only the touched parts are set.
+#[derive(Debug, Default, PartialEq)]
+pub struct DocumentPatch {
+    pub lines: Option<ListPatch<SubtitleLine>>,
+    pub styles: Option<ListPatch<AssStyle>>,
+    pub script_info: Option<DictPatch<String>>,
+    pub script_info_comments: Option<ListPatch<String>>,
+    pub extra_sections: Option<DictPatch<Vec<String>>>,
+    pub selection: Option<Selection>,
+    pub current_sub: Option<usize>,
+}
+
+/// The parts of a document an edit can change, as of the last command.
+#[derive(Debug)]
+struct Mirror {
+    lines: Vec<SubtitleLine>,
+    styles: Vec<AssStyle>,
+    script_info: OrderedMap<String>,
+    script_info_comments: Vec<String>,
+    extra_sections: OrderedMap<Vec<String>>,
+}
+
+#[derive(Debug, Default)]
+struct Diffed {
+    lines: Option<ListPatch<SubtitleLine>>,
+    styles: Option<ListPatch<AssStyle>>,
+    script_info: Option<DictPatch<String>>,
+    script_info_comments: Option<ListPatch<String>>,
+    extra_sections: Option<DictPatch<Vec<String>>>,
+}
+
+impl Mirror {
+    fn of(document: &Document) -> Self {
+        Self {
+            lines: document.subs.lines.clone(),
+            styles: document.styles.clone(),
+            script_info: document.script_info.clone(),
+            script_info_comments: document.script_info_comments.clone(),
+            extra_sections: document.extra_sections.clone(),
+        }
+    }
+
+    /// Brings the mirror to the document and returns what it held.
+    fn catch_up(&mut self, document: &Document) -> Diffed {
+        Diffed {
+            lines: diff_list(&mut self.lines, &document.subs.lines),
+            styles: diff_list(&mut self.styles, &document.styles),
+            script_info: diff_dict(&mut self.script_info, &document.script_info),
+            script_info_comments: diff_list(
+                &mut self.script_info_comments,
+                &document.script_info_comments,
+            ),
+            extra_sections: diff_dict(&mut self.extra_sections, &document.extra_sections),
+        }
+    }
+}
+
+/// What a nudge's step must share with the run's last one to join it:
+/// the command, and the lines it changed (no other part of the document).
+#[derive(Debug, PartialEq, Eq)]
+struct GroupKey {
+    command: Box<str>,
+    /// `(start, new_len, old_len)` of each hunk.
+    shape: Vec<(usize, usize, usize)>,
+}
+
+/// A run of nudges that is one undo step so far.
+#[derive(Debug)]
+struct Group {
+    key: GroupKey,
+    /// The version its last step landed on; anything else since ends it.
+    version: u64,
+}
+
+fn group_key(command: Option<&str>, patch: &DocumentPatch) -> Option<GroupKey> {
+    let lines = patch.lines.as_ref()?;
+    let others = patch.styles.is_some()
+        || patch.script_info.is_some()
+        || patch.script_info_comments.is_some()
+        || patch.extra_sections.is_some();
+    if others {
+        return None;
+    }
+    Some(GroupKey {
+        command: command?.into(),
+        shape: lines
+            .hunks
+            .iter()
+            .map(|hunk| (hunk.start, hunk.new_len, hunk.old.len()))
+            .collect(),
+    })
+}
+
+/// One stack entry: the patch to apply, and the version to land on.
+#[derive(Debug)]
+struct Entry {
+    patch: DocumentPatch,
+    target_version: u64,
+}
+
+/// A document's undo and redo history.
+///
+/// Versions are never reused: every new edit gets a fresh number, undo
+/// and redo only move across numbers already handed out, so a different
+/// edit after an undo can never look like the branch it abandoned, which
+/// is what [`is_modified`](Self::is_modified) relies on.
+#[derive(Debug)]
+pub struct UndoHistory {
+    undo: VecDeque<Entry>,
+    redo: VecDeque<Entry>,
+    version: u64,
+    saved_version: u64,
+    next_version: u64,
+    group: Option<Group>,
+    mirror: Option<Mirror>,
+    levels: usize,
+}
+
+impl Default for UndoHistory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl UndoHistory {
+    pub const fn new() -> Self {
+        Self {
+            undo: VecDeque::new(),
+            redo: VecDeque::new(),
+            version: 0,
+            saved_version: 0,
+            next_version: 0,
+            group: None,
+            mirror: None,
+            levels: DEFAULT_UNDO_LEVELS,
+        }
+    }
+
+    /// Changes kept; the oldest go first (`Settings::undolevels`).
+    pub fn set_levels(&mut self, levels: usize) {
+        self.levels = levels;
+        self.trim();
+    }
+
+    fn trim(&mut self) {
+        let excess = self.undo.len().saturating_sub(self.levels);
+        self.undo.drain(..excess);
+    }
+
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
+    pub fn redo_len(&self) -> usize {
+        self.redo.len()
+    }
+
+    /// Identifies the document's current content.
+    pub const fn content_version(&self) -> u64 {
+        self.version
+    }
+
+    pub const fn mark_saved(&mut self) {
+        self.saved_version = self.version;
+    }
+
+    pub const fn is_modified(&self) -> bool {
+        self.version != self.saved_version
+    }
+
+    /// Runs one command's `body` and records what it changed in the
+    /// document as one undo step, after laying out lines it brought in
+    /// (a paste) for the document's language view.
+    ///
+    /// `group` names a nudge (`Command::joins_undo`): its steps on the
+    /// same lines, one after another, become one undo step.
+    pub fn dispatch<R>(
+        &mut self,
+        document: &mut Document,
+        group: Option<&str>,
+        body: impl FnOnce(&mut Document) -> R,
+    ) -> R {
+        self.sync(document);
+        let selection = document.subs.selection.clone();
+        let current_sub = document.subs.current_sub();
+        let result = body(document);
+        settle(document);
+        let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
+        let diffed = mirror.catch_up(document);
+        let any = diffed.lines.is_some()
+            || diffed.styles.is_some()
+            || diffed.script_info.is_some()
+            || diffed.script_info_comments.is_some()
+            || diffed.extra_sections.is_some();
+        if any {
+            let patch = DocumentPatch {
+                lines: diffed.lines,
+                styles: diffed.styles,
+                script_info: diffed.script_info,
+                script_info_comments: diffed.script_info_comments,
+                extra_sections: diffed.extra_sections,
+                selection,
+                current_sub,
+            };
+            self.record(document, patch, group);
+        }
+        result
+    }
+
+    /// Takes in what happened to the document outside a `dispatch` (all of
+    /// it, the first time) and returns the mirror, equal to the document.
+    fn sync(&mut self, document: &Document) -> &mut Mirror {
+        let mirror = self.mirror.get_or_insert_with(|| Mirror::of(document));
+        mirror.catch_up(document);
+        mirror
+    }
+
+    fn record(&mut self, document: &Document, patch: DocumentPatch, group: Option<&str>) {
+        let key = group_key(group, &patch);
+        let joins = match (&key, &self.group) {
+            (Some(key), Some(run)) => {
+                *key == run.key
+                    && run.version == self.version
+                    && self.version != self.saved_version
+                    && !self.undo.is_empty()
+            }
+            _ => false,
+        };
+        if joins {
+            self.join(document);
+            return;
+        }
+        self.next_version += 1;
+        self.undo.push_back(Entry {
+            patch,
+            target_version: self.version,
+        });
+        self.trim();
+        self.redo.clear();
+        self.version = self.next_version;
+        self.group = key.map(|key| Group {
+            key,
+            version: self.version,
+        });
+    }
+
+    /// Folds a nudge's step into its run's undo entry, which keeps the
+    /// run's first old lines.
+    fn join(&mut self, document: &Document) {
+        let Some(entry) = self.undo.pop_back() else {
+            return;
+        };
+        self.redo.clear();
+        let back_to_start = entry.patch.lines.as_ref().is_some_and(|lines| {
+            lines.hunks.iter().all(|hunk| {
+                document
+                    .subs
+                    .lines
+                    .get(hunk.start..hunk.start + hunk.new_len)
+                    .is_some_and(|now| now == hunk.old.as_slice())
+            })
+        });
+        if back_to_start {
+            // nudged back to where the run started: no change left to undo
+            self.version = entry.target_version;
+            self.group = None;
+            return;
+        }
+        self.undo.push_back(entry);
+        self.next_version += 1;
+        self.version = self.next_version;
+        if let Some(run) = &mut self.group {
+            run.version = self.version;
+        }
+    }
+
+    /// Undoes the last change; `false` when there is none left.
+    pub fn undo(&mut self, document: &mut Document) -> bool {
+        let Some(entry) = self.undo.pop_back() else {
+            return false;
+        };
+        let inverse = self.restore(document, entry);
+        self.redo.push_back(inverse);
+        true
+    }
+
+    /// Redoes the last undone change; `false` when there is none left.
+    pub fn redo(&mut self, document: &mut Document) -> bool {
+        let Some(entry) = self.redo.pop_back() else {
+            return false;
+        };
+        let inverse = self.restore(document, entry);
+        self.undo.push_back(inverse);
+        true
+    }
+
+    /// Applies `entry` and returns the one for the opposite stack.
+    fn restore(&mut self, document: &mut Document, entry: Entry) -> Entry {
+        let mirror = self.sync(document);
+        let inverse = apply_patch(document, mirror, entry.patch);
+        self.group = None;
+        let before_version = self.version;
+        // restored lines may be laid out for a language since switched away
+        settle(document);
+        self.sync(document);
+        self.version = entry.target_version;
+        Entry {
+            patch: inverse,
+            target_version: before_version,
+        }
+    }
+}
+
+/// Applies in place and returns the inverse patch. The `Document` and
+/// its namespace are never replaced, so whatever is keyed by them
+/// (media sessions) stays valid.
+fn apply_patch(
+    document: &mut Document,
+    mirror: &mut Mirror,
+    patch: DocumentPatch,
+) -> DocumentPatch {
+    let subs = &mut document.subs;
+    let mut inverse = DocumentPatch {
+        selection: subs.selection.take(),
+        current_sub: subs.current_sub(),
+        ..DocumentPatch::default()
+    };
+    if let Some(lines) = patch.lines {
+        inverse.lines = Some(apply_list_patch(&mut subs.lines, &mut mirror.lines, lines));
+    }
+    if let Some(styles) = patch.styles {
+        inverse.styles = Some(apply_list_patch(
+            &mut document.styles,
+            &mut mirror.styles,
+            styles,
+        ));
+    }
+    if let Some(info) = patch.script_info {
+        inverse.script_info = Some(apply_dict_patch(&mut document.script_info, info));
+        mirror.script_info.clone_from(&document.script_info);
+    }
+    if let Some(comments) = patch.script_info_comments {
+        inverse.script_info_comments = Some(apply_list_patch(
+            &mut document.script_info_comments,
+            &mut mirror.script_info_comments,
+            comments,
+        ));
+    }
+    if let Some(sections) = patch.extra_sections {
+        inverse.extra_sections = Some(apply_dict_patch(&mut document.extra_sections, sections));
+        mirror.extra_sections.clone_from(&document.extra_sections);
+    }
+    subs.selection = patch.selection;
+    subs.set_current(patch.current_sub);
+    inverse
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn document(count: usize) -> Document {
+        let mut document = Document::new();
+        document.subs.lines = (0..count)
+            .map(|i| SubtitleLine::with_text(&format!("line {i}")))
+            .collect();
+        document
+    }
+
+    fn texts(document: &Document) -> Vec<&str> {
+        document
+            .subs
+            .lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect()
+    }
+
+    fn delete_first(history: &mut UndoHistory, document: &mut Document) {
+        history.dispatch(document, None, |d| d.subs.delete_indices([0]));
+    }
+
+    fn nudge(history: &mut UndoHistory, document: &mut Document, ms: i64, edge: &str) {
+        history.dispatch(document, Some(edge), |d| {
+            let at = d.subs.current_sub().unwrap_or(0);
+            let line = &mut d.subs.lines[at];
+            if edge == "start" {
+                line.start_time_ms += ms;
+            } else {
+                line.end_time_ms += ms;
+            }
+        });
+    }
+
+    fn undo_steps(history: &mut UndoHistory, document: &mut Document) -> usize {
+        std::iter::from_fn(|| history.undo(document).then_some(())).count()
+    }
+
+    #[test]
+    fn single_edit_undo_redo() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        delete_first(&mut history, &mut document);
+        assert_eq!(texts(&document), ["line 1", "line 2", "line 3"]);
+        assert!(history.undo(&mut document));
+        assert_eq!(texts(&document), ["line 0", "line 1", "line 2", "line 3"]);
+        assert!(history.redo(&mut document));
+        assert_eq!(texts(&document), ["line 1", "line 2", "line 3"]);
+    }
+
+    #[test]
+    fn multiple_edits_undo_redo_order() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        delete_first(&mut history, &mut document);
+        delete_first(&mut history, &mut document);
+        history.undo(&mut document);
+        history.undo(&mut document);
+        assert_eq!(texts(&document), ["line 0", "line 1", "line 2", "line 3"]);
+        history.redo(&mut document);
+        history.redo(&mut document);
+        assert_eq!(texts(&document), ["line 2", "line 3"]);
+    }
+
+    #[test]
+    fn cursor_only_motion_does_not_record_undo() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        history.dispatch(&mut document, None, |d| d.subs.set_current(Some(2)));
+        assert_eq!(history.undo_len(), 0);
+        assert!(!history.is_modified());
+    }
+
+    #[test]
+    fn new_edit_after_undo_clears_redo_stack() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        delete_first(&mut history, &mut document);
+        history.undo(&mut document);
+        assert_eq!(history.redo_len(), 1);
+        delete_first(&mut history, &mut document);
+        assert_eq!(history.redo_len(), 0);
+    }
+
+    #[test]
+    fn undo_with_no_history_is_a_noop() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        assert!(!history.undo(&mut document));
+        assert!(!history.redo(&mut document));
+        assert_eq!(document.subs.count(), 4);
+    }
+
+    #[test]
+    fn independent_documents_have_independent_history() {
+        let (mut a_history, mut a) = (UndoHistory::new(), document(4));
+        let (mut b_history, mut b) = (UndoHistory::new(), document(2));
+        delete_first(&mut a_history, &mut a);
+        assert!(!b_history.undo(&mut b));
+        a_history.undo(&mut a);
+        assert_eq!((a.subs.count(), b.subs.count()), (4, 2));
+    }
+
+    #[test]
+    fn a_single_line_edit_patches_one_line_not_the_document() {
+        let (mut history, mut document) = (UndoHistory::new(), document(200));
+        history.dispatch(&mut document, None, |d| {
+            d.subs.lines[50].text = "edited".to_owned();
+        });
+        assert_eq!(history.undo_len(), 1);
+        let patch = history.undo.back().and_then(|e| e.patch.lines.as_ref());
+        assert_eq!(patch.map(ListPatch::old_len), Some(1));
+        assert_eq!(patch.map(|p| p.hunks[0].start), Some(50));
+    }
+
+    #[test]
+    fn edits_apart_make_one_hunk_each() {
+        let (mut history, mut document) = (UndoHistory::new(), document(100));
+        history.dispatch(&mut document, None, |d| {
+            d.subs.lines[3].text = "a".to_owned();
+            d.subs.lines[90].text = "b".to_owned();
+        });
+        let patch = history.undo.back().and_then(|e| e.patch.lines.as_ref());
+        assert_eq!(patch.map(ListPatch::old_len), Some(2));
+        history.undo(&mut document);
+        assert_eq!(document.subs.lines[3].text, "line 3");
+        assert_eq!(document.subs.lines[90].text, "line 90");
+        history.redo(&mut document);
+        assert_eq!(document.subs.lines[90].text, "b");
+    }
+
+    #[test]
+    fn inserts_and_deletes_among_edits_round_trip() {
+        let (mut history, mut document) = (UndoHistory::new(), document(10));
+        let original = texts(&document).join("|");
+        history.dispatch(&mut document, None, |d| {
+            d.subs.lines[1].text = "edited".to_owned();
+            d.subs.delete_indices([4, 5]);
+            d.subs.insert_line(8, Some(SubtitleLine::with_text("new")));
+        });
+        let edited = texts(&document).join("|");
+        history.undo(&mut document);
+        assert_eq!(texts(&document).join("|"), original);
+        history.redo(&mut document);
+        assert_eq!(texts(&document).join("|"), edited);
+    }
+
+    #[test]
+    fn undo_restores_selection_and_cursor() {
+        let (mut history, mut document) = (UndoHistory::new(), document(6));
+        document.subs.set_current(Some(2));
+        document.subs.selection = Some(Selection::range(1, 3));
+        history.dispatch(&mut document, None, |d| d.subs.delete_indices([1, 2, 3]));
+        assert!(document.subs.selection.is_none());
+        history.undo(&mut document);
+        assert_eq!(document.subs.current_sub(), Some(2));
+        assert_eq!(document.subs.selection, Some(Selection::range(1, 3)));
+    }
+
+    #[test]
+    fn dict_patch_restores_changed_added_and_removed_keys() {
+        let mut container = OrderedMap::default();
+        container.insert("kept", "same".to_owned());
+        container.insert("changed", "new value".to_owned());
+        container.insert("removed", "gone".to_owned());
+        // "removed" existed before, "added" did not
+        let patch = vec![
+            ("changed".to_owned(), Some("old value".to_owned())),
+            ("removed".to_owned(), Some("was there".to_owned())),
+            ("added".to_owned(), None),
+        ];
+
+        let inverse = apply_dict_patch(&mut container, patch);
+
+        let got: Vec<(&str, &String)> = container.iter().collect();
+        assert_eq!(got.len(), 3);
+        assert_eq!(
+            container.get("changed").map(String::as_str),
+            Some("old value")
+        );
+        assert_eq!(
+            container.get("removed").map(String::as_str),
+            Some("was there")
+        );
+        assert_eq!(
+            inverse,
+            vec![
+                ("changed".to_owned(), Some("new value".to_owned())),
+                ("removed".to_owned(), Some("gone".to_owned())),
+                ("added".to_owned(), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn undo_restores_styles_script_info_and_extra_sections() {
+        let (mut history, mut document) = (UndoHistory::new(), document(1));
+        document.styles.push(AssStyle::default());
+        document.script_info.insert("Title", "Original".to_owned());
+        document.script_info_comments.push("; original".to_owned());
+        document
+            .extra_sections
+            .insert("[Garbage]", vec!["orig: 1".to_owned()]);
+        history.dispatch(&mut document, None, |_| ());
+
+        history.dispatch(&mut document, None, |d| {
+            d.styles[0].font_size = 40.0;
+            d.script_info.insert("Title", "Edited".to_owned());
+            d.script_info_comments[0] = "; edited".to_owned();
+            d.extra_sections
+                .insert("[Garbage]", vec!["edited: 2".to_owned()]);
+        });
+        history.undo(&mut document);
+
+        assert!((document.styles[0].font_size - 20.0).abs() < f64::EPSILON);
+        assert_eq!(
+            document.script_info.get("Title").map(String::as_str),
+            Some("Original")
+        );
+        assert_eq!(document.script_info_comments[0], "; original");
+        assert_eq!(
+            document.extra_sections.get("[Garbage]"),
+            Some(&vec!["orig: 1".to_owned()])
+        );
+
+        history.redo(&mut document);
+        assert!((document.styles[0].font_size - 40.0).abs() < f64::EPSILON);
+        assert_eq!(
+            document.script_info.get("Title").map(String::as_str),
+            Some("Edited")
+        );
+        assert_eq!(document.script_info_comments[0], "; edited");
+        assert_eq!(
+            document.extra_sections.get("[Garbage]"),
+            Some(&vec!["edited: 2".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_fresh_document_is_not_modified() {
+        let history = UndoHistory::new();
+        assert!(!history.is_modified());
+        assert_eq!(history.content_version(), 0);
+    }
+
+    #[test]
+    fn undo_clears_the_modified_flag_and_redo_sets_it() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        delete_first(&mut history, &mut document);
+        assert!(history.is_modified());
+        history.undo(&mut document);
+        assert!(!history.is_modified());
+        history.redo(&mut document);
+        assert!(history.is_modified());
+    }
+
+    #[test]
+    fn mark_saved_then_undo_reports_modified_again() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        delete_first(&mut history, &mut document);
+        history.mark_saved();
+        assert!(!history.is_modified());
+        history.undo(&mut document);
+        assert!(history.is_modified());
+        history.redo(&mut document);
+        assert!(!history.is_modified());
+    }
+
+    #[test]
+    fn content_version_follows_undo_and_redo() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        assert_eq!(history.content_version(), 0);
+        delete_first(&mut history, &mut document);
+        delete_first(&mut history, &mut document);
+        assert_eq!(history.content_version(), 2);
+        history.undo(&mut document);
+        assert_eq!(history.content_version(), 1);
+        history.undo(&mut document);
+        assert_eq!(history.content_version(), 0);
+        history.redo(&mut document);
+        assert_eq!(history.content_version(), 1);
+    }
+
+    #[test]
+    fn a_diverging_edit_is_not_mistaken_for_the_abandoned_branch() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        delete_first(&mut history, &mut document);
+        history.mark_saved();
+        history.undo(&mut document);
+        history.dispatch(&mut document, None, |d| d.subs.delete_indices([1]));
+        assert!(history.is_modified());
+    }
+
+    #[test]
+    fn undolevels_caps_the_changes_kept() {
+        for (levels, undone) in [(1000, 4), (2, 2)] {
+            let (mut history, mut document) = (UndoHistory::new(), document(6));
+            history.set_levels(levels);
+            for _ in 0..4 {
+                delete_first(&mut history, &mut document);
+            }
+            assert_eq!(undo_steps(&mut history, &mut document), undone);
+            assert_eq!(document.subs.count(), 2 + undone);
+        }
+    }
+
+    #[test]
+    fn a_run_of_nudges_is_one_undo_step() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        let (start, end) = (
+            document.subs.lines[0].start_time_ms,
+            document.subs.lines[0].end_time_ms,
+        );
+        nudge(&mut history, &mut document, 10, "start");
+        nudge(&mut history, &mut document, 10, "start");
+        nudge(&mut history, &mut document, -5, "start");
+
+        assert_eq!(undo_steps(&mut history, &mut document), 1);
+        assert_eq!(document.subs.lines[0].start_time_ms, start);
+        history.redo(&mut document);
+        assert_eq!(document.subs.lines[0].start_time_ms, start + 15);
+        assert_eq!(document.subs.lines[0].end_time_ms, end);
+    }
+
+    #[test]
+    fn the_other_edge_starts_another_step() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        nudge(&mut history, &mut document, 10, "start");
+        nudge(&mut history, &mut document, 10, "end");
+        nudge(&mut history, &mut document, 10, "end");
+        assert_eq!(undo_steps(&mut history, &mut document), 2);
+    }
+
+    #[test]
+    fn a_run_of_nudges_ends() {
+        type Between = fn(&mut UndoHistory, &mut Document);
+        let betweens: [(Between, usize); 3] = [
+            (|_, d| d.subs.set_current(Some(1)), 2),
+            (
+                |h, d| h.dispatch(d, None, |d| d.subs.delete_indices([3])),
+                3,
+            ),
+            (|h, _| h.mark_saved(), 2),
+        ];
+        for (between, steps) in betweens {
+            let (mut history, mut document) = (UndoHistory::new(), document(4));
+            nudge(&mut history, &mut document, 10, "start");
+            between(&mut history, &mut document);
+            nudge(&mut history, &mut document, 10, "start");
+            assert_eq!(undo_steps(&mut history, &mut document), steps);
+        }
+    }
+
+    #[test]
+    fn nudging_back_leaves_nothing_to_undo() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        nudge(&mut history, &mut document, 10, "start");
+        nudge(&mut history, &mut document, -10, "start");
+        assert!(!history.is_modified());
+        assert_eq!(undo_steps(&mut history, &mut document), 0);
+    }
+
+    #[test]
+    fn an_undo_ends_a_run_of_nudges() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        let start = document.subs.lines[0].start_time_ms;
+        nudge(&mut history, &mut document, 10, "start");
+        nudge(&mut history, &mut document, 10, "start");
+        history.undo(&mut document);
+        nudge(&mut history, &mut document, 5, "start");
+        assert_eq!(document.subs.lines[0].start_time_ms, start + 5);
+        assert_eq!(undo_steps(&mut history, &mut document), 1);
+        assert_eq!(document.subs.lines[0].start_time_ms, start);
+    }
+
+    #[test]
+    fn changes_outside_a_dispatch_are_not_a_step() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        delete_first(&mut history, &mut document);
+        document.subs.lines[0].text = "loaded".to_owned();
+        history.dispatch(&mut document, None, |d| {
+            d.subs.lines[1].text = "x".to_owned();
+        });
+        history.undo(&mut document);
+        assert_eq!(document.subs.lines[0].text, "loaded");
+        assert_eq!(document.subs.lines[1].text, "line 2");
+    }
+
+    #[test]
+    fn undo_keeps_the_document_and_its_namespace() {
+        let (mut history, mut document) = (UndoHistory::new(), document(4));
+        let at = std::ptr::from_ref(&document.subs);
+        delete_first(&mut history, &mut document);
+        history.undo(&mut document);
+        assert!(std::ptr::eq(at, &raw const document.subs));
+    }
+}

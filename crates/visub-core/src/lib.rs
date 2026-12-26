@@ -20,6 +20,7 @@ pub mod settings;
 pub mod subtitle_files;
 pub mod theme;
 pub mod timeparse;
+pub mod undo;
 pub mod usage_log;
 pub mod view_memory;
 
