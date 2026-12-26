@@ -983,8 +983,13 @@ mod tests {
         for line in BUNDLED_BINDINGS.lines() {
             let words: Vec<&str> = line.split_whitespace().collect();
             // search mode isn't ported, so `enter_mode` refuses it
+            // a sequence binds only once every step's command is ported
             if let [mode, keys, target, rest @ ..] = words.as_slice()
                 && registry.resolve(target).is_some()
+                && rest.split(|word| *word == "|").skip(1).all(|step| {
+                    step.first()
+                        .is_some_and(|step| registry.resolve(step).is_some())
+                })
                 && !rest.first().is_some_and(|arg| arg.starts_with("search"))
             {
                 let mut fields = vec![*target];
