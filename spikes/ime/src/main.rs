@@ -60,7 +60,11 @@ impl eframe::App for Spike {
         ui.ctx().input(|input| {
             for event in &input.events {
                 if let egui::Event::Ime(ime) = event {
-                    self.log.push(format!("{ime:?}"));
+                    let entry = format!("{ime:?}");
+                    // Mirrored to stderr so a scripted run can be checked
+                    // without screenshots.
+                    eprintln!("ime: {entry}");
+                    self.log.push(entry);
                 }
             }
         });
@@ -94,6 +98,9 @@ impl eframe::App for Spike {
                     .desired_width(f32::INFINITY)
                     .desired_rows(8),
             );
+            ui.add_space(12.0);
+            ui.monospace(format!("line = {:?}", self.line));
+            ui.monospace(format!("multiline = {:?}", self.multiline));
             ui.add_space(12.0);
             ui.label("Check: preedit shows inline, the candidate window sits at the caret,");
             ui.label("commit inserts at the caret, Backspace during preedit edits the preedit,");
