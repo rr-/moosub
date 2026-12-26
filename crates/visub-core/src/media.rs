@@ -5,4 +5,5 @@
 //! is here is the logic around it, tested against the fake backend in
 //! the crate's test support.
 
+pub mod backend;
 pub mod video_crop;
