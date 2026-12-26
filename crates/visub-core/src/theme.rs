@@ -383,7 +383,8 @@ mod tests {
     }
 
     fn dispatch(editor: &mut Editor, bus: &mut EventBus<Editor, SettingChanged>) {
-        bus.dispatch(editor, |editor| editor.store.outbox_mut());
+        bus.dispatch(editor, |editor| editor.store.outbox_mut())
+            .unwrap();
     }
 
     #[test]

@@ -103,6 +103,23 @@ impl<E> Outbox<E> {
     }
 }
 
+/// Rounds of delivery one [`EventBus::dispatch`] (and the session's pump)
+/// allows before it gives up on subscribers that keep emitting.
+pub const MAX_ROUNDS: usize = 64;
+
+/// Subscribers kept emitting for [`MAX_ROUNDS`] rounds; the events still
+/// queued were dropped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Runaway;
+
+impl std::fmt::Display for Runaway {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "event subscribers kept emitting for {MAX_ROUNDS} rounds")
+    }
+}
+
+impl std::error::Error for Runaway {}
+
 type Subscriber<C, E> = Box<dyn FnMut(&mut C, &E)>;
 
 pub struct EventBus<C, E> {
@@ -164,20 +181,46 @@ impl<C, E> EventBus<C, E> {
 
     /// Drains the outbox that `outbox_of` finds in `ctx` and delivers its
     /// events with `ctx` handed to each subscriber, repeating while the
-    /// subscribers' own changes record more. Nothing is borrowed from
-    /// `ctx` while a subscriber runs.
-    pub fn dispatch(&mut self, ctx: &mut C, outbox_of: impl Fn(&mut C) -> &mut Outbox<E>) {
-        loop {
-            let mut batch = std::mem::take(&mut self.batch);
-            outbox_of(ctx).move_to(&mut batch);
-            if batch.is_empty() {
-                self.batch = batch;
-                return;
+    /// subscribers' own changes record more, for at most [`MAX_ROUNDS`]
+    /// rounds. Nothing is borrowed from `ctx` while a subscriber runs.
+    ///
+    /// Subscribers that keep answering each other's events (Python would
+    /// end in `RecursionError`) stop at the cap: what is still queued is
+    /// dropped and the call returns [`Runaway`].
+    pub fn dispatch(
+        &mut self,
+        ctx: &mut C,
+        outbox_of: impl Fn(&mut C) -> &mut Outbox<E>,
+    ) -> Result<(), Runaway> {
+        for _ in 0..MAX_ROUNDS {
+            if !self.round(ctx, |ctx| Some(outbox_of(ctx))) {
+                return Ok(());
             }
+        }
+        outbox_of(ctx).clear();
+        Err(Runaway)
+    }
+
+    /// One round of [`dispatch`](Self::dispatch): delivers what the outbox
+    /// holds now (if `outbox_of` finds one) and says whether there was
+    /// anything. For an owner that drains several buses in one loop, with
+    /// its own cap.
+    pub fn round(
+        &mut self,
+        ctx: &mut C,
+        outbox_of: impl FnOnce(&mut C) -> Option<&mut Outbox<E>>,
+    ) -> bool {
+        let mut batch = std::mem::take(&mut self.batch);
+        if let Some(outbox) = outbox_of(ctx) {
+            outbox.move_to(&mut batch);
+        }
+        let any = !batch.is_empty();
+        if any {
             self.deliver(ctx, &batch);
             batch.clear();
-            self.batch = batch;
         }
+        self.batch = batch;
+        any
     }
 
     pub fn len(&self) -> usize {
@@ -214,7 +257,7 @@ mod tests {
         let mut ctx = Ctx::default();
         ctx.outbox.push(1);
         ctx.outbox.push(2);
-        bus.dispatch(&mut ctx, outbox);
+        bus.dispatch(&mut ctx, outbox).unwrap();
         assert_eq!(ctx.log, ["a1", "b1", "a2", "b2"]);
         assert!(ctx.outbox.is_empty());
     }
@@ -227,7 +270,7 @@ mod tests {
         bus.subscribe(move |_, value| sink.borrow_mut().push(*value));
         let mut ctx = Ctx::default();
         ctx.outbox.push(7);
-        bus.dispatch(&mut ctx, outbox);
+        bus.dispatch(&mut ctx, outbox).unwrap();
         assert_eq!(*seen.borrow(), [7]);
     }
 
@@ -242,7 +285,7 @@ mod tests {
         });
         let mut ctx = Ctx::default();
         ctx.outbox.push(1);
-        bus.dispatch(&mut ctx, outbox);
+        bus.dispatch(&mut ctx, outbox).unwrap();
         assert_eq!(ctx.log, ["saw 1", "saw 2", "saw 3"]);
     }
 
@@ -252,13 +295,37 @@ mod tests {
         let id = bus.subscribe(|ctx, value| ctx.log.push(value.to_string()));
         let mut ctx = Ctx::default();
         ctx.outbox.push(1);
-        bus.dispatch(&mut ctx, outbox);
+        bus.dispatch(&mut ctx, outbox).unwrap();
         assert!(bus.unsubscribe(id));
         assert!(!bus.unsubscribe(id));
         ctx.outbox.push(2);
-        bus.dispatch(&mut ctx, outbox);
+        bus.dispatch(&mut ctx, outbox).unwrap();
         assert_eq!(ctx.log, ["1"]);
         assert!(bus.is_empty());
+    }
+
+    #[test]
+    fn subscribers_that_keep_emitting_stop_at_the_cap() {
+        let mut bus = EventBus::<Ctx, i32>::new();
+        bus.subscribe(|ctx, value| ctx.outbox.push(value + 1));
+        let mut ctx = Ctx::default();
+        ctx.outbox.push(0);
+        assert_eq!(bus.dispatch(&mut ctx, outbox), Err(Runaway));
+        assert!(ctx.outbox.is_empty());
+        // the bus still works afterwards
+        assert_eq!(bus.dispatch(&mut ctx, outbox), Ok(()));
+    }
+
+    #[test]
+    fn a_round_without_an_outbox_delivers_nothing() {
+        let mut bus = EventBus::<Ctx, i32>::new();
+        bus.subscribe(|ctx, value| ctx.log.push(value.to_string()));
+        let mut ctx = Ctx::default();
+        ctx.outbox.push(1);
+        assert!(!bus.round(&mut ctx, |_| None));
+        assert!(bus.round(&mut ctx, |ctx| Some(&mut ctx.outbox)));
+        assert!(!bus.round(&mut ctx, |ctx| Some(&mut ctx.outbox)));
+        assert_eq!(ctx.log, ["1"]);
     }
 
     #[test]
@@ -295,7 +362,7 @@ mod tests {
         let mut ctx = Ctx::default();
         ctx.outbox.push(2);
         ctx.outbox.push(3);
-        bus.dispatch(&mut ctx, outbox);
+        bus.dispatch(&mut ctx, outbox).unwrap();
         assert_eq!(ctx.log, ["5"]);
     }
 }

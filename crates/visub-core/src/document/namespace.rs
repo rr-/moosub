@@ -516,19 +516,19 @@ mod tests {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&seen);
         bus.subscribe(move |_, SubsEvent::CurrentSubChanged(value)| sink.borrow_mut().push(*value));
-        bus.dispatch(&mut subs, |subs| &mut subs.outbox); // the initial move to 0
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox).unwrap(); // the initial move to 0
         seen.borrow_mut().clear();
         subs.set_current(Some(0)); // unchanged
-        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox).unwrap();
         assert!(seen.borrow().is_empty());
         subs.goto(2);
-        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox).unwrap();
         subs.move_current(-1);
-        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox).unwrap();
         subs.move_current(-9);
-        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox).unwrap();
         subs.set_current(None);
-        bus.dispatch(&mut subs, |subs| &mut subs.outbox);
+        bus.dispatch(&mut subs, |subs| &mut subs.outbox).unwrap();
         assert_eq!(*seen.borrow(), [Some(2), Some(1), Some(0), None]);
     }
 

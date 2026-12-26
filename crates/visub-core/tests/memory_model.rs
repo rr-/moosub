@@ -160,14 +160,14 @@ fn dispatching_with_no_subscribers_allocates_nothing() {
     };
     // warm-up: the outbox and the bus's batch buffer reach their capacity
     ctx.subs.goto(1);
-    bus.dispatch(&mut ctx, outbox_of);
+    bus.dispatch(&mut ctx, outbox_of).unwrap();
     let ((), usage) = common::measure(|| {
         for round in 0..1000 {
             changes.notify(Topic::DOCUMENT | Topic::CURSOR);
             changes.take();
             ctx.subs.goto(round % 10);
             ctx.subs.move_current(1);
-            bus.dispatch(&mut ctx, outbox_of);
+            bus.dispatch(&mut ctx, outbox_of).unwrap();
         }
     });
     assert_eq!(usage.allocations, 0, "{usage:?}");
@@ -186,12 +186,12 @@ fn a_dispatch_with_subscribers_allocates_nothing_either() {
         hits: 0,
     };
     ctx.subs.goto(1);
-    bus.dispatch(&mut ctx, outbox_of);
+    bus.dispatch(&mut ctx, outbox_of).unwrap();
     ctx.hits = 0;
     let ((), usage) = common::measure(|| {
         for round in 0..1000 {
             ctx.subs.goto(round % 10);
-            bus.dispatch(&mut ctx, outbox_of);
+            bus.dispatch(&mut ctx, outbox_of).unwrap();
         }
     });
     assert_eq!(usage.allocations, 0, "{usage:?}");
