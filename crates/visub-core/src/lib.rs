@@ -19,6 +19,7 @@ pub mod karaoke;
 pub mod keymap;
 pub mod media_entries;
 pub mod pytext;
+pub mod recovery;
 pub mod scripting;
 pub mod settings;
 pub mod subtitle_files;
