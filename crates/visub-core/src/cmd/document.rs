@@ -7,6 +7,7 @@
 //! per group; each says how it differs from Python.
 
 mod cmdline;
+mod keys;
 mod set;
 mod substitute;
 mod tabs;
@@ -21,6 +22,7 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     tabs::register(registry)?;
     substitute::register(registry)?;
     set::register(registry)?;
+    keys::register(registry)?;
     undo::register(registry)?;
     cmdline::register(registry)
 }
