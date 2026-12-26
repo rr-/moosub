@@ -12,6 +12,8 @@ aout = "aout"
 secur = "secur"
 # difflib's range names in disk_merge
 alo = "alo"
+# numpy's arange, in the npz fixture's recipe
+arange = "arange"
 
 [default]
 # ASS override tags inside regexes, such as `k[fo]?\d`
