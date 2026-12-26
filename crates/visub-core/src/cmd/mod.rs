@@ -78,7 +78,8 @@
 //! |---|---|
 //! | `grid` | `grid_commands` |
 //! | `grid_motion` | `grid_motions`, `grid_operators` |
-//! | `field` | `field_commands`, `field_helpers`, `field_operators`, `field_visual`, `field_base` |
+//! | `field` | `field_commands`, `field_helpers`, `field_operators`, `field_visual` |
+//! | `field_base` | `field_base`, shared by `field` and `field_motion` |
 //! | `field_motion` | `field_motions`, `text_jump` |
 //! | `timing` | `karaoke`, `merged`, `timing_ex`, `timing_selection`, `fade` |
 //! | `style` | `style`, `metadata`, `actor`, `language` |
@@ -97,6 +98,7 @@ mod cx;
 mod document;
 pub mod ex;
 mod field;
+pub(crate) mod field_base;
 mod field_motion;
 mod grid;
 mod grid_motion;
