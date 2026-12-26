@@ -52,15 +52,15 @@ fn every_bsub_in_the_corpus_round_trips() {
     let mut identical = 0;
     for path in &files {
         let text = fs::read_to_string(path).expect("a UTF-8 file");
-        let document = parse_bsub(&text, path.to_str()).expect("parses");
+        let document = parse_bsub(&text, Some(path.as_path())).expect("parses");
         let written = dump_bsub(&document).expect("writes");
         if written == text {
             identical += 1;
             continue;
         }
         assert_eq!(canonical(&written), canonical(&text), "{}", path.display());
-        let again =
-            dump_bsub(&parse_bsub(&written, path.to_str()).expect("parses again")).expect("writes");
+        let again = dump_bsub(&parse_bsub(&written, Some(path.as_path())).expect("parses again"))
+            .expect("writes");
         assert_eq!(again, written, "not a fixed point: {}", path.display());
     }
     // measured against Python's own dump_bsub: the same 64 files are

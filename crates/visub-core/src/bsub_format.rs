@@ -26,6 +26,7 @@
 //! section carries the ASS event lines bsub does not understand.
 
 use std::fmt::{self, Write};
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::ass::{
@@ -54,9 +55,10 @@ const SNAP: &str = "snap";
 const RESERVED: [&str; 6] = [NOTE, NEUTRAL, EFFECT, POSTPROCESS, INCLUDE, SNAP];
 const INDENT: &str = "  ";
 
-pub fn is_bsub_path(path: &str) -> bool {
-    path.len() >= SUFFIX.len()
-        && path.as_bytes()[path.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX.as_bytes())
+pub fn is_bsub_path(path: &Path) -> bool {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    bytes.len() >= SUFFIX.len()
+        && bytes[bytes.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX.as_bytes())
 }
 
 #[derive(Debug)]
@@ -343,7 +345,7 @@ fn language_of(document: &Document) -> String {
     clippy::too_many_lines,
     reason = "one pass over the file, as bubblesub2's parser"
 )]
-pub fn parse_bsub(text: &str, source_path: Option<&str>) -> Result<Document, ParseError> {
+pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, ParseError> {
     let mut lines = splitlines(text);
     let mut head = text;
     let mut events = "";

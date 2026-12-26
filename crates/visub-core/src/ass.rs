@@ -20,7 +20,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::burned::is_burned_in;
@@ -297,7 +297,7 @@ struct Parser<'a> {
     styles: StyleInterner<'a>,
 }
 
-pub fn parse_ass(text: &str, source_path: Option<&str>) -> Result<Document, ParseError> {
+pub fn parse_ass(text: &str, source_path: Option<&Path>) -> Result<Document, ParseError> {
     parse_ass_lines(pytext::splitlines(text), source_path)
 }
 
@@ -305,11 +305,11 @@ pub fn parse_ass(text: &str, source_path: Option<&str>) -> Result<Document, Pars
 /// of the file before `[Events]`).
 pub fn parse_ass_lines<'a>(
     lines: impl Iterator<Item = &'a str>,
-    source_path: Option<&str>,
+    source_path: Option<&Path>,
 ) -> Result<Document, ParseError> {
     let mut parser = Parser {
         document: Document {
-            source_path: source_path.map(str::to_owned),
+            source_path: source_path.map(Path::to_path_buf),
             ..Document::default()
         },
         section: None,

@@ -1,6 +1,8 @@
 //! Ports of `tests/bubblesub2/test_ass.py`, `test_bsub_format.py` and
 //! `test_export.py`: what the readers and writers do with a document.
 
+use std::path::Path;
+
 use visub_core::ass::{
     DumpOptions, ass_color_to_rgb_hex, dump_ass, parse_ass, rgb_hex_to_ass_color,
 };
@@ -69,8 +71,8 @@ fn dump(document: &visub_core::document::Document) -> String {
 
 #[test]
 fn parse_ass_populates_the_metadata_and_the_lines() {
-    let document = parse_ass(SAMPLE_ASS, Some("demo.ass")).expect("parses");
-    assert_eq!(document.source_path.as_deref(), Some("demo.ass"));
+    let document = parse_ass(SAMPLE_ASS, Some(Path::new("demo.ass"))).expect("parses");
+    assert_eq!(document.source_path.as_deref(), Some(Path::new("demo.ass")));
     assert_eq!(
         document.script_info.get("ScriptType").map(String::as_str),
         Some("v4.00+")
@@ -121,7 +123,7 @@ fn parse_ass_populates_the_metadata_and_the_lines() {
 
 #[test]
 fn dump_ass_round_trips_through_a_reparse() {
-    let original = parse_ass(SAMPLE_ASS, Some("demo.ass")).expect("parses");
+    let original = parse_ass(SAMPLE_ASS, Some(Path::new("demo.ass"))).expect("parses");
     let reparsed = parse_ass(&dump(&original), None).expect("parses again");
     assert_eq!(reparsed.script_info, original.script_info);
     assert_eq!(reparsed.script_info_comments, original.script_info_comments);
@@ -145,7 +147,7 @@ fn saving_again_adds_no_blank_lines() {
 
 #[test]
 fn a_note_keeps_its_tags_out_of_libass_reach() {
-    let mut document = parse_ass(SAMPLE_ASS, Some("demo.ass")).expect("parses");
+    let mut document = parse_ass(SAMPLE_ASS, Some(Path::new("demo.ass"))).expect("parses");
     document.subs.lines[2].note = "{\\an8}50% off}\nnext".to_owned();
     let written = dump(&document);
     let line = written
@@ -160,7 +162,7 @@ fn a_note_keeps_its_tags_out_of_libass_reach() {
 
 #[test]
 fn a_note_with_tags_round_trips() {
-    let mut document = parse_ass(SAMPLE_ASS, Some("demo.ass")).expect("parses");
+    let mut document = parse_ass(SAMPLE_ASS, Some(Path::new("demo.ass"))).expect("parses");
     let note = "{\\an8}Mako, look here.\n100%7B, \\N literally}";
     document.subs.lines[2].note = note.to_owned();
     let reparsed = parse_ass(&dump(&document), None).expect("parses again");
@@ -300,14 +302,14 @@ fn saving_an_ass_document_as_bsub_makes_its_notes_japanese() {
     write_subtitles(
         &mut out,
         &document,
-        "01.bsub",
+        Path::new("01.bsub"),
         &mut IncludeCache::default(),
         DumpOptions::default(),
     )
     .expect("writes");
     assert!(out.contains("  ja: こんにちは\n  pl: Cześć\n"), "{out}");
     assert!(document.view.is_none()); // the .ass one is left be
-    let reopened = parse_subtitles(out.as_bytes(), "01.bsub").expect("reads");
+    let reopened = parse_subtitles(out.as_bytes(), Path::new("01.bsub")).expect("reads");
     let view = reopened.view.as_ref().expect("a view");
     assert_eq!((view.0.as_str(), view.1.as_str()), ("pl", "ja"));
     assert_eq!(reopened.subs.lines[0].text, "Cześć");
@@ -321,7 +323,7 @@ fn a_multilingual_document_is_not_saved_as_ass() {
     let saved = write_subtitles(
         &mut out,
         &document,
-        "plain.ass",
+        Path::new("plain.ass"),
         &mut IncludeCache::default(),
         DumpOptions::default(),
     );

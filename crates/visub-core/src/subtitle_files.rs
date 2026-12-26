@@ -40,12 +40,12 @@ impl std::error::Error for SaveError {}
 
 pub fn load_subtitles(path: &Path) -> Result<Document, ParseError> {
     let data = fs::read(path).map_err(|e| ParseError(format!("{}: {e}", path.display())))?;
-    parse_subtitles(&data, &path.to_string_lossy())
+    parse_subtitles(&data, path)
 }
 
 /// The document in `data`, a file's bytes, read as the kind of file
 /// `path` names.
-pub fn parse_subtitles(data: &[u8], path: &str) -> Result<Document, ParseError> {
+pub fn parse_subtitles(data: &[u8], path: &Path) -> Result<Document, ParseError> {
     let text = std::str::from_utf8(data).map_err(|e| ParseError(format!("not UTF-8: {e}")))?;
     if is_bsub_path(path) {
         parse_bsub(text, Some(path))
@@ -55,7 +55,7 @@ pub fn parse_subtitles(data: &[u8], path: &str) -> Result<Document, ParseError> 
 }
 
 /// Whether saving `document` to `path` makes a multilingual copy of it.
-pub fn converts(document: &Document, path: &str) -> bool {
+pub fn converts(document: &Document, path: &Path) -> bool {
     is_bsub_path(path) && document.view.is_none()
 }
 
@@ -65,7 +65,7 @@ pub fn converts(document: &Document, path: &str) -> bool {
 pub fn write_subtitles(
     out: &mut impl Write,
     document: &Document,
-    path: &str,
+    path: &Path,
     includes: &mut IncludeCache,
     options: DumpOptions<'_>,
 ) -> Result<(), SaveError> {
@@ -90,13 +90,7 @@ pub fn save_subtitles(
     options: DumpOptions<'_>,
 ) -> Result<String, SaveError> {
     let mut text = String::new();
-    write_subtitles(
-        &mut text,
-        document,
-        &path.to_string_lossy(),
-        includes,
-        options,
-    )?;
+    write_subtitles(&mut text, document, path, includes, options)?;
     fs::write(path, &text).map_err(SaveError::Io)?;
     Ok(text)
 }

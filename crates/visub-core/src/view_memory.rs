@@ -16,7 +16,7 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ use crate::document::languages::{ALL_COLUMNS, NOTE, apply_view};
 
 /// `os.path.abspath`: absolute, with `.`, `..` and repeated separators
 /// folded away lexically (symlinks are not looked at).
-fn abspath(path: &str) -> PathBuf {
+fn abspath(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
     let mut folded = PathBuf::new();
     for component in absolute.components() {
@@ -45,9 +45,9 @@ fn abspath(path: &str) -> PathBuf {
     folded
 }
 
-fn path_for(paths: &Paths, source_path: &str) -> (PathBuf, PathBuf) {
+fn path_for(paths: &Paths, source_path: &Path) -> (PathBuf, PathBuf) {
     let absolute = abspath(source_path);
-    let digest = Sha1::digest(absolute.to_string_lossy().as_bytes());
+    let digest = Sha1::digest(absolute.as_os_str().as_encoded_bytes());
     let name: String = digest[..8]
         .iter()
         .fold(String::with_capacity(16), |mut name, byte| {
@@ -62,7 +62,7 @@ pub fn remember(document: &Document, paths: &Paths) -> io::Result<()> {
     let (Some(view), Some(source_path)) = (&document.view, &document.source_path) else {
         return Ok(());
     };
-    if source_path.is_empty() {
+    if source_path.as_os_str().is_empty() {
         return Ok(());
     }
     let (target, absolute) = path_for(paths, source_path);
@@ -83,7 +83,7 @@ pub fn restore(document: &mut Document, paths: &Paths) {
     let (Some(_), Some(source_path)) = (&document.view, &document.source_path) else {
         return;
     };
-    if source_path.is_empty() {
+    if source_path.as_os_str().is_empty() {
         return;
     }
     let (path, _) = path_for(paths, source_path);
@@ -141,7 +141,6 @@ pub fn restore(document: &mut Document, paths: &Paths) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use super::*;
@@ -237,7 +236,7 @@ mod tests {
         let paths = Paths::under(dir.path());
         let path = file(&dir);
         let document = load_subtitles(&path).expect("loads");
-        let (memory, _) = path_for(&paths, path.to_str().expect("utf-8"));
+        let (memory, _) = path_for(&paths, &path);
         for state in [
             r#"{"editing": "en", "side": "en", "columns": null}"#,
             r#"{"editing": "pl", "side": "fr", "columns": null}"#,
@@ -265,11 +264,24 @@ mod tests {
         assert_eq!(again.columns, Some(strings(&["all", "note"])));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn paths_that_are_not_utf8_keep_their_own_files() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let paths = Paths::under(Path::new("/state"));
+        let first = Path::new(OsStr::from_bytes(b"/subs/\xff.bsub"));
+        let second = Path::new(OsStr::from_bytes(b"/subs/\xfe.bsub"));
+        // as lossy text both would be "/subs/\u{fffd}.bsub"
+        assert_ne!(path_for(&paths, first).0, path_for(&paths, second).0);
+    }
+
     #[test]
     fn the_file_is_named_by_the_sha1_of_the_absolute_path() {
         let paths = Paths::under(Path::new("/state"));
         // echo -n /home/someone/subs/01.bsub | sha1sum | cut -c1-16
-        let (path, absolute) = path_for(&paths, "/home/someone/./subs/x/../01.bsub");
+        let (path, absolute) = path_for(&paths, Path::new("/home/someone/./subs/x/../01.bsub"));
         assert_eq!(absolute, Path::new("/home/someone/subs/01.bsub"));
         assert_eq!(path.parent(), Some(paths.view_dir().as_path()));
         let name = path
@@ -288,7 +300,7 @@ mod tests {
         let mut document = load_subtitles(&path).expect("loads");
         document.view = view("pl", "ja");
         remember(&document, &paths).expect("remembers");
-        let (memory, absolute) = path_for(&paths, path.to_str().expect("utf-8"));
+        let (memory, absolute) = path_for(&paths, &path);
         let state: Value =
             serde_json::from_str(&fs::read_to_string(memory).expect("reads")).expect("json");
         assert_eq!(

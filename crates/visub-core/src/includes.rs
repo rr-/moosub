@@ -73,7 +73,7 @@ pub fn resolve(document: &Document, name: &str) -> PathBuf {
     let base = document
         .source_path
         .as_deref()
-        .and_then(|source| Path::new(source).parent())
+        .and_then(|source| source.parent())
         .unwrap_or(Path::new(""));
     let joined = base.join(name.trim());
     fs::canonicalize(&joined).unwrap_or_else(|_| {
@@ -130,7 +130,7 @@ impl IncludeCache {
         {
             let data = fs::read(path)
                 .map_err(|e| IncludeError(format!("{} doesn't read: {e}", path.display())))?;
-            let document = parse_subtitles(&data, &path.to_string_lossy())
+            let document = parse_subtitles(&data, path)
                 .map_err(|e| IncludeError(format!("{} doesn't read: {e}", path.display())))?;
             self.loaded.insert(path.to_owned(), (stamp, document));
         }

@@ -25,6 +25,8 @@ pub use selection::Selection;
 pub use subs_query::SearchField;
 pub use subtitle::{LineKind, SharedView, SubtitleLine, View};
 
+use std::path::PathBuf;
+
 use crate::media_entries::{AudioEntry, VideoEntry, build_audio_entries, build_video_entries};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,7 +89,7 @@ impl Default for AssStyle {
 #[derive(Debug, Default)]
 pub struct Document {
     pub subs: SubsNamespace,
-    pub source_path: Option<String>,
+    pub source_path: Option<PathBuf>,
     pub script_info: OrderedMap<String>,
     pub script_info_comments: Vec<String>,
     pub remembered_videos: Vec<VideoEntry>,
@@ -158,7 +160,7 @@ mod tests {
     #[test]
     fn refresh_rebuilds_the_remembered_media() {
         let mut document = Document::new();
-        document.source_path = Some("/work/ep.bsub".to_owned());
+        document.source_path = Some(PathBuf::from("/work/ep.bsub"));
         document
             .script_info
             .insert("Video File", "ep.mkv|b.mkv".to_owned());

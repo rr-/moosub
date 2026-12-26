@@ -24,8 +24,8 @@ pub struct MediaEntry {
 pub type VideoEntry = MediaEntry;
 pub type AudioEntry = MediaEntry;
 
-fn base_dir(source_path: Option<&str>) -> Option<PathBuf> {
-    let source = Path::new(source_path?);
+fn base_dir(source_path: Option<&Path>) -> Option<PathBuf> {
+    let source = source_path?;
     let resolved = source
         .canonicalize()
         .or_else(|_| std::path::absolute(source))
@@ -33,7 +33,7 @@ fn base_dir(source_path: Option<&str>) -> Option<PathBuf> {
     resolved.parent().map(Path::to_path_buf)
 }
 
-fn build_path_entries(raw: &str, source_path: Option<&str>) -> Vec<MediaEntry> {
+fn build_path_entries(raw: &str, source_path: Option<&Path>) -> Vec<MediaEntry> {
     if raw.is_empty() {
         return Vec::new();
     }
@@ -57,7 +57,7 @@ fn build_path_entries(raw: &str, source_path: Option<&str>) -> Vec<MediaEntry> {
 
 pub fn build_video_entries(
     script_info: &OrderedMap<String>,
-    source_path: Option<&str>,
+    source_path: Option<&Path>,
 ) -> Vec<VideoEntry> {
     build_path_entries(
         script_info.get("Video File").map_or("", String::as_str),
@@ -67,7 +67,7 @@ pub fn build_video_entries(
 
 pub fn build_audio_entries(
     script_info: &OrderedMap<String>,
-    source_path: Option<&str>,
+    source_path: Option<&Path>,
 ) -> Vec<AudioEntry> {
     build_path_entries(
         script_info.get("Audio File").map_or("", String::as_str),
@@ -89,7 +89,7 @@ mod tests {
     fn splits_trims_and_resolves_relative_to_the_script() {
         let entries = build_video_entries(
             &info("Video File", " a.mkv | /abs/b.mkv ||"),
-            Some("/work/subs/ep1.bsub"),
+            Some(Path::new("/work/subs/ep1.bsub")),
         );
         let got: Vec<_> = entries
             .iter()
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn nothing_named_means_no_entries() {
-        assert!(build_video_entries(&OrderedMap::default(), Some("/a/b")).is_empty());
+        assert!(build_video_entries(&OrderedMap::default(), Some(Path::new("/a/b"))).is_empty());
         assert!(build_audio_entries(&info("Audio File", ""), None).is_empty());
         // the video key is not the audio key
         assert!(build_audio_entries(&info("Video File", "v"), None).is_empty());
