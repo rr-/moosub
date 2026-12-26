@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use visub_core::ass::{DumpOptions, dump_ass};
+use visub_core::autobreak::{AutoBreak, TextMeasurer};
 use visub_core::bsub_format::{dump_bsub, export_ass};
 use visub_core::document::Document;
 use visub_core::document::subtitle::SubtitleLine;
@@ -180,6 +181,32 @@ fn an_export_shows_included_lines_with_their_own_scripts() {
             "Dialogue: 0,0:00:20.00,0:00:21.00,Default,Mako,0,0,0,,own: hello",
         ]
     );
+}
+
+/// 100 per character: every line is too wide for its room.
+struct Hundredfold;
+
+impl TextMeasurer for Hundredfold {
+    fn width(&mut self, _document: &Document, _style: &str, text: &str) -> i64 {
+        100 * i64::try_from(text.chars().count()).unwrap()
+    }
+}
+
+#[test]
+fn included_lines_are_autobroken_in_their_own_context() {
+    let (_dir, document) = setup("autobreak");
+    let mut measurer = Hundredfold;
+    let mut breaker = AutoBreak::new(&mut measurer);
+    let options = DumpOptions {
+        autobreak: Some(&mut breaker),
+        export: true,
+        ..DumpOptions::default()
+    };
+    let text = export_ass(&document, "en", &mut IncludeCache::new(), options).expect("exports");
+    let shown = events(&text);
+    assert!(shown[0].ends_with(",first\\Nverse"), "{shown:?}");
+    assert!(shown[1].ends_with(",second\\Nverse"), "{shown:?}");
+    assert!(text.contains("WrapStyle: 2"));
 }
 
 #[test]

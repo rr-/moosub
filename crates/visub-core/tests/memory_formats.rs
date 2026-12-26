@@ -116,7 +116,7 @@ fn autobreak_on_a_line_that_needs_no_break_allocates_nothing() {
     )
     .expect("parses");
     let mut includes = IncludeCache::new();
-    let plan = Plan::new(&document, &mut includes, &mut Tenfold);
+    let mut plan = Plan::new(&document, &mut includes, &mut Tenfold);
     let line = &document.subs.lines[0];
     // the regexes and the model are built on first use
     let _ = plan.soft_break(&document, &mut Tenfold, line);

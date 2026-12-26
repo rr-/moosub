@@ -71,10 +71,25 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Autobreak, as `dump_ass` needs it: the soft-broken text of each line
-/// of `document` that should break, by the line's index.
+/// Autobreak, as `dump_ass` needs it, a group of lines at a time: the
+/// writer says which lines it will ask about ([`Self::plan`]: the
+/// document's own, or those an included file stands for, with the
+/// document they are shown in), then asks about each.
 pub trait AutoBreaker {
-    fn soft_broken_texts(&mut self, document: &Document) -> HashMap<usize, String>;
+    /// Starts a group: `lines` are shown in `context` (its styles, `PlayRes`
+    /// and language), and what is hand broken among them says how wide
+    /// the group's lines may run. Includes are read through `includes`,
+    /// the caller's cache.
+    fn plan(
+        &mut self,
+        context: &Document,
+        includes: &mut IncludeCache,
+        lines: &mut dyn Iterator<Item = &SubtitleLine>,
+    );
+
+    /// `line`'s text with soft breaks put in, for a line of the group
+    /// planned last; `None` when it stays as it is.
+    fn soft_break(&mut self, context: &Document, line: &SubtitleLine) -> Option<String>;
 }
 
 #[derive(Debug)]
@@ -944,30 +959,28 @@ pub fn write_ass(
     // the soft-broken texts, by the shown line they're for
     let mut soft_texts: HashMap<usize, String> = HashMap::new();
     if let Some(breaker) = autobreak {
-        let own = breaker.soft_broken_texts(document);
-        let mut included = Document {
-            source_path: document.source_path.clone(),
-            script_info: script_info.clone(),
-            styles: styles.clone(),
-            ..Document::default()
-        };
-        if let Some(language) = language.filter(|l| !l.is_empty()) {
-            included.script_info.insert("Language", language.to_owned());
-        }
-        let mut slots = Vec::new();
+        breaker.plan(document, includes, &mut document.subs.lines.iter());
         for (at, item) in shown.iter().enumerate() {
-            if let Some(index) = item.index {
-                if let Some(text) = own.get(&index) {
-                    soft_texts.insert(at, text.clone());
-                }
-            } else {
-                included.subs.lines.push(item.line.as_ref().clone());
-                slots.push(at);
+            if let (Some(_), Some(text)) = (item.index, breaker.soft_break(document, &item.line)) {
+                soft_texts.insert(at, text);
             }
         }
-        if !slots.is_empty() {
-            for (nth, text) in breaker.soft_broken_texts(&included) {
-                soft_texts.insert(slots[nth], text);
+        // included lines: each file's by the context it is shown in
+        for (owner, context) in contexts.iter_mut().enumerate() {
+            if let Some(language) = language.filter(|l| !l.is_empty()) {
+                context.script_info.insert("Language", language.to_owned());
+            }
+            let mut lines = shown
+                .iter()
+                .filter(|item| item.owner == Some(owner))
+                .map(|item| &*item.line);
+            breaker.plan(context, includes, &mut lines);
+            for (at, item) in shown.iter().enumerate() {
+                if item.owner == Some(owner)
+                    && let Some(text) = breaker.soft_break(context, &item.line)
+                {
+                    soft_texts.insert(at, text);
+                }
             }
         }
     }

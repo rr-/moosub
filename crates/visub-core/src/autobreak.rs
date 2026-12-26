@@ -34,8 +34,6 @@
     reason = "pixel widths and counts are small integers fed to the float model"
 )]
 
-use std::borrow::Cow;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -191,12 +189,9 @@ impl<'a> Iterator for Words<'a> {
     }
 }
 
-/// `word` without its override blocks; borrowed when it has none.
-fn plain(word: &str) -> Cow<'_, str> {
-    if !word.contains('{') {
-        return Cow::Borrowed(word);
-    }
-    let mut out = String::with_capacity(word.len());
+/// `word` without its override blocks, built in `out`.
+fn strip_overrides(word: &str, out: &mut String) {
+    out.clear();
     let mut rest = word;
     while let Some(open) = rest.find('{') {
         match rest[open..].find('}') {
@@ -208,11 +203,21 @@ fn plain(word: &str) -> Cow<'_, str> {
         }
     }
     out.push_str(rest);
-    Cow::Owned(out)
 }
 
-fn key(word: &str) -> String {
-    plain(word)
+/// `word` without its override blocks: borrowed when it has none, else
+/// built in `scratch`, which is reused so asking allocates once, not per
+/// word.
+fn plain<'a>(word: &'a str, scratch: &'a mut String) -> &'a str {
+    if !word.contains('{') {
+        return word;
+    }
+    strip_overrides(word, scratch);
+    scratch
+}
+
+fn key(word: &str, scratch: &mut String) -> String {
+    plain(word, scratch)
         .to_lowercase()
         .trim_matches(KEY_STRIP)
         .to_owned()
@@ -234,36 +239,8 @@ fn ends_sentence(plain_word: &str) -> bool {
     END_SENTENCE.is_match(plain_word) && !is_abbreviation(plain_word)
 }
 
-thread_local! {
-    /// Where a tagged word's plain text is built, so asking about it
-    /// allocates once per thread, not per word.
-    static SCRATCH: RefCell<String> = const { RefCell::new(String::new()) };
-}
-
-/// `f` of `word` without its override blocks, borrowed when it has none.
-fn with_plain<R>(word: &str, f: impl FnOnce(&str) -> R) -> R {
-    if !word.contains('{') {
-        return f(word);
-    }
-    SCRATCH.with_borrow_mut(|scratch| {
-        scratch.clear();
-        let mut rest = word;
-        while let Some(open) = rest.find('{') {
-            match rest[open..].find('}') {
-                Some(close) => {
-                    scratch.push_str(&rest[..open]);
-                    rest = &rest[open + close + 1..];
-                }
-                None => break,
-            }
-        }
-        scratch.push_str(rest);
-        f(scratch)
-    })
-}
-
-fn starts_with_dash(word: &str) -> bool {
-    with_plain(word, |plain| plain.starts_with(['–', '—']))
+fn starts_with_dash(word: &str, scratch: &mut String) -> bool {
+    plain(word, scratch).starts_with(['–', '—'])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -273,19 +250,19 @@ enum Category {
     Plain,
 }
 
-fn category(text: &str) -> Category {
+fn category(text: &str, scratch: &mut String) -> Category {
     let mut words = Words::new(text);
     let Some(first) = words.next() else {
         return Category::Plain;
     };
     // dialogue: every speaker's part starts with a dash, the first one
     // too (a dash only inside is punctuation)
-    let first_dash = starts_with_dash(first);
+    let first_dash = starts_with_dash(first, scratch);
     let (mut dash_after, mut sentence) = (false, false);
     let mut previous = first;
     for word in words {
-        dash_after |= starts_with_dash(word);
-        sentence |= with_plain(previous, ends_sentence);
+        dash_after |= starts_with_dash(word, scratch);
+        sentence |= ends_sentence(plain(previous, scratch));
         previous = word;
     }
     if first_dash && dash_after {
@@ -348,8 +325,8 @@ fn join(words: &[&str]) -> String {
 
 // ---- where to break -----------------------------------------------------
 
-fn phrase_spans(words: &[&str], language: &str) -> Vec<(usize, usize)> {
-    let keys: Vec<String> = words.iter().map(|w| key(w)).collect();
+fn phrase_spans(words: &[&str], language: &str, scratch: &mut String) -> Vec<(usize, usize)> {
+    let keys: Vec<String> = words.iter().map(|w| key(w, scratch)).collect();
     let mut spans = Vec::new();
     for phrase in PHRASES.get(language).into_iter().flatten() {
         for start in 0..keys.len() {
@@ -374,6 +351,7 @@ fn best_rows<'a>(
     avail: i64,
     width_of: &mut dyn FnMut(&str) -> i64,
     language: &str,
+    scratch: &mut String,
     depth: usize,
 ) -> Vec<Vec<&'a str>> {
     if words.len() < 2 {
@@ -384,7 +362,7 @@ fn best_rows<'a>(
     let halves: Vec<(i64, i64)> = (1..words.len())
         .map(|i| (width_of(&join(&words[..i])), width_of(&join(&words[i..]))))
         .collect();
-    let spans = phrase_spans(words, language);
+    let spans = phrase_spans(words, language, scratch);
     let (before, after, pair) = (
         &model.before[language],
         &model.after[language],
@@ -399,14 +377,14 @@ fn best_rows<'a>(
         if top_width > bottom_width {
             score += weights.top_longer;
         }
-        let plain_top = plain(top);
-        if ends_sentence(&plain_top) {
+        let plain_top = plain(top, scratch);
+        if ends_sentence(plain_top) {
             score -= weights.sentence;
-        } else if END_CLAUSE.is_match(&plain_top) {
+        } else if END_CLAUSE.is_match(plain_top) {
             score -= weights.comma;
         }
         let ends_phrase = spans.iter().any(|&(_, end)| end == i);
-        let (key_top, key_below) = (key(top), key(below));
+        let (key_top, key_below) = (key(top, scratch), key(below, scratch));
         score -= weights.word
             * (before.get(&key_below).copied().unwrap_or(0.0)
                 + if ends_phrase {
@@ -438,7 +416,14 @@ fn best_rows<'a>(
     let mut out = Vec::new();
     for (row, width) in rows.into_iter().zip([widths.0, widths.1]) {
         if width as f64 > avail_f * SLACK && row.len() > 1 {
-            out.extend(best_rows(row, avail, width_of, language, depth + 1));
+            out.extend(best_rows(
+                row,
+                avail,
+                width_of,
+                language,
+                scratch,
+                depth + 1,
+            ));
         } else {
             out.push(row.to_vec());
         }
@@ -446,10 +431,10 @@ fn best_rows<'a>(
     out
 }
 
-fn split_at_dashes<'a>(words: &[&'a str]) -> Vec<Vec<&'a str>> {
+fn split_at_dashes<'a>(words: &[&'a str], scratch: &mut String) -> Vec<Vec<&'a str>> {
     let mut rows: Vec<Vec<&str>> = vec![Vec::new()];
     for word in words {
-        if rows.last().is_some_and(|row| !row.is_empty()) && starts_with_dash(word) {
+        if rows.last().is_some_and(|row| !row.is_empty()) && starts_with_dash(word, scratch) {
             rows.push(Vec::new());
         }
         rows.last_mut().expect("a row").push(word);
@@ -467,42 +452,71 @@ fn soft_joined(rows: &[Vec<&str>]) -> String {
 // ---- a document's plan --------------------------------------------------
 
 /// What breaking the lines of one document takes, worked out once: its
-/// styles in effect, its `PlayRes`, its language and its thresholds.
+/// styles in effect, its `PlayRes`, its language and its thresholds. It
+/// also owns the scratch its word tests build in, so a line that needs no
+/// break allocates nothing.
 #[derive(Debug)]
 pub struct Plan {
     styles: Vec<AssStyle>,
     play_res_x: i64,
     language: &'static str,
     thresholds: Thresholds,
+    scratch: String,
+}
+
+/// The style of a line that may break and the room it has between its
+/// margins.
+fn room<'s>(
+    styles: &'s [AssStyle],
+    play_res_x: i64,
+    line: &SubtitleLine,
+) -> Option<(&'s AssStyle, i64)> {
+    let style = styles.iter().rev().find(|s| *s.name == *line.style)?;
+    if !breakable(line, style) {
+        return None;
+    }
+    let pick = |own: i32, style: i32| i64::from(if own == 0 { style } else { own });
+    let avail =
+        play_res_x - pick(line.margin_l, style.margin_l) - pick(line.margin_r, style.margin_r);
+    (avail > 0).then_some((style, avail))
 }
 
 impl Plan {
+    /// The plan for `document`, its thresholds read off its own lines.
     pub fn new(
         document: &Document,
         includes: &mut IncludeCache,
         measurer: &mut dyn TextMeasurer,
+    ) -> Self {
+        Self::for_lines(document, includes, measurer, document.subs.lines.iter())
+    }
+
+    /// The plan for `lines` (a group shown in the context of `document`:
+    /// its styles, `PlayRes` and language), their hand breaks setting the
+    /// thresholds.
+    pub fn for_lines<'l>(
+        document: &Document,
+        includes: &mut IncludeCache,
+        measurer: &mut dyn TextMeasurer,
+        lines: impl Iterator<Item = &'l SubtitleLine>,
     ) -> Self {
         let play_res_x = document
             .script_info
             .get("PlayResX")
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(384);
-        let mut plan = Self {
-            styles: includes.styles_in_effect(document),
-            play_res_x,
-            language: language_of(document),
-            thresholds: MODEL.thresholds,
-        };
+        let styles = includes.styles_in_effect(document);
         // the document's own thresholds, from where it was broken by hand
+        let mut scratch = String::new();
         let (mut sentence, mut plain_ratios) = (Vec::new(), Vec::new());
-        for line in &document.subs.lines {
-            let Some((style, avail)) = plan.room(line) else {
+        for line in lines {
+            let Some((style, avail)) = room(&styles, play_res_x, line) else {
                 continue;
             };
             if !line.text.contains('\n') || line.text.matches('\n').count() != 1 {
                 continue;
             }
-            let ratios = match category(&line.text) {
+            let ratios = match category(&line.text, &mut scratch) {
                 Category::Sentence => &mut sentence,
                 Category::Plain => &mut plain_ratios,
                 Category::Dash => continue,
@@ -510,7 +524,7 @@ impl Plan {
             let one_line = join(&Words::new(&line.text).collect::<Vec<_>>());
             ratios.push(measurer.width(document, &style.name, &one_line) as f64 / avail as f64);
         }
-        plan.thresholds = Thresholds {
+        let mut thresholds = Thresholds {
             sentence: calibrated(sentence, MODEL.thresholds.sentence),
             plain: calibrated(plain_ratios, MODEL.thresholds.plain),
         };
@@ -522,42 +536,41 @@ impl Plan {
                 .map(String::as_str),
         );
         if let Some(cap) = cap {
-            plan.thresholds.sentence = plan.thresholds.sentence.min(cap);
-            plan.thresholds.plain = plan.thresholds.plain.min(cap);
+            thresholds.sentence = thresholds.sentence.min(cap);
+            thresholds.plain = thresholds.plain.min(cap);
         }
-        plan
-    }
-
-    /// The style of a line that may break and the room it has between its
-    /// margins.
-    fn room(&self, line: &SubtitleLine) -> Option<(&AssStyle, i64)> {
-        let style = self.styles.iter().rev().find(|s| *s.name == *line.style)?;
-        if !breakable(line, style) {
-            return None;
+        Self {
+            styles,
+            play_res_x,
+            language: language_of(document),
+            thresholds,
+            scratch,
         }
-        let pick = |own: i32, style: i32| i64::from(if own == 0 { style } else { own });
-        let avail = self.play_res_x
-            - pick(line.margin_l, style.margin_l)
-            - pick(line.margin_r, style.margin_r);
-        (avail > 0).then_some((style, avail))
     }
 
     /// `line`'s text with soft breaks put in; None when it should stay as
     /// it is: no break needed, a hand break, or not a line to break.
     pub fn soft_break(
-        &self,
+        &mut self,
         document: &Document,
         measurer: &mut dyn TextMeasurer,
         line: &SubtitleLine,
     ) -> Option<String> {
-        let (style, avail) = self.room(line)?;
+        let Self {
+            styles,
+            play_res_x,
+            language,
+            thresholds,
+            scratch,
+        } = self;
+        let (style, avail) = room(styles, *play_res_x, line)?;
         if line.text.contains('\n') {
             return None;
         }
-        let category = category(&line.text);
+        let category = category(&line.text, scratch);
         if category == Category::Dash {
             let words: Vec<&str> = Words::new(&line.text).collect();
-            let rows = split_at_dashes(&words);
+            let rows = split_at_dashes(&words, scratch);
             return (rows.len() > 1).then(|| soft_joined(&rows));
         }
         // the text itself is its words in one line, unless it has blanks
@@ -571,16 +584,16 @@ impl Plan {
             measurer.width(document, &style.name, &join(&words))
         };
         let threshold = if category == Category::Sentence {
-            self.thresholds.sentence
+            thresholds.sentence
         } else {
-            self.thresholds.plain
+            thresholds.plain
         };
         if width as f64 / avail as f64 <= threshold && width <= avail {
             return None;
         }
         let words: Vec<&str> = Words::new(&line.text).collect();
         let mut width_of = |text: &str| measurer.width(document, &style.name, text);
-        let rows = best_rows(&words, avail, &mut width_of, self.language, 0);
+        let rows = best_rows(&words, avail, &mut width_of, language, scratch, 0);
         (rows.len() > 1).then(|| soft_joined(&rows))
     }
 }
@@ -595,7 +608,7 @@ pub fn soft_broken_texts(
     if document.subs.lines.is_empty() {
         return HashMap::new();
     }
-    let plan = Plan::new(document, includes, measurer);
+    let mut plan = Plan::new(document, includes, measurer);
     document
         .subs
         .lines
@@ -605,17 +618,16 @@ pub fn soft_broken_texts(
         .collect()
 }
 
-/// An [`AutoBreaker`] for `dump_ass` over a measurer.
+/// An [`AutoBreaker`] for `dump_ass` over a measurer: it holds the plan
+/// of the group of lines it was told about last.
 pub struct AutoBreak<'m> {
     pub measurer: &'m mut dyn TextMeasurer,
-    includes: IncludeCache,
+    plan: Option<Plan>,
 }
 
 impl std::fmt::Debug for AutoBreak<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AutoBreak")
-            .field("includes", &self.includes)
-            .finish_non_exhaustive()
+        f.debug_struct("AutoBreak").finish_non_exhaustive()
     }
 }
 
@@ -623,14 +635,23 @@ impl<'m> AutoBreak<'m> {
     pub fn new(measurer: &'m mut dyn TextMeasurer) -> Self {
         Self {
             measurer,
-            includes: IncludeCache::new(),
+            plan: None,
         }
     }
 }
 
 impl AutoBreaker for AutoBreak<'_> {
-    fn soft_broken_texts(&mut self, document: &Document) -> HashMap<usize, String> {
-        soft_broken_texts(document, &mut self.includes, self.measurer)
+    fn plan(
+        &mut self,
+        context: &Document,
+        includes: &mut IncludeCache,
+        lines: &mut dyn Iterator<Item = &SubtitleLine>,
+    ) {
+        self.plan = Some(Plan::for_lines(context, includes, self.measurer, lines));
+    }
+
+    fn soft_break(&mut self, context: &Document, line: &SubtitleLine) -> Option<String> {
+        self.plan.as_mut()?.soft_break(context, self.measurer, line)
     }
 }
 
@@ -796,7 +817,7 @@ mod tests {
         ] {
             let words: Vec<&str> = text.split_whitespace().collect();
             let mut width_of = |t: &str| 10 * i64::try_from(t.chars().count()).unwrap();
-            let rows = best_rows(&words, avail, &mut width_of, "en", 0);
+            let rows = best_rows(&words, avail, &mut width_of, "en", &mut String::new(), 0);
             let rows: Vec<String> = rows.iter().map(|r| join(r)).collect();
             assert_eq!(rows, expected, "{text}");
         }
