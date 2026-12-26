@@ -375,12 +375,12 @@ pub fn parse_bsub(text: &str, source_path: Option<&str>) -> Result<Document, Par
             count += 1;
         } else if count > 0 {
             let (key, _) = split_field(raw);
-            let key = key.trim();
-            if !FIELD_KEYS.contains(&raw.trim_start().split(':').next().unwrap_or(""))
-                && !RESERVED.contains(&key)
-                && !found.contains(&key)
+            let trimmed = key.trim();
+            if !FIELD_KEYS.contains(&key)
+                && !RESERVED.contains(&trimmed)
+                && !found.contains(&trimmed)
             {
-                found.push(key);
+                found.push(trimmed);
             }
         }
     }
@@ -468,6 +468,9 @@ pub fn parse_bsub(text: &str, source_path: Option<&str>) -> Result<Document, Par
         let (key, value) = split_field(raw);
         let value = value.replace("\\N", "\n");
         match key {
+            // an empty value of a hand-written file needs no extras box
+            EFFECT | POSTPROCESS | BURNED | INCLUDE | SNAP
+                if value.is_empty() && line.extras.is_none() => {}
             EFFECT => line.extras_mut().effect = value,
             POSTPROCESS => line.extras_mut().postprocess = value,
             BURNED => line.extras_mut().burned = value,
