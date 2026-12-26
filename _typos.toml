@@ -10,6 +10,8 @@ tak = "tak"
 aout = "aout"
 # Windows secur32 library in spikes/exe
 secur = "secur"
+# difflib's range names in disk_merge
+alo = "alo"
 
 [default]
 # ASS override tags inside regexes, such as `k[fo]?\d`
