@@ -185,11 +185,23 @@ impl Finder for Misspelled {
 /// `]s` and `[s` while editing: the next misspelled word in this line,
 /// then the first in the next line that has one (wrapping around), cursor
 /// on it.
-struct JumpMisspelled {
-    backward: bool,
-}
+#[derive(Default)]
+struct JumpMisspelled<const BACKWARD: bool>;
 
-impl ParseArgs for JumpMisspelled {
+command!(
+    JumpMisspelled<false>,
+    AsEdit,
+    "spell_next_misspelled",
+    "move the cursor to the next misspelled word, on to the next lines"
+);
+command!(
+    JumpMisspelled<true>,
+    AsEdit,
+    "spell_previous_misspelled",
+    "move the cursor to the previous misspelled word, back to earlier lines"
+);
+
+impl<const BACKWARD: bool> ParseArgs for JumpMisspelled<BACKWARD> {
     type Args<'a> = ();
 
     fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
@@ -197,7 +209,7 @@ impl ParseArgs for JumpMisspelled {
     }
 }
 
-impl Edit for JumpMisspelled {
+impl<const BACKWARD: bool> Edit for JumpMisspelled<BACKWARD> {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let nothing = {
             let (document, editor, _) = cx.parts();
@@ -208,17 +220,29 @@ impl Edit for JumpMisspelled {
                 .for_document(document)
                 .nothing_found_message()
         };
-        jump_in_text(cx, &Misspelled, self.backward, &nothing, None)
+        jump_in_text(cx, &Misspelled, BACKWARD, &nothing, None)
     }
 }
 
 /// `spellcheck_next` and `spellcheck_previous`: the next (or previous)
 /// line with a misspelling, wrapping around.
-struct SpellcheckMotion {
-    backward: bool,
-}
+#[derive(Default)]
+struct SpellcheckMotion<const BACKWARD: bool>;
 
-impl ParseArgs for SpellcheckMotion {
+command!(
+    SpellcheckMotion<false>,
+    AsMotion,
+    "spellcheck_next",
+    "move to the next subtitle line with a misspelled word"
+);
+command!(
+    SpellcheckMotion<true>,
+    AsMotion,
+    "spellcheck_previous",
+    "move to the previous subtitle line with a misspelled word"
+);
+
+impl<const BACKWARD: bool> ParseArgs for SpellcheckMotion<BACKWARD> {
     type Args<'a> = ();
 
     fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
@@ -226,7 +250,7 @@ impl ParseArgs for SpellcheckMotion {
     }
 }
 
-impl Motion for SpellcheckMotion {
+impl<const BACKWARD: bool> Motion for SpellcheckMotion<BACKWARD> {
     fn target(
         &self,
         document: &Document,
@@ -238,7 +262,7 @@ impl Motion for SpellcheckMotion {
         let current = document.subs.current_sub().unwrap_or(0);
         let order: Vec<usize> = (1..=count)
             .map(|offset| {
-                if self.backward {
+                if BACKWARD {
                     (current + count - offset % count) % count
                 } else {
                     (current + offset) % count
@@ -314,27 +338,12 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Scope::Global,
             Verb::Remove,
         ),
-        (
-            Spec::new("spell_next_misspelled")
-                .describe("move the cursor to the next misspelled word, on to the next lines"),
-            Handler::edit(JumpMisspelled { backward: false }),
-        ),
-        (
-            Spec::new("spell_previous_misspelled")
-                .describe("move the cursor to the previous misspelled word, back to earlier lines"),
-            Handler::edit(JumpMisspelled { backward: true }),
-        ),
-        (
-            Spec::new("spellcheck_next")
-                .describe("move to the next subtitle line with a misspelled word"),
-            Handler::motion(SpellcheckMotion { backward: false }),
-        ),
-        (
-            Spec::new("spellcheck_previous")
-                .describe("move to the previous subtitle line with a misspelled word"),
-            Handler::motion(SpellcheckMotion { backward: true }),
-        ),
-    ])
+    ])?;
+    registry.add::<JumpMisspelled<false>>()?;
+    registry.add::<JumpMisspelled<true>>()?;
+    registry.add::<SpellcheckMotion<false>>()?;
+    registry.add::<SpellcheckMotion<true>>()?;
+    Ok(())
 }
 
 // test_spell_commands.py
