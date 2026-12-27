@@ -577,7 +577,7 @@ mod tests {
 
     use crate::cmd::{FieldMotion, Handler, ParseArgs, Spec, builtin};
     use crate::document::{Document, SubsNamespace, SubtitleLine};
-    use crate::field_edit::FieldName;
+    use crate::field_edit::{CursorAt, FieldName};
     use crate::keymap::{BUNDLED_BINDINGS, parse_binding_fields};
 
     struct Machine {
@@ -733,6 +733,37 @@ mod tests {
         // that follows counts (straight after `g` it would be a mid count)
         m.press("g x 2 j");
         assert_eq!(m.current(), Some(2));
+    }
+
+    // test_merged_normal.py: an input method's text
+    #[test]
+    fn input_method_text_goes_in_whole_while_inserting() {
+        let mut m = Machine::new(2);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        let edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End).unwrap();
+        m.core.editor.field_edit = Some(edit);
+        m.core.editor.mode = VimMode::TextInsert;
+        assert!(m.core.editor.takes_text());
+        m.core.editor.type_text("魔法の");
+        let edit = m.core.editor.field_edit.as_ref().unwrap();
+        assert_eq!(edit.buffer(), "line 0魔法の");
+        m.press("<esc>");
+        assert!(!m.core.editor.takes_text());
+    }
+
+    #[test]
+    fn input_method_text_is_dropped_outside_insert_mode() {
+        let mut m = Machine::new(2);
+        m.core.editor.type_text("じ");
+        assert_eq!(m.texts()[0], "line 0");
+    }
+
+    #[test]
+    fn input_method_text_goes_to_the_command_line() {
+        let mut m = Machine::new(2);
+        m.press(":");
+        m.core.editor.type_text("魔法");
+        assert_eq!(m.prompt(), "魔法");
     }
 
     // test_vim_cmdline.py

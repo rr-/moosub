@@ -373,6 +373,29 @@ impl Editor {
         }
     }
 
+    /// Whether typing goes into text now (a field in insert mode, the
+    /// command line): when an input method should be on.
+    pub fn takes_text(&self) -> bool {
+        matches!(self.mode, VimMode::TextInsert | VimMode::CommandLine)
+    }
+
+    /// Text typed through an input method, a whole conversion at once
+    /// (keys come one character each); dropped unless
+    /// [`takes_text`](Self::takes_text).
+    pub fn type_text(&mut self, text: &str) {
+        if text.is_empty() || !self.takes_text() {
+            return;
+        }
+        if self.mode == VimMode::CommandLine {
+            if let Some(line) = self.command_line.as_mut() {
+                line.insert_text(text);
+            }
+        } else if let Some(edit) = self.field_edit.as_mut() {
+            edit.insert_text(text);
+        }
+        self.changes.notify(Topic::INPUT);
+    }
+
     pub fn enter_command_line(&mut self) {
         if self.mode != VimMode::CommandLine {
             self.command_line_return = self.mode;
