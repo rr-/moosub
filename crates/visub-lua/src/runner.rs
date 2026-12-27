@@ -177,6 +177,7 @@ impl ScriptRunner {
         };
         let engine = &self.engine;
         let lua = engine.lua();
+        let mut failures = Vec::new();
         let found = lua.scope(|scope| {
             let context = LintContext::new(lua, scope, document)?;
             let mut found = Vec::new();
@@ -187,14 +188,26 @@ impl ScriptRunner {
                         .and_then(|context| engine.call(&checker, context))
                         .map_err(|e| engine::message(&e))
                         .and_then(|v| problems(&line.text, v))
-                        .unwrap_or_default(),
+                        .unwrap_or_else(|message| {
+                            failures.push(message);
+                            Vec::new()
+                        }),
                     None => Vec::new(),
                 };
                 found.push(problems);
             }
             Ok(found)
         });
-        found.unwrap_or_default()
+        let found = found.unwrap_or_else(|error| {
+            failures.push(engine::message(&error));
+            none()
+        });
+        // Python logs every failing line checker; `report` says each
+        // message once.
+        for message in failures {
+            self.report(&format!("Line checker failed: {message}"));
+        }
+        found
     }
 
     fn function(&mut self, source: &str, digest: &str, name: &str) -> Result<Function, String> {

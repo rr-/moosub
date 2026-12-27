@@ -413,6 +413,31 @@ fn a_document_s_own_lint_runs_once_its_scripts_are_trusted() {
 }
 
 #[test]
+fn a_failing_document_lint_is_reported_once() {
+    let fixture = Fixture::new();
+    let path = fixture.subtitles();
+    let mut document = load_subtitles(&path).unwrap();
+    set_scripts_source(
+        &mut document,
+        "function lint(context) error('broken lint') end",
+    );
+    let mut core = Core::default();
+    core.open(document);
+    let mut registry = Registry::new();
+    builtin::register(&mut registry).unwrap();
+    ex::execute(&mut core, &registry, "w").unwrap();
+    let output = fixture.run(&[path.to_str().unwrap(), "--problems", "--no-plugins"]);
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.starts_with("visub run: Line checker failed: "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("broken lint"), "{stderr}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+}
+
+#[test]
 fn a_failing_checker_is_reported_after_the_rest() {
     let fixture = Fixture::new();
     plugin(
