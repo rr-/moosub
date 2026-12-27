@@ -17,7 +17,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Event, Modifiers, RawInput, Ui, ViewportCommand};
 use eframe::egui_wgpu::RenderState;
@@ -55,6 +55,11 @@ pub(crate) struct MoosubApp {
     /// The modifiers of the last key event, for a text event arriving
     /// without one in its frame.
     held: Modifiers,
+    /// While the window is still opening maximized: until when its state
+    /// is not saved. Some window managers (xfwm4) ignore the maximized
+    /// hint at creation, so the first frame asks again, and the frames
+    /// before the window manager obeys would otherwise save it restored.
+    opening_maximized: Option<Instant>,
 }
 
 impl std::fmt::Debug for MoosubApp {
@@ -75,6 +80,10 @@ impl MoosubApp {
     ) -> Self {
         let repaint = Repaint::new(ctx.clone());
         let session = app.session_mut();
+        let settings_maximized = session.core.editor.settings.ui.window_maximized;
+        if settings_maximized {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+        }
         wire_wakers(session, &repaint);
         let settings = &session.core.editor.settings;
         let colors = ThemedColors::new(&settings.palette.ui);
@@ -98,6 +107,7 @@ impl MoosubApp {
             exit_code,
             pending: Topic::NONE,
             held: Modifiers::NONE,
+            opening_maximized: settings_maximized.then(|| Instant::now() + MAXIMIZE_GRACE),
         }
     }
 
@@ -161,21 +171,39 @@ fn wire_wakers(session: &mut Session, repaint: &Repaint) {
     session.set_thread_topics(from_jobs);
 }
 
+/// How long a window opening maximized may take to get there before its
+/// state counts.
+const MAXIMIZE_GRACE: Duration = Duration::from_secs(2);
+
 impl MoosubApp {
     /// Saves the window's maximized state and unmaximized size when
     /// they change, so the next start opens the window the same way.
     fn remember_window(&mut self, ctx: &egui::Context) {
-        let (maximized, size) = ctx.input(|input| {
+        let (maximized, size, settling) = ctx.input(|input| {
             let viewport = input.viewport();
+            // closing or minimized, the window manager may report it
+            // unmaximized: that is not the state to open in next time
+            let settling = viewport.close_requested() || viewport.minimized == Some(true);
             (
                 viewport.maximized,
                 viewport.inner_rect.map(|rect| rect.size()),
+                settling,
             )
         });
+        if settling {
+            return;
+        }
+        if let Some(until) = self.opening_maximized {
+            if maximized != Some(true) && Instant::now() < until {
+                return;
+            }
+            self.opening_maximized = None;
+        }
         let settings = &mut self.app.session_mut().core.editor.settings;
         if let Some(maximized) = maximized
             && maximized != settings.ui.window_maximized
         {
+            log::debug!("window: maximized {maximized}");
             settings.edit(|s| s.ui.window_maximized = maximized);
         }
         if maximized == Some(false)
