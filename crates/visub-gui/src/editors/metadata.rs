@@ -222,7 +222,7 @@ impl MetadataEditor {
 
 impl Pane for MetadataEditor {
     fn topics(&self) -> Topic {
-        Topic::OVERLAY
+        Topic::OVERLAY | Topic::DOCUMENT
     }
 
     fn refresh(&mut self, _topics: Topic, core: &Core) {
