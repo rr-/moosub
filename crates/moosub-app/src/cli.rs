@@ -1,0 +1,29 @@
+//! The command-line dispatch: `moosub run` runs ex commands on
+//! subtitle files with no UI (see [`crate::run`]); `moosub --lua-api-docs`
+//! prints the Lua API's docs (see `lua_api_docs`); anything else opens
+//! the editor on it (see `gui`).
+
+use std::io::Write;
+
+use crate::run::{self, USAGE};
+use crate::{gui, lua_api_docs};
+
+/// The ways to call `moosub` besides opening files in the editor.
+fn usage() -> String {
+    format!("usage: moosub [FILE...]\n{USAGE}\n{}", lua_api_docs::USAGE)
+}
+
+/// Runs the subcommand `argv` names; the exit code.
+pub fn dispatch(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    match argv.split_first() {
+        Some((command, rest)) if command == "run" => run::main(rest, out, err),
+        Some(_) if argv.iter().any(|arg| lua_api_docs::wants(arg)) => {
+            lua_api_docs::main(argv, out, err)
+        }
+        Some((flag, _)) if flag == "-h" || flag == "--help" => {
+            let _ = writeln!(out, "{}", usage());
+            0
+        }
+        _ => gui::main(argv, err),
+    }
+}

@@ -99,8 +99,8 @@ mod media {
 }
 
 const SNIPPET: &str = r#"
-    visub = { title = "visub exe spike (" .. _VERSION .. ")" }
-    return visub.title
+    moosub = { title = "moosub exe spike (" .. _VERSION .. ")" }
+    return moosub.title
 "#;
 
 fn main() -> eframe::Result {
@@ -116,7 +116,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "visub-spike-exe",
+        "moosub-spike-exe",
         options,
         Box::new(move |_cc| {
             Ok(Box::new(Spike {

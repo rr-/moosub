@@ -1,0 +1,38 @@
+[package]
+name = "moosub-gui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "moosub-gui"
+path = "src/main.rs"
+
+[dependencies]
+arboard = { version = "3", default-features = false }
+eframe = { version = "0.38", default-features = false, features = [
+  "clipboard",
+  "default_fonts",
+  "wayland",
+  "wgpu",
+  "x11",
+] }
+bytemuck = { version = "1", features = ["derive"] }
+log = "0.4"
+regex = { version = "1", default-features = false }
+moosub-app = { path = "../moosub-app" }
+moosub-core = { path = "../moosub-core" }
+moosub-ffmpeg = { path = "../moosub-ffmpeg" }
+moosub-render = { path = "../moosub-render" }
+
+[features]
+default = ["furigana"]
+# the furigana strip's dictionary (downloaded on first use)
+furigana = ["moosub-core/furigana"]
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -4,12 +4,12 @@
 local FRAME = 1000 / 24
 
 local function placed(line, coarse)
-  local tags, text = visub.split_tags(line.text)
-  local pos = visub.tag_args(tags, "pos")
+  local tags, text = moosub.split_tags(line.text)
+  local pos = moosub.tag_args(tags, "pos")
   local x, y = tonumber(pos[1]), tonumber(pos[2])
   local style = line.style_info
-  local an = math.tointeger(tonumber((visub.tag_args(tags, "an") or {style.alignment})[1]))
-  local outline = visub.text_outline(text, style.font_name, style.font_size, {
+  local an = math.tointeger(tonumber((moosub.tag_args(tags, "an") or {style.alignment})[1]))
+  local outline = moosub.text_outline(text, style.font_name, style.font_size, {
     scale_x = style.scale_x,
     spacing = style.spacing,
     align = an == 9 and "right" or "center",
@@ -77,7 +77,7 @@ function swell(line, args)
       normal = grow * i,
       waves = {{axis = "x", amp = 0.5, ky = 0.3, w = 0.004}},
     }, t)
-    local first = visub.outline_from({moved:contours()[1]})
+    local first = moosub.outline_from({moved:contours()[1]})
     events[#events + 1] = {
       text = ("{\\an7\\pos(%.2f,%.2f)\\p1}"):format(left, top) .. moved:drawing()
         .. "{\\p0}|" .. first:drawing{dx = left, dy = top},

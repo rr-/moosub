@@ -1,7 +1,7 @@
 # Command gap
 
 bubblesub2's registered commands (`bubblesub2.commands.registry`, aliases
-included) that visub's built-in registry (`cmd::builtin::register`) does
+included) that moosub's built-in registry (`cmd::builtin::register`) does
 not have. After the media and cmd-gaps rounds every one is ported except
 these four glue commands, which the key loop does on purpose:
 

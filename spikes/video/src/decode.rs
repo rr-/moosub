@@ -268,12 +268,12 @@ fn run(
         let mut ctx = codec::context::Context::from_parameters(s.parameters())?;
         let mut threading = codec::threading::Config::default();
         threading.kind = codec::threading::Type::Frame;
-        // VISUB_THREADS / VISUB_SLICE are for comparing threading setups.
-        threading.count = std::env::var("VISUB_THREADS")
+        // MOOSUB_THREADS / MOOSUB_SLICE are for comparing threading setups.
+        threading.count = std::env::var("MOOSUB_THREADS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
-        if std::env::var_os("VISUB_SLICE").is_some() {
+        if std::env::var_os("MOOSUB_SLICE").is_some() {
             threading.kind = codec::threading::Type::Slice;
         }
         ctx.set_threading(threading);

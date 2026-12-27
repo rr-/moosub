@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-builds the static Windows exes (visub-gui.exe and visub.exe) from
+# Cross-builds the static Windows exes (moosub-gui.exe and moosub.exe) from
 # Linux with mingw-w64. Needs rustup's toolchain (Arch's own rustc has no
 # windows-gnu std):
 #   rustup-init --no-modify-path --profile minimal \
@@ -12,13 +12,13 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)
-M=${VISUB_WIN_MEDIA:-$(dirname "$common")/.worktrees/win-media}
+M=${MOOSUB_WIN_MEDIA:-$(dirname "$common")/.worktrees/win-media}
 P=$M/prefix
 [[ -e $P/.stamp-ffmpeg ]] || { echo "no media prefix at $P: run scripts/windows/media.sh" >&2; exit 1; }
 CARGO=${CARGO_HOME:-$HOME/.cargo}/bin/cargo
 [[ -x $CARGO ]] || { echo "rustup's cargo not found at $CARGO" >&2; exit 1; }
 
-export VISUB_MEDIA_PREFIX=$P
+export MOOSUB_MEDIA_PREFIX=$P
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
 export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
@@ -35,4 +35,4 @@ export CARGO_PROFILE_RELEASE_STRIP=${CARGO_PROFILE_RELEASE_STRIP:-true}
 
 cd "$root"
 exec "$CARGO" +1.100.0 build --release --locked --target x86_64-pc-windows-gnu \
-    -p visub-gui -p visub-app "$@"
+    -p moosub-gui -p moosub-app "$@"

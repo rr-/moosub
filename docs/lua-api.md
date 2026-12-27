@@ -1,10 +1,10 @@
-# visub Lua API
+# moosub Lua API
 
-<!-- Generated from crates/visub-lua/src (see api.rs); don't edit. After
-changing a doc there, run `VISUB_BLESS=1 cargo test -p visub-lua --test
+<!-- Generated from crates/moosub-lua/src (see api.rs); don't edit. After
+changing a doc there, run `MOOSUB_BLESS=1 cargo test -p moosub-lua --test
 api_docs` to rewrite this file and the stubs in docs/lua/. -->
 
-This is version 5 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+This is version 6 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
 
 ## Contents
 
@@ -24,7 +24,7 @@ This is version 5 of the API, for document scripts and plugins. The version coun
 
 ## Introduction
 
-visub runs Lua 5.4 in two places:
+moosub runs Lua 5.4 in two places:
 
 - **Document scripts**, in a document's `[scripts]` section, travel with
   the file. They turn lines into the events an export writes
@@ -37,15 +37,15 @@ visub runs Lua 5.4 in two places:
   ex commands and line checkers, and get the standard library (all of it
   but `debug`).
 
-Both see one global table, `visub`. The sections below list it
+Both see one global table, `moosub`. The sections below list it
 function by function; each says whether it is for document scripts,
 plugins or both. Times are integers in milliseconds and line numbers
 start at 1, as Lua's lists do.
 
 For editor support, point lua-language-server at the generated stubs
-with a `.luarc.json` next to your code: `docs/lua/script/visub.lua` for
-document scripts, `docs/lua/plugin/visub.lua` for plugins (or make one
-with `visub --lua-api-docs=luacats --scope script > visub.lua`), so it
+with a `.luarc.json` next to your code: `docs/lua/script/moosub.lua` for
+document scripts, `docs/lua/plugin/moosub.lua` for plugins (or make one
+with `moosub --lua-api-docs=luacats --scope script > moosub.lua`), so it
 offers only what that kind of code gets:
 
 ```json
@@ -64,27 +64,27 @@ those load first.
 field, with optional arguments in Python's literal syntax:
 `postprocess: shadowed` or `postprocess: shadowed(dx=4)`. When the
 document is exported (or previewed), the function is called with the
-line (a `visub.ScriptLine`) and its arguments (a `visub.Args` table), and
-the events it returns (`visub.Event` tables) replace the line. Each event
+line (a `moosub.ScriptLine`) and its arguments (a `moosub.Args` table), and
+the events it returns (`moosub.Event` tables) replace the line. Each event
 needs only `text`; any other field it leaves out is the line's. This one
 draws a shadow under a sign:
 
 ```lua
 -- A soft shadow under a sign: a dark, blurred copy of the line one
 -- layer below it, moved by dx and dy pixels (3 by default).
----@param line visub.ScriptLine
----@param args visub.Args
----@return visub.Event[]
+---@param line moosub.ScriptLine
+---@param args moosub.Args
+---@return moosub.Event[]
 function shadowed(line, args)
   local dx = args.dx or 3
   local dy = args.dy or dx
-  local tags, rest = visub.split_tags(line.text)
-  local pos = visub.tag_args(tags, "pos")
+  local tags, rest = moosub.split_tags(line.text)
+  local pos = moosub.tag_args(tags, "pos")
   if not pos then
     error("shadowed needs a \\pos", 0)
   end
   local x, y = tonumber(pos[1]) + dx, tonumber(pos[2]) + dy
-  local shadow = visub.without_tags(tags, "pos", "1c", "blur")
+  local shadow = moosub.without_tags(tags, "pos", "1c", "blur")
     .. ("\\pos(%g,%g)\\1c&H000000&\\blur4"):format(x, y)
   return {
     {text = "{" .. shadow .. "}" .. rest, layer = line.layer},
@@ -112,15 +112,15 @@ the same events for the same line and arguments.
 
 **`lint`.** A global function named `lint` checks each line the editor
 checks, alongside its own checks and the plugins'. It gets a
-`visub.LintContext` and returns a list of `visub.Problem` tables, each
+`moosub.LintContext` and returns a list of `moosub.Problem` tables, each
 marking a span of the line's text by byte position (as `string.find`
 returns them) and optionally giving a fix that `:fix` applies:
 
 ```lua
 -- Flags doubled spaces (the fix is one space) and lines whose style
 -- the document doesn't have (no fix: the whole line is marked).
----@param context visub.LintContext
----@return visub.Problem[]
+---@param context moosub.LintContext
+---@return moosub.Problem[]
 function lint(context)
   local line = context.line
   local problems = {}
@@ -148,8 +148,8 @@ directory's own modules first. Plugins load when the editor starts, in
 name order; a plugin that fails to load is reported and the others still
 load. Entries whose names start with `.` or `_` are skipped.
 
-A plugin registers ex commands with `visub.command` and line checkers
-with `visub.lint`. A command's `run` gets `cx` (a `visub.Cx`, its handle
+A plugin registers ex commands with `moosub.command` and line checkers
+with `moosub.lint`. A command's `run` gets `cx` (a `moosub.Cx`, its handle
 on the active document) and the words typed after the command. All its
 edits are one undo step; an error undoes them all. This one moves the
 selected lines in time:
@@ -157,14 +157,14 @@ selected lines in time:
 ```lua
 -- <config>/plugins/nudge.lua: `:nudge 250` moves the selected lines
 -- 250 ms later, `:nudge -250` earlier; 100 ms when no number is given.
-visub.command{
+moosub.command{
   name = "nudge",
   description = "move the selected lines by N ms (default 100)",
   range = true,
   run = function(cx, args)
     local ms = math.tointeger(tonumber(args[1] or "100"))
     if not ms then
-      visub.fail("nudge: not a whole number of ms: " .. args[1])
+      moosub.fail("nudge: not a whole number of ms: " .. args[1])
     end
     local lines = cx:selection()
     for _, i in ipairs(lines) do
@@ -189,7 +189,7 @@ Plugins are the user's own code and get Lua 5.4's standard library except `debug
 - the libraries `string`, `table`, `math`, `utf8`, `coroutine`, each the script's own copy (with `coroutine.resume` and `coroutine.close` guarded like `pcall`);
 - `unpack`, the same as `table.unpack`;
 - `os`, with only `clock`, `time`, `date`, `difftime`;
-- `visub`, described below.
+- `moosub`, described below.
 
 A call into a script stops with the error "still running after 30 s" once it runs past 30 seconds, and all scripts together may allocate 512 MiB. The clock is read between Lua instructions, so one long call into C (a `string.find` that backtracks for minutes) isn't stopped until it returns.
 
@@ -197,12 +197,12 @@ A call into a script stops with the error "still running after 30 s" once it run
 
 A document's `[scripts]` section is Lua that runs once when the scripts are trusted and again after each change to them, defining global functions. The editor calls two kinds of them: postprocess functions, which lines name, and `lint`. See the introduction for a worked example of each.
 
-### `visub.Postprocess`
+### `moosub.Postprocess`
 
 *For document scripts, since API 1.*
 
 ```lua
----@alias visub.Postprocess fun(line: visub.ScriptLine, args: visub.Args): visub.Event[]
+---@alias moosub.Postprocess fun(line: moosub.ScriptLine, args: moosub.Args): moosub.Event[]
 ```
 
 A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
@@ -211,19 +211,19 @@ A line's `postprocess: shadowed(dx=4)` calls `shadowed(line, {dx = 4})`; a bare 
 
 When it raises an error, runs past the time limit or returns something that isn't a list of events, the line shows as written and the editor says `Script <name> failed: <message>`, once per message.
 
-### `visub.Checker`
+### `moosub.Checker`
 
 *For document scripts and plugins, since API 1.*
 
 ```lua
----@alias visub.Checker fun(context: visub.LintContext): visub.Problem[]
+---@alias moosub.Checker fun(context: moosub.LintContext): moosub.Problem[]
 ```
 
-A line checker: a document script's global `lint`, or a function given to `visub.lint` by a plugin. The editor calls it for each line it checks, with a context that describes the line and its document, and lists the problems it returns next to its own.
+A line checker: a document script's global `lint`, or a function given to `moosub.lint` by a plugin. The editor calls it for each line it checks, with a context that describes the line and its document, and lists the problems it returns next to its own.
 
 It runs often, after every edit, so keep it fast. One that raises an error finds nothing for that line, and the editor says `Line checker failed: <message>` once per message.
 
-### `visub.Args`
+### `moosub.Args`
 
 *For document scripts, since API 1.*
 
@@ -233,7 +233,7 @@ A postprocess call's arguments, as one table: positional ones from 1, named ones
 |---|---|---|
 | `[string|integer]` | `any` | An argument: positional ones from 1, named ones by name. |
 
-### `visub.LintContext`
+### `moosub.LintContext`
 
 *For document scripts and plugins, since API 1.*
 
@@ -241,16 +241,16 @@ What a line checker gets: the line, where it is, and its document. Within one pa
 
 | field | type | |
 |---|---|---|
-| `line` | `visub.Line` | The line being checked. |
+| `line` | `moosub.Line` | The line being checked. |
 | `index` | `integer` | Its number, from 1. |
 | `language` | `string` | The language being checked. |
-| `lines` | `visub.Line[]` | Every line of the document, read-only, from 1 (`#lines`, `lines[i]`, `ipairs`). |
+| `lines` | `moosub.Line[]` | Every line of the document, read-only, from 1 (`#lines`, `lines[i]`, `ipairs`). |
 | `script_info` | `table<string, string>` | The document's `[Script Info]`, key to value. |
-| `styles` | `table<string, visub.Style>` | The document's styles, by name. |
+| `styles` | `table<string, moosub.Style>` | The document's styles, by name. |
 | `scene_changes_ms` | `integer[]` | The video's scene changes, in ms, sorted; empty without a video. |
 | `frame_times_ms` | `integer[]` | When each video frame starts, in ms, sorted; empty without a video. |
 
-### `visub.Problem`
+### `moosub.Problem`
 
 *For document scripts and plugins, since API 1.*
 
@@ -267,7 +267,7 @@ A problem a checker found, as a table: the span of the line's text it is about, 
 
 Lines have the field names Aegisub's Lua gives them. Times are integers in milliseconds from the start of the video, and a table that sets a time or another integer field must hold a Lua integer: `x / 2` is a float, refused even when whole, so write `x // 2` or `math.floor(x / 2)`. Text is UTF-8, with ASS override tags and `\N` line breaks as written in the file. A line is read field by field as a script asks, never copied whole into a table.
 
-### `visub.ScriptLine`
+### `moosub.ScriptLine`
 
 *For document scripts, since API 1.*
 
@@ -287,17 +287,17 @@ The line a postprocess function is called with, read-only. `text` is the line's 
 | `effect` | `string` | Its ASS `Effect` field; `""` when none. |
 | `language` | `string` | The language being exported, as the document's `Languages` name it: `"en"`, `"pl"`. |
 | `info` | `table<string, string>` | The document's `[Script Info]`, key to value, as written. |
-| `style_info` | `visub.Style?` | The line's style; nil when the document has no style of that name. |
-| `play_res` | `visub.PlayRes` | The script's resolution, `PlayResX` and `PlayResY` (384 by 288 when the document doesn't say). |
+| `style_info` | `moosub.Style?` | The line's style; nil when the document has no style of that name. |
+| `play_res` | `moosub.PlayRes` | The script's resolution, `PlayResX` and `PlayResY` (384 by 288 when the document doesn't say). |
 | `video` | `string?` | The document's video file, as its `Video File` header names it and resolved against the document's folder; nil when it names none. |
-| `video_crop` | `visub.Crop?` | The picture in the video, from the `Video Crop` header (its includes' counted); nil when there's none or it isn't `W:H:X:Y`. |
+| `video_crop` | `moosub.Crop?` | The picture in the video, from the `Video Crop` header (its includes' counted); nil when there's none or it isn't `W:H:X:Y`. |
 
-#### `visub.ScriptLine:with`
+#### `moosub.ScriptLine:with`
 
 *For document scripts, since API 2.*
 
 ```lua
-function visub.ScriptLine:with(fields: visub.LineEdit): visub.ScriptLine
+function moosub.ScriptLine:with(fields: moosub.LineEdit): moosub.ScriptLine
 ```
 
 A copy of the line with the fields `fields` names replaced,
@@ -312,22 +312,22 @@ even when `style` is replaced, as in Python.
 
 **Parameters**
 
-- `fields` (`visub.LineEdit`): The fields to replace, by name.
+- `fields` (`moosub.LineEdit`): The fields to replace, by name.
 
 **Returns**
 
-- `line` (`visub.ScriptLine`): The copy.
+- `line` (`moosub.ScriptLine`): The copy.
 
 **Errors**: When `fields` names a field events don't have, or gives one a value of the wrong type (a float in an integer field, `1000.0` included).
 
 **Example**
 
 ```lua
-local _, rest = visub.split_tags(line.text)
+local _, rest = moosub.split_tags(line.text)
 local bare = line:with{text = rest}
 ```
 
-### `visub.Event`
+### `moosub.Event`
 
 *For document scripts, since API 1.*
 
@@ -346,11 +346,11 @@ One line a postprocess function returns, as a table. Only `text` is needed: a fi
 | `margin_v` | `integer?` | Its vertical margin in pixels. |
 | `effect` | `string?` | Its ASS `Effect` field. |
 
-### `visub.Line`
+### `moosub.Line`
 
 *For document scripts and plugins, since API 1.*
 
-A line of the document, read-only: what `cx:line(i)` and `context.lines[i]` give. It keeps the line as it was when read; editing the document afterwards doesn't change it. Unlike `visub.ScriptLine`, `text` is the line's text in the language being edited.
+A line of the document, read-only: what `cx:line(i)` and `context.lines[i]` give. It keeps the line as it was when read; editing the document afterwards doesn't change it. Unlike `moosub.ScriptLine`, `text` is the line's text in the language being edited.
 
 | field | type | |
 |---|---|---|
@@ -369,11 +369,11 @@ A line of the document, read-only: what `cx:line(i)` and `context.lines[i]` give
 | `comment` | `boolean` | Whether it's a comment rather than dialogue. |
 | `kind` | `string` | Its event type, as the file writes it: `"Dialogue"`, `"Comment"`, or another type kept as it was. |
 
-### `visub.LineFields`
+### `moosub.LineFields`
 
 *For plugins.*
 
-The fields `cx:edit` and `cx:insert` set, as a table: any of `visub.Line`'s. A name lines don't have, or a value of the wrong type, is an error; a float in an integer field (`1000.0` included) is the wrong type.
+The fields `cx:edit` and `cx:insert` set, as a table: any of `moosub.Line`'s. A name lines don't have, or a value of the wrong type, is an error; a float in an integer field (`1000.0` included) is the wrong type.
 
 | field | type | |
 |---|---|---|
@@ -392,7 +392,7 @@ The fields `cx:edit` and `cx:insert` set, as a table: any of `visub.Line`'s. A n
 | `comment` | `boolean?` | Whether it's a comment rather than dialogue. |
 | `kind` | `string?` | Its event type: `"Dialogue"`, `"Comment"`, or another. |
 
-### `visub.Style`
+### `moosub.Style`
 
 *For document scripts and plugins, since API 1.*
 
@@ -424,7 +424,7 @@ A style of the document's `[V4+ Styles]`, as a table of its fields. Colours are 
 | `margin_v` | `integer` | Vertical margin, in pixels. |
 | `encoding` | `integer` | The font's character set, as ASS numbers it. |
 
-### `visub.PlayRes`
+### `moosub.PlayRes`
 
 *For document scripts, since API 1.*
 
@@ -435,7 +435,7 @@ The script's resolution: the coordinates `\pos` and the margins are in.
 | `x` | `integer` | `PlayResX`. |
 | `y` | `integer` | `PlayResY`. |
 
-### `visub.Crop`
+### `moosub.Crop`
 
 *For document scripts, since API 2.*
 
@@ -448,7 +448,7 @@ A rectangle of the video file, in its pixels: the part `Video Crop: W:H:X:Y` say
 | `width` | `integer` | Its width. |
 | `height` | `integer` | Its height. |
 
-### `visub.LineEdit`
+### `moosub.LineEdit`
 
 *For document scripts, since API 2.*
 
@@ -471,12 +471,12 @@ The fields `line:with` replaces, as a table: any of an event's.
 
 Functions on a line's leading override block, the `{...}` at the start of its text, for scripts and plugins alike. They read and write the block's contents as a string, without the braces.
 
-### `visub.split_tags`
+### `moosub.split_tags`
 
 *For document scripts and plugins, since API 1.*
 
 ```lua
-function visub.split_tags(text: string): string, string
+function moosub.split_tags(text: string): string, string
 ```
 
 Splits a text into its leading override block's contents and the
@@ -500,16 +500,16 @@ split off; a second one right after it stays in the rest.
 **Example**
 
 ```lua
-local tags, rest = visub.split_tags("{\\pos(320,40)\\blur3}Hi")
+local tags, rest = moosub.split_tags("{\\pos(320,40)\\blur3}Hi")
 -- tags == "\\pos(320,40)\\blur3", rest == "Hi"
 ```
 
-### `visub.tag_args`
+### `moosub.tag_args`
 
 *For document scripts and plugins, since API 1.*
 
 ```lua
-function visub.tag_args(tags: string, name: string): string[]?
+function moosub.tag_args(tags: string, name: string): string[]?
 ```
 
 The arguments of the last `\name` tag in an override block.
@@ -523,7 +523,7 @@ last one wins, as it does in libass.
 
 **Parameters**
 
-- `tags` (`string`): An override block's contents, as `visub.split_tags` returns them.
+- `tags` (`string`): An override block's contents, as `moosub.split_tags` returns them.
 - `name` (`string`): The tag's name without the backslash: `"pos"`, `"an"`, `"1c"`.
 
 **Returns**
@@ -535,26 +535,26 @@ last one wins, as it does in libass.
 **Example**
 
 ```lua
-local tags = visub.split_tags(line.text)
-local pos = visub.tag_args(tags, "pos")
+local tags = moosub.split_tags(line.text)
+local pos = moosub.tag_args(tags, "pos")
 if pos then
   local x, y = tonumber(pos[1]), tonumber(pos[2])
 end
 ```
 
-### `visub.without_tags`
+### `moosub.without_tags`
 
 *For document scripts and plugins, since API 1.*
 
 ```lua
-function visub.without_tags(tags: string, ...: string): string
+function moosub.without_tags(tags: string, ...: string): string
 ```
 
 An override block's contents without every tag of the given
 names.
 
 Each name drops all of its tags, with their arguments:
-`visub.without_tags("\\pos(1,2)\\blur3", "pos")` is `"\\blur3"`.
+`moosub.without_tags("\\pos(1,2)\\blur3", "pos")` is `"\\blur3"`.
 Names that aren't there are ignored.
 
 **Parameters**
@@ -571,17 +571,17 @@ Names that aren't there are ignored.
 **Example**
 
 ```lua
-local tags, rest = visub.split_tags(line.text)
+local tags, rest = moosub.split_tags(line.text)
 -- the same line, moved by the caller: drop its own position
-local text = "{" .. visub.without_tags(tags, "pos", "move") .. "}" .. rest
+local text = "{" .. moosub.without_tags(tags, "pos", "move") .. "}" .. rest
 ```
 
-### `visub.shift_times`
+### `moosub.shift_times`
 
 *For document scripts and plugins, since API 1.*
 
 ```lua
-function visub.shift_times(tags: string, offset: integer, duration: integer): string
+function moosub.shift_times(tags: string, offset: integer, duration: integer): string
 ```
 
 An override block's contents fixed for an event cut out of the
@@ -610,12 +610,12 @@ point.
 **Example**
 
 ```lua
-local tags, rest = visub.split_tags(line.text)
+local tags, rest = moosub.split_tags(line.text)
 local length = line.end_time - line.start_time
 local events = {}
 for offset = 0, length - 1, 1000 do
   events[#events + 1] = {
-    text = "{" .. visub.shift_times(tags, offset, length) .. "}" .. rest,
+    text = "{" .. moosub.shift_times(tags, offset, length) .. "}" .. rest,
     start_time = line.start_time + offset,
     end_time = math.min(line.start_time + offset + 1000, line.end_time),
   }
@@ -627,12 +627,12 @@ return events
 
 ASS colours to and from red, green and blue. ASS writes a colour as `&HBBGGRR&`: hexadecimal blue, green and red, and in a style an alpha byte before them (`&H00FFFFFF`).
 
-### `visub.color.parse`
+### `moosub.color.parse`
 
 *For document scripts and plugins, since API 2.*
 
 ```lua
-function visub.color.parse(color: string): integer, integer, integer
+function moosub.color.parse(color: string): integer, integer, integer
 ```
 
 The red, green and blue of an ASS colour.
@@ -656,16 +656,16 @@ with its alpha byte (`&H80FFFFFF`) reads as its colour alone.
 **Example**
 
 ```lua
-local r, g, b = visub.color.parse("&H0080FF&")
+local r, g, b = moosub.color.parse("&H0080FF&")
 -- r == 255, g == 128, b == 0
 ```
 
-### `visub.color.format`
+### `moosub.color.format`
 
 *For document scripts and plugins, since API 2.*
 
 ```lua
-function visub.color.format(r: number, g: number, b: number): string
+function moosub.color.format(r: number, g: number, b: number): string
 ```
 
 An ASS colour, `&HBBGGRR&`, from red, green and blue.
@@ -689,19 +689,19 @@ blends a script computes can go in as they are.
 **Example**
 
 ```lua
-visub.color.format(255, 127.5, -3) -- "&H0080FF&"
+moosub.color.format(255, 127.5, -3) -- "&H0080FF&"
 ```
 
 ## Furigana
 
-Readings for the kanji of Japanese text, to lay ruby out above it. They come from the same dictionary and algorithm the grid's furigana strip uses (UniDic, through a MeCab-compatible analyzer), so a script's ruby reads as the editor's. The dictionary is downloaded by turning the `furigana` setting on; until it is there, and in a build without furigana, `visub.furigana` returns nil.
+Readings for the kanji of Japanese text, to lay ruby out above it. They come from the same dictionary and algorithm the grid's furigana strip uses (UniDic, through a MeCab-compatible analyzer), so a script's ruby reads as the editor's. The dictionary is downloaded by turning the `furigana` setting on; until it is there, and in a build without furigana, `moosub.furigana` returns nil.
 
-### `visub.furigana`
+### `moosub.furigana`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.furigana(text: string): visub.Ruby[]?
+function moosub.furigana(text: string): moosub.Ruby[]?
 ```
 
 The readings of a text's kanji, in order.
@@ -718,14 +718,14 @@ text without kanji gives an empty table.
 
 **Returns**
 
-- `rubies` (`visub.Ruby[]?`): The readings in hiragana; nil when the dictionary is not available.
+- `rubies` (`moosub.Ruby[]?`): The readings in hiragana; nil when the dictionary is not available.
 
 **Errors**: When `text` is neither a string nor a number.
 
 **Example**
 
 ```lua
-local rubies = visub.furigana("食べる")
+local rubies = moosub.furigana("食べる")
 -- rubies[1] == { start = 1, last = 3, reading = "た" }
 if rubies then
   for _, ruby in ipairs(rubies) do
@@ -734,7 +734,7 @@ if rubies then
 end
 ```
 
-### `visub.Ruby`
+### `moosub.Ruby`
 
 *For document scripts and plugins, since API 3.*
 
@@ -748,14 +748,14 @@ A reading over a stretch of text: `reading` goes above `text:sub(start, last)`.
 
 ## Outlines
 
-Text as outlines, for scripts that bend letters: lay a line out with `visub.text_outline`, move its points with `outline:warped` and draw the result as an ASS drawing with `outline:drawing`, all three in Rust. An outline is immutable: every method returns a new one. Points are in script pixels from the top left of the text's layout box.
+Text as outlines, for scripts that bend letters: lay a line out with `moosub.text_outline`, move its points with `outline:warped` and draw the result as an ASS drawing with `outline:drawing`, all three in Rust. An outline is immutable: every method returns a new one. Points are in script pixels from the top left of the text's layout box.
 
-### `visub.text_outline`
+### `moosub.text_outline`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.text_outline(text: string, family: string, size: number, opts: visub.OutlineOpts?): visub.Outline
+function moosub.text_outline(text: string, family: string, size: number, opts: moosub.OutlineOpts?): moosub.Outline
 ```
 
 `text` (`\N` or a newline breaking lines, as a line's text
@@ -774,27 +774,27 @@ then among the installed ones.
 - `text` (`string`): The text, without override tags.
 - `family` (`string`): The font's family name, as a style's `Fontname`.
 - `size` (`number`): The size, as a style's `Fontsize`.
-- `opts` (`visub.OutlineOpts?`): The style and precision.
+- `opts` (`moosub.OutlineOpts?`): The style and precision.
 
 **Returns**
 
-- `outline` (`visub.Outline`): The outline.
+- `outline` (`moosub.Outline`): The outline.
 
 **Errors**: When no font of the family is found, or `opts` has an unknown key or an `align` other than the three.
 
 **Example**
 
 ```lua
-local outline = visub.text_outline("Tears", "Arial", 32, {bold = true})
+local outline = moosub.text_outline("Tears", "Arial", 32, {bold = true})
 local left, top, right, bottom = outline:bounds()
 ```
 
-### `visub.outline_from`
+### `moosub.outline_from`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.outline_from(contours: number[][], width: number?, height: number?): visub.Outline
+function moosub.outline_from(contours: number[][], width: number?, height: number?): moosub.Outline
 ```
 
 An outline from flat `{x1, y1, x2, y2, ...}` lists, one a
@@ -808,15 +808,15 @@ contour: the inverse of `outline:contours()`.
 
 **Returns**
 
-- `outline` (`visub.Outline`): The outline.
+- `outline` (`moosub.Outline`): The outline.
 
 **Errors**: When a contour has an odd count of numbers.
 
-### `visub.OutlineOpts`
+### `moosub.OutlineOpts`
 
 *For document scripts and plugins, since API 3.*
 
-How `visub.text_outline` lays text out, as Python's keyword arguments. Unknown keys are an error.
+How `moosub.text_outline` lays text out, as Python's keyword arguments. Unknown keys are an error.
 
 | field | type | |
 |---|---|---|
@@ -830,7 +830,7 @@ How `visub.text_outline` lays text out, as Python's keyword arguments. Unknown k
 | `tolerance` | `number?` | Points straying less than this from a straight line are dropped (0 keeps them all). |
 | `keep_specks` | `boolean?` | Leave contours too small to simplify as they are (true). |
 
-### `visub.DrawingOpts`
+### `moosub.DrawingOpts`
 
 *For document scripts and plugins, since API 3.*
 
@@ -842,7 +842,7 @@ Where `outline:drawing` puts the points and how it writes them.
 | `dy` | `number?` | Added to every y (0). |
 | `precision` | `integer?` | Decimals a coordinate (2, at most 17). |
 
-### `visub.Wave`
+### `moosub.Wave`
 
 *For document scripts and plugins, since API 3.*
 
@@ -857,7 +857,7 @@ One wave of a warp: `amp * sin(kx*X + ky*Y + w*t + phase)` added to the point's 
 | `w` | `number?` | Radians a millisecond of `t`. |
 | `phase` | `number?` | Radians added to the angle. |
 
-### `visub.WarpField`
+### `moosub.WarpField`
 
 *For document scripts and plugins, since API 3.*
 
@@ -871,9 +871,9 @@ A displacement field for `outline:warped`. For each point p, with `r = p - origi
 | `normal` | `number?` | Pixels every point moves along its normal. |
 | `frame` | `string?` | What a wave reads as X, Y: `"relative"` (the default) is `r`; `"absolute"` is `offset + p`. |
 | `offset` | `number[]?` | `{x, y}`: where the outline is placed (its `\pos`), for the absolute frame. |
-| `waves` | `visub.Wave[]?` | The waves, added in order. |
+| `waves` | `moosub.Wave[]?` | The waves, added in order. |
 
-### `visub.Outline`
+### `moosub.Outline`
 
 *For document scripts and plugins, since API 3.*
 
@@ -885,12 +885,12 @@ Text as closed polylines, kept in Rust. Methods return new outlines; `contours` 
 | `height` | `number` | The layout box's height in pixels: the lines' heights. |
 | `count` | `integer` | How many points there are, over all contours. |
 
-#### `visub.Outline:bounds`
+#### `moosub.Outline:bounds`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.Outline:bounds(): number, number, number, number
+function moosub.Outline:bounds(): number, number, number, number
 ```
 
 The smallest box around the points; all 0 without points.
@@ -902,12 +902,12 @@ The smallest box around the points; all 0 without points.
 - `right` (`number`): The rightmost x.
 - `bottom` (`number`): The bottommost y.
 
-#### `visub.Outline:centroid`
+#### `moosub.Outline:centroid`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.Outline:centroid(): number, number
+function moosub.Outline:centroid(): number, number
 ```
 
 The mean of the points (`water_in`'s centre); 0, 0
@@ -918,12 +918,12 @@ without points.
 - `x` (`number`): The mean x.
 - `y` (`number`): The mean y.
 
-#### `visub.Outline:scaled`
+#### `moosub.Outline:scaled`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.Outline:scaled(sx: number, sy: number?): visub.Outline
+function moosub.Outline:scaled(sx: number, sy: number?): moosub.Outline
 ```
 
 The outline scaled from the origin, its box too: the
@@ -937,7 +937,7 @@ than the script's.
 
 **Returns**
 
-- `outline` (`visub.Outline`): The scaled outline.
+- `outline` (`moosub.Outline`): The scaled outline.
 
 **Example**
 
@@ -945,12 +945,12 @@ than the script's.
 local narrow = outline:scaled(0.75, 1)
 ```
 
-#### `visub.Outline:translated`
+#### `moosub.Outline:translated`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.Outline:translated(dx: number, dy: number): visub.Outline
+function moosub.Outline:translated(dx: number, dy: number): moosub.Outline
 ```
 
 The outline moved by `dx`, `dy`; its box keeps its size.
@@ -962,31 +962,31 @@ The outline moved by `dx`, `dy`; its box keeps its size.
 
 **Returns**
 
-- `outline` (`visub.Outline`): The moved outline.
+- `outline` (`moosub.Outline`): The moved outline.
 
-#### `visub.Outline:contours`
+#### `moosub.Outline:contours`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.Outline:contours(): number[][]
+function moosub.Outline:contours(): number[][]
 ```
 
 The points copied into Lua, a flat `{x1, y1, x2, y2, ...}`
 list a contour: for a script that moves points in a way no
-warp field covers. `visub.outline_from` turns the lists
+warp field covers. `moosub.outline_from` turns the lists
 back into an outline.
 
 **Returns**
 
 - `contours` (`number[][]`): The contours.
 
-#### `visub.Outline:drawing`
+#### `moosub.Outline:drawing`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.Outline:drawing(opts: visub.DrawingOpts?): string
+function moosub.Outline:drawing(opts: moosub.DrawingOpts?): string
 ```
 
 The outline as ASS drawing commands, for an event's text
@@ -996,7 +996,7 @@ Python's `drawing`.
 
 **Parameters**
 
-- `opts` (`visub.DrawingOpts?`): An offset for every point, and the decimals.
+- `opts` (`moosub.DrawingOpts?`): An offset for every point, and the decimals.
 
 **Returns**
 
@@ -1010,12 +1010,12 @@ Python's `drawing`.
 local text = '{\\an7\\pos(10,20)\\p1}' .. outline:drawing()
 ```
 
-#### `visub.Outline:warped`
+#### `moosub.Outline:warped`
 
 *For document scripts and plugins, since API 3.*
 
 ```lua
-function visub.Outline:warped(field: visub.WarpField, t: number?): visub.Outline
+function moosub.Outline:warped(field: moosub.WarpField, t: number?): moosub.Outline
 ```
 
 The outline with every point moved by the field `field` at
@@ -1024,12 +1024,12 @@ a `normal` term, are found once per outline and kept.
 
 **Parameters**
 
-- `field` (`visub.WarpField`): The displacement field.
+- `field` (`moosub.WarpField`): The displacement field.
 - `t` (`number?`): The time the waves' `w` multiplies, in ms; 0 when left out.
 
 **Returns**
 
-- `outline` (`visub.Outline`): The moved outline.
+- `outline` (`moosub.Outline`): The moved outline.
 
 **Errors**: When `field` or a wave has an unknown key, or a `frame` or `axis` that isn't one of the names above.
 
@@ -1045,14 +1045,14 @@ local bent = outline:warped({
 
 ## Video frames
 
-The document's video, raw, for scripts that read burned-in text off it: `visub.video_frames` decodes a span (cut, scaled, RGB) and keeps it in memory, shared with every other runner, and on disk under the cache dir. The pixels stay in Rust: a script asks a whole frame at a time for counts, masks and mean colours. Frames and pixels count from 1 in what a script passes; a colour is a `{r, g, b}` list of 0 to 255.
+The document's video, raw, for scripts that read burned-in text off it: `moosub.video_frames` decodes a span (cut, scaled, RGB) and keeps it in memory, shared with every other runner, and on disk under the cache dir. The pixels stay in Rust: a script asks a whole frame at a time for counts, masks and mean colours. Frames and pixels count from 1 in what a script passes; a colour is a `{r, g, b}` list of 0 to 255.
 
-### `visub.video_frames`
+### `moosub.video_frames`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.video_frames(line: visub.ScriptLine, opts: visub.FramesOpts?): visub.Frames
+function moosub.video_frames(line: moosub.ScriptLine, opts: moosub.FramesOpts?): moosub.Frames
 ```
 
 The frames of the document's video shown from `start` to `end`,
@@ -1062,27 +1062,27 @@ the TV range), and kept for the next call.
 
 **Parameters**
 
-- `line` (`visub.ScriptLine`): The line whose span and video to read.
-- `opts` (`visub.FramesOpts?`): Another span, crop, size or matrix.
+- `line` (`moosub.ScriptLine`): The line whose span and video to read.
+- `opts` (`moosub.FramesOpts?`): Another span, crop, size or matrix.
 
 **Returns**
 
-- `frames` (`visub.Frames`): The frames.
+- `frames` (`moosub.Frames`): The frames.
 
 **Errors**: When the document has no video, it can't be decoded, an option is out of range, or the time limit runs out while decoding.
 
 **Example**
 
 ```lua
-local frames = visub.video_frames(line, {size = {480, 270}})
+local frames = moosub.video_frames(line, {size = {480, 270}})
 local means = frames:brightness()
 ```
 
-### `visub.FramesOpts`
+### `moosub.FramesOpts`
 
 *For document scripts, since API 5.*
 
-Which frames `visub.video_frames` reads, and how.
+Which frames `moosub.video_frames` reads, and how.
 
 | field | type | |
 |---|---|---|
@@ -1092,7 +1092,7 @@ Which frames `visub.video_frames` reads, and how.
 | `size` | `integer[]?` | `{width, height}` to scale to (the video's own size). |
 | `matrix` | `string?` | The YCbCr matrix, as ffmpeg names it (`"bt709"`). |
 
-### `visub.NearOpts`
+### `moosub.NearOpts`
 
 *For document scripts, since API 5.*
 
@@ -1103,7 +1103,7 @@ Which pixels and frames `frames:near_counts` counts.
 | `step` | `integer?` | Every `step`th row and column only (1). |
 | `frames` | `integer[]?` | These frames only, in this order (all). |
 
-### `visub.Frames`
+### `moosub.Frames`
 
 *For document scripts, since API 5.*
 
@@ -1116,12 +1116,12 @@ A span of decoded frames, RGB, kept in Rust.
 | `height` | `integer` | Their height in pixels. |
 | `times` | `integer[]` | When each is shown, in ms from the video's start (a new list each time it's read). |
 
-#### `visub.Frames:near_counts`
+#### `moosub.Frames:near_counts`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Frames:near_counts(rgb: integer[], tolerance: integer, opts: visub.NearOpts?): integer[]
+function moosub.Frames:near_counts(rgb: integer[], tolerance: integer, opts: moosub.NearOpts?): integer[]
 ```
 
 How many pixels of each frame are near `rgb`: within
@@ -1132,7 +1132,7 @@ and 255.
 
 - `rgb` (`integer[]`): The colour.
 - `tolerance` (`integer`): How far each channel may be from it.
-- `opts` (`visub.NearOpts?`): Which pixels and frames.
+- `opts` (`moosub.NearOpts?`): Which pixels and frames.
 
 **Returns**
 
@@ -1144,12 +1144,12 @@ and 255.
 local rough = frames:near_counts({255, 255, 255}, 48, {step = 2})
 ```
 
-#### `visub.Frames:mask`
+#### `moosub.Frames:mask`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Frames:mask(i: integer, rgb: integer[], tolerance: integer): visub.Mask
+function moosub.Frames:mask(i: integer, rgb: integer[], tolerance: integer): moosub.Mask
 ```
 
 The pixels of frame `i` near `rgb`, as `near_counts`
@@ -1163,14 +1163,14 @@ counts them.
 
 **Returns**
 
-- `mask` (`visub.Mask`): The pixels.
+- `mask` (`moosub.Mask`): The pixels.
 
-#### `visub.Frames:brightness`
+#### `moosub.Frames:brightness`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Frames:brightness(opts: table?): number[]
+function moosub.Frames:brightness(opts: table?): number[]
 ```
 
 Each frame's mean value, over every channel or over
@@ -1184,19 +1184,19 @@ one.
 
 - `means` (`number[]`): A mean a frame, 0 to 255.
 
-#### `visub.Frames:mean_colors`
+#### `moosub.Frames:mean_colors`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Frames:mean_colors(mask: visub.Mask): number[][]
+function moosub.Frames:mean_colors(mask: moosub.Mask): number[][]
 ```
 
 Each frame's mean colour under `mask`.
 
 **Parameters**
 
-- `mask` (`visub.Mask`): The pixels, the frames' size.
+- `mask` (`moosub.Mask`): The pixels, the frames' size.
 
 **Returns**
 
@@ -1204,12 +1204,12 @@ Each frame's mean colour under `mask`.
 
 **Errors**: When the mask is empty or not the frames' size.
 
-#### `visub.Frames:mean_color_at`
+#### `moosub.Frames:mean_color_at`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Frames:mean_color_at(i: integer, mask: visub.Mask): number, number, number
+function moosub.Frames:mean_color_at(i: integer, mask: moosub.Mask): number, number, number
 ```
 
 Frame `i`'s mean colour under `mask`.
@@ -1217,7 +1217,7 @@ Frame `i`'s mean colour under `mask`.
 **Parameters**
 
 - `i` (`integer`): The frame, from 1.
-- `mask` (`visub.Mask`): The pixels, the frames' size.
+- `mask` (`moosub.Mask`): The pixels, the frames' size.
 
 **Returns**
 
@@ -1227,7 +1227,7 @@ Frame `i`'s mean colour under `mask`.
 
 **Errors**: When the mask is empty or not the frames' size.
 
-### `visub.Mask`
+### `moosub.Mask`
 
 *For document scripts, since API 5.*
 
@@ -1238,12 +1238,12 @@ Some pixels of a frame, kept in Rust.
 | `width` | `integer` | Its width in pixels. |
 | `height` | `integer` | Its height in pixels. |
 
-#### `visub.Mask:count`
+#### `moosub.Mask:count`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Mask:count(): integer
+function moosub.Mask:count(): integer
 ```
 
 How many pixels are in it.
@@ -1252,12 +1252,12 @@ How many pixels are in it.
 
 - `count` (`integer`): The count.
 
-#### `visub.Mask:eroded`
+#### `moosub.Mask:eroded`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Mask:eroded(): visub.Mask
+function moosub.Mask:eroded(): moosub.Mask
 ```
 
 The pixels whose neighbours above, below, left and
@@ -1266,14 +1266,14 @@ mask less its edges.
 
 **Returns**
 
-- `mask` (`visub.Mask`): The smaller mask.
+- `mask` (`moosub.Mask`): The smaller mask.
 
-#### `visub.Mask:bbox`
+#### `moosub.Mask:bbox`
 
 *For document scripts, since API 5.*
 
 ```lua
-function visub.Mask:bbox(low: number, high: number): number?, number?, number?, number?
+function moosub.Mask:bbox(low: number, high: number): number?, number?, number?, number?
 ```
 
 Its extent less stray pixels: percentiles of its
@@ -1300,14 +1300,14 @@ local left, top, right, bottom = mask:bbox(1, 99)
 
 ## Plugin registration
 
-A plugin's file runs once, when the editor starts; what it registers then stays for the session. These live in `visub` next to the tag helpers.
+A plugin's file runs once, when the editor starts; what it registers then stays for the session. These live in `moosub` next to the tag helpers.
 
-### `visub.command`
+### `moosub.command`
 
 *For plugins.*
 
 ```lua
-function visub.command(spec: visub.CommandSpec)
+function moosub.command(spec: moosub.CommandSpec)
 ```
 
 Registers an ex command.
@@ -1315,21 +1315,21 @@ Registers an ex command.
 `:name args...` then calls `spec.run(cx, args)`. Whatever `run`
 changes in the document is one undo step. When `run` raises an
 error, everything it changed so far is undone and the error
-shows as `Error: <message>`; `visub.fail` shows its message as
+shows as `Error: <message>`; `moosub.fail` shows its message as
 it is. A name another command (or plugin) already has makes the
 plugin fail to load, and the editor lists it as
 `<plugin>: command <name>: ...`.
 
 **Parameters**
 
-- `spec` (`visub.CommandSpec`): The command's name, aliases, description and `run`.
+- `spec` (`moosub.CommandSpec`): The command's name, aliases, description and `run`.
 
 **Errors**: When `spec.name` or `spec.run` is missing or of the wrong type.
 
 **Example**
 
 ```lua
-visub.command{
+moosub.command{
   name = "upper",
   description = "upper-case the selected lines",
   range = true,
@@ -1341,12 +1341,12 @@ visub.command{
 }
 ```
 
-### `visub.fail`
+### `moosub.fail`
 
 *For plugins.*
 
 ```lua
-function visub.fail(message: string)
+function moosub.fail(message: string)
 ```
 
 Stops the running command and shows `message` as it is.
@@ -1366,35 +1366,35 @@ the command changed so far. It never returns.
 
 ```lua
 local ms = math.tointeger(tonumber(args[1]))
-if not ms then visub.fail("nudge: give a whole number of ms") end
+if not ms then moosub.fail("nudge: give a whole number of ms") end
 ```
 
-### `visub.lint`
+### `moosub.lint`
 
 *For plugins.*
 
 ```lua
-function visub.lint(checker: visub.Checker)
+function moosub.lint(checker: moosub.Checker)
 ```
 
 Adds a line checker, which runs on every line of every document
 the editor checks.
 
 The checker gets the same context and returns the same problems
-as a document's own `lint` (see `visub.Checker`). A checker that
+as a document's own `lint` (see `moosub.Checker`). A checker that
 raises an error, or returns something that isn't a list of
 problems, finds nothing; the editor says why once per message.
 
 **Parameters**
 
-- `checker` (`visub.Checker`): The checker.
+- `checker` (`moosub.Checker`): The checker.
 
 **Errors**: When `checker` isn't a function.
 
 **Example**
 
 ```lua
-visub.lint(function(context)
+moosub.lint(function(context)
   local text = context.line.text
   local first, last = text:find("%.%.%.")
   if not first then return {} end
@@ -1402,32 +1402,32 @@ visub.lint(function(context)
 end)
 ```
 
-### `visub.config_dir`
+### `moosub.config_dir`
 
 *For plugins.*
 
 ```lua
-visub.config_dir: string
+moosub.config_dir: string
 ```
 
 The editor's configuration directory, where `plugins/` is: the
 place for a plugin's own settings files.
 
-### `visub.CommandSpec`
+### `moosub.CommandSpec`
 
 *For plugins.*
 
-What `visub.command` registers.
+What `moosub.command` registers.
 
 | field | type | |
 |---|---|---|
 | `name` | `string` | The command's name, typed after `:`. |
-| `run` | `fun(cx: visub.Cx, args: visub.CommandArgs)` | Runs the command; `args` holds the words typed after the name. |
+| `run` | `fun(cx: moosub.Cx, args: moosub.CommandArgs)` | Runs the command; `args` holds the words typed after the name. |
 | `aliases` | `string[]?` | Other names the command answers to. |
 | `description` | `string?` | One line for the command list and completion. |
 | `range` | `boolean?` | Whether it takes a range (`:3,7name`): the lines in it are selected while it runs, so `cx:selection()` is the range. Without it a range is an error. Default false. |
 
-### `visub.CommandArgs`
+### `moosub.CommandArgs`
 
 *For plugins.*
 
@@ -1442,18 +1442,18 @@ What a command's `run` gets after `cx`: the words typed after its name, `args[1]
 
 A command's `run` gets `cx`, its handle on the editor and the active document. It is valid only while `run` runs: keep the values its methods return, not `cx` itself. Lines are numbered from 1, as Lua's lists are; the editor shows them the same way. The methods that read or change the document raise `No document open` when there is none; `run` and `flash` work without one, and `lines` raises on its first step.
 
-### `visub.Cx`
+### `moosub.Cx`
 
 *For plugins.*
 
 A command's handle on the editor (see above).
 
-#### `visub.Cx:count`
+#### `moosub.Cx:count`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:count(): integer
+function moosub.Cx:count(): integer
 ```
 
 How many lines the document has.
@@ -1462,12 +1462,12 @@ How many lines the document has.
 
 - `n` (`integer`): The number of lines.
 
-#### `visub.Cx:line`
+#### `moosub.Cx:line`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:line(i: integer): visub.Line?
+function moosub.Cx:line(i: integer): moosub.Line?
 ```
 
 Line `i`, as it is now.
@@ -1481,22 +1481,22 @@ read it again for the new values.
 
 **Returns**
 
-- `line` (`visub.Line?`): The line; nil when there's no line `i`.
+- `line` (`moosub.Line?`): The line; nil when there's no line `i`.
 
-#### `visub.Cx:lines`
+#### `moosub.Cx:lines`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:lines(): (fun(cx: visub.Cx, i: integer): integer?, visub.Line?), visub.Cx, integer
+function moosub.Cx:lines(): (fun(cx: moosub.Cx, i: integer): integer?, moosub.Line?), moosub.Cx, integer
 ```
 
 Every line, for a generic `for`, without copying them.
 
 **Returns**
 
-- `next` (`fun(cx: visub.Cx, i: integer): integer?, visub.Line?`): The iterator function.
-- `cx` (`visub.Cx`): Its state, `cx`.
+- `next` (`fun(cx: moosub.Cx, i: integer): integer?, moosub.Line?`): The iterator function.
+- `cx` (`moosub.Cx`): Its state, `cx`.
 - `start` (`integer`): Its start, 0.
 
 **Example**
@@ -1507,12 +1507,12 @@ for i, line in cx:lines() do
 end
 ```
 
-#### `visub.Cx:current`
+#### `moosub.Cx:current`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:current(): integer?
+function moosub.Cx:current(): integer?
 ```
 
 The line the cursor is on.
@@ -1521,12 +1521,12 @@ The line the cursor is on.
 
 - `i` (`integer?`): Its number, from 1; nil when the document has no lines.
 
-#### `visub.Cx:selection`
+#### `moosub.Cx:selection`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:selection(): integer[]
+function moosub.Cx:selection(): integer[]
 ```
 
 The lines the command works on: the selection, the range of
@@ -1536,12 +1536,12 @@ The lines the command works on: the selection, the range of
 
 - `lines` (`integer[]`): Their numbers, from 1, in order; empty when there are none.
 
-#### `visub.Cx:edit`
+#### `moosub.Cx:edit`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:edit(i: integer, fields: visub.LineFields)
+function moosub.Cx:edit(i: integer, fields: moosub.LineFields)
 ```
 
 Changes some of line `i`'s fields.
@@ -1549,7 +1549,7 @@ Changes some of line `i`'s fields.
 **Parameters**
 
 - `i` (`integer`): The line's number, from 1.
-- `fields` (`visub.LineFields`): The fields to set; the others stay as they are.
+- `fields` (`moosub.LineFields`): The fields to set; the others stay as they are.
 
 **Errors**: When there's no line `i`, when a field isn't one lines have, or when a value has the wrong type (`start_time wants an integer`).
 
@@ -1560,12 +1560,12 @@ local line = cx:line(i)
 cx:edit(i, {end_time = line.end_time + 500, note = "extended"})
 ```
 
-#### `visub.Cx:insert`
+#### `moosub.Cx:insert`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:insert(i: integer, fields: visub.LineFields?)
+function moosub.Cx:insert(i: integer, fields: moosub.LineFields?)
 ```
 
 Inserts a new line before line `i`.
@@ -1576,7 +1576,7 @@ The new line is an empty dialogue line with the fields given.
 **Parameters**
 
 - `i` (`integer`): Where the new line goes, from 1 to `cx:count() + 1`.
-- `fields` (`visub.LineFields?`): Its fields; nil for an empty line.
+- `fields` (`moosub.LineFields?`): Its fields; nil for an empty line.
 
 **Errors**: When `i` is out of range, or a field is as `cx:edit` refuses.
 
@@ -1592,12 +1592,12 @@ cx:insert(i + 1, {
 })
 ```
 
-#### `visub.Cx:remove`
+#### `moosub.Cx:remove`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:remove(i: integer, n: integer?)
+function moosub.Cx:remove(i: integer, n: integer?)
 ```
 
 Removes `n` lines starting at line `i`.
@@ -1612,12 +1612,12 @@ one.
 
 **Errors**: When there's no line `i`.
 
-#### `visub.Cx:info`
+#### `moosub.Cx:info`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:info(key: string): string?
+function moosub.Cx:info(key: string): string?
 ```
 
 A `[Script Info]` value.
@@ -1630,12 +1630,12 @@ A `[Script Info]` value.
 
 - `value` (`string?`): The value; nil when the key isn't there.
 
-#### `visub.Cx:set_info`
+#### `moosub.Cx:set_info`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:set_info(key: string, value: string?)
+function moosub.Cx:set_info(key: string, value: string?)
 ```
 
 Sets or removes a `[Script Info]` value.
@@ -1645,12 +1645,12 @@ Sets or removes a `[Script Info]` value.
 - `key` (`string`): Its key.
 - `value` (`string?`): The new value; nil removes the key.
 
-#### `visub.Cx:path`
+#### `moosub.Cx:path`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:path(): string?
+function moosub.Cx:path(): string?
 ```
 
 The document's file.
@@ -1659,12 +1659,12 @@ The document's file.
 
 - `path` (`string?`): Its path; nil for a document never saved.
 
-#### `visub.Cx:run`
+#### `moosub.Cx:run`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:run(name: string, ...: string)
+function moosub.Cx:run(name: string, ...: string)
 ```
 
 Runs another command, as `:name words...` would, within this
@@ -1683,12 +1683,12 @@ command's undo step.
 cx:run("sub_delete")
 ```
 
-#### `visub.Cx:flash`
+#### `moosub.Cx:flash`
 
 *For plugins.*
 
 ```lua
-function visub.Cx:flash(message: string)
+function moosub.Cx:flash(message: string)
 ```
 
 Shows `message` in the editor's footer.

@@ -1,4 +1,4 @@
-# The parity cases: what scripts/parity/py_run.py and `visub run ROOT
+# The parity cases: what scripts/parity/py_run.py and `moosub run ROOT
 # --bench-postprocess` run, ROOT being the Mako subtitles' directory.
 #
 #   FILE:LINE LANGUAGE   the postprocess of the event the file's line LINE

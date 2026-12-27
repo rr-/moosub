@@ -1780,6 +1780,84 @@ dependencies = [
 ]
 
 [[package]]
+name = "moosub-app"
+version = "0.1.0"
+dependencies = [
+ "moosub-core",
+ "moosub-ffmpeg",
+ "moosub-lua",
+ "moosub-render",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "moosub-core"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "log",
+ "lzma-rs",
+ "notify",
+ "regex",
+ "rustfft",
+ "rustls",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "spellbook",
+ "ureq",
+ "vibrato",
+]
+
+[[package]]
+name = "moosub-ffmpeg"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "ffmpeg-next",
+ "moosub-core",
+ "serde_json",
+]
+
+[[package]]
+name = "moosub-gui"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "bytemuck",
+ "eframe",
+ "log",
+ "moosub-app",
+ "moosub-core",
+ "moosub-ffmpeg",
+ "moosub-render",
+ "regex",
+ "tempfile",
+]
+
+[[package]]
+name = "moosub-lua"
+version = "0.1.0"
+dependencies = [
+ "mlua",
+ "moosub-core",
+ "moosub-render",
+ "tempfile",
+]
+
+[[package]]
+name = "moosub-render"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "moosub-core",
+ "skrifa",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3500,84 +3578,6 @@ name = "virtue"
 version = "0.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "051eb1abcf10076295e815102942cc58f9d5e3b4560e46e53c21e8ff6f3af7b1"
-
-[[package]]
-name = "visub-app"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "tempfile",
- "visub-core",
- "visub-ffmpeg",
- "visub-lua",
- "visub-render",
-]
-
-[[package]]
-name = "visub-core"
-version = "0.1.0"
-dependencies = [
- "directories",
- "log",
- "lzma-rs",
- "notify",
- "regex",
- "rustfft",
- "rustls",
- "ruzstd",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "spellbook",
- "ureq",
- "vibrato",
-]
-
-[[package]]
-name = "visub-ffmpeg"
-version = "0.1.0"
-dependencies = [
- "cpal",
- "ffmpeg-next",
- "serde_json",
- "visub-core",
-]
-
-[[package]]
-name = "visub-gui"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "bytemuck",
- "eframe",
- "log",
- "regex",
- "tempfile",
- "visub-app",
- "visub-core",
- "visub-ffmpeg",
- "visub-render",
-]
-
-[[package]]
-name = "visub-lua"
-version = "0.1.0"
-dependencies = [
- "mlua",
- "tempfile",
- "visub-core",
- "visub-render",
-]
-
-[[package]]
-name = "visub-render"
-version = "0.1.0"
-dependencies = [
- "libc",
- "skrifa",
- "visub-core",
-]
 
 [[package]]
 name = "walkdir"

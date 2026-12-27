@@ -23,7 +23,7 @@ Documents are only read, in place; nothing is written under ROOT.
 `--scripts-override FILE` runs FILE's Python in place of every
 document's own scripts (and their includes'), to try a variant of them
 without editing the documents.
-`visub run ROOT --bench-postprocess CASES --cache DIR` prints the same objects, and
+`moosub run ROOT --bench-postprocess CASES --cache DIR` prints the same objects, and
 `compare.py` compares the two.
 """
 

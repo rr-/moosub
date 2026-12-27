@@ -44,20 +44,20 @@ assert_is_empty = "allow"
 [profile.release]
 incremental = true
 
-[profile.release.package.visub-core]
+[profile.release.package.moosub-core]
 codegen-units = 256
 
-[profile.release.package.visub-render]
+[profile.release.package.moosub-render]
 codegen-units = 256
 
-[profile.release.package.visub-lua]
+[profile.release.package.moosub-lua]
 codegen-units = 256
 
-[profile.release.package.visub-ffmpeg]
+[profile.release.package.moosub-ffmpeg]
 codegen-units = 256
 
-[profile.release.package.visub-app]
+[profile.release.package.moosub-app]
 codegen-units = 256
 
-[profile.release.package.visub-gui]
+[profile.release.package.moosub-gui]
 codegen-units = 256

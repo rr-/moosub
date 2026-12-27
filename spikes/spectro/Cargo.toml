@@ -3,7 +3,7 @@
 [workspace]
 
 [package]
-name = "visub-spike-spectro"
+name = "moosub-spike-spectro"
 edition = "2024"
 version = "0.0.0"
 publish = false

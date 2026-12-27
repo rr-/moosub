@@ -7,8 +7,8 @@
 //! zooming only move quads. Overlays (playhead, selection, fake subtitle
 //! boundaries) are painted with the egui painter on top.
 //!
-//! Usage: visub-spike-spectro [--bench SECS] [--vsync] [--view START SPAN] FILE
-//!        visub-spike-spectro --load FILE | --fft
+//! Usage: moosub-spike-spectro [--bench SECS] [--vsync] [--view START SPAN] FILE
+//!        moosub-spike-spectro --load FILE | --fft
 //! Wheel pans, Ctrl+wheel zooms, click sets the playhead, drag selects.
 
 mod gpu;
@@ -31,8 +31,7 @@ use crate::spectro::{
 
 const MIN_SPAN_MS: f64 = 100.0;
 
-const USAGE: &str =
-    "usage: visub-spike-spectro [--bench SECS] [--vsync] [--view START SPAN] [--load] [--fft] FILE";
+const USAGE: &str = "usage: moosub-spike-spectro [--bench SECS] [--vsync] [--view START SPAN] [--load] [--fft] FILE";
 
 struct Args {
     path: String,
@@ -105,13 +104,13 @@ fn main() -> Result<(), String> {
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("visub spectrogram spike")
+            .with_title("moosub spectrogram spike")
             .with_inner_size([1600.0, 520.0]),
         wgpu_options,
         ..Default::default()
     };
     eframe::run_native(
-        "visub-spike-spectro",
+        "moosub-spike-spectro",
         options,
         Box::new(move |cc| {
             let state = cc

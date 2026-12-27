@@ -1,6 +1,6 @@
-"""Compare py_run.py's results with visub's, case by case.
+"""Compare py_run.py's results with moosub's, case by case.
 
-    python3 scripts/parity/compare.py py.jsonl visub.jsonl
+    python3 scripts/parity/compare.py py.jsonl moosub.jsonl
 
 Problems must match exactly. Events match field by field, their text tag
 by tag, with numbers allowed to differ by a tolerance (Lua and Python

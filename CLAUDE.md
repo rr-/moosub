@@ -1,11 +1,11 @@
-# visub
+# moosub
 
 A Rust port of bubblesub2 (`~/work/priv/bubblesub2`, the reference;
 read it, never edit it). Plugins and document scripts are Lua (mlua).
 
 ## Layout
 
-- `crates/visub-core`: editor core, no UI, no media backend. The
+- `crates/moosub-core`: editor core, no UI, no media backend. The
   headless closure of bubblesub2 ports here first, leaves first.
 - Frontends and the media backend (ffmpeg + libass, statically linked)
   come later as their own crates.
@@ -18,7 +18,7 @@ read it, never edit it). Plugins and document scripts are Lua (mlua).
 - Port each Python module's tests alongside it; name the Python source
   in the module doc (`//! Port of bubblesub2/undo.py.`).
 - Every round adds memory-usage tests in
-  `crates/visub-core/tests/memory/<round>.rs` (a module of the one memory
+  `crates/moosub-core/tests/memory/<round>.rs` (a module of the one memory
   binary, declared in its `main.rs`) using the counting
   allocator in `tests/memory/common.rs` (`measure()` returns peak,
   retained and allocation counts). Assert budgets that would catch a

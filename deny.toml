@@ -27,7 +27,7 @@ allow = [
   "WTFPL",
 ]
 confidence-threshold = 0.9
-# egui's bundled fonts (Ubuntu Light, Hack, Noto Emoji), for visub-gui:
+# egui's bundled fonts (Ubuntu Light, Hack, Noto Emoji), for moosub-gui:
 # font licences, allowed for those fonts only.
 exceptions = [
   { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },

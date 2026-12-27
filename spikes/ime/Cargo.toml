@@ -3,7 +3,7 @@
 [workspace]
 
 [package]
-name = "visub-spike-ime"
+name = "moosub-spike-ime"
 edition = "2024"
 version = "0.0.0"
 publish = false

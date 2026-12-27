@@ -5,7 +5,7 @@
 ACTOR_STYLES = {Sign = "Signs", Narrator = "Default"}
 
 --- Every match of the plain string `needle` in `text`, as problems.
----@param found visub.Problem[]
+---@param found moosub.Problem[]
 local function each(found, text, needle, message, fix)
   local init = 1
   while true do
@@ -18,8 +18,8 @@ local function each(found, text, needle, message, fix)
   end
 end
 
----@param context visub.LintContext
----@return visub.Problem[]
+---@param context moosub.LintContext
+---@return moosub.Problem[]
 function lint(context)
   local line = context.line
   local found = {}

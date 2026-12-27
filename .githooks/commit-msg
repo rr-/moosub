@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Enforce visub's commit message rules (see CLAUDE.md, "Commits").
+# Enforce moosub's commit message rules (see CLAUDE.md, "Commits").
 set -euo pipefail
 
 msg_file=$1

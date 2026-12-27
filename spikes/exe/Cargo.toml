@@ -2,7 +2,7 @@
 [workspace]
 
 [package]
-name = "visub-spike-exe"
+name = "moosub-spike-exe"
 edition = "2024"
 version = "0.0.0"
 publish = false

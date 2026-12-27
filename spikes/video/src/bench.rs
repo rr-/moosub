@@ -473,7 +473,7 @@ impl Bench {
                 ));
             }
         }
-        println!("=== visub video spike bench ===");
+        println!("=== moosub video spike bench ===");
         for line in out {
             println!("{line}");
         }
@@ -482,7 +482,7 @@ impl Bench {
 
 pub fn stats_panel(ui: &mut egui::Ui, s: &Spike) {
     let info = s.info();
-    ui.heading("visub video spike");
+    ui.heading("moosub video spike");
     ui.monospace(format!(
         "{} {} {}x{}",
         info.codec, info.pix_fmt, info.width, info.height

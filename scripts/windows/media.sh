@@ -4,7 +4,7 @@
 # ffmpeg (with the avfilter bits the player's atempo graph needs) for
 # x86_64-w64-mingw32. Needs mingw-w64 gcc, meson, ninja, pkgconf, curl, make.
 #
-# Everything lands in $VISUB_WIN_MEDIA (default: <main checkout>/.worktrees/
+# Everything lands in $MOOSUB_WIN_MEDIA (default: <main checkout>/.worktrees/
 # win-media, git-excluded and kept between builds): prefix/ is what
 # scripts/build-windows.sh links, src/ and build/ are caches. Each
 # component leaves prefix/.stamp-<name> holding its version; delete a stamp to rebuild it.
@@ -15,7 +15,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)
-M=${VISUB_WIN_MEDIA:-$(dirname "$common")/.worktrees/win-media}
+M=${MOOSUB_WIN_MEDIA:-$(dirname "$common")/.worktrees/win-media}
 J=${JOBS:-6}
 P=$M/prefix SRC=$M/src B=$M/build
 mkdir -p "$P" "$SRC" "$B"

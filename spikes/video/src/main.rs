@@ -3,7 +3,7 @@
 //! shader, subtitle bitmaps blended in the same pass), with cpal audio
 //! as the master clock and frame-accurate seeking and stepping.
 //!
-//! `visub-spike-video [VIDEO] [--subs FILE.ass] [--bench] [--bench-secs N]
+//! `moosub-spike-video [VIDEO] [--subs FILE.ass] [--bench] [--bench-secs N]
 //! [--no-audio] [--volume V] [--start SECS]`
 //!
 //! Keys: Space play/pause, Left/Right step a frame, Shift+Left/Right seek
@@ -112,13 +112,13 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("visub video spike")
+            .with_title("moosub video spike")
             .with_inner_size([1280.0, 800.0]),
         wgpu_options,
         ..Default::default()
     };
     eframe::run_native(
-        "visub-spike-video",
+        "moosub-spike-video",
         options,
         Box::new(move |cc| {
             let rs = cc.wgpu_render_state.as_ref().expect("wgpu backend");

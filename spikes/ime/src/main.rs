@@ -9,12 +9,12 @@ use eframe::egui;
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("visub IME spike")
+            .with_title("moosub IME spike")
             .with_inner_size([900.0, 520.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "visub-spike-ime",
+        "moosub-spike-ime",
         options,
         Box::new(|cc| {
             install_cjk_font(&cc.egui_ctx);
