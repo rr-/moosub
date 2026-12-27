@@ -127,6 +127,25 @@ impl SearchOptions {
     }
 }
 
+/// The byte spans of the non-empty matches of `pattern` in `text`: what a
+/// search highlights, for any text a frontend shows, not just a line's
+/// own fields.
+pub fn spans_in(pattern: &Regex, text: &str) -> Spans {
+    let mut spans = Spans::new();
+    extend_spans(pattern, text, &mut spans);
+    spans
+}
+
+/// [`spans_in`] appending to `out`, for callers that reuse a buffer.
+pub fn extend_spans(pattern: &Regex, text: &str, out: &mut Spans) {
+    out.extend(
+        pattern
+            .find_iter(text)
+            .filter(|found| found.end() > found.start())
+            .map(|found| (found.start(), found.end())),
+    );
+}
+
 /// The lines matching `query`, in order. `lines` is any run of lines: a
 /// slice, or a document's [`SubsNamespace::iter`]. A match's index counts
 /// from the first line given, not from the start of the document.
@@ -153,11 +172,7 @@ pub fn find_matches_with<'a>(
         let found: Vec<FieldMatch> = options
             .fields()
             .filter_map(|field| {
-                let spans: Spans = pattern
-                    .find_iter(field.of(line))
-                    .filter(|found| found.end() > found.start())
-                    .map(|found| (found.start(), found.end()))
-                    .collect();
+                let spans = spans_in(pattern, field.of(line));
                 (!spans.is_empty()).then_some(FieldMatch { field, spans })
             })
             .collect();

@@ -18,7 +18,7 @@ use regex::Regex;
 use visub_core::burned::is_burned_in;
 use visub_core::document::Document;
 use visub_core::document::languages::{NOTE, column_keys, shows_neutral, text_of};
-use visub_core::document::subs_query::compile_query;
+use visub_core::document::subs_query::{compile_query, extend_spans};
 use visub_core::document::subtitle::{LineKind, SubtitleLine};
 use visub_core::field_edit::FieldName;
 use visub_core::problems::{Environment, checking_language};
@@ -851,12 +851,7 @@ fn update_matches(
     let find = |text: &str, out: &mut Vec<(usize, usize)>| {
         out.clear();
         if let Some(pattern) = pattern {
-            out.extend(
-                pattern
-                    .find_iter(text)
-                    .filter(|found| found.end() > found.start())
-                    .map(|found| (found.start(), found.end())),
-            );
+            extend_spans(pattern, text, out);
         }
     };
     find(&line.style, &mut row.style_matches);
