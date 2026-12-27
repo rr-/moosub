@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use crate::ass::parse_style_line;
 use crate::cmd::style::show_list;
 use crate::cmd::util::failed;
 use crate::cmd::{
@@ -36,6 +37,11 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("style_move").describe("move a style up/down by a relative offset"),
             Handler::edit(Move),
+        ),
+        (
+            Spec::new("style_set_fields")
+                .describe("replace a style by a Style: line (the style edit popup's commit)"),
+            Handler::edit(SetFields),
         ),
         (
             Spec::new("style_rename")
@@ -236,6 +242,31 @@ impl Edit for Move {
     }
 }
 
+struct SetFields;
+
+impl ParseArgs for SetFields {
+    type Args<'a> = Words<'a>;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Words<'a>, String> {
+        parse_words(argv, Some("a Style line"))
+    }
+}
+
+/// Replaces the style at `--index` with the one the `Style:` line gives
+/// (one undo entry for the whole popup session), keeping its name:
+/// `style_rename` renames, updating the lines.
+impl Edit for SetFields {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, words: Words<'_>) -> CommandResult {
+        let line = words.positional.unwrap_or_default();
+        let mut style = parse_style_line(line).ok_or_else(|| failed("Not a Style line"))?;
+        let document = cx.document()?;
+        let index = resolve_index(document, words.index)?;
+        style.name.clone_from(&document.styles[index].name);
+        document.styles[index] = style;
+        Ok(())
+    }
+}
+
 struct Rename;
 
 impl ParseArgs for Rename {
@@ -308,6 +339,36 @@ mod tests {
         assert_eq!(overlay.title, "Styles");
         assert_eq!(overlay.rows, ["Default", "Alt"]);
         assert_eq!(core.editor.mode, VimMode::Overlay);
+    }
+
+    #[test]
+    fn set_fields_replaces_a_style_in_one_undo_step() {
+        let (mut core, registry) = with_styles(0, &["Default", "Alt"]);
+        let mut edited = document(&mut core).styles[1].clone();
+        edited.font_name = "Comic Sans".to_owned();
+        edited.name = "Ignored".to_owned();
+        let line = crate::ass::style_line(&edited).replace('\'', "'\\''");
+        ex(
+            &mut core,
+            &registry,
+            &format!("style_set_fields --index 1 '{line}'"),
+        );
+        assert_eq!(document(&mut core).styles[1].font_name, "Comic Sans");
+        assert_eq!(names(&mut core), ["Default", "Alt"]);
+        ex(&mut core, &registry, "undo");
+        assert_eq!(document(&mut core).styles[1].font_name, "Arial");
+        ex(
+            &mut core,
+            &registry,
+            "style_set_fields --index 5 'Style: x'",
+        );
+        assert!(
+            core.editor
+                .flash
+                .as_deref()
+                .unwrap()
+                .contains("No style at index 5")
+        );
     }
 
     #[test]
