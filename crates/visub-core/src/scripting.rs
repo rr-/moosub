@@ -1,17 +1,46 @@
-//! The part of bubblesub2/scripting.py the file formats need: the name of
-//! the section a document keeps its scripts in, and the hook through
-//! which a script runner turns lines into events.
+//! Port of the engine-free part of bubblesub2/scripting.py: the
+//! `[scripts]` section, the trust store, a line's `postprocess` call and
+//! the override-tag helpers scripts are given.
 //!
-//! The runner itself (Python today, Lua later) is a later round. The
-//! `[scripts]` section is stored verbatim as the lines of
+//! The scripts themselves are Lua and run in the `visub-lua` crate, which
+//! implements [`ScriptHost`]; core keeps no C dependency. The `[scripts]`
+//! section is stored verbatim as the lines of
 //! `Document::extra_sections["scripts"]`: no interpretation, and it keeps
 //! its place among the other sections, so it round-trips byte for byte.
+//!
+//! Differences from Python: the store is read when made
+//! ([`TrustStore::at`]) rather than on first use, and one made with
+//! [`TrustStore::in_memory`] (the core's default) never touches a file.
+
+mod call;
+mod tags;
+
+pub use crate::scripting::call::{Call, Literal, call_name, parse_call};
+pub use crate::scripting::tags::{shift_times, split_tags, tag_args, without_tags};
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 use crate::document::Document;
-use crate::document::subtitle::SubtitleLine;
+use crate::document::subtitle::{LineKind, SubtitleLine};
+use crate::editor::Editor;
+use crate::includes::IncludeCache;
+use crate::state::VimMode;
 
 /// The section of a .bsub holding the document's scripts.
 pub const SECTION: &str = "scripts";
+
+/// The file the trusted digests are kept in, under the config dir.
+pub const TRUST_FILE: &str = "trusted_scripts.txt";
+
+pub const UNTRUSTED_SCRIPTS_MESSAGE: &str = "Scripts not trusted; :trust_scripts to run them";
+pub const TRUST_SCRIPTS_PROMPT: &str =
+    "This file has scripts (:edit_scripts shows them). Run them? Enter: yes, Esc: no :";
 
 /// What `dump_ass` needs of a script runner.
 pub trait ScriptHost {
@@ -28,6 +57,15 @@ pub trait ScriptHost {
     fn report(&mut self, message: &str);
 }
 
+/// Whether a document's scripts run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptsState {
+    /// No line names a script.
+    Unused,
+    Untrusted,
+    Trusted,
+}
+
 /// The scripts of `document` as written, one string (`"\n".join` of the
 /// section's lines).
 pub fn scripts_source(document: &Document) -> String {
@@ -35,4 +73,252 @@ pub fn scripts_source(document: &Document) -> String {
         .extra_sections
         .get(SECTION)
         .map_or_else(String::new, |lines| lines.join("\n"))
+}
+
+/// Replaces `document`'s scripts; an empty source drops the section.
+pub fn set_scripts_source(document: &mut Document, source: &str) {
+    let lines: Vec<String> = source.trim_end().lines().map(str::to_owned).collect();
+    if lines.is_empty() {
+        document.extra_sections.remove(SECTION);
+    } else {
+        document.extra_sections.insert(SECTION, lines);
+    }
+}
+
+/// The scripts `document`'s lines run: those of the files its header
+/// includes, then its own; only its own while an include can't be read.
+pub fn runnable_source(document: &Document, includes: &mut IncludeCache) -> String {
+    includes
+        .scripts_of(document)
+        .unwrap_or_else(|_| scripts_source(document))
+}
+
+/// The sha256 of `source`, in hex: what trust and caches go by.
+pub fn source_digest(source: &str) -> String {
+    hex_digest(Sha256::digest(source.as_bytes()).as_slice())
+}
+
+/// `bytes` in lowercase hex.
+pub fn hex_digest(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        // writing to a String never fails
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
+
+/// Whether any line runs a script.
+pub fn uses_scripts(document: &Document) -> bool {
+    document
+        .subs
+        .iter()
+        .any(|line| !line.extras().postprocess.is_empty())
+}
+
+/// Whether `line` is one a script turns into events.
+pub fn is_postprocessed(line: &SubtitleLine) -> bool {
+    line.kind == LineKind::Dialogue && !line.extras().postprocess.is_empty()
+}
+
+/// Whether `document`'s scripts run, as `trust` (or `trust_all`, the
+/// `trust_all_scripts` setting) has it.
+pub fn state(
+    document: &Document,
+    includes: &mut IncludeCache,
+    trust: &TrustStore,
+    trust_all: bool,
+) -> ScriptsState {
+    if !uses_scripts(document) {
+        return ScriptsState::Unused;
+    }
+    let digest = source_digest(&runnable_source(document, includes));
+    if trust_all || trust.is_trusted(&digest) {
+        ScriptsState::Trusted
+    } else {
+        ScriptsState::Untrusted
+    }
+}
+
+/// The sha256 digests of the scripts the user trusts, one a line in a
+/// file under the config dir (or none: [`TrustStore::in_memory`]).
+#[derive(Debug, Default)]
+pub struct TrustStore {
+    path: Option<PathBuf>,
+    digests: BTreeSet<String>,
+}
+
+impl TrustStore {
+    /// A store that is never written anywhere, for tests and headless
+    /// runs.
+    pub fn in_memory() -> Self {
+        Self::default()
+    }
+
+    /// The store kept at `path`; a file that doesn't read is an empty one.
+    pub fn at(path: PathBuf) -> Self {
+        let digests = fs::read_to_string(&path)
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Self {
+            path: Some(path),
+            digests,
+        }
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    pub fn is_trusted(&self, digest: &str) -> bool {
+        self.digests.contains(digest)
+    }
+
+    pub fn trust(&mut self, digest: &str) -> io::Result<()> {
+        if !self.digests.contains(digest) {
+            self.digests.insert(digest.to_owned());
+        }
+        self.save()
+    }
+
+    pub fn untrust(&mut self, digest: &str) -> io::Result<()> {
+        self.digests.remove(digest);
+        self.save()
+    }
+
+    fn save(&self) -> io::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut text = String::new();
+        for digest in &self.digests {
+            text.push_str(digest);
+            text.push('\n');
+        }
+        fs::write(path, text)
+    }
+}
+
+/// Offers `:trust_scripts` on the command line, for Enter to accept and
+/// Esc to decline, unless the user is busy with something else, when it
+/// only says so. What a frontend does when untrusted scripts would have
+/// run.
+pub fn ask_to_trust(editor: &mut Editor) {
+    let busy = !matches!(editor.mode, VimMode::Normal | VimMode::TextNormal)
+        || editor
+            .field_edit
+            .as_ref()
+            .is_some_and(|edit| edit.buffer() != edit.original_buffer());
+    if busy {
+        editor.flash(UNTRUSTED_SCRIPTS_MESSAGE);
+        return;
+    }
+    editor.enter_command_line();
+    if let Some(line) = editor.command_line.as_mut() {
+        line.prompt = TRUST_SCRIPTS_PROMPT;
+        line.set_buffer("trust_scripts");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bsub_format::parse_bsub;
+    use crate::test_support::TempDir;
+
+    const BSUB: &str = "[Script Info]\nLanguages: pl\nEditing: pl\n\n[scripts]\nfunction f(line) return {} end\n\n[Events]\n\n0:00:01.000 0:00:02.000 Default\n  pl: A\n  postprocess: f\n";
+
+    #[test]
+    fn set_scripts_source_empty_drops_the_section() {
+        let mut document = parse_bsub(BSUB, None).unwrap();
+        set_scripts_source(&mut document, "\n\n");
+        assert!(document.extra_sections.get(SECTION).is_none());
+    }
+
+    #[test]
+    fn untrust_forgets() {
+        let dir = TempDir::new();
+        let path = dir.path().join(TRUST_FILE);
+        let mut store = TrustStore::at(path.clone());
+        store.trust("abc").unwrap();
+        assert!(TrustStore::at(path.clone()).is_trusted("abc"));
+        store.untrust("abc").unwrap();
+        assert!(!TrustStore::at(path).is_trusted("abc"));
+    }
+
+    #[test]
+    fn trust_is_by_the_source_and_kept_on_disk() {
+        let dir = TempDir::new();
+        let path = dir.path().join(TRUST_FILE);
+        let mut document = parse_bsub(BSUB, None).unwrap();
+        let source = scripts_source(&document);
+        TrustStore::at(path.clone())
+            .trust(&source_digest(&source))
+            .unwrap();
+        let store = TrustStore::at(path.clone());
+        let mut includes = IncludeCache::new();
+        assert_eq!(
+            state(&document, &mut includes, &store, false),
+            ScriptsState::Trusted
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{}\n", source_digest(&source))
+        );
+        set_scripts_source(&mut document, &format!("{source}\n-- changed\n"));
+        assert_eq!(
+            state(&document, &mut includes, &store, false),
+            ScriptsState::Untrusted
+        );
+        assert_eq!(
+            state(&document, &mut includes, &store, true),
+            ScriptsState::Trusted
+        );
+    }
+
+    #[test]
+    fn state_without_postprocess_is_unused() {
+        let mut document = parse_bsub(BSUB, None).unwrap();
+        document.subs.line_mut(0).extras_mut().postprocess.clear();
+        let mut includes = IncludeCache::new();
+        let store = TrustStore::in_memory();
+        assert_eq!(
+            state(&document, &mut includes, &store, false),
+            ScriptsState::Unused
+        );
+    }
+
+    #[test]
+    fn the_digest_is_sha256_hex() {
+        assert_eq!(
+            source_digest(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
+    #[test]
+    fn untrusted_scripts_ask_on_the_command_line() {
+        let mut editor = Editor::default();
+        ask_to_trust(&mut editor);
+        assert_eq!(editor.mode, VimMode::CommandLine);
+        let line = editor.command_line.as_ref().unwrap();
+        assert_eq!(line.buffer(), "trust_scripts");
+        assert_eq!(line.prompt, TRUST_SCRIPTS_PROMPT);
+    }
+
+    #[test]
+    fn a_busy_user_gets_a_message_instead() {
+        let mut editor = Editor::default();
+        editor.set_mode(VimMode::Visual);
+        ask_to_trust(&mut editor);
+        assert_eq!(editor.mode, VimMode::Visual);
+        assert_eq!(editor.flash.as_deref(), Some(UNTRUSTED_SCRIPTS_MESSAGE));
+    }
 }
