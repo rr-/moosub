@@ -188,6 +188,9 @@ impl Input<'_> {
     }
 
     fn overlay(&mut self, key: &str) -> CommandResult {
+        // any key may move the list or change a popup's state, which
+        // nothing else announces: the popups follow the mode's topic
+        self.core.editor.changes.notify(Topic::MODE);
         if let Some(result) = self.popup_key(key) {
             return result;
         }
@@ -1123,5 +1126,14 @@ mod tests {
         m.press("<esc>");
         assert_eq!(m.mode(), VimMode::Normal);
         assert!(m.core.editor.overlay.is_none());
+    }
+
+    #[test]
+    fn a_key_in_a_popup_announces_the_mode_for_its_painting() {
+        let mut m = Machine::new(1);
+        open_popup(&mut m, "themes");
+        m.core.editor.changes.take();
+        m.press("j");
+        assert!(m.core.editor.changes.take().contains(Topic::MODE));
     }
 }
