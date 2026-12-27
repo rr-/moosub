@@ -1,0 +1,190 @@
+# The parity cases: what scripts/parity/py_run.py and `visub run ROOT
+# --bench-postprocess` run, ROOT being the Mako subtitles' directory.
+#
+#   FILE:LINE LANGUAGE   the postprocess of the event the file's line LINE
+#                        is in, exported in LANGUAGE
+#   FILE lint            the document's own lint, on every line
+#
+# Every postprocess call site of the 48 episodes, op1, ed1 and eyecatch1,
+# in both exported languages, then every document's lint.
+
+01.bsub:37 pl  # water_in()
+01.bsub:37 en  # water_in()
+01.bsub:1266 pl  # follow_frame()
+01.bsub:1266 en  # follow_frame()
+01.bsub:1272 pl  # follow_frame()
+01.bsub:1272 en  # follow_frame()
+02.bsub:37 pl  # sampled_color_fade(power=0.5)
+02.bsub:37 en  # sampled_color_fade(power=0.5)
+02.bsub:858 pl  # sampled_color()
+02.bsub:858 en  # sampled_color()
+02.bsub:864 pl  # sampled_color()
+02.bsub:864 en  # sampled_color()
+02.bsub:880 pl  # dimmed(blur=4)
+02.bsub:880 en  # dimmed(blur=4)
+02.bsub:1656 pl  # faded_follow()
+02.bsub:1656 en  # faded_follow()
+02.bsub:1662 pl  # faded_follow()
+02.bsub:1662 en  # faded_follow()
+03.bsub:37 pl  # sampled_color()
+03.bsub:37 en  # sampled_color()
+03.bsub:1819 pl  # faded_follow(colored=True)
+03.bsub:1819 en  # faded_follow(colored=True)
+03.bsub:1825 pl  # faded_follow(colored=True)
+03.bsub:1825 en  # faded_follow(colored=True)
+03.bsub:1876 pl  # dimmed()
+03.bsub:1876 en  # dimmed()
+04.bsub:37 pl  # zoomed()
+04.bsub:37 en  # zoomed()
+05.bsub:37 pl  # water_in(reverse=True, until=3730, blur=((0, 0.1), (1360, None)), speed=1.38, colored=True)
+05.bsub:37 en  # water_in(reverse=True, until=3730, blur=((0, 0.1), (1360, None)), speed=1.38, colored=True)
+05.bsub:1627 pl  # water_in(speed=1.5)
+05.bsub:1627 en  # water_in(speed=1.5)
+05.bsub:1633 pl  # water_in(speed=1.5)
+05.bsub:1633 en  # water_in(speed=1.5)
+06.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+06.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+07.bsub:44 pl  # mesh_warp(amp=5, wavelength=60)
+07.bsub:44 en  # mesh_warp(amp=5, wavelength=60)
+08.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+08.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+09.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+09.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+10.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+10.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+11.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+11.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+12.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+12.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+13.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+13.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+14.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+14.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+15.bsub:38 pl  # mesh_warp(amp=5, wavelength=60)
+15.bsub:38 en  # mesh_warp(amp=5, wavelength=60)
+16.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+16.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+17.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+17.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+18.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+18.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+19.bsub:42 pl  # mesh_warp(amp=5, wavelength=60)
+19.bsub:42 en  # mesh_warp(amp=5, wavelength=60)
+20.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+20.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+21.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+21.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+22.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+22.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+23.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+23.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+24.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+24.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+25.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+25.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+26.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+26.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+27.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+27.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+28.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+28.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+29.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+29.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+30.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+30.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+31.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+31.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+32.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+32.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+33.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+33.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+34.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+34.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+35.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+35.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+36.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+36.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+37.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+37.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+38.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+38.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+39.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+39.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+40.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+40.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+41.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+41.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+42.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+42.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+43.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+43.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+44.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+44.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+45.bsub:39 pl  # mesh_warp(amp=5, wavelength=60)
+45.bsub:39 en  # mesh_warp(amp=5, wavelength=60)
+46.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+46.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+47.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+47.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+48.bsub:36 pl  # mesh_warp(amp=5, wavelength=60)
+48.bsub:36 en  # mesh_warp(amp=5, wavelength=60)
+eyecatch1.bsub:25 pl  # sampled_color()
+eyecatch1.bsub:25 en  # sampled_color()
+eyecatch1.bsub:31 pl  # sampled_color()
+eyecatch1.bsub:31 en  # sampled_color()
+op1.bsub:54 pl  # water_title()
+op1.bsub:54 en  # water_title()
+op1.bsub:60 pl  # water_title()
+op1.bsub:60 en  # water_title()
+
+01.bsub lint
+02.bsub lint
+03.bsub lint
+04.bsub lint
+05.bsub lint
+06.bsub lint
+07.bsub lint
+08.bsub lint
+09.bsub lint
+10.bsub lint
+11.bsub lint
+12.bsub lint
+13.bsub lint
+14.bsub lint
+15.bsub lint
+16.bsub lint
+17.bsub lint
+18.bsub lint
+19.bsub lint
+20.bsub lint
+21.bsub lint
+22.bsub lint
+23.bsub lint
+24.bsub lint
+25.bsub lint
+26.bsub lint
+27.bsub lint
+28.bsub lint
+29.bsub lint
+30.bsub lint
+31.bsub lint
+32.bsub lint
+33.bsub lint
+34.bsub lint
+35.bsub lint
+36.bsub lint
+37.bsub lint
+38.bsub lint
+39.bsub lint
+40.bsub lint
+41.bsub lint
+42.bsub lint
+43.bsub lint
+44.bsub lint
+45.bsub lint
+46.bsub lint
+47.bsub lint
+48.bsub lint
+op1.bsub lint
+ed1.bsub lint
+eyecatch1.bsub lint

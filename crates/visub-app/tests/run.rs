@@ -570,3 +570,45 @@ fn a_failing_checker_is_reported_after_the_rest() {
     );
     assert_eq!(stderr.lines().count(), 1, "{stderr}");
 }
+
+/// What `--bench-postprocess` finds with `scripts/parity/probe/lint.lua`
+/// on its fixture document, against what bubblesub2 found with `lint.py`
+/// (`expected.jsonl`, recorded by `py_run.py`), compared as `compare.py`
+/// compares problems: the same multiset.
+#[test]
+fn the_bench_s_probe_lint_finds_what_python_found() {
+    let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/parity/probe");
+    let fixture = Fixture::new();
+    let output = fixture.run(&[
+        probe.to_str().unwrap(),
+        "--bench-postprocess",
+        probe.join("cases.txt").to_str().unwrap(),
+        "--cache",
+        fixture.0.join("bench").to_str().unwrap(),
+        "--scripts-override",
+        probe.join("lint.lua").to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let problems = |line: &str| {
+        let result: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(result["errors"], serde_json::json!([]), "{line}");
+        let mut problems: Vec<String> = result["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        problems.sort();
+        problems
+    };
+    let expected = fs::read_to_string(probe.join("expected.jsonl")).unwrap();
+    let found = problems(text(&output.stdout).trim());
+    assert_eq!(found.len(), 10);
+    assert_eq!(found, problems(expected.trim()));
+    // only the bench's own folder was made in the cache it was given
+    let made: Vec<_> = fs::read_dir(fixture.0.join("bench"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(made, ["visub_run"]);
+}

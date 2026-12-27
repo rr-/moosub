@@ -3,6 +3,7 @@
 //! measuring (see [`app`]), and the `visub` command line (see [`cli`]).
 
 pub mod app;
+mod bench;
 mod checks;
 pub mod cli;
 mod lua_api_docs;

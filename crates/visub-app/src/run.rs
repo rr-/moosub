@@ -28,6 +28,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::bench;
 use crate::{App, Options, SceneCuts};
 use visub_core::config::Paths;
 use visub_core::headless::{Headless, HeadlessError};
@@ -74,6 +75,14 @@ struct Args {
     list_commands: Option<String>,
     verbose: bool,
     help: bool,
+    /// Hidden: `scripts/parity/`'s cases to run (see `crate::bench`).
+    bench_postprocess: Option<PathBuf>,
+    /// Hidden: scripts to run in place of the documents' own, with
+    /// `--bench-postprocess`.
+    scripts_override: Option<PathBuf>,
+    /// Hidden: where `--bench-postprocess` keeps its cache, in a
+    /// `visub_run` folder of its own, the only one it empties.
+    bench_cache: Option<PathBuf>,
 }
 
 /// Why the arguments did not parse, as argparse says it.
@@ -111,6 +120,13 @@ fn parse(words: &[String]) -> Result<Args, Usage> {
             "--no-plugins" => args.no_plugins = true,
             "--problems" => args.problems = true,
             "-v" | "--verbose" => args.verbose = true,
+            "--bench-postprocess" => {
+                args.bench_postprocess = Some(value("--bench-postprocess")?.into());
+            }
+            "--cache" => args.bench_cache = Some(value("--cache")?.into()),
+            "--scripts-override" => {
+                args.scripts_override = Some(value("--scripts-override")?.into());
+            }
             "--timeout" => {
                 let text = value("--timeout")?;
                 let seconds = text
@@ -154,7 +170,23 @@ pub fn main(words: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     if args.list_commands.is_none() && args.paths.is_empty() {
         return usage_error(err, "no files given");
     }
-    match session(&args, out, err) {
+    if args.bench_postprocess.is_none() {
+        if args.scripts_override.is_some() {
+            return usage_error(err, "--scripts-override goes with --bench-postprocess");
+        }
+        if args.bench_cache.is_some() {
+            return usage_error(err, "--cache goes with --bench-postprocess");
+        }
+    }
+    let ran = match (&args.bench_postprocess, &args.bench_cache) {
+        (Some(_), None) => return usage_error(err, "--bench-postprocess wants --cache DIR"),
+        (Some(cases), Some(cache)) => match args.paths.as_slice() {
+            [root] => bench::run(root, cases, cache, args.scripts_override.as_deref(), out),
+            _ => return usage_error(err, "--bench-postprocess takes one directory"),
+        },
+        (None, _) => session(&args, out, err).map_err(|error| error.to_string()),
+    };
+    match ran {
         Ok(()) => 0,
         Err(error) => {
             let _ = writeln!(err, "{PROG}: {error}");
@@ -346,6 +378,25 @@ mod tests {
         assert_eq!(
             error(&["--frobnicate"]),
             "unrecognized arguments: --frobnicate"
+        );
+    }
+
+    #[test]
+    fn the_bench_wants_its_own_cache() {
+        let error = |args: &[&str]| {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            assert_eq!(main(&words(args), &mut out, &mut err), 2);
+            String::from_utf8(err).unwrap()
+        };
+        let without = error(&["subs", "--bench-postprocess", "cases.txt"]);
+        assert!(
+            without.ends_with("--bench-postprocess wants --cache DIR\n"),
+            "{without}"
+        );
+        let alone = error(&["subs", "--cache", "scratch"]);
+        assert!(
+            alone.ends_with("--cache goes with --bench-postprocess\n"),
+            "{alone}"
         );
     }
 

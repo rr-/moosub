@@ -430,25 +430,56 @@ parallel with anything after it.
 
 **Benchmark harness (built in round 2, used by every later round):**
 - `scripts/parity/cases.txt` lists `episode.bsub:line language` cases,
-  covering every Mako call site above.
+  covering every Mako call site above in `pl` and `en`, and
+  `episode.bsub lint` cases, a document's own `lint` on all its lines.
 - Python side: `bubblesub2/.venv/bin/python -I scripts/parity/py_run.py
-  CASES`. It opens each document with `bubblesub2.headless.open_session`
-  and calls the line's postprocess through `ScriptRunner` with
-  `XDG_CACHE_HOME` set to a fresh temp dir. That gives a **cold** run:
-  frames decoded and no results cached. A second pass deletes only the
-  `postprocess/` results and gives the **warm-frames** time. It writes
-  JSONL `{case, events:[...], ms_cold, ms_warm}`. It only reads the
-  `.bsub` files in place and never copies them.
-- visub side: `visub run FILE --bench-postprocess CASES`, a hidden flag
-  in visub-cli, writes the same JSONL. It uses a Lua port of the Mako
-  scripts kept in a scratch file outside the subs repo, pointed to by
-  `--scripts-override PATH`, so common.bsub stays untouched until the
-  owner switches.
-- `scripts/parity/compare.py` matches events field by field. It
-  compares `\p1` drawings and `\clip` coordinates numerically (|Δ| ≤
-  0.01 px), sampled colours channel by channel (|Δ| ≤ 1), alphas (|Δ| ≤
-  1) and shifts (|Δ| ≤ 0.05 px), and everything else exactly. It prints a
-  table of Python ms against visub ms and the speedup per case.
+  CASES ROOT --cache DIR`. It opens each document under ROOT with
+  `bubblesub2.headless.open_session` and calls the line's postprocess
+  through `ScriptRunner` with `XDG_CACHE_HOME` at an emptied `DIR/py_run`.
+  That gives a **cold** run: frames decoded and no results cached. A
+  second pass deletes only the `postprocess/` results and gives the
+  **warm-frames** time. A lint case times a new runner (cold) and the
+  same one again (warm). It writes JSONL `{case, events:[...] or
+  problems:[...], errors, ms_cold, ms_warm}`. It only reads the `.bsub`
+  files in place and never copies them. `--scripts-override FILE` runs
+  a variant of the Python scripts the same way.
+- visub side: `visub run ROOT --bench-postprocess CASES --cache DIR`, a
+  hidden flag in visub-app's `run` (crate `visub-app`, where `visub run`
+  lives), writes the same JSONL. Its cache is `DIR/visub_run`, the only
+  directory it empties, so the user's cache is never touched. It uses a Lua port of the Mako scripts kept in a scratch
+  file outside the subs repo, pointed to by `--scripts-override PATH`,
+  so common.bsub stays untouched until the owner switches.
+- `scripts/parity/compare.py PY.jsonl VISUB.jsonl` matches problems
+  exactly and events field by field. It compares `\p1` drawings and
+  `\clip` coordinates numerically (|Δ| ≤ 0.01 px), colours channel by
+  channel (|Δ| ≤ 1), alphas (|Δ| ≤ 1) and `\pos`/`\move` shifts (|Δ| ≤
+  0.05 px), and everything else exactly. It prints a table of Python ms
+  against visub ms and the speedup.
+- Round 2's result: Mako's `lint` in Lua finds the same problems as
+  Python on all 51 documents: none with the real style table, and 496
+  with a probe table that flags lines, with no errors on either side.
+  Over the 51, Lua is 2.6x slower warm (148 ms against 57 ms) and 5x
+  faster cold (135 ms against 717 ms, which mostly measures Python
+  importing numpy and compiling the scripts). Lint has no results cache
+  on either side, so warm is the per-line cost: each line gets its own
+  context tables and userdata (`LintContext::at`) and a guarded call.
+  Round 9 should build what doesn't change between lines once per
+  `lint_lines`. The Lua port of Mako's
+  scripts stays outside the repo, as the owner's scripts do.
+- `scripts/parity/probe/` reruns a comparison anyone can: a made-up
+  document (`probe.bsub`) and a made-up lint, in Python (`lint.py`) and
+  Lua (`lint.lua`), each of whose rules finds something (10 problems,
+  with character spans over Polish letters, fixes, the language and the
+  next line). `expected.jsonl` is what `py_run.py` found;
+  `visub-app`'s `the_bench_s_probe_lint_finds_what_python_found` test
+  checks the Lua side against it. To rerun both sides:
+
+      P=scripts/parity/probe
+      python -I scripts/parity/py_run.py $P/cases.txt $P --cache DIR \
+        --scripts-override $P/lint.py > py.jsonl
+      visub run $P --bench-postprocess $P/cases.txt --cache DIR \
+        --scripts-override $P/lint.lua > lua.jsonl
+      scripts/parity/compare.py py.jsonl lua.jsonl
 
 Targets below are given relative to the Python times the harness
 measures (*X* is Python's per-call warm time).
