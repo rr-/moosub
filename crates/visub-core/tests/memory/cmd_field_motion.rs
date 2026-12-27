@@ -5,15 +5,14 @@
 //! nothing even on a long field in a big document. Each budget sits at
 //! the number measured when it was written (noted beside it).
 
-mod common;
+use crate::common;
+use crate::fixtures;
 
-use visub_core::cmd::{self, Argv, Registry, builtin};
-use visub_core::document::{Document, SubsNamespace, SubtitleLine};
+use visub_core::cmd::{self, Argv, Registry};
+use visub_core::document::SubtitleLine;
 use visub_core::field_edit::{CursorAt, FieldEdit, FieldName};
 use visub_core::session::{Core, Session};
 use visub_core::state::VimMode;
-
-install!();
 
 const LINES: usize = 10_000;
 
@@ -47,19 +46,9 @@ const MOTIONS: &[(&str, &[&str])] = &[
 /// A big document whose middle line's text, a few kilobytes over many
 /// rows, is being edited, the cursor in the middle of it.
 fn big_session() -> (Session, Registry) {
-    let mut registry = Registry::new();
-    builtin::register(&mut registry).unwrap();
-    let mut session = Session::new(Core::default());
-    let mut document = Document::new();
     let long = "(the „quick” \"brown\" fox), jumps\n".repeat(100);
-    document.subs = SubsNamespace::new(
-        (0..LINES)
-            .map(|i| SubtitleLine::with_text(&format!("{i:05} {long}")))
-            .collect(),
-    );
-    document.subs.set_current(Some(LINES / 2));
-    session.core.open(document);
-    session.pump().unwrap();
+    let lines = (0..LINES).map(|i| SubtitleLine::with_text(&format!("{i:05} {long}")));
+    let (mut session, registry) = fixtures::setup(lines, LINES / 2);
     let subs = &mut session.core.documents.active_mut().unwrap().document.subs;
     let mut edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End).unwrap();
     assert!(edit.line_count() > 100, "the field spans many rows");

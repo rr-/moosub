@@ -22,7 +22,7 @@
 //! Everything runs through [`cmd::run`] and [`cmd::run_operator`], so a
 //! key is at most one undo step, and a key that resolves to a motion
 //! allocates nothing once the key buffer has grown (measured in
-//! `tests/memory_cmd.rs`).
+//! `tests/memory/cmd.rs`).
 //!
 //! Differences from Python: the dispatch state lives in the editor
 //! ([`Modal::input`](crate::editor::Modal::input)), the keymap is the

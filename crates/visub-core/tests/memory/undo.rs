@@ -4,12 +4,10 @@
 //! the document is built once. Each budget sits a little above the number
 //! measured when it was written (noted beside it).
 
-mod common;
+use crate::common;
 
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::undo::UndoHistory;
-
-install!();
 
 const LINES: usize = 10_000;
 

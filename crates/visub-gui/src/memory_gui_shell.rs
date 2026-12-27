@@ -2,7 +2,7 @@
 //! allocates per frame" for what runs every frame while the video
 //! plays, the window's refresh, the audio pane's and the footer's text, measured on a
 //! steady core. (The core's tests keep their budgets in
-//! `visub-core/tests/memory_*.rs`; the window is this binary's.)
+//! `visub-core/tests/memory/`; the window is this binary's.)
 
 #![expect(
     unsafe_code,

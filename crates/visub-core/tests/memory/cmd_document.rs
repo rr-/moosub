@@ -6,17 +6,16 @@
 //! not for the lines it read. Each budget sits a little above the number
 //! measured when it was written (noted beside it).
 
-mod common;
+use crate::common;
+use crate::fixtures;
 
 use std::sync::Arc;
 
-use visub_core::cmd::{Registry, builtin, ex};
+use visub_core::cmd::{Registry, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::input::dispatch_key;
 use visub_core::keymap::load_keymap;
-use visub_core::session::{Core, Session};
-
-install!();
+use visub_core::session::Session;
 
 const LINES: usize = 10_000;
 
@@ -36,13 +35,11 @@ fn big_document() -> Document {
 
 /// Two 10k-line tabs, the commands and a few bindings.
 fn session() -> (Session, Registry) {
-    let mut registry = Registry::new();
-    builtin::register(&mut registry).unwrap();
+    let registry = fixtures::registry();
     let bindings = "normal gt next_tab\nnormal gT prev_tab\nnormal u undo\n";
-    let mut session = Session::new(Core::default());
+    let mut session = fixtures::session((0..LINES).map(sample_line), 0);
     session.core.editor.keymap =
         Arc::new(load_keymap(bindings, "bindings.txt", &registry).unwrap());
-    session.core.open(big_document());
     session.core.open(big_document());
     session.pump().unwrap();
     (session, registry)
@@ -114,7 +111,7 @@ fn substitute_and_its_undo_allocate_for_the_lines_it_changes() {
         texts(&session).filter(|text| text.starts_with('x')).count(),
         101
     );
-    // about 250 B and 7.5 allocations a changed line (memory_undo.rs's
+    // about 250 B and 7.5 allocations a changed line (memory/undo.rs's
     // bulk edit, plus the new text and the regex's matching); the lines
     // read and left alone allocate nothing
     assert!(usage.retained <= 26_000, "{usage:?}"); // measured 25060 B

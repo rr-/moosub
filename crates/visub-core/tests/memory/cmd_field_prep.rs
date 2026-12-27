@@ -7,20 +7,19 @@
 //! document. Each budget sits at or a little above the number measured
 //! when it was written (noted beside it).
 
-mod common;
+use crate::common;
+use crate::fixtures;
 
 use std::ops::Range;
 
 use visub_core::cmd::{
     self, ArgError, Argv, CommandResult, Cx, FieldMotion, FieldOperator, Handler, ParseArgs,
-    Registry, Spec, builtin, no_args,
+    Registry, Spec, no_args,
 };
-use visub_core::document::{Document, SubsNamespace, SubtitleLine};
+use visub_core::document::SubtitleLine;
 use visub_core::field_edit::{CursorAt, FieldEdit, FieldName};
 use visub_core::session::{Core, Session};
 use visub_core::state::VimMode;
-
-install!();
 
 const LINES: usize = 10_000;
 
@@ -70,8 +69,8 @@ impl FieldOperator for Delete {
 }
 
 fn big_session() -> (Session, Registry) {
-    let mut registry = Registry::new();
-    builtin::register(&mut registry).unwrap();
+    let lines = (0..LINES).map(|i| SubtitleLine::with_text(&format!("{i:05} the quick brown fox")));
+    let (session, mut registry) = fixtures::setup(lines, LINES / 2);
     registry
         .register(Spec::new("right").hidden(), Handler::field_motion(Right))
         .unwrap();
@@ -81,16 +80,6 @@ fn big_session() -> (Session, Registry) {
             Handler::field_operator(Delete),
         )
         .unwrap();
-    let mut session = Session::new(Core::default());
-    let mut document = Document::new();
-    document.subs = SubsNamespace::new(
-        (0..LINES)
-            .map(|i| SubtitleLine::with_text(&format!("{i:05} the quick brown fox")))
-            .collect(),
-    );
-    document.subs.set_current(Some(LINES / 2));
-    session.core.open(document);
-    session.pump().unwrap();
     (session, registry)
 }
 

@@ -7,17 +7,16 @@
 //! budget sits at or a little above the number measured when it was
 //! written (noted beside it).
 
-mod common;
+use crate::common;
+use crate::fixtures;
 
 use std::sync::Arc;
 
 use visub_core::cmd::{Registry, builtin};
-use visub_core::document::{Document, SubsNamespace, SubtitleLine};
+use visub_core::document::SubtitleLine;
 use visub_core::input::dispatch_key;
 use visub_core::keymap::{BUNDLED_BINDINGS, Keymap, load_keymap_overlay};
-use visub_core::session::{Core, Session};
-
-install!();
+use visub_core::session::Session;
 
 const LINES: usize = 10_000;
 
@@ -35,13 +34,7 @@ fn big_session() -> Session {
 }
 
 fn session_of(lines: usize) -> Session {
-    let mut session = Session::new(Core::default());
-    let mut document = Document::new();
-    document.subs = SubsNamespace::new((0..lines).map(sample_line).collect());
-    document.subs.set_current(Some(lines / 2));
-    session.core.open(document);
-    session.pump().unwrap();
-    session
+    fixtures::session((0..lines).map(sample_line), lines / 2)
 }
 
 fn commands() -> (Registry, Keymap) {

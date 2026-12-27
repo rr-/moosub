@@ -7,33 +7,25 @@
 //! private to the crate), so the seek itself is the no-video no-op; no
 //! test measures the seek with a backend.
 
-mod common;
+use crate::common;
+use crate::fixtures;
 
 use visub_core::cmd::{Registry, builtin, ex};
-use visub_core::document::{Document, SubsNamespace, SubtitleLine};
-use visub_core::session::{Core, Session};
-
-install!();
+use visub_core::document::SubtitleLine;
+use visub_core::session::Session;
 
 const LINES: usize = 10_000;
 
 fn big_session() -> Session {
-    let mut session = Session::new(Core::default());
-    let mut document = Document::new();
-    document.subs = SubsNamespace::new(
-        (0..LINES)
-            .map(|index| {
-                let mut line = SubtitleLine::with_text(&format!("line {index}"));
-                line.start_time_ms = i64::try_from(index).unwrap() * 3000;
-                line.end_time_ms = line.start_time_ms + 2500;
-                line
-            })
-            .collect(),
-    );
-    document.subs.set_current(Some(0));
-    session.core.open(document);
-    session.pump().unwrap();
-    session
+    fixtures::session(
+        (0..LINES).map(|index| {
+            let mut line = SubtitleLine::with_text(&format!("line {index}"));
+            line.start_time_ms = i64::try_from(index).unwrap() * 3000;
+            line.end_time_ms = line.start_time_ms + 2500;
+            line
+        }),
+        0,
+    )
 }
 
 fn registry() -> Registry {

@@ -11,9 +11,7 @@ use visub_core::document::subtitle::LineExtras;
 use visub_core::document::{AssStyle, Document};
 use visub_core::includes::IncludeCache;
 
-mod common;
-
-install!();
+use crate::common;
 
 const LINES: usize = 10_000;
 

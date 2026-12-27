@@ -9,7 +9,7 @@
 //!
 //! The crate's fake backend is test-only, so this file has its own.
 
-mod common;
+use crate::common;
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -24,8 +24,6 @@ use visub_core::media::playback::{Playback, PlayerSession};
 use visub_core::media::spectrogram::{Geometry, LAYER, SpectrogramBins};
 use visub_core::media::video_band::{self, STRIPE_LEN, VideoBand};
 use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool};
-
-install!();
 
 /// A player that reports a position on every poll.
 struct Ticking {

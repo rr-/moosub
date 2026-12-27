@@ -7,7 +7,7 @@
 //! check. Each budget sits a little above the number measured when it was
 //! written (noted beside it).
 
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 use std::fs;
@@ -27,8 +27,6 @@ use visub_core::includes::IncludeCache;
 use visub_core::recovery::{Recovery, RecoverySource};
 use visub_core::subtitle_files::{load_subtitles, save_subtitles};
 use visub_core::undo::UndoHistory;
-
-install!();
 
 const LINES: usize = 10_000;
 

@@ -18,8 +18,9 @@ read it, never edit it). Plugins and document scripts are Lua (mlua).
 - Port each Python module's tests alongside it; name the Python source
   in the module doc (`//! Port of bubblesub2/undo.py.`).
 - Every round adds memory-usage tests in
-  `crates/visub-core/tests/memory_<round>.rs` using the counting
-  allocator in `tests/common/mod.rs` (`measure()` returns peak,
+  `crates/visub-core/tests/memory/<round>.rs` (a module of the one memory
+  binary, declared in its `main.rs`) using the counting
+  allocator in `tests/memory/common.rs` (`measure()` returns peak,
   retained and allocation counts). Assert budgets that would catch a
   regression, such as bytes per line or no allocation on a read path.
 - After each round a critic scores the borrow patterns against

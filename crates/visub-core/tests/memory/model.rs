@@ -4,7 +4,7 @@
 //! written (noted beside it), so growth in a hot struct or an allocation
 //! slipping into a read path fails here first.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 
@@ -14,8 +14,6 @@ use visub_core::document::namespace::SubsEvent;
 use visub_core::document::subs_query::{SearchOptions, find_matches};
 use visub_core::document::{Document, Selection, SubsNamespace, SubtitleLine};
 use visub_core::event_hook::{EventBus, Outbox};
-
-install!();
 
 const LINES: usize = 10_000;
 

@@ -7,19 +7,18 @@
 //! at or a little above the number measured when it was written (noted
 //! beside it).
 
-mod common;
+use crate::common;
+use crate::fixtures;
 
 use std::sync::Arc;
 
-use visub_core::cmd::{Registry, builtin};
-use visub_core::document::{Document, SubsNamespace, SubtitleLine};
+use visub_core::cmd::Registry;
+use visub_core::document::SubtitleLine;
 use visub_core::field_edit::{CursorAt, FieldEdit, FieldName};
 use visub_core::input::dispatch_key;
 use visub_core::keymap::load_keymap;
-use visub_core::session::{Core, Session};
+use visub_core::session::Session;
 use visub_core::state::VimMode;
-
-install!();
 
 const LINES: usize = 10_000;
 
@@ -31,19 +30,10 @@ text_insert <esc> exit_to_text_normal
 ";
 
 fn big_session() -> (Session, Registry) {
-    let mut registry = Registry::new();
-    builtin::register(&mut registry).unwrap();
-    let keymap = load_keymap(BINDINGS, "bindings.txt", &registry).unwrap();
-    let mut session = Session::new(Core::default());
-    session.core.editor.keymap = Arc::new(keymap);
-    let mut document = Document::new();
-    document.subs = SubsNamespace::new(
-        (0..LINES)
-            .map(|i| SubtitleLine::with_text(&format!("{i:05} the quick brown fox")))
-            .collect(),
-    );
-    document.subs.set_current(Some(LINES / 2));
-    session.core.open(document);
+    let lines = (0..LINES).map(|i| SubtitleLine::with_text(&format!("{i:05} the quick brown fox")));
+    let (mut session, registry) = fixtures::setup(lines, LINES / 2);
+    session.core.editor.keymap =
+        Arc::new(load_keymap(BINDINGS, "bindings.txt", &registry).unwrap());
     let subs = &mut session.core.documents.active_mut().unwrap().document.subs;
     let mut edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End).unwrap();
     edit.set_cursor(0);

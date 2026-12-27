@@ -1,6 +1,4 @@
-mod common;
-
-install!();
+use crate::common;
 
 #[test]
 fn measures_peak_and_retained() {

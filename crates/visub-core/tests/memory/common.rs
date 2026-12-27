@@ -1,9 +1,9 @@
 //! A counting global allocator for memory-usage tests.
 //!
 //! Counters are per thread, so tests in one binary can run in parallel
-//! without seeing each other's allocations. Each test binary that wants
-//! measurements declares `mod common;` and installs the allocator with
-//! `common::install!();`.
+//! without seeing each other's allocations. The one memory test binary
+//! installs the allocator with `install!();` in `main.rs`; every module
+//! measures with `common::measure`.
 
 #![expect(
     unsafe_code,

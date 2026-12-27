@@ -6,14 +6,12 @@
 //! 4 after) and allocates for those, not for the 10k. Each budget sits a
 //! little above the number measured when it was written (noted beside it).
 
-mod common;
+use crate::common;
 
 use std::rc::Rc;
 
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::problems::{Environment, Problem, Problems, TextChecker};
-
-install!();
 
 const LINES: usize = 10_000;
 

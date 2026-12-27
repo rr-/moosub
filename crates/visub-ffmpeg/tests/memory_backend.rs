@@ -1,6 +1,6 @@
 //! Memory budgets for the ffmpeg backend (round "backend").
 //!
-//! These live here rather than in visub-core's `memory_*.rs` files
+//! These live here rather than in visub-core's `tests/memory/` modules
 //! because core has no ffmpeg dependency. A steady decode of a 1080p
 //! stream into pooled playback frames reuses the pool's planes: what it
 //! allocates per frame is the frame's small `Arc`. Each budget sits at or

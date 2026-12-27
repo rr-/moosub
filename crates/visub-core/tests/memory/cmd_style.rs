@@ -6,13 +6,12 @@
 //! pointer. Each budget sits at or a little above the number measured
 //! when it was written (noted beside it).
 
-mod common;
+use crate::common;
+use crate::fixtures;
 
-use visub_core::cmd::{Registry, builtin, ex};
-use visub_core::document::{Document, SubsNamespace, SubtitleLine};
-use visub_core::session::{Core, Session};
-
-install!();
+use visub_core::cmd::{Registry, ex};
+use visub_core::document::SubtitleLine;
+use visub_core::session::Session;
 
 const LINES: usize = 10_000;
 
@@ -31,15 +30,7 @@ fn sample_line(index: usize) -> SubtitleLine {
 }
 
 fn big_session() -> (Session, Registry) {
-    let mut session = Session::new(Core::default());
-    let mut document = Document::new();
-    document.subs = SubsNamespace::new((0..LINES).map(sample_line).collect());
-    document.subs.set_current(Some(0));
-    session.core.open(document);
-    session.pump().unwrap();
-    let mut registry = Registry::new();
-    builtin::register(&mut registry).unwrap();
-    (session, registry)
+    fixtures::setup((0..LINES).map(sample_line), 0)
 }
 
 fn run(session: &mut Session, registry: &Registry, line: &str) {

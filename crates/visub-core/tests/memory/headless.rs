@@ -11,9 +11,7 @@ use visub_core::headless::{Headless, Options};
 use visub_core::session::Core;
 use visub_core::settings::Settings;
 
-mod common;
-
-install!();
+use crate::common;
 
 const LINES: usize = 10_000;
 

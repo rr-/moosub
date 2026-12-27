@@ -10,9 +10,7 @@ use visub_core::keymap::{
 use visub_core::settings::{Settings, SettingsStore, parse_settings};
 use visub_core::theme::{apply_theme, bundled_theme};
 
-mod common;
-
-install!();
+use crate::common;
 
 /// A settings file as the editor saves it: every palette colour and setting.
 fn settings_text() -> String {
