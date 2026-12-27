@@ -72,6 +72,17 @@ pub(crate) fn video_16_9(row: Vec2) -> [f32; 2] {
     [video, (row.x - video).max(0.0)]
 }
 
+/// The media row's split that sizes the video pane to `aspect` (width
+/// over height) at the row's height, its `border` on every side; the
+/// spectrogram the rest. The video takes the whole row when it is
+/// narrower than that.
+pub(crate) fn video_fit(row: Vec2, aspect: f32, border: f32) -> [f32; 2] {
+    let room = (row.x - HANDLE).max(0.0);
+    let inner = (row.y - 2.0 * border).max(0.0);
+    let video = (inner * aspect + 2.0 * border).round().clamp(0.0, room);
+    [video, room - video]
+}
+
 /// The two panes' rects and the handle's between them, for `sizes`
 /// scaled to `rect`.
 pub(crate) fn split(rect: Rect, axis: Axis, sizes: [f32; 2]) -> [Rect; 3] {
@@ -128,6 +139,11 @@ pub(crate) struct Splitter {
 }
 
 impl Splitter {
+    /// Puts the handle where `sizes` say, as a drag would.
+    pub(crate) const fn set(&mut self, sizes: [f32; 2]) {
+        self.sizes = Some(sizes);
+    }
+
     pub(crate) fn new(id: &str, axis: Axis, saved: &str) -> Self {
         let sizes = parse_sizes(saved);
         if sizes.is_none() && !saved.is_empty() {
@@ -232,6 +248,19 @@ mod tests {
         assert_eq!(video_16_9(vec2(1000.0, 180.0)), [320.0, 680.0]);
         // a narrow row: the video takes it all
         assert_eq!(video_16_9(vec2(100.0, 180.0)), [100.0, 0.0]);
+    }
+
+    #[test]
+    fn a_fitted_video_pane_shows_the_picture_without_bars() {
+        // 4:3 at 300 high, 1 px border: 298 * 4/3 + 2
+        assert_eq!(
+            video_fit(vec2(1006.0, 300.0), 4.0 / 3.0, 1.0),
+            [399.0, 601.0]
+        );
+        let [video, rest] = video_fit(vec2(1006.0, 300.0), 16.0 / 9.0, 0.0);
+        assert_eq!((video, video + rest + HANDLE), (533.0, 1006.0));
+        // too narrow a row: the video takes it all
+        assert_eq!(video_fit(vec2(206.0, 300.0), 4.0 / 3.0, 0.0), [200.0, 0.0]);
     }
 
     #[test]

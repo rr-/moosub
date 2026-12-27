@@ -12,8 +12,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, FontId, Galley, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand, pos2,
-    vec2,
+    Align2, FontId, Galley, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand,
+    pos2, vec2,
 };
 use moosub_core::changes::Topic;
 use moosub_core::session::Core;
@@ -208,6 +208,11 @@ impl Window {
                 .settings
                 .edit(|s| s.ui.main_splitter_sizes = layout::format_sizes(sizes));
         }
+        #[expect(clippy::cast_precision_loss, reason = "a border of a few pixels")]
+        let video_border = cx.core().editor.settings.ui.video_border_width as f32;
+        if std::mem::take(&mut cx.core_mut().editor.fit_video_requested) {
+            self.fit_video(cx, media.size(), video_border);
+        }
         let default = layout::video_16_9(media.size());
         let ([video, audio], saved) = self.media_split.show(ui, media, default, colors.grid_sep);
         if let Some(sizes) = saved {
@@ -216,8 +221,6 @@ impl Window {
                 .settings
                 .edit(|s| s.ui.media_splitter_sizes = layout::format_sizes(sizes));
         }
-        #[expect(clippy::cast_precision_loss, reason = "a border of a few pixels")]
-        let video_border = cx.core().editor.settings.ui.video_border_width as f32;
         bordered(
             ui,
             cx,
@@ -245,6 +248,21 @@ impl Window {
             child(ui, cx, popup, rect.shrink(POPUP_BORDER));
         }
         self.ime.place(ui, &self.footer, self.grid.field_editor());
+    }
+
+    /// Sizes the video pane to the shown picture (`:fit_video`) and saves
+    /// the split, as a drag of the handle would.
+    fn fit_video(&mut self, cx: &mut PaneCx<'_>, row: Vec2, border: f32) {
+        let Some(aspect) = self.video.aspect else {
+            cx.core_mut().editor.flash("No video is shown.");
+            return;
+        };
+        let sizes = layout::video_fit(row, aspect, border);
+        self.media_split.set(sizes);
+        cx.core_mut()
+            .editor
+            .settings
+            .edit(|s| s.ui.media_splitter_sizes = layout::format_sizes(sizes));
     }
 
     fn tab_bar(&mut self, ui: &Ui, cx: &mut PaneCx<'_>, rect: Rect) {

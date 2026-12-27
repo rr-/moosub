@@ -19,7 +19,7 @@ mod sources;
 pub(super) mod fixture;
 
 use crate::cmd::ArgError;
-use crate::cmd::{Argv, CommandError, Registry};
+use crate::cmd::{Argv, CommandError, CommandResult, Registry, Top, TopLevel};
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -27,7 +27,30 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     sources::register(registry)?;
     capture::register(registry)?;
     burned::register(registry)?;
-    overlay::register(registry)
+    overlay::register(registry)?;
+    registry.add::<FitVideo>()?;
+    Ok(())
+}
+
+/// `fit_video`: asks the frontend to size the video pane to the picture's
+/// aspect, so it shows no bars; a frontend without panes ignores it.
+#[derive(Default)]
+struct FitVideo;
+
+command!(
+    FitVideo,
+    AsTopLevel,
+    "fit_video",
+    "size the video pane to the picture, so it shows no bars"
+);
+
+no_args!(FitVideo);
+
+impl TopLevel for FitVideo {
+    fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        top.core.editor.fit_video_requested = true;
+        Ok(())
+    }
 }
 
 /// The one optional word of `argv`, for `:video [path]` and the like.

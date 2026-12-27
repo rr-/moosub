@@ -48,6 +48,9 @@ pub(crate) struct Video {
     /// Whether the wgpu pipeline is installed.
     gpu: bool,
     subs: Subs,
+    /// The shown picture's width over height as displayed, for
+    /// `:fit_video`; `None` before a frame is shown.
+    pub(crate) aspect: Option<f32>,
 }
 
 impl std::fmt::Debug for Video {
@@ -67,6 +70,7 @@ impl Video {
         });
         Self {
             gpu,
+            aspect: None,
             subs: Subs::new(shared, FontSetup::default(), setup.repaint.waker()),
         }
     }
@@ -105,7 +109,9 @@ impl Pane for Video {
             .filter(|ratio| *ratio > 0.0)
             .map_or(1.0, |ratio| ratio as f32);
         let ppp = ui.ctx().pixels_per_point();
-        let rect = fit(area, source.display_aspect(sample_aspect), ppp);
+        let aspect = source.display_aspect(sample_aspect);
+        self.aspect = Some(aspect);
+        let rect = fit(area, aspect, ppp);
         let Some(place) = Placement::of(area, rect, ppp) else {
             return;
         };

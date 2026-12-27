@@ -261,6 +261,9 @@ pub struct Editor {
     pub viewport: ViewportState,
     pub search: SearchState,
     pub quit_requested: bool,
+    /// `:fit_video` asked the frontend to size the video pane to the
+    /// picture; the frontend clears it.
+    pub fit_video_requested: bool,
     /// The karaoke syllable boundary picked (`sl`, `sh`): the line it is
     /// on, by id, and which boundary, 0 being between the first two
     /// syllables. Python keys it by document and line index; an id says
