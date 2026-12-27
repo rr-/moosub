@@ -5,25 +5,26 @@
 use std::ops::Range;
 
 use crate::cmd::field::helpers::{lines_down, swap_case};
-use crate::cmd::field::{commit_to, cut, flash_yanked, text_in, visible_spec};
+use crate::cmd::field::{commit_to, cut, flash_yanked, text_in};
 use crate::cmd::field_base::spec;
-use crate::cmd::{Argv, CommandResult, Cx, Edit, FieldOperator, Handler, ParseArgs, Spec};
+use crate::cmd::{
+    Argv, CommandError, CommandResult, Cx, Edit, FieldOperator, Handler, ParseArgs, Registry, Spec,
+};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
-pub(super) fn all() -> [(Spec, Handler); 7] {
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<Yank>()?;
+    registry.add::<CaseLine>()?;
+    Ok(())
+}
+
+pub(super) fn all() -> [(Spec, Handler); 5] {
     [
         (
             spec("field_delete", "delete the text covered by a motion"),
             Handler::field_operator(Cut(VimMode::TextNormal)),
-        ),
-        (
-            visible_spec(
-                "field_yank",
-                "yank the text covered by a motion to the clipboard",
-            ),
-            Handler::field_operator(Yank),
         ),
         (
             spec(
@@ -46,13 +47,6 @@ pub(super) fn all() -> [(Spec, Handler); 7] {
                 "swap the case of the text covered by a motion",
             ),
             Handler::field_operator(CaseOperator(Case::Swap)),
-        ),
-        (
-            spec(
-                "field_case_line",
-                "change the case of the current line (and count-1 below it)",
-            ),
-            Handler::edit(CaseLine),
         ),
     ]
 }
@@ -98,7 +92,16 @@ impl FieldOperator for Cut {
     }
 }
 
+#[derive(Default)]
 struct Yank;
+
+command!(
+    Yank,
+    AsFieldOperator,
+    "field_yank",
+    "yank the text covered by a motion to the clipboard",
+    requires_count
+);
 
 impl FieldOperator for Yank {
     fn run(&self, cx: &mut Cx<'_>, range: Range<usize>, _: Option<u32>, (): ()) -> CommandResult {
@@ -168,7 +171,17 @@ impl FieldOperator for CaseOperator {
 
 /// `guu`, `gUU`, `g~~`: the case of the cursor's line and `count - 1`
 /// below it.
+#[derive(Default)]
 struct CaseLine;
+
+command!(
+    CaseLine,
+    AsEdit,
+    "field_case_line",
+    "change the case of the current line (and count-1 below it)",
+    hidden,
+    requires_count
+);
 
 impl ParseArgs for CaseLine {
     type Args<'a> = Case;

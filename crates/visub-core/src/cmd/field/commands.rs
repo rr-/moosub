@@ -10,7 +10,7 @@ use crate::cmd::field::helpers::{
 };
 use crate::cmd::field::{Plain, commit_to, cut, flash_yanked, one_flag, visible_spec};
 use crate::cmd::field_base::{commit, spec};
-use crate::cmd::{Argv, CommandResult, Cx, Edit, Handler, ParseArgs, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
@@ -109,30 +109,20 @@ const PLAIN: [(&str, &str, Plain); 18] = [
     ),
 ];
 
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<EnterInsert>()?;
+    registry.add::<FieldPaste>()?;
+    Ok(())
+}
+
 pub(super) fn all() -> impl Iterator<Item = (Spec, Handler)> {
     let plain = PLAIN
         .into_iter()
         .map(|(name, description, run)| (spec(name, description), Handler::edit(run)));
-    [
-        (
-            spec(
-                "enter_insert",
-                "enter insert mode, positioning the cursor per the given flag",
-            ),
-            Handler::edit(EnterInsert),
-        ),
-        (
-            visible_spec("field_yank_line", "yank the current line to the clipboard"),
-            Handler::edit(Plain::Editor(field_yank_line)),
-        ),
-        (
-            visible_spec(
-                "field_paste",
-                "paste the clipboard before or after the cursor",
-            ),
-            Handler::edit(FieldPaste),
-        ),
-    ]
+    [(
+        visible_spec("field_yank_line", "yank the current line to the clipboard"),
+        Handler::edit(Plain::Editor(field_yank_line)),
+    )]
     .into_iter()
     .chain(plain)
 }
@@ -148,7 +138,17 @@ enum InsertAt {
     OpenAbove,
 }
 
+#[derive(Default)]
 struct EnterInsert;
+
+command!(
+    EnterInsert,
+    AsEdit,
+    "enter_insert",
+    "enter insert mode, positioning the cursor per the given flag",
+    hidden,
+    requires_count
+);
 
 impl ParseArgs for EnterInsert {
     type Args<'a> = InsertAt;
@@ -423,7 +423,16 @@ fn substitute_character(editor: &mut Editor, count: usize) {
     }
 }
 
+#[derive(Default)]
 struct FieldPaste;
+
+command!(
+    FieldPaste,
+    AsEdit,
+    "field_paste",
+    "paste the clipboard before or after the cursor",
+    requires_count
+);
 
 impl ParseArgs for FieldPaste {
     /// Whether it pastes before the cursor.

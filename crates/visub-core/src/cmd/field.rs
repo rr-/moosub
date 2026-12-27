@@ -30,7 +30,9 @@ use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all(commands::all().chain(operators::all()).chain(visual::all()))
+    registry.register_all(commands::all().chain(operators::all()).chain(visual::all()))?;
+    commands::register(registry)?;
+    operators::register(registry)
 }
 
 /// A field command that the ex line runs too (`:field_yank`): Python's
