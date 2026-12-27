@@ -81,7 +81,7 @@ fn same_frame(frames: &[i64], a_ms: i64, b_ms: i64) -> bool {
 /// Python's `_shift_by_frames` over `next_frame_ms`/`previous_frame_ms`:
 /// a step with no frame that way lands on the last (first) frame, so from
 /// past either end of the video it jumps onto it.
-pub(crate) fn step_frames(frames: &[i64], ms: i64, delta: i64) -> i64 {
+pub fn step_frames(frames: &[i64], ms: i64, delta: i64) -> i64 {
     let (Some(&first), Some(&last)) = (frames.first(), frames.last()) else {
         return ms;
     };
@@ -98,6 +98,19 @@ pub(crate) fn step_frames(frames: &[i64], ms: i64, delta: i64) -> i64 {
     pos
 }
 
+/// The frame time in `frames` nearest `ms` (the earlier one on a tie);
+/// `None` with no frames.
+pub fn nearest_frame(frames: &[i64], ms: i64) -> Option<i64> {
+    let at = frames.partition_point(|&frame| frame < ms);
+    let after = frames.get(at).copied();
+    let before = at.checked_sub(1).and_then(|at| frames.get(at)).copied();
+    match (before, after) {
+        (Some(before), Some(after)) if ms - before <= after - ms => Some(before),
+        (_, Some(after)) => Some(after),
+        (before, None) => before,
+    }
+}
+
 /// A command's refusal, flashed as it is.
 pub(crate) fn failed(message: impl Into<String>) -> CommandError {
     CommandError::Failed(message.into())
@@ -105,7 +118,7 @@ pub(crate) fn failed(message: impl Into<String>) -> CommandError {
 
 /// Why `media` has no video to play: Python's
 /// `video.error or "No active video"`.
-pub(crate) fn no_video(media: &Media) -> CommandError {
+pub fn no_video(media: &Media) -> CommandError {
     failed(
         media
             .host()
@@ -117,7 +130,7 @@ pub(crate) fn no_video(media: &Media) -> CommandError {
 /// The marks the keyframe and scene change commands go between: the
 /// video's keyframes when `SCENE` is false, else the scene cuts the video
 /// band found so far. Sorted; `Err` says why there are none.
-pub(crate) fn marks<const SCENE: bool>(media: &Media) -> Result<&[i64], CommandError> {
+pub fn marks<const SCENE: bool>(media: &Media) -> Result<&[i64], CommandError> {
     let marks = if SCENE {
         media.scene_cuts()
     } else {
@@ -161,7 +174,7 @@ pub(crate) fn play_range(
 /// `grid_commands.py`'s `preview_around`. Not while playing (spotting on
 /// the fly), unless what plays is an earlier preview, whose way back is
 /// kept, so a burst of nudges returns to where the first one started.
-pub(crate) fn preview_around(editor: &mut Editor, boundary_ms: i64) {
+pub fn preview_around(editor: &mut Editor, boundary_ms: i64) {
     if !editor.settings.timing_preview {
         return;
     }

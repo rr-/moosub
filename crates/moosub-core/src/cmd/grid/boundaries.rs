@@ -11,7 +11,9 @@
 
 use crate::cmd::ArgError;
 use crate::cmd::grid::args::{Words, number, words};
-use crate::cmd::util::{Edge, failed, marks, no_video, preview_edge, set_boundary, step_frames};
+use crate::cmd::util::{
+    Edge, failed, marks, nearest_frame, no_video, preview_edge, set_boundary, step_frames,
+};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 
@@ -374,19 +376,6 @@ command!(
 
 no_args!(Align);
 
-/// The frame time in `frames` nearest `ms` (the earlier one on a tie);
-/// `None` with no frames.
-fn nearest_frame(frames: &[i64], ms: i64) -> Option<i64> {
-    let at = frames.partition_point(|&frame| frame < ms);
-    let after = frames.get(at).copied();
-    let before = at.checked_sub(1).and_then(|at| frames.get(at)).copied();
-    match (before, after) {
-        (Some(before), Some(after)) if ms - before <= after - ms => Some(before),
-        (_, Some(after)) => Some(after),
-        (before, None) => before,
-    }
-}
-
 impl Edit for Align {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (document, editor, _) = cx.parts();
@@ -692,8 +681,12 @@ mod tests {
         let frames = [0, 40, 80];
         let cases = [(-5, 0), (19, 0), (20, 0), (21, 40), (79, 80), (500, 80)];
         for (ms, expected) in cases {
-            assert_eq!(super::nearest_frame(&frames, ms), Some(expected), "{ms}");
+            assert_eq!(
+                crate::cmd::nearest_frame(&frames, ms),
+                Some(expected),
+                "{ms}"
+            );
         }
-        assert_eq!(super::nearest_frame(&[], 5), None);
+        assert_eq!(crate::cmd::nearest_frame(&[], 5), None);
     }
 }

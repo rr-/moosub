@@ -855,3 +855,87 @@ function Cx:style(name) end
 ---*For plugins only.*
 function Cx:normal_mode() end
 
+---The playhead, in ms; nil with no video.
+---
+---*For plugins only.*
+---@return integer? ms Where the playhead is.
+function Cx:position() end
+
+---Whether the video is playing.
+---
+---*For plugins only.*
+---@return boolean playing False when paused or with no video.
+function Cx:playing() end
+
+---Makes line `i` current; with `follow` false, the playhead
+---stays where it is instead of seeking to the line.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`.
+---@param i integer The line's number, from 1.
+---@param follow? boolean Whether the playhead goes to the line. Default true.
+function Cx:set_current(i, follow) end
+
+---A setting's value, as `:set name` shows it: a boolean, an
+---integer, a number, or a string (a color as `#rrggbb`).
+---
+---*For plugins only.*
+---
+---Errors: When there's no setting `name`.
+---
+---Example:
+---```lua
+---local ms = cx:setting("default_sub_duration_ms")
+---```
+---@param name string The setting's name.
+---@return boolean|integer|number|string value Its value.
+function Cx:setting(name) end
+
+---`ms` moved `delta` frames along the video (back when
+---negative), stopping at the first and last frame; `ms` as it
+---is with no video.
+---
+---*For plugins only.*
+---@param ms integer Where to start, in ms.
+---@param delta integer How many frames to move.
+---@return integer ms Where that lands, in ms.
+function Cx:step_frames(ms, delta) end
+
+---The frame nearest `ms` (the earlier one on a tie); nil with
+---no video.
+---
+---*For plugins only.*
+---@param ms integer The time, in ms.
+---@return integer? ms The frame's time, in ms.
+function Cx:nearest_frame(ms) end
+
+---The nearest keyframe (or scene change the video band found)
+---before or after `ms`.
+---
+---*For plugins only.*
+---
+---Errors: When `kind` or `direction` is neither.
+---@param kind string `"keyframe"` or `"scene"`.
+---@param ms integer The time, in ms.
+---@param direction string `"prev"` (strictly before) or `"next"` (strictly after).
+---@return integer? ms The mark's time, in ms; nil when there's none that way.
+---@return string? error Why there are no marks at all (`No scene changes (yet)`); nil when there are.
+function Cx:mark(kind, ms, direction) end
+
+---Why there's no video to play: its error, or `No active
+---video`.
+---
+---*For plugins only.*
+---@return string reason What to tell the user.
+function Cx:no_video() end
+
+---Auditions the half second either side of `ms` when the
+---`timing_preview` setting is on, then puts the playhead back,
+---as the timing commands do after moving a boundary. Not while
+---playing.
+---
+---*For plugins only.*
+---@param ms integer The boundary, in ms.
+function Cx:preview(ms) end
+

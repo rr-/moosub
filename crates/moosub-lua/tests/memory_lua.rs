@@ -137,8 +137,10 @@ fn commands() -> (Core, Registry, Plugins) {
 
 /// What any Lua command allocates, whatever it does: the call's scope,
 /// its arguments and context. Once Lua's garbage is collected it keeps
-/// none of them.
-const CALL_ALLOCATIONS: usize = 360; // measured 320-331
+/// none of them. The context's metatable is built anew for each call (a
+/// scoped, non-'static userdata), so this grows by about 11 with each
+/// `cx` method.
+const CALL_ALLOCATIONS: usize = 480; // measured 431-445
 
 fn run(core: &mut Core, registry: &Registry, line: &str) {
     ex::execute(core, registry, line).unwrap();

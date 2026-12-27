@@ -31,12 +31,13 @@ use std::sync::Arc;
 use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
 use moosub_core::cmd::{
     ArgError, Argv, CommandError, CommandResult, Cx, Edge, Edit, Handler, ParseArgs, Registry,
-    Spec, set_boundary,
+    Spec, marks, nearest_frame, no_video, preview_around, set_boundary, step_frames,
 };
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document};
 use moosub_core::editor::Editor;
 use moosub_core::includes::IncludeCache;
+use moosub_core::settings::Value as SettingValue;
 use moosub_core::state::VimMode;
 use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
 
@@ -663,6 +664,106 @@ cx:insert(i + 1, {
             /// does once it's done.
             fn "normal_mode"()
             scope Plugin since 6;
+
+            /// The playhead, in ms; nil with no video.
+            fn "position"() -> (
+                /// Where the playhead is.
+                ms: "integer?",
+            )
+            scope Plugin since 6;
+
+            /// Whether the video is playing.
+            fn "playing"() -> (
+                /// False when paused or with no video.
+                playing: "boolean",
+            )
+            scope Plugin since 6;
+
+            /// Makes line `i` current; with `follow` false, the playhead
+            /// stays where it is instead of seeking to the line.
+            fn "set_current"(
+                /// The line's number, from 1.
+                i: "integer",
+                /// Whether the playhead goes to the line. Default true.
+                follow: "boolean?",
+            )
+            errors "When there's no line `i`."
+            scope Plugin since 6;
+
+            /// A setting's value, as `:set name` shows it: a boolean, an
+            /// integer, a number, or a string (a color as `#rrggbb`).
+            fn "setting"(
+                /// The setting's name.
+                name: "string",
+            ) -> (
+                /// Its value.
+                value: "boolean|integer|number|string",
+            )
+            errors "When there's no setting `name`."
+            example r#"local ms = cx:setting("default_sub_duration_ms")"#
+            scope Plugin since 6;
+
+            /// `ms` moved `delta` frames along the video (back when
+            /// negative), stopping at the first and last frame; `ms` as it
+            /// is with no video.
+            fn "step_frames"(
+                /// Where to start, in ms.
+                ms: "integer",
+                /// How many frames to move.
+                delta: "integer",
+            ) -> (
+                /// Where that lands, in ms.
+                ms: "integer",
+            )
+            scope Plugin since 6;
+
+            /// The frame nearest `ms` (the earlier one on a tie); nil with
+            /// no video.
+            fn "nearest_frame"(
+                /// The time, in ms.
+                ms: "integer",
+            ) -> (
+                /// The frame's time, in ms.
+                ms: "integer?",
+            )
+            scope Plugin since 6;
+
+            /// The nearest keyframe (or scene change the video band found)
+            /// before or after `ms`.
+            fn "mark"(
+                /// `"keyframe"` or `"scene"`.
+                kind: "string",
+                /// The time, in ms.
+                ms: "integer",
+                /// `"prev"` (strictly before) or `"next"` (strictly after).
+                direction: "string",
+            ) -> (
+                /// The mark's time, in ms; nil when there's none that way.
+                ms: "integer?",
+                /// Why there are no marks at all (`No scene changes
+                /// (yet)`); nil when there are.
+                error: "string?",
+            )
+            errors "When `kind` or `direction` is neither."
+            scope Plugin since 6;
+
+            /// Why there's no video to play: its error, or `No active
+            /// video`.
+            fn "no_video"() -> (
+                /// What to tell the user.
+                reason: "string",
+            )
+            scope Plugin since 6;
+
+            /// Auditions the half second either side of `ms` when the
+            /// `timing_preview` setting is on, then puts the playhead back,
+            /// as the timing commands do after moving a boundary. Not while
+            /// playing.
+            fn "preview"(
+                /// The boundary, in ms.
+                ms: "integer",
+            )
+            scope Plugin since 6;
         },
     }],
 };
@@ -904,6 +1005,19 @@ fn time_table(lua: &Lua, time: TimeArg) -> mlua::Result<Table> {
     Ok(table)
 }
 
+/// A setting's `value` as Lua sees it.
+fn setting_value(lua: &Lua, value: SettingValue) -> mlua::Result<Value> {
+    Ok(match value {
+        SettingValue::Bool(on) => Value::Boolean(on),
+        SettingValue::Int(n) => Value::Integer(n),
+        SettingValue::Float(x) => Value::Number(x),
+        SettingValue::Xterm(n) => Value::Integer(n.into()),
+        text @ (SettingValue::Text(_) | SettingValue::Color(_)) => {
+            Value::String(lua.create_string(text.to_string())?)
+        }
+    })
+}
+
 /// A plugin's command: an edit, so whatever it does is one undo step.
 struct LuaCommand {
     lua: Lua,
@@ -1018,11 +1132,87 @@ impl UserData for LuaCx<'_, '_> {
         Self::add_document_methods(methods);
         Self::add_range_methods(methods);
         Self::add_editor_methods(methods);
+        Self::add_media_methods(methods);
     }
 }
 
 impl LuaCx<'_, '_> {
     /// The methods that read or change the active document.
+    /// The playhead, the video's frames and marks, and the settings.
+    fn add_media_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method_mut("position", |_, this, ()| {
+            Ok(this.cx.editor_mut().services.media.position_ms())
+        });
+        methods.add_method_mut("playing", |_, this, ()| {
+            let media = &this.cx.editor_mut().services.media;
+            Ok(media.host().is_some() && !media.playback.paused())
+        });
+        methods.add_method_mut(
+            "set_current",
+            |_, this, (at, follow): (i64, Option<bool>)| {
+                let (document, editor, _) = this.cx.parts();
+                let document = document
+                    .ok_or_else(|| mlua::Error::runtime(CommandError::NoDocument.to_string()))?;
+                let subs = &mut document.subs;
+                let at = Self::index(at, subs.count())?;
+                if !follow.unwrap_or(true) {
+                    editor.services.media.skip_next_follow();
+                }
+                subs.set_current(Some(at));
+                Ok(())
+            },
+        );
+        methods.add_method_mut("setting", |lua, this, name: String| {
+            let value = this.cx.editor_mut().settings.get_by_name(&name);
+            let value = value.map_err(|e| mlua::Error::runtime(e.to_string()))?;
+            setting_value(lua, value)
+        });
+        methods.add_method_mut("step_frames", |_, this, (ms, delta): (i64, i64)| {
+            let frames = this.cx.editor_mut().services.media.frame_times();
+            Ok(step_frames(frames, ms, delta))
+        });
+        methods.add_method_mut("nearest_frame", |_, this, ms: i64| {
+            let frames = this.cx.editor_mut().services.media.frame_times();
+            Ok(nearest_frame(frames, ms))
+        });
+        methods.add_method_mut(
+            "mark",
+            |_, this, (kind, ms, direction): (String, i64, String)| {
+                let media = &this.cx.editor_mut().services.media;
+                let found = match kind.as_str() {
+                    "keyframe" => marks::<false>(media),
+                    "scene" => marks::<true>(media),
+                    other => {
+                        let message =
+                            format!("kind must be \"keyframe\" or \"scene\", not {other:?}");
+                        return Err(mlua::Error::runtime(message));
+                    }
+                };
+                let marks = match found {
+                    Ok(marks) => marks,
+                    Err(error) => return Ok((None, Some(error.to_string()))),
+                };
+                let at = match direction.as_str() {
+                    "prev" => marks.partition_point(|&mark| mark < ms).checked_sub(1),
+                    "next" => Some(marks.partition_point(|&mark| mark <= ms)),
+                    other => {
+                        let message =
+                            format!("direction must be \"prev\" or \"next\", not {other:?}");
+                        return Err(mlua::Error::runtime(message));
+                    }
+                };
+                Ok((at.and_then(|at| marks.get(at)).copied(), None))
+            },
+        );
+        methods.add_method_mut("no_video", |_, this, ()| {
+            Ok(no_video(&this.cx.editor_mut().services.media).to_string())
+        });
+        methods.add_method_mut("preview", |_, this, ms: i64| {
+            preview_around(this.cx.editor_mut(), ms);
+            Ok(())
+        });
+    }
+
     /// The range, the order of lines and their times.
     fn add_range_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method_mut("range", |_, this, ()| {

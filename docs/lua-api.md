@@ -2061,3 +2061,172 @@ function moosub.Cx:normal_mode()
 Returns to normal mode, as an edit made from visual mode
 does once it's done.
 
+#### `moosub.Cx:position`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:position(): integer?
+```
+
+The playhead, in ms; nil with no video.
+
+**Returns**
+
+- `ms` (`integer?`): Where the playhead is.
+
+#### `moosub.Cx:playing`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:playing(): boolean
+```
+
+Whether the video is playing.
+
+**Returns**
+
+- `playing` (`boolean`): False when paused or with no video.
+
+#### `moosub.Cx:set_current`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:set_current(i: integer, follow: boolean?)
+```
+
+Makes line `i` current; with `follow` false, the playhead
+stays where it is instead of seeking to the line.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+- `follow` (`boolean?`): Whether the playhead goes to the line. Default true.
+
+**Errors**: When there's no line `i`.
+
+#### `moosub.Cx:setting`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:setting(name: string): boolean|integer|number|string
+```
+
+A setting's value, as `:set name` shows it: a boolean, an
+integer, a number, or a string (a color as `#rrggbb`).
+
+**Parameters**
+
+- `name` (`string`): The setting's name.
+
+**Returns**
+
+- `value` (`boolean|integer|number|string`): Its value.
+
+**Errors**: When there's no setting `name`.
+
+**Example**
+
+```lua
+local ms = cx:setting("default_sub_duration_ms")
+```
+
+#### `moosub.Cx:step_frames`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:step_frames(ms: integer, delta: integer): integer
+```
+
+`ms` moved `delta` frames along the video (back when
+negative), stopping at the first and last frame; `ms` as it
+is with no video.
+
+**Parameters**
+
+- `ms` (`integer`): Where to start, in ms.
+- `delta` (`integer`): How many frames to move.
+
+**Returns**
+
+- `ms` (`integer`): Where that lands, in ms.
+
+#### `moosub.Cx:nearest_frame`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:nearest_frame(ms: integer): integer?
+```
+
+The frame nearest `ms` (the earlier one on a tie); nil with
+no video.
+
+**Parameters**
+
+- `ms` (`integer`): The time, in ms.
+
+**Returns**
+
+- `ms` (`integer?`): The frame's time, in ms.
+
+#### `moosub.Cx:mark`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:mark(kind: string, ms: integer, direction: string): integer?, string?
+```
+
+The nearest keyframe (or scene change the video band found)
+before or after `ms`.
+
+**Parameters**
+
+- `kind` (`string`): `"keyframe"` or `"scene"`.
+- `ms` (`integer`): The time, in ms.
+- `direction` (`string`): `"prev"` (strictly before) or `"next"` (strictly after).
+
+**Returns**
+
+- `ms` (`integer?`): The mark's time, in ms; nil when there's none that way.
+- `error` (`string?`): Why there are no marks at all (`No scene changes (yet)`); nil when there are.
+
+**Errors**: When `kind` or `direction` is neither.
+
+#### `moosub.Cx:no_video`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:no_video(): string
+```
+
+Why there's no video to play: its error, or `No active
+video`.
+
+**Returns**
+
+- `reason` (`string`): What to tell the user.
+
+#### `moosub.Cx:preview`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:preview(ms: integer)
+```
+
+Auditions the half second either side of `ms` when the
+`timing_preview` setting is on, then puts the playhead back,
+as the timing commands do after moving a boundary. Not while
+playing.
+
+**Parameters**
+
+- `ms` (`integer`): The boundary, in ms.
+
