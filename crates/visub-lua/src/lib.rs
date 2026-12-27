@@ -8,6 +8,7 @@
 //! free of C.
 
 pub mod api;
+mod color;
 mod engine;
 mod line;
 pub mod plugins;

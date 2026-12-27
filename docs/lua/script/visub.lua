@@ -21,7 +21,12 @@
 
 ---The host's API: helpers, and for plugins the editor.
 ---@class visub
+---@field color visub.color
 visub = {}
+
+---ASS colours to and from red, green and blue. ASS writes a colour as `&HBBGGRR&`: hexadecimal blue, green and red, and in a style an alpha byte before them (`&H00FFFFFF`).
+---@class visub.color
+visub.color = {}
 
 ---Splits a text into its leading override block's contents and the
 ---text after the block.
@@ -118,6 +123,43 @@ function visub.without_tags(tags, ...) end
 ---@param duration integer The whole line's duration, in ms.
 ---@return string tags The tags for the event.
 function visub.shift_times(tags, offset, duration) end
+
+---The red, green and blue of an ASS colour.
+---
+---The `&`s around it and the `H` before it are optional, and only
+---its last six hexadecimal digits count, so a style's colour
+---with its alpha byte (`&H80FFFFFF`) reads as its colour alone.
+---
+---Errors: When `color` isn't hexadecimal digits once the `&`s and the `H` are taken off.
+---
+---Example:
+---```lua
+---local r, g, b = visub.color.parse("&H0080FF&")
+----- r == 255, g == 128, b == 0
+---```
+---@param color string The colour as ASS writes it: `"&H0000FF&"`, `"&H00FFFFFF"`.
+---@return integer r Red, 0 to 255.
+---@return integer g Green, 0 to 255.
+---@return integer b Blue, 0 to 255.
+function visub.color.parse(color) end
+
+---An ASS colour, `&HBBGGRR&`, from red, green and blue.
+---
+---Each is rounded to the nearest integer, a half to the even one
+---(as Python's `round`), and clamped to 0 to 255, so the means and
+---blends a script computes can go in as they are.
+---
+---Errors: When a channel is NaN or not a number.
+---
+---Example:
+---```lua
+---visub.color.format(255, 127.5, -3) -- "&H0080FF&"
+---```
+---@param r number Red.
+---@param g number Green.
+---@param b number Blue.
+---@return string color The colour, with upper-case digits: `"&H0080FF&"`.
+function visub.color.format(r, g, b) end
 
 ---A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so files written for bubblesub2 keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
 ---

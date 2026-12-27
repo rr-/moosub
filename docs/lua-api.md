@@ -15,6 +15,7 @@ This is version 2 of the API, for document scripts and plugins. The version coun
 - [Document script hooks](#document-script-hooks)
 - [Lines and styles](#lines-and-styles)
 - [Tag helpers](#tag-helpers)
+- [Colours](#colours)
 - [Plugin registration](#plugin-registration)
 - [Command context](#command-context)
 
@@ -617,6 +618,75 @@ for offset = 0, length - 1, 1000 do
   }
 end
 return events
+```
+
+## Colours
+
+ASS colours to and from red, green and blue. ASS writes a colour as `&HBBGGRR&`: hexadecimal blue, green and red, and in a style an alpha byte before them (`&H00FFFFFF`).
+
+### `visub.color.parse`
+
+*For document scripts and plugins, since API 2.*
+
+```lua
+function visub.color.parse(color: string): integer, integer, integer
+```
+
+The red, green and blue of an ASS colour.
+
+The `&`s around it and the `H` before it are optional, and only
+its last six hexadecimal digits count, so a style's colour
+with its alpha byte (`&H80FFFFFF`) reads as its colour alone.
+
+**Parameters**
+
+- `color` (`string`): The colour as ASS writes it: `"&H0000FF&"`, `"&H00FFFFFF"`.
+
+**Returns**
+
+- `r` (`integer`): Red, 0 to 255.
+- `g` (`integer`): Green, 0 to 255.
+- `b` (`integer`): Blue, 0 to 255.
+
+**Errors**: When `color` isn't hexadecimal digits once the `&`s and the `H` are taken off.
+
+**Example**
+
+```lua
+local r, g, b = visub.color.parse("&H0080FF&")
+-- r == 255, g == 128, b == 0
+```
+
+### `visub.color.format`
+
+*For document scripts and plugins, since API 2.*
+
+```lua
+function visub.color.format(r: number, g: number, b: number): string
+```
+
+An ASS colour, `&HBBGGRR&`, from red, green and blue.
+
+Each is rounded to the nearest integer, a half to the even one
+(as Python's `round`), and clamped to 0 to 255, so the means and
+blends a script computes can go in as they are.
+
+**Parameters**
+
+- `r` (`number`): Red.
+- `g` (`number`): Green.
+- `b` (`number`): Blue.
+
+**Returns**
+
+- `color` (`string`): The colour, with upper-case digits: `"&H0080FF&"`.
+
+**Errors**: When a channel is NaN or not a number.
+
+**Example**
+
+```lua
+visub.color.format(255, 127.5, -3) -- "&H0080FF&"
 ```
 
 ## Plugin registration
