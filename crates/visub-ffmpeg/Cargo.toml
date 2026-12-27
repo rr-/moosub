@@ -1,0 +1,13 @@
+[package]
+name = "visub-ffmpeg"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json = "1"
+visub-core = { path = "../visub-core" }
+
+[lints]
+workspace = true

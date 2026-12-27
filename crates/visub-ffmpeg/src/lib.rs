@@ -1,0 +1,10 @@
+//! visub's media backend: ffmpeg (through `ffmpeg-next`) for decoding
+//! and probing, cpal for audio out. It implements the traits in
+//! [`visub_core::media::backend`], which the core's fake backend
+//! implements for its tests, so the core itself links no C.
+//!
+//! Python's original decodes with ffms2 and plays with mpv; this crate
+//! matches their behaviour (frame times, seek accuracy, the mono `f32`
+//! downmix), not their libraries.
+
+pub mod probe;
