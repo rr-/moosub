@@ -174,6 +174,11 @@ pub struct Alias {
 #[derive(Debug)]
 pub struct Group {
     pub title: &'static str,
+    /// The table its functions and fields live in: `visub`, or a module
+    /// of it such as `visub.color`, whose LuaCATS class takes the
+    /// group's doc. Its functions' paths start with it; its fields'
+    /// names are relative to it.
+    pub module: &'static str,
     pub doc: &'static str,
     pub aliases: &'static [Alias],
     pub functions: &'static [Function],
@@ -291,23 +296,56 @@ pub mod examples {
     pub const PLUGIN: &str = include_str!("api/plugin.lua");
 }
 
-/// The `visub` table of `scope` (`Script` or `Plugin`).
+/// The `visub` table of the sandbox `cx` builds.
 pub(crate) fn visub_table(lua: &Lua, cx: &InstallCx<'_>) -> mlua::Result<Table> {
+    build_visub(lua, cx, GROUPS)
+}
+
+/// The `visub` table `groups` declare, modules included.
+fn build_visub(lua: &Lua, cx: &InstallCx<'_>, groups: &[&Group]) -> mlua::Result<Table> {
     let scope = cx.scope;
     let table = lua.create_table()?;
-    for group in GROUPS {
+    for group in groups {
         for function in group.functions {
             if let (true, Some(install)) = (function.scope.covers(scope), function.install) {
-                table.set(key(function.path), install(lua, cx)?)?;
+                set_path(lua, &table, key(function.path), install(lua, cx)?)?;
             }
         }
         for field in group.fields {
             if let (true, Some(install)) = (field.scope.covers(scope), field.install) {
-                table.set(field.name, install(lua, cx)?)?;
+                set_path(lua, &table, &field_key(group, field), install(lua, cx)?)?;
             }
         }
     }
     Ok(table)
+}
+
+/// Sets `table`'s entry at the dotted `path` (`color.rgb`), making the
+/// modules on the way.
+fn set_path(lua: &Lua, table: &Table, path: &str, value: Value) -> mlua::Result<()> {
+    match path.split_once('.') {
+        None => table.set(path, value),
+        Some((module, rest)) => {
+            let inner = if let Some(inner) = table.get::<Option<Table>>(module)? {
+                inner
+            } else {
+                let inner = lua.create_table()?;
+                table.set(module, &inner)?;
+                inner
+            };
+            set_path(lua, &inner, rest, value)
+        }
+    }
+}
+
+/// A field's path: `visub.config_dir`, `visub.color.black`.
+pub fn field_path(group: &Group, field: &Field) -> String {
+    format!("{}.{}", group.module, field.name)
+}
+
+/// A field's dotted key under `visub`: `config_dir`, `color.black`.
+fn field_key(group: &Group, field: &Field) -> String {
+    key(&field_path(group, field)).to_owned()
 }
 
 /// `visub.split_tags`'s key in `visub`: `split_tags`.
@@ -344,7 +382,7 @@ pub fn script_surface() -> String {
             let _ = writeln!(out, "function {}", signature(function.path, function));
         }
         for field in group.fields.iter().filter(|f| f.scope.covers(scope)) {
-            let _ = writeln!(out, "field visub.{}: {}", field.name, field.ty);
+            let _ = writeln!(out, "field {}: {}", field_path(group, field), field.ty);
         }
         for class in group.classes.iter().filter(|c| c.scope.covers(scope)) {
             let _ = writeln!(out, "class {}", class.name);
@@ -569,12 +607,11 @@ fn group_markdown(out: &mut String, group: &Group, scope: Scope) {
         .filter(|f| f.scope.covers(scope))
         .collect();
     for field in fields {
+        let path = field_path(group, field);
         let _ = write!(
             out,
-            "### `visub.{}`\n\n{}\n\n```lua\nvisub.{}: {}\n```\n\n{}\n\n",
-            field.name,
+            "### `{path}`\n\n{}\n\n```lua\n{path}: {}\n```\n\n{}\n\n",
             badge(field.scope, field.since),
-            field.name,
             field.ty,
             text(field.doc),
         );
@@ -663,9 +700,54 @@ fn badge(scope: Scope, since: u32) -> String {
     }
 }
 
-/// `docs/lua/visub.lua`: LuaCATS stubs of `scope`'s items, for
-/// lua-language-server's `workspace.library`.
+/// `visub`'s class and table, then each module's, with their fields;
+/// `visub`'s class has a field per module.
+fn modules_luacats(out: &mut String, groups: &[&Group], scope: Scope) {
+    let mut modules: Vec<&str> = vec!["visub"];
+    for group in groups.iter().filter(|g| shows(g, scope)) {
+        if !modules.contains(&group.module) {
+            modules.push(group.module);
+        }
+    }
+    for &module in &modules {
+        let groups: Vec<&Group> = groups
+            .iter()
+            .copied()
+            .filter(|g| g.module == module && shows(g, scope))
+            .collect();
+        if module == "visub" {
+            out.push_str("---The host's API: helpers, and for plugins the editor.\n");
+        } else if let Some(group) = groups.first() {
+            comment(out, group.doc, Scope::Both);
+        }
+        let _ = writeln!(out, "---@class {module}");
+        if module == "visub" {
+            for inner in modules.iter().filter(|&&m| m != "visub") {
+                let _ = writeln!(out, "---@field {} {inner}", key(inner));
+            }
+        }
+        for group in &groups {
+            for field in group.fields.iter().filter(|f| f.scope.covers(scope)) {
+                let _ = writeln!(
+                    out,
+                    "---@field {} {} {}",
+                    field.name,
+                    field.ty,
+                    one_line(field.doc)
+                );
+            }
+        }
+        let _ = writeln!(out, "{module} = {{}}\n");
+    }
+}
+
+/// `docs/lua/{script,plugin}/visub.lua`: LuaCATS stubs of `scope`'s
+/// items, for lua-language-server's `workspace.library`.
 pub fn luacats(scope: Scope) -> String {
+    luacats_of(scope, GROUPS)
+}
+
+fn luacats_of(scope: Scope, groups: &[&Group]) -> String {
     let mut out = String::new();
     out.push_str("---@meta visub\n\n");
     out.push_str(
@@ -678,31 +760,19 @@ pub fn luacats(scope: Scope) -> String {
         "-- API version {SCRIPT_API_VERSION}, for {}.\n",
         scope.label()
     );
-    for group in GROUPS.iter().filter(|g| shows(g, scope)) {
+    for group in groups.iter().filter(|g| shows(g, scope)) {
         for alias in group.aliases.iter().filter(|a| a.scope.covers(scope)) {
             comment(&mut out, alias.doc, alias.scope);
             let _ = writeln!(out, "---@alias {} {}\n", alias.name, alias.ty);
         }
     }
-    out.push_str("---The host's API: helpers, and for plugins the editor.\n---@class visub\n");
-    for group in GROUPS {
-        for field in group.fields.iter().filter(|f| f.scope.covers(scope)) {
-            let _ = writeln!(
-                out,
-                "---@field {} {} {}",
-                field.name,
-                field.ty,
-                one_line(field.doc)
-            );
-        }
-    }
-    out.push_str("visub = {}\n\n");
-    for group in GROUPS {
+    modules_luacats(&mut out, groups, scope);
+    for group in groups {
         for function in group.functions.iter().filter(|f| f.scope.covers(scope)) {
             function_luacats(&mut out, function.path, function);
         }
     }
-    for group in GROUPS {
+    for group in groups {
         for class in group.classes.iter().filter(|c| c.scope.covers(scope)) {
             comment(&mut out, class.doc, class.scope);
             let _ = writeln!(out, "---@class {}", class.name);
@@ -803,6 +873,20 @@ mod tests {
             .collect()
     }
 
+    /// `visub`'s keys, a module's as dotted paths (`color.rgb`).
+    fn visub_keys(visub: &Table) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        for pair in visub.pairs::<String, Value>() {
+            let (key, value) = pair.unwrap();
+            if let Value::Table(module) = value {
+                found.extend(keys(&module).iter().map(|inner| format!("{key}.{inner}")));
+            } else {
+                found.insert(key);
+            }
+        }
+        found
+    }
+
     /// The names `visub` holds for `scope`, as the registry declares them.
     fn declared(scope: Scope) -> BTreeSet<String> {
         GROUPS
@@ -817,7 +901,7 @@ mod tests {
                     .fields
                     .iter()
                     .filter(move |f| f.scope.covers(scope))
-                    .map(|f| f.name.to_owned());
+                    .map(move |f| field_key(group, f));
                 functions.chain(fields)
             })
             .collect()
@@ -869,7 +953,7 @@ mod tests {
         assert_eq!(keys(&env), expected);
         assert_eq!(keys(&env.get::<Table>("os").unwrap()), names(OS));
         assert_eq!(
-            keys(&env.get::<Table>("visub").unwrap()),
+            visub_keys(&env.get::<Table>("visub").unwrap()),
             declared(Scope::Script)
         );
     }
@@ -884,7 +968,7 @@ mod tests {
         );
         assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
         let visub: Table = plugins.lua().globals().get("visub").unwrap();
-        assert_eq!(keys(&visub), declared(Scope::Plugin));
+        assert_eq!(visub_keys(&visub), declared(Scope::Plugin));
         assert_eq!(
             visub.get::<String>("config_dir").unwrap(),
             dir.path().to_string_lossy()
@@ -949,6 +1033,74 @@ mod tests {
                     let wanted = format!("bad argument #{}", required.len());
                     assert!(error.contains(&wanted), "{}: {error}", function.path);
                 }
+            }
+        }
+    }
+
+    /// A module, as a later round's `visub.color` would declare it.
+    const MODULE: Group = Group {
+        title: "Test module",
+        module: "visub.test",
+        doc: "A module for the tests.",
+        aliases: &[],
+        functions: lua_api! {
+            /// Twice `n`.
+            fn "visub.test.twice"(
+                /// A number.
+                n: "integer",
+            ) -> (
+                /// `n` times 2.
+                twice: "integer",
+            )
+            scope Both since 1
+            = |lua, _| Ok(Value::Function(lua.create_function(|_, n: i64| Ok(n * 2))?));
+        },
+        fields: lua_fields![scope Both since 1;
+            /// A name.
+            name: "string" = |lua, _| Ok(Value::String(lua.create_string("test")?)),
+        ],
+        classes: &[],
+    };
+
+    #[test]
+    fn a_module_is_a_table_of_visub() {
+        let lua = Lua::new();
+        let groups = [&engine::TAG_HELPERS, &MODULE];
+        let visub = build_visub(&lua, &InstallCx::SCRIPT, &groups).unwrap();
+        lua.globals().set("visub", visub).unwrap();
+        let (twice, name): (i64, String) = lua
+            .load("return visub.test.twice(4), visub.test.name")
+            .eval()
+            .unwrap();
+        assert_eq!((twice, name.as_str()), (8, "test"));
+        let stubs = luacats_of(Scope::Script, &groups);
+        for line in [
+            "---@field test visub.test\n",
+            "---A module for the tests.\n---@class visub.test\n---@field name string A name.\nvisub.test = {}\n",
+            "function visub.test.twice(n) end\n",
+        ] {
+            assert!(stubs.contains(line), "{line} isn't in:\n{stubs}");
+        }
+        lua.load(&stubs).exec().expect("the stubs run");
+    }
+
+    #[test]
+    fn every_item_lives_in_its_groups_module() {
+        for group in GROUPS {
+            let name = group.module.strip_prefix("visub.");
+            assert!(
+                group.module == "visub" || name.is_some_and(|n| !n.contains('.')),
+                "{}: modules are one level deep",
+                group.module
+            );
+            for function in group.functions.iter().filter(|f| f.install.is_some()) {
+                let rest = function.path.strip_prefix(group.module);
+                assert!(
+                    rest.is_some_and(|r| r.starts_with('.') && !r[1..].contains('.')),
+                    "{} isn't in {}",
+                    function.path,
+                    group.module
+                );
             }
         }
     }

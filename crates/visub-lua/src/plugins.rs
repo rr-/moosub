@@ -63,6 +63,7 @@ end
 /// What plugins add to `visub`: commands, line checkers, failing.
 pub(crate) const REGISTRATION: Group = Group {
     title: "Plugin registration",
+    module: "visub",
     doc: "A plugin's file runs once, when the editor starts; what it \
           registers then stays for the session. These live in `visub` \
           next to the tag helpers.",
@@ -227,6 +228,7 @@ end)"#
 /// What `cx`, a command's handle on the editor, offers.
 pub(crate) const COMMAND_CONTEXT: Group = Group {
     title: "Command context",
+    module: "visub",
     doc: "A command's `run` gets `cx`, its handle on the editor and the \
           active document. It is valid only while `run` runs: keep the \
           values its methods return, not `cx` itself. Lines are numbered \

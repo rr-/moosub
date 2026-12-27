@@ -493,6 +493,7 @@ fn style_of<'d>(
 /// call, and what they get and return.
 pub(crate) const HOOKS: Group = Group {
     title: "Document script hooks",
+    module: "visub",
     doc: "A document's `[scripts]` section is Lua that runs once when the \
           scripts are trusted and again after each change to them, defining global functions. The editor calls \
           two kinds of them: postprocess functions, which lines name, and \

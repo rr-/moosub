@@ -18,6 +18,7 @@ use crate::api::{Class, Group, Scope, lua_fields};
 /// Lines, events and styles as scripts and plugins see them.
 pub(crate) const LINES: Group = Group {
     title: "Lines and styles",
+    module: "visub",
     doc: "Lines have the field names Aegisub's Lua gives them. Times are \
           integers in milliseconds from the start of the video, and a \
           table that sets a time or another integer field must hold a Lua \

@@ -271,6 +271,7 @@ impl Default for Engine {
 /// `scripting` helpers).
 pub(crate) const TAG_HELPERS: Group = Group {
     title: "Tag helpers",
+    module: "visub",
     doc: "Functions on a line's leading override block, the `{...}` at the \
           start of its text, for scripts and plugins alike. They read and \
           write the block's contents as a string, without the braces.",
