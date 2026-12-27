@@ -248,6 +248,31 @@ end)"#,
 }
 
 #[test]
+fn the_video_band_finds_the_scene_cuts_in_the_background() {
+    let fixture = Fixture::new();
+    let Some(path) = with_video(&fixture) else {
+        return;
+    };
+    let options = setup::Options {
+        scene_cuts: setup::SceneCuts::Band,
+        ..setup::Options::default()
+    };
+    let mut opened = setup::open(&[path], options).unwrap();
+    let media = &mut opened.headless.core_mut().editor.media;
+    assert!(
+        media.scene_cuts().is_empty(),
+        "opening does not wait for them"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while media.scene_cuts() != [3000] {
+        assert!(Instant::now() < deadline, "{media:?}");
+        media.drive();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    media.stop_video_band();
+}
+
+#[test]
 fn video_takes_a_screenshot_of_the_playhead() {
     let fixture = Fixture::new();
     let Some(path) = with_video(&fixture) else {

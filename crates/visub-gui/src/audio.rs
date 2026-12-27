@@ -15,9 +15,10 @@ use crate::pane::{Pane, PaneCx, PaneSetup, placeholder};
 /// The spectrogram, video band and snapshot strip column.
 #[derive(Debug)]
 pub(crate) struct Audio {
-    /// The session's events, which its spectrogram and video band
-    /// managers follow (the active document, its media, an evicted
-    /// document): an inbox, as a bus callback cannot borrow the pane.
+    /// The session's events, which its spectrogram's manager follows
+    /// (the active document, its media, an evicted document): an inbox,
+    /// as a bus callback cannot borrow the pane. The video band is the
+    /// core's (`media.video_band()`), which it only reads.
     session_events: Receiver<SessionEvent>,
 }
 
@@ -42,7 +43,7 @@ impl Pane for Audio {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
-        // the bin managers will follow these; the stub drops them.
+        // the spectrogram's manager will follow these; the stub drops them.
         // Drained here, not in refresh: an eviction has no topic.
         for _ in self.session_events.try_iter() {}
         placeholder(ui, cx, "spectrogram");

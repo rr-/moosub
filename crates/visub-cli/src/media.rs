@@ -9,14 +9,19 @@
 //! and playing never starts (Python's headless session has no player to
 //! start either). A screenshot decodes the frame under the playhead.
 //!
+//! A frontend that draws the video band (the GUI) has the loader install
+//! it in `Media`, filled from ffmpeg in the background and cached on disk
+//! as Python's: its scene cuts reach the checkers as it fills, without
+//! the whole-video scan holding up the start.
+//!
 //! A frontend that plays (the GUI) gives the loader a waker instead: its
 //! videos are [`PlayingVideo`]s, with an ffmpeg player made on first use
 //! that plays the sound on the default device, as `bubblesub2_qt`'s mpv
 //! did. The frontend drives it once a turn through `Media::drive`, woken
 //! by the player after each event.
 //!
-//! Differences from Python: the scene cuts come from decoding the video's
-//! thumbnails now, not from the cached video band; and a screenshot with
+//! Differences from Python: without the band (`--video`), the scene cuts
+//! come from decoding the video's thumbnails at once; and a screenshot with
 //! the subtitles on it is refused, as the document's edits do not reach
 //! the media.
 
@@ -32,21 +37,26 @@ use visub_core::include_snap::CutFinder;
 use visub_core::media::backend::{
     FrameFormat, MediaError, MediaSource, PlayerCommand, PlayerEvent,
 };
+use visub_core::media::bin_cache::cache_path;
 use visub_core::media::host::{AudioView, Hub, Screenshot, Shown, VideoView};
-use visub_core::media::managers::{AudioManager, DocumentAudio, DocumentVideo, VideoManager};
+use visub_core::media::managers::{
+    AudioManager, BinManager, DocumentAudio, DocumentVideo, VideoManager, video_entry,
+};
 use visub_core::media::playback::{PlaybackTarget, PlayerSession};
+use visub_core::media::video_band::{CACHE_SUFFIX, VideoBand, VideoBandBins};
 use visub_core::session::{Core, SessionEvent};
 use visub_ffmpeg::{FfmpegBackend, FfmpegPlayer, FfmpegSource, PlayerOptions, Waker};
 
-use crate::checks::SceneCuts;
+use crate::setup::SceneCuts;
 
 /// Installs the ffmpeg-backed media and opens the active document's
 /// video; says why, as Python does, when it has no frames.
 #[derive(Default)]
 pub(crate) struct FfmpegVideoLoader {
-    /// Where to put the video's scene cuts (`--video`); `None` leaves
-    /// them unfound.
-    pub(crate) scene_cuts: Option<SceneCuts>,
+    /// How the video's scene cuts are found.
+    pub(crate) scene_cuts: SceneCuts,
+    /// Where the video band's cache is saved, if anywhere.
+    pub(crate) cache_dir: Option<PathBuf>,
     /// Wakes the frontend that plays the videos; `None`: nothing plays.
     pub(crate) player: Option<Waker>,
 }
@@ -55,6 +65,7 @@ impl fmt::Debug for FfmpegVideoLoader {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FfmpegVideoLoader")
             .field("scene_cuts", &self.scene_cuts)
+            .field("cache_dir", &self.cache_dir)
             .field("player", &self.player.is_some())
             .finish()
     }
@@ -75,6 +86,10 @@ impl VideoLoader for FfmpegVideoLoader {
                     HeadlessVideo::open(path)
                 }))),
         }
+        if self.scene_cuts == SceneCuts::Band {
+            let band = video_band(self.cache_dir.clone());
+            core.editor.media.install_video_band(band);
+        }
         let active = core.documents.active_index();
         core.editor
             .media
@@ -88,12 +103,28 @@ impl VideoLoader for FfmpegVideoLoader {
             let why = media.host().and_then(|host| host.video_error());
             return Err(why.unwrap_or("no video").to_owned());
         };
-        if let (Some(found), Some(path)) = (&self.scene_cuts, host.video_path()) {
-            cuts.cuts(Path::new(path), 0, last + 1, &mut found.borrow_mut())
+        if let (SceneCuts::Scan, Some(path)) = (self.scene_cuts, host.video_path()) {
+            let mut found = Vec::new();
+            cuts.cuts(Path::new(path), 0, last + 1, &mut found)
                 .map_err(|error| format!("video band: {error}"))?;
+            core.editor.media.set_scene_cuts(&found);
         }
         Ok(())
     }
+}
+
+/// The video band of each document's video, opened and filled on its
+/// worker and saved in `cache_dir`.
+fn video_band(cache_dir: Option<PathBuf>) -> BinManager<VideoBand> {
+    BinManager::new(video_entry, move |path: &Path| {
+        let file = cache_dir
+            .as_deref()
+            .and_then(|dir| cache_path(dir, path, CACHE_SUFFIX).ok());
+        let path = path.to_path_buf();
+        VideoBandBins::spawn(move || FfmpegSource::open(&path), file)
+            .map(VideoBand::new)
+            .map_err(|error| error.to_string())
+    })
 }
 
 fn hub<V: VideoView + 'static>(

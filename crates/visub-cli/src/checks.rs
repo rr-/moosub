@@ -2,9 +2,9 @@
 //! engine on the active document, as Python's headless session lists
 //! `editor.line_problems`. The checkers are the plugins' and the
 //! document's own scripts' (the `plugins` module loads them); the
-//! video's frame times reach them when `--video` loaded one.
+//! video's frame times and scene cuts (`Media::scene_cuts`) reach them
+//! when a video loaded.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use visub_core::headless::{Checks, LineProblem};
@@ -13,13 +13,9 @@ use visub_core::session::Core;
 
 use crate::plugins::ScriptLinter;
 
-/// The scene cuts of the active video, in ms; filled by the video loader.
-pub(crate) type SceneCuts = Rc<RefCell<Vec<i64>>>;
-
 /// [`Checks`] backed by the editor's problems engine.
 #[derive(Debug, Default)]
 pub(crate) struct EngineChecks {
-    pub(crate) scene_cuts: SceneCuts,
     /// The document linter, told the `trust_all_scripts` setting.
     pub(crate) linter: Option<Rc<ScriptLinter>>,
 }
@@ -34,10 +30,10 @@ impl Checks for EngineChecks {
         }
         let document = &open.document;
         let language = checking_language(document);
-        let cuts = self.scene_cuts.borrow();
+        let media = &core.editor.media;
         let environment = Environment {
-            scene_changes_ms: &cuts,
-            frame_times_ms: core.editor.media.frame_times(),
+            scene_changes_ms: media.scene_cuts(),
+            frame_times_ms: media.frame_times(),
             ..Environment::of(document, &language).at_version(core.editor.content_version)
         };
         let lines = document.subs.lines();
@@ -97,13 +93,12 @@ mod tests {
              Dialogue: 0,0:00:01.00,0:00:02.00,Default,line 2 oops\n",
         )
         .unwrap();
-        let checks = EngineChecks::default();
-        checks.scene_cuts.borrow_mut().push(500);
         let options = Options {
-            checks: Some(Box::new(checks)),
+            checks: Some(Box::new(EngineChecks::default())),
             ..Options::default()
         };
         let mut bsub = Headless::open(&[path], options).unwrap();
+        bsub.core_mut().editor.media.set_scene_cuts(&[500]);
         let problems = bsub.core_mut().editor.problems.get_mut();
         problems.register_line_checker("oops", Rc::new(Oops));
         let listed = bsub.problems();

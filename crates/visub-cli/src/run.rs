@@ -28,7 +28,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use visub_cli::setup;
+use visub_cli::setup::{self, SceneCuts};
 use visub_core::config::Paths;
 use visub_core::headless::{Headless, HeadlessError};
 
@@ -175,7 +175,11 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
             paths: Paths::discover(),
             plugins: !args.no_plugins,
             require_video: args.video,
-            scene_cuts: args.video,
+            scene_cuts: if args.video {
+                SceneCuts::Scan
+            } else {
+                SceneCuts::Unfound
+            },
             player: None,
         },
     )?;

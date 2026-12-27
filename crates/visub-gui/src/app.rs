@@ -219,6 +219,7 @@ impl eframe::App for VisubApp {
         let wake = [
             self.opened.headless.session.next_wake(),
             self.autosave.as_ref().and_then(SettingsAutosave::next_wake),
+            core.editor.media.next_wake(),
         ];
         if let Some(delay) = wake.into_iter().flatten().min() {
             self.repaint.after(delay.max(Duration::from_millis(1)));
@@ -248,6 +249,8 @@ impl eframe::App for VisubApp {
         {
             log::warn!("cannot save the settings: {error}");
         }
+        // as Qt's closeEvent: the band's worker saves what it filled
+        core.editor.media.stop_video_band();
         // a clean exit; after a crash the copies are what is left
         if let Some(recovery) = &mut core.recovery {
             recovery.close();

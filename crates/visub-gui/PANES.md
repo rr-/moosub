@@ -52,6 +52,20 @@ The video and audio panes never touch the player: they read
 `position_ms()` and `playback`, and play, seek and pause through
 commands (`cx.run`). Neither edits `setup.rs` nor `app.rs`.
 
+The video band and its scene cuts live in the core, as in Python's
+session: `setup` installs the band (`Options::video_band`), filled from
+ffmpeg on its worker and cached on disk, and it follows the active
+document with the players. The same `media.drive()` takes in the cuts
+the band has found so far (`media.scene_cuts()`, in ms) and reports
+`Topic::MEDIA` when they change; the checkers read them there. While the
+band fills, the app wakes every `media.next_wake()` to take them in, and
+it stops the band's worker on exit so it saves. `audio.rs` only reads
+the band: `media.video_band()?.active_cache()` for `stripes` and
+`request_frames` (the frames in view first). The grid's problem column
+rebuilds on `MEDIA` too, building the checkers' `Environment` with
+`media.scene_cuts()` and `media.frame_times()` as `visub-cli`'s
+`checks.rs` does.
+
 ## Input methods
 
 `editors/ime.rs` asks egui for the input method while the editor takes
@@ -87,7 +101,7 @@ start until the IME worker lays out its text and hands the real caret.
 | `editors/metadata.rs` | `metadata_editor.py` | the `:metadata` popup |
 | `styles.rs` | `styles_editor.py`, `style_preview.py` | the `:styles` popup and its preview strip (`extra_height`) |
 | `video.rs` | `video.py` | the video (from `media.shown()`, YUV on wgpu) and its subtitles; the window draws the border |
-| `audio.rs` | `spectrogram.py`, `timeline.py` | the right column: spectrogram over the video band and snapshot strip, and their bin managers (following `buses.session`) |
+| `audio.rs` | `spectrogram.py`, `timeline.py` | the right column: spectrogram over the video band and snapshot strip; the spectrogram's bin manager (following `buses.session`); it reads the video band from `media.video_band()` and never owns it |
 
 A worker may split its module into a directory (`styles/mod.rs`,
 `styles/preview.rs`) without touching anyone else's files. Wiring a

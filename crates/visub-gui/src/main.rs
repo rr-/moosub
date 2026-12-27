@@ -32,7 +32,7 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use eframe::egui::{self, ViewportBuilder};
-use visub_cli::setup;
+use visub_cli::setup::{self, SceneCuts};
 use visub_core::app_setup::{
     SettingsAutosave, load_bundled_keymap, load_persisted_keymap, wire_recovery,
 };
@@ -107,7 +107,8 @@ fn main() -> ExitCode {
         paths: paths.clone(),
         plugins: true,
         require_video: false,
-        scene_cuts: false,
+        // the band finds them in the background, as Qt's did
+        scene_cuts: SceneCuts::Band,
         player: Some(Arc::new(move || {
             if let Some(ctx) = wake_window.get() {
                 ctx.request_repaint();

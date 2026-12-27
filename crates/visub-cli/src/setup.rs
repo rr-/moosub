@@ -13,8 +13,8 @@
 //!   failed in them;
 //! - the active document's media open with ffmpeg on every open, as in
 //!   Python (see `media`); [`Options::require_video`] makes a video with
-//!   no frames fatal, [`Options::scene_cuts`] finds its scene cuts, and
-//!   [`Options::player`] makes the videos play;
+//!   no frames fatal, [`Options::scene_cuts`] says how its scene cuts
+//!   are found, and [`Options::player`] makes the videos play;
 //! - documents are written with autobreak measuring as libass draws (see
 //!   `measure`).
 
@@ -47,8 +47,8 @@ pub struct Options {
     /// Whether the active document's video must load: opening fails if
     /// it does not.
     pub require_video: bool,
-    /// Whether the video's scene cuts are found, for the checkers.
-    pub scene_cuts: bool,
+    /// How the video's scene cuts are found, for the checkers.
+    pub scene_cuts: SceneCuts,
     /// Makes the videos play, with sound: the waker is called from the
     /// player's thread after each event, for a frontend that sleeps until
     /// woken. `None`: the playhead only moves where the commands seek.
@@ -65,6 +65,22 @@ impl fmt::Debug for Options {
             .field("player", &self.player.is_some())
             .finish()
     }
+}
+
+/// How [`open`] finds the active video's scene cuts, which the checkers
+/// read from `Media::scene_cuts`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SceneCuts {
+    /// Not at all.
+    #[default]
+    Unfound,
+    /// Before opening returns: a scan of the whole video (`visub run
+    /// --video`).
+    Scan,
+    /// By each document's video band, filled in the background and
+    /// cached in the user's cache directory, as Qt's: `Media::video_band`
+    /// has it, and `Media::drive` takes in the cuts as they are found.
+    Band,
 }
 
 /// An opened editor and the Lua runtimes that keep checking its lines.
@@ -104,10 +120,10 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
     let linter = Rc::new(script_linter(paths.as_ref()));
     let checks = EngineChecks {
         linter: Some(Rc::clone(&linter)),
-        ..EngineChecks::default()
     };
     let mut video_loader = FfmpegVideoLoader {
-        scene_cuts: scene_cuts.then(|| Rc::clone(&checks.scene_cuts)),
+        scene_cuts,
+        cache_dir: paths.as_ref().map(|paths| paths.cache_dir().to_path_buf()),
         player,
     };
     let mut bsub = Headless::open(
