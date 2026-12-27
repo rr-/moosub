@@ -53,6 +53,7 @@ pub mod undo;
 pub mod usage_log;
 pub mod view_memory;
 pub mod viewport_sync;
+pub mod worker;
 
 #[cfg(test)]
 mod test_support;

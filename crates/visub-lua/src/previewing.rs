@@ -19,13 +19,13 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread;
 
 use visub_core::document::subtitle::{LineId, SubtitleLine};
 use visub_core::document::{AssStyle, OrderedMap};
 use visub_core::jobs::{Jobs, Poster};
 use visub_core::progress::{Progress, ProgressList};
 use visub_core::script_cache::ScriptCache;
+use visub_core::worker::Worker;
 
 use crate::runner::{RESULTS_KEPT, ScriptEvent, ScriptRunner};
 
@@ -83,6 +83,8 @@ pub struct Background {
     /// The disk cache's directory, for the worker's runner.
     cache_dir: Option<PathBuf>,
     started: bool,
+    /// The thread that runs the jobs, joined when this is dropped.
+    worker: Option<Worker<(), ()>>,
     /// What this pass asked for.
     wanted: HashSet<String>,
     /// What each line's script last made of it, with the script's name.
@@ -97,6 +99,7 @@ impl Background {
             shared: Arc::default(),
             cache_dir,
             started: false,
+            worker: None,
             wanted: HashSet::new(),
             shown: HashMap::new(),
         }
@@ -170,20 +173,19 @@ impl Background {
         let shared = Arc::clone(&self.shared);
         let cache_dir = self.cache_dir.clone();
         let poster = jobs.poster();
-        let spawned = thread::Builder::new()
-            .name("scripts".into())
-            .spawn(move || work(&shared, cache_dir, &poster));
-        if let Err(error) = spawned {
+        let spawned = Worker::spawn("scripts", move |_, _| work(&shared, cache_dir, &poster));
+        match spawned {
+            Ok(worker) => {
+                // the thread waits on the condvar, not on its requests
+                let shared = Arc::clone(&self.shared);
+                self.worker = Some(worker.closing_with(move || {
+                    shared.lock().closed = true;
+                    shared.ready.notify_all();
+                }));
+            }
             // the lines keep showing as written
-            log_failure(&jobs.poster(), format!("Cannot run the scripts: {error}"));
+            Err(error) => log_failure(&jobs.poster(), format!("Cannot run the scripts: {error}")),
         }
-    }
-}
-
-impl Drop for Background {
-    fn drop(&mut self) {
-        self.shared.lock().closed = true;
-        self.shared.ready.notify_all();
     }
 }
 

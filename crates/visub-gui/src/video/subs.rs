@@ -16,12 +16,12 @@
 //! allocates nothing once its buffers have grown.
 
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, PoisonError};
-use std::thread;
 
 use visub_core::media::subtitle_render::{Change, RenderSize, SubtitleRenderer};
 use visub_core::media::video_frame::VideoFrame;
+use visub_core::worker::Worker;
 use visub_render::libass::{FontSetup, Margins};
 use visub_render::renderer::AssRenderer;
 
@@ -96,8 +96,8 @@ pub(crate) struct Subs {
     script: ScriptMatrix,
     /// The last job asked for; only its renderer is taken.
     seq: u64,
-    jobs: Sender<Job>,
-    loaded: Receiver<Loaded>,
+    /// The loader thread, joined with this; `None` if it did not start.
+    loader: Option<Worker<Job, Loaded>>,
     text: Option<Arc<str>>,
     fonts_dir: Option<Arc<str>>,
     size: Option<(RenderSize, Margins)>,
@@ -131,20 +131,16 @@ impl Subs {
         fonts: FontSetup,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
-        let (jobs, job_rx) = mpsc::channel();
-        let (done, loaded) = mpsc::channel();
-        let spawned = thread::Builder::new()
-            .name("video-subs".to_owned())
-            .spawn(move || load_jobs(&fonts, &job_rx, &done, &wake));
-        if let Err(error) = spawned {
-            log::warn!("no subtitles over the video: {error}");
-        }
+        let loader = Worker::spawn("video-subs", move |jobs, done| {
+            load_jobs(&fonts, &jobs, &done, &wake);
+        })
+        .map_err(|error| log::warn!("no subtitles over the video: {error}"))
+        .ok();
         Self {
             renderer: None,
             script: ScriptMatrix::Missing,
             seq: 0,
-            jobs,
-            loaded,
+            loader,
             text: None,
             fonts_dir: None,
             size: None,
@@ -224,8 +220,10 @@ impl Subs {
             fonts_dir: self.fonts_dir.clone(),
             size,
         };
-        // a gone loader already warned
-        let _ = self.jobs.send(job);
+        // a loader that did not start already warned
+        if let Some(loader) = &self.loader {
+            loader.send(job);
+        }
         false
     }
 
@@ -233,7 +231,7 @@ impl Subs {
     /// it was.
     fn take_loaded(&mut self, size: RenderSize, margins: Margins) -> bool {
         let mut swapped = false;
-        while let Ok(loaded) = self.loaded.try_recv() {
+        while let Some(loaded) = self.loader.as_ref().and_then(Worker::try_recv) {
             if loaded.seq != self.seq {
                 continue;
             }
@@ -251,7 +249,7 @@ impl Subs {
     /// Blocks until the last job's renderer is in, for tests.
     #[cfg(test)]
     pub(crate) fn wait_loaded(&mut self) {
-        while let Ok(loaded) = self.loaded.recv() {
+        while let Some(loaded) = self.loader.as_ref().and_then(Worker::recv) {
             if loaded.seq == self.seq {
                 self.renderer = loaded.renderer;
                 self.script = loaded.script;
