@@ -35,7 +35,8 @@ Rules:
   `repaint.after(delay)`.
 - Colours come from `cx.colors` (`colors::ThemedColors`, one instance,
   rebuilt by the app when the theme changes). Never build one, never
-  derive a colour while painting: add a `UiPaletteSettings` field.
+  derive a colour while painting: add a `palette.ui.*` line to both
+  `themes/*.txt` files, and `colors.<name>` exists at the next build.
 - Keys never reach a pane: every key goes to the editor
   (`keys::take_keys`), and the panes show the result. IME events go to
   `editors::ime::Ime`, which the window runs once per frame (below).

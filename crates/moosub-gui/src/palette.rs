@@ -73,7 +73,7 @@ mod tests {
     fn a_light_background_starts_from_egui_light_visuals() {
         let mut palette = Settings::default().palette.ui;
         assert!(visuals(&ThemedColors::new(&palette)).dark_mode);
-        palette.window_bg = Color::parse("#f0f0f0").expect("a colour");
+        assert!(palette.set("window_bg", Color::parse("#f0f0f0").expect("a colour")));
         assert!(!visuals(&ThemedColors::new(&palette)).dark_mode);
     }
 }

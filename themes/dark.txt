@@ -1,4 +1,12 @@
-# dark theme (matches Settings() defaults)
+# The dark theme, and the palette's definition: every palette.* line
+# here is a setting, with this value as its default. A colour a pane
+# paints is a line here and in light.txt; the GUI's `colors.<name>`
+# fields are generated from the palette.ui.* lines.
+#
+# palette.term.*: xterm-256 colour indices (0-255).
+# palette.ui.*: #rrggbb or #rrggbbaa. Every distinct colour a widget
+# paints, translucent tints included, is its own line: nothing is
+# derived while painting, so :theme controls all of it.
 palette.term.bg = 232
 palette.term.fg = 15
 palette.term.current_line_bg = 23
@@ -29,6 +37,7 @@ palette.ui.window_fg = #dcdcdc
 palette.ui.video_bg = #1e1e1e
 palette.ui.footer_bg = #323232
 palette.ui.footer_fg = #dcdcdc
+# A job's progress stripe, before it knows how far along it is.
 palette.ui.footer_progress_dim = #dcdcdc40
 palette.ui.mode_normal_bg = #323232
 palette.ui.mode_timing_bg = #1c3a5e
@@ -56,15 +65,22 @@ palette.ui.grid_match_bg = #ffff0060
 palette.ui.grid_cps_fg_ok = #969696
 palette.ui.grid_cps_fg_medium = #ff8c00
 palette.ui.grid_cps_fg_hot = #dc0000
+# the CPS cell's background just past the ok threshold; it blends
+# into `grid_cps_bg_hot` up to the hot one, and below ok there is none
 palette.ui.grid_cps_bg_warm = #dc000020
+# the CPS cell's background at the hot threshold and past it
 palette.ui.grid_cps_bg_hot = #dc0000a0
+# the strip under the video band over the stretches of the video
+# the player keeps decoded, so that a seek there shows at once
 palette.ui.frame_cache_warm = #4aa0ffc8
 palette.ui.ruler_bg = #1e1e1e
 palette.ui.ruler_fg = #dedede
 palette.ui.video_band_loading_bg = #1e1e1e
 palette.ui.grid_comment_fg = #a0a0a0
+# the text of the [chapter] and [karaoke] pseudo-actors' lines
 palette.ui.grid_chapter_fg = #ff6eb4
 palette.ui.grid_karaoke_fg = #5ec8f0
+# the karaoke boundaries of the lines next to the current one
 palette.ui.grid_karaoke_fg_neighbour = #5ec8f059
 palette.ui.grid_chapter_bg = #ff6eb42e
 palette.ui.grid_karaoke_bg = #5ec8f026
@@ -82,4 +98,5 @@ palette.ui.snapshot_other_fill = #dcdcdc28
 palette.ui.spellcheck_underline = #dc3232
 palette.ui.problem_underline = #f0a020
 palette.ui.linebreak_marker_fg = #969696
+# the glyph the grid shows for each {...} override block
 palette.ui.grid_tag_fg = #c08cff

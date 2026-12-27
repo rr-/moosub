@@ -24,8 +24,8 @@ use crate::settings::{
 };
 
 const BUNDLED: [(&str, &str); 2] = [
-    ("dark", include_str!("themes/dark.txt")),
-    ("light", include_str!("themes/light.txt")),
+    ("dark", crate::palette::DARK),
+    ("light", crate::palette::LIGHT),
 ];
 
 const THEME_PREFIX: &str = "palette.";
@@ -66,7 +66,11 @@ pub fn apply_theme(
     origin: &str,
     name: &str,
 ) -> Result<(), ThemeError> {
-    let mut pairs: Vec<(&'static Entry, Value)> = Vec::with_capacity(text.lines().count());
+    // room for its settings, not its comments
+    let settings = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'));
+    let mut pairs: Vec<(&'static Entry, Value)> = Vec::with_capacity(settings.count());
     for (at, raw_line) in splitlines(text).enumerate() {
         let lineno = at + 1;
         let line = raw_line.trim();
@@ -251,19 +255,27 @@ mod tests {
         }
     }
 
+    /// The `key = value` lines of a theme, its comments left out.
+    fn settings_lines(text: &str) -> Vec<&str> {
+        text.lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect()
+    }
+
     #[test]
     fn the_dark_theme_matches_the_defaults() {
-        let body = dark().split_once('\n').expect("a header line").1;
-        assert_eq!(body, dump_theme(&Settings::default()));
+        let dumped = dump_theme(&Settings::default());
+        assert_eq!(settings_lines(dark()), settings_lines(&dumped));
         assert_eq!(Settings::default().theme, "dark");
     }
 
     #[test]
     fn light_and_dark_differ_in_terminal_and_window_colors() {
-        let differing: Vec<&str> = light()
-            .lines()
-            .zip(dark().lines())
-            .skip(1)
+        let (light, dark) = (settings_lines(light()), settings_lines(dark()));
+        assert_eq!(light.len(), dark.len());
+        let differing: Vec<&str> = light
+            .iter()
+            .zip(&dark)
             .filter(|(light, dark)| light != dark)
             .filter_map(|(light, _)| light.split(" = ").next())
             .collect();
@@ -274,7 +286,6 @@ mod tests {
                 .iter()
                 .any(|name| name.starts_with("palette.term."))
         );
-        assert_eq!(light().lines().count(), dark().lines().count());
     }
 
     #[test]
@@ -287,11 +298,11 @@ mod tests {
     fn apply_theme_sets_ui_and_terminal_fields() {
         let mut store = SettingsStore::default();
         apply_theme(&mut store, light(), "light", "light").expect("applies");
-        assert_eq!(store.palette.ui.window_bg, colour("#fafafa"));
-        assert_eq!(store.palette.term.bg, 255);
+        assert_eq!(store.palette.ui.get("window_bg"), Some(colour("#fafafa")));
+        assert_eq!(store.palette.term.get("bg"), Some(255));
         apply_theme(&mut store, dark(), "dark", "dark").expect("applies");
-        assert_eq!(store.palette.ui.window_bg, colour("#1e1e1e"));
-        assert_eq!(store.palette.term.bg, 232);
+        assert_eq!(store.palette.ui.get("window_bg"), Some(colour("#1e1e1e")));
+        assert_eq!(store.palette.term.get("bg"), Some(232));
         assert_eq!(store.theme, "dark");
     }
 
@@ -353,7 +364,10 @@ mod tests {
     #[test]
     fn an_overlay_overrides_a_single_field() {
         let (settings, warnings) = overlaid("palette.ui.window_bg = #123456\n");
-        assert_eq!(settings.palette.ui.window_bg, colour("#123456"));
+        assert_eq!(
+            settings.palette.ui.get("window_bg"),
+            Some(colour("#123456"))
+        );
         assert_eq!(settings.palette.term, Settings::default().palette.term);
         assert!(warnings.is_empty());
     }
@@ -374,7 +388,10 @@ mod tests {
         }
         let (settings, warnings) =
             overlaid("palette.ui.window_bg notanassignment\npalette.ui.window_fg = #654321\n");
-        assert_eq!(settings.palette.ui.window_fg, colour("#654321"));
+        assert_eq!(
+            settings.palette.ui.get("window_fg"),
+            Some(colour("#654321"))
+        );
         assert_eq!(warnings.len(), 1);
     }
 
@@ -418,13 +435,16 @@ mod tests {
         let (mut editor, mut bus) = wired(Paths::under(dir.path()));
         editor
             .store
-            .edit(|s| s.palette.ui.window_bg = colour("#dedede"));
+            .edit(|s| s.palette.ui.set("window_bg", colour("#dedede")));
         editor.store.outbox_mut().clear();
 
         editor.store.set_by_name("theme", "dark").expect("sets");
         dispatch(&mut editor, &mut bus);
 
-        assert_eq!(editor.store.palette.ui.window_bg, colour("#1e1e1e"));
+        assert_eq!(
+            editor.store.palette.ui.get("window_bg"),
+            Some(colour("#1e1e1e"))
+        );
     }
 
     #[test]
@@ -435,11 +455,17 @@ mod tests {
         editor.store.set_by_name("theme", "light").expect("sets");
         dispatch(&mut editor, &mut bus);
         assert_eq!(editor.store.theme, "light");
-        assert_eq!(editor.store.palette.ui.window_bg, colour("#fafafa"));
+        assert_eq!(
+            editor.store.palette.ui.get("window_bg"),
+            Some(colour("#fafafa"))
+        );
 
         editor.store.edit(|s| s.theme = "dark".to_owned());
         dispatch(&mut editor, &mut bus);
-        assert_eq!(editor.store.palette.ui.window_bg, colour("#1e1e1e"));
+        assert_eq!(
+            editor.store.palette.ui.get("window_bg"),
+            Some(colour("#1e1e1e"))
+        );
         assert!(editor.store.outbox_mut().is_empty());
     }
 
@@ -451,16 +477,27 @@ mod tests {
         let paths = Paths::under(dir.path());
         switch_theme(&mut editor.store, &paths, "light").expect("applies");
         // a second application would put the palette back
-        editor.store.settings_mut().palette.ui.window_bg = colour("#dedede");
+        editor
+            .store
+            .settings_mut()
+            .palette
+            .ui
+            .set("window_bg", colour("#dedede"));
 
         dispatch(&mut editor, &mut bus);
 
-        assert_eq!(editor.store.palette.ui.window_bg, colour("#dedede"));
+        assert_eq!(
+            editor.store.palette.ui.get("window_bg"),
+            Some(colour("#dedede"))
+        );
         assert_eq!(editor.store.theme, "light");
         // and the mark is spent: the next `:set theme` applies again
         editor.store.set_by_name("theme", "light").expect("sets");
         dispatch(&mut editor, &mut bus);
-        assert_eq!(editor.store.palette.ui.window_bg, colour("#fafafa"));
+        assert_eq!(
+            editor.store.palette.ui.get("window_bg"),
+            Some(colour("#fafafa"))
+        );
     }
 
     #[test]
@@ -474,7 +511,10 @@ mod tests {
         editor.store.edit(|s| s.theme = "dark".to_owned());
         dispatch(&mut editor, &mut bus);
 
-        assert_eq!(editor.store.palette.ui.window_bg, colour("#1e1e1e"));
+        assert_eq!(
+            editor.store.palette.ui.get("window_bg"),
+            Some(colour("#1e1e1e"))
+        );
     }
 
     #[test]
@@ -498,8 +538,8 @@ mod tests {
         let switched = switch_theme(&mut store, &paths, "light").expect("applies");
 
         assert!(switched.value);
-        assert_eq!(store.palette.ui.window_bg, colour("#010203"));
-        assert_eq!(store.palette.ui.window_fg, colour("#202020"));
+        assert_eq!(store.palette.ui.get("window_bg"), Some(colour("#010203")));
+        assert_eq!(store.palette.ui.get("window_fg"), Some(colour("#202020")));
         assert_eq!(store.scrolloff, 5);
         assert_eq!(switched.warnings.len(), 1);
     }

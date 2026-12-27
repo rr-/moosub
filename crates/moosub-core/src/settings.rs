@@ -2,10 +2,11 @@
 //! file and the `:set <name> <value>` lookup by name.
 //!
 //! [`Settings`] is plain data: every setting is a `pub` field of its own
-//! type, read and assigned directly (`settings.scrolloff = 2`), and every
-//! colour a widget paints is its own [`Color`] field of
-//! [`UiPaletteSettings`] (or an xterm index of [`TerminalPaletteSettings`]).
-//! The palettes are `Copy`, so a theme switch moves them as a whole.
+//! type, read and assigned directly (`settings.scrolloff = 2`). The
+//! palettes are the exception: their names come from the bundled dark
+//! theme (see [`crate::palette`]), so every colour a widget paints is a
+//! named value of [`UiPaletteSettings`] (or an xterm index of
+//! [`TerminalPaletteSettings`]), read with `get("window_bg")`.
 //!
 //! The names exist for the ex-commands, which resolve a setting from what
 //! the user typed, and for the file (`palette.ui.window_bg = #1e1e1e`).
@@ -46,6 +47,7 @@ use std::sync::LazyLock;
 
 use crate::config::write_atomic;
 use crate::event_hook::Outbox;
+use crate::palette::{Palette, PaletteValue};
 use crate::pytext::{PyFloat, splitlines};
 
 /// Settings that no longer exist: a saved config that still has them
@@ -101,14 +103,6 @@ impl Color {
             },
         })
     }
-
-    /// For defaults: a bad literal stops the build.
-    const fn literal(text: &str) -> Self {
-        match Self::parse(text) {
-            Some(color) => color,
-            None => panic!("not a #rrggbb[aa] colour"),
-        }
-    }
 }
 
 impl fmt::Display for Color {
@@ -124,13 +118,6 @@ impl fmt::Display for Color {
 /// Whether `value` is `#rrggbb` or `#rrggbbaa`.
 pub fn is_valid_color(value: &str) -> bool {
     Color::parse(value).is_some()
-}
-
-macro_rules! color {
-    ($text:literal) => {{
-        const COLOR: Color = Color::literal($text);
-        COLOR
-    }};
 }
 
 /// What a setting's value is made of.
@@ -389,16 +376,18 @@ pub struct Entry {
     pub name: &'static str,
     pub kind: Kind,
     pub meta: Meta,
-    get: fn(&Settings) -> Value,
+    /// Which of a palette's values this is; 0 for any other setting.
+    slot: usize,
+    get: fn(&Settings, usize) -> Value,
     /// False when the value is of another kind.
-    set: fn(&mut Settings, Value) -> bool,
-    same: fn(&Settings, &Settings) -> bool,
+    set: fn(&mut Settings, usize, Value) -> bool,
+    same: fn(&Settings, &Settings, usize) -> bool,
     parse: fn(&str) -> Option<Value>,
 }
 
 impl Entry {
     pub fn get(&self, settings: &Settings) -> Value {
-        (self.get)(settings)
+        (self.get)(settings, self.slot)
     }
 
     /// `raw` as this setting's value, clamped to its `min`, without
@@ -424,7 +413,7 @@ impl Entry {
 
     pub fn apply(&self, settings: &mut Settings, value: Value) -> Result<(), SettingsError> {
         let value = self.clamped(value);
-        if (self.set)(settings, value) {
+        if (self.set)(settings, self.slot, value) {
             Ok(())
         } else {
             Err(SettingsError::WrongKind {
@@ -484,36 +473,21 @@ macro_rules! settings_group {
                             $(let meta = $field_attrs;)?
                             meta
                         },
-                        get: |settings| <$type as SettingType>::to_value(&($get)(settings).$field),
-                        set: |settings, value| {
+                        slot: 0,
+                        get: |settings, _| <$type as SettingType>::to_value(&($get)(settings).$field),
+                        set: |settings, _, value| {
                             <$type as SettingType>::from_value(value).is_some_and(|value| {
                                 ($get_mut)(settings).$field = value;
                                 true
                             })
                         },
-                        same: |a, b| ($get)(a).$field == ($get)(b).$field,
+                        same: |a, b, _| ($get)(a).$field == ($get)(b).$field,
                         parse: |raw| <$type as SettingType>::parse(raw).map(<$type as SettingType>::into_value),
                     });
                 )*
             }
         }
     };
-}
-
-fn term(s: &Settings) -> &TerminalPaletteSettings {
-    &s.palette.term
-}
-
-fn term_mut(s: &mut Settings) -> &mut TerminalPaletteSettings {
-    &mut s.palette.term
-}
-
-fn palette_ui(s: &Settings) -> &UiPaletteSettings {
-    &s.palette.ui
-}
-
-fn palette_ui_mut(s: &mut Settings) -> &mut UiPaletteSettings {
-    &mut s.palette.ui
 }
 
 fn ui(s: &Settings) -> &UiSettings {
@@ -532,143 +506,89 @@ fn root_mut(s: &mut Settings) -> &mut Settings {
     s
 }
 
-settings_group! {
-    /// Terminal colors, as xterm-256 color indices (0-255).
-    #[derive(Copy)]
-    TerminalPaletteSettings, accessors (term, term_mut),
-    prefix "palette.term.";
-    bg: u8 = 232;
-    fg: u8 = 15;
-    current_line_bg: u8 = 23;
-    current_line_fg: u8 = 15;
-    selected_fg: u8 = 213;
-    footer_bg: u8 = 234;
-    footer_fg: u8 = 255;
-    mode_normal_bg: u8 = 234;
-    mode_timing_bg: u8 = 24;
-    mode_visual_bg: u8 = 90;
-    mode_op_pending_bg: u8 = 130;
-    mode_command_line_bg: u8 = 22;
-    mode_text_normal_bg: u8 = 160;
-    mode_text_insert_bg: u8 = 28;
-    mode_text_visual_bg: u8 = 90;
-    mode_overlay_bg: u8 = 54;
-    text_normal_cursor_bg: u8 = 160;
-    text_normal_cursor_fg: u8 = 15;
-    field_edit_selection_bg: u8 = 60;
-    field_edit_selection_fg: u8 = 15;
-    search_bg: u8 = 220;
-    search_fg: u8 = 16;
-    cps_ok_fg: u8 = 245;
-    cps_medium_fg: u8 = 208;
-    cps_hot_fg: u8 = 196;
+/// Terminal colors, as xterm-256 color indices (0-255).
+pub type TerminalPaletteSettings = Palette<u8>;
+
+/// UI colors, as `#rrggbb` or `#rrggbbaa`. The defaults are the dark
+/// theme, so a freshly constructed `Settings` renders as what its `theme`
+/// claims.
+pub type UiPaletteSettings = Palette<Color>;
+
+/// A palette's value type, and where its palette lives in [`Settings`].
+trait PaletteField: PaletteValue + SettingType {
+    fn of(settings: &Settings) -> &Palette<Self>;
+    fn of_mut(settings: &mut Settings) -> &mut Palette<Self>;
 }
 
-/// The one declaration of the UI palette's fields: calls
-/// `$callback! { fields }` with them, as `name: Color = default;` lines
-/// (doc comments kept). The settings group below and the GUI's
-/// `ThemedColors` are both made from it, so neither keeps a name list.
-#[macro_export]
-macro_rules! ui_palette_fields {
-    ($callback:ident) => {
-        $callback! {
-            window_bg: Color = color!("#1e1e1e");
-            window_fg: Color = color!("#dcdcdc");
-            video_bg: Color = color!("#1e1e1e");
-            footer_bg: Color = color!("#323232");
-            footer_fg: Color = color!("#dcdcdc");
-            /// A job's progress stripe, before it knows how far along it is.
-            footer_progress_dim: Color = color!("#dcdcdc40");
-            mode_normal_bg: Color = color!("#323232");
-            mode_timing_bg: Color = color!("#1c3a5e");
-            mode_visual_bg: Color = color!("#4a1c5e");
-            mode_op_pending_bg: Color = color!("#5e4a1c");
-            mode_command_line_bg: Color = color!("#1c5e2e");
-            mode_text_normal_bg: Color = color!("#7a3350");
-            mode_text_insert_bg: Color = color!("#1c5e5e");
-            mode_text_visual_bg: Color = color!("#4a1c5e");
-            mode_overlay_bg: Color = color!("#2e2e50");
-            field_edit_selection_bg: Color = color!("#4a1c5e80");
-            alternate_bg: Color = color!("#282828");
-            placeholder_fg: Color = color!("#dcdcdc80");
-            lane_edge_normal: Color = color!("#8c8c8c");
-            lane_edge_current: Color = color!("#ff50a0");
-            lane_sep: Color = color!("#505050");
-            grid_sep: Color = color!("#3e3e3e");
-            sub_ghost_current_fill: Color = color!("#ff50a032");
-            ghost_fill_other: Color = color!("#dcdcdc0d");
-            grid_current_bg: Color = color!("#7a3350b0");
-            grid_selected_bg: Color = color!("#98e0b060");
-            grid_hover_bg: Color = color!("#ff8c0028");
-            grid_match_fg: Color = color!("#c05000");
-            grid_match_bg: Color = color!("#ffff0060");
-            grid_cps_fg_ok: Color = color!("#969696");
-            grid_cps_fg_medium: Color = color!("#ff8c00");
-            grid_cps_fg_hot: Color = color!("#dc0000");
-            /// the CPS cell's background just past the ok threshold; it blends
-            /// into `grid_cps_bg_hot` up to the hot one, and below ok there is none
-            grid_cps_bg_warm: Color = color!("#dc000020");
-            /// the CPS cell's background at the hot threshold and past it
-            grid_cps_bg_hot: Color = color!("#dc0000a0");
-            /// the strip under the video band over the stretches of the video
-            /// the player keeps decoded, so that a seek there shows at once
-            frame_cache_warm: Color = color!("#4aa0ffc8");
-            ruler_bg: Color = color!("#1e1e1e");
-            ruler_fg: Color = color!("#dedede");
-            video_band_loading_bg: Color = color!("#1e1e1e");
-            grid_comment_fg: Color = color!("#a0a0a0");
-            /// the text of the \[chapter\] and \[karaoke\] pseudo-actors' lines
-            grid_chapter_fg: Color = color!("#ff6eb4");
-            grid_karaoke_fg: Color = color!("#5ec8f0");
-            /// the karaoke boundaries of the lines next to the current one
-            grid_karaoke_fg_neighbour: Color = color!("#5ec8f059");
-            grid_chapter_bg: Color = color!("#ff6eb42e");
-            grid_karaoke_bg: Color = color!("#5ec8f026");
-            playhead: Color = color!("#50dc50c8");
-            keyframe: Color = color!("#dc3232");
-            scene_change: Color = color!("#a0a0a0b4");
-            spectrogram_selection_fill: Color = color!("#4aa0ff38");
-            spectrogram_selection_edge: Color = color!("#4aa0ffc8");
-            hover: Color = color!("#ff8c00dc");
-            field_edit_cursor_block: Color = color!("#ff50a0b4");
-            badge_fg_on_accent: Color = color!("#1e1e1e");
-            overlay_text_fg_inactive: Color = color!("#dcdcdc80");
-            snapshot_current_fill: Color = color!("#ff50a0a0");
-            snapshot_other_fill: Color = color!("#dcdcdc28");
-            spellcheck_underline: Color = color!("#dc3232");
-            problem_underline: Color = color!("#f0a020");
-            linebreak_marker_fg: Color = color!("#969696");
-            /// the glyph the grid shows for each {...} override block
-            grid_tag_fg: Color = color!("#c08cff");
-        }
-    };
+impl PaletteField for u8 {
+    fn of(settings: &Settings) -> &Palette<Self> {
+        &settings.palette.term
+    }
+    fn of_mut(settings: &mut Settings) -> &mut Palette<Self> {
+        &mut settings.palette.term
+    }
 }
 
-macro_rules! ui_palette_settings {
-    ($($fields:tt)*) => {
-        settings_group! {
-            /// Qt UI colors, as hex strings (`#rrggbb` or `#rrggbbaa`).
-            ///
-            /// Every distinct color a widget paints -- including translucent tints
-            /// and badge/text variants -- is its own explicit field here, so
-            /// nothing is derived at runtime (no `lighter()` or alpha at paint
-            /// time); `:theme` only ever assigns these fields verbatim.
-            ///
-            /// The defaults are the dark theme (`themes/dark.txt`), so a freshly
-            /// constructed `Settings` renders as what its `theme` claims.
-            #[derive(Copy)]
-            UiPaletteSettings, accessors (palette_ui, palette_ui_mut),
-            prefix "palette.ui.";
-            $($fields)*
-        }
-    };
+impl PaletteField for Color {
+    fn of(settings: &Settings) -> &Palette<Self> {
+        &settings.palette.ui
+    }
+    fn of_mut(settings: &mut Settings) -> &mut Palette<Self> {
+        &mut settings.palette.ui
+    }
 }
 
-ui_palette_fields!(ui_palette_settings);
+fn palette_get<T: PaletteField>(settings: &Settings, slot: usize) -> Value {
+    T::of(settings).at(slot).to_value()
+}
+
+fn palette_set<T: PaletteField>(settings: &mut Settings, slot: usize, value: Value) -> bool {
+    T::from_value(value).is_some_and(|value| {
+        T::of_mut(settings).set_at(slot, value);
+        true
+    })
+}
+
+fn palette_same<T: PaletteField>(a: &Settings, b: &Settings, slot: usize) -> bool {
+    T::of(a).at(slot) == T::of(b).at(slot)
+}
+
+fn palette_parse<T: PaletteField>(raw: &str) -> Option<Value> {
+    <T as SettingType>::parse(raw).map(SettingType::into_value)
+}
+
+/// One entry per name of `T`'s palette, as `settings_group!` registers a
+/// field.
+fn register_palette<T: PaletteField>(out: &mut Vec<Entry>) {
+    for (slot, &(name, _)) in T::schema().iter().enumerate() {
+        out.push(Entry {
+            name,
+            kind: T::KIND,
+            meta: Meta::NONE,
+            slot,
+            get: palette_get::<T>,
+            set: palette_set::<T>,
+            same: palette_same::<T>,
+            parse: palette_parse::<T>,
+        });
+    }
+}
+
+// `settings_group!` registers a nested group as `<Type>::register`
+impl Palette<u8> {
+    fn register(out: &mut Vec<Entry>) {
+        register_palette::<u8>(out);
+    }
+}
+
+impl Palette<Color> {
+    fn register(out: &mut Vec<Entry>) {
+        register_palette::<Color>(out);
+    }
+}
 
 settings_group! {
     /// Groups the terminal and UI color palettes under `settings.palette`.
-    #[derive(Copy)]
     PaletteSettings, accessors (root, root_mut),
     prefix "palette.";
     @ term: TerminalPaletteSettings;
@@ -936,10 +856,10 @@ impl SettingsStore {
                 let value = entry.get(&self.settings);
                 let clamped = entry.clamped(value.clone());
                 if clamped != value {
-                    let _ = (entry.set)(&mut self.settings, clamped);
+                    let _ = (entry.set)(&mut self.settings, entry.slot, clamped);
                 }
             }
-            if !(entry.same)(&before, &self.settings) {
+            if !(entry.same)(&before, &self.settings, entry.slot) {
                 self.outbox.push(SettingChanged {
                     name: entry.name,
                     old_value: entry.get(&before),
@@ -1112,10 +1032,7 @@ mod tests {
         store
             .set_by_name("palette.ui.window_bg", "#123456")
             .expect("sets");
-        assert_eq!(
-            store.palette.ui.window_bg,
-            Color::parse("#123456").expect("colour")
-        );
+        assert_eq!(store.palette.ui.get("window_bg"), Color::parse("#123456"));
     }
 
     #[test]
@@ -1199,8 +1116,11 @@ mod tests {
     fn every_group_reports_its_changes() {
         let mut store = SettingsStore::default();
         store.edit(|settings| {
-            settings.palette.term.bg = 1;
-            settings.palette.ui.window_bg = color!("#010203");
+            settings.palette.term.set("bg", 1);
+            settings
+                .palette
+                .ui
+                .set("window_bg", Color::parse("#010203").expect("colour"));
             settings.ui.scale = 0.75;
             settings.scrolloff = 9;
         });
@@ -1285,8 +1205,11 @@ mod tests {
             ..Settings::default()
         };
         settings.ui.scale = 1.25;
-        settings.palette.ui.window_bg = Color::parse("#123456").expect("colour");
-        settings.palette.term.bg = 42;
+        settings
+            .palette
+            .ui
+            .set("window_bg", Color::parse("#123456").expect("colour"));
+        settings.palette.term.set("bg", 42);
 
         save_settings(&settings, &path).expect("saves");
         let loaded = load_settings(&path);
@@ -1314,8 +1237,8 @@ mod tests {
         );
         assert_eq!(loaded.value.scrolloff, 7);
         assert_eq!(
-            loaded.value.palette.ui.window_bg,
-            Settings::default().palette.ui.window_bg
+            loaded.value.palette.ui.get("window_bg"),
+            Settings::default().palette.ui.get("window_bg")
         );
         assert_eq!(
             loaded.warnings,
@@ -1358,7 +1281,7 @@ mod tests {
         store.edit(|settings| {
             settings.scrolloff = 2;
             settings.furigana = false; // as it was
-            settings.palette.term.bg = 1;
+            settings.palette.term.set("bg", 1);
             settings.undolevels = 0; // clamped to 1
         });
         let events: Vec<_> = store.outbox_mut().as_slice().to_vec();

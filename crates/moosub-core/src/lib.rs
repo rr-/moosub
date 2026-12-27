@@ -39,6 +39,7 @@ pub mod media;
 pub mod media_entries;
 pub mod metadata_page;
 pub mod overlay;
+pub mod palette;
 pub mod playback_follow;
 pub mod problems;
 pub mod progress;
