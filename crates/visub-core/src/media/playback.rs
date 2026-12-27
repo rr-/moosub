@@ -141,9 +141,13 @@ impl Playback {
         }
     }
 
-    /// Clamped to 0.1..=4.
+    /// Clamped to 0.1..=4; NaN is 4, as Python's `max(0.1, min(4.0, nan))`.
     pub fn set_speed(&mut self, target: Target<'_>, value: f64) {
-        let value = value.clamp(MIN_SPEED, MAX_SPEED);
+        let value = if value.is_nan() {
+            MAX_SPEED
+        } else {
+            value.clamp(MIN_SPEED, MAX_SPEED)
+        };
         #[expect(clippy::float_cmp, reason = "an unchanged value is the same bits")]
         if value != self.speed {
             self.speed = value;

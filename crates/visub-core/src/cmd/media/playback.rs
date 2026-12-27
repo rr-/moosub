@@ -351,6 +351,8 @@ mod tests {
             ("volume 40", "volume=40"),
             ("speed 1.5", "speed=1.50"),
             ("speed", "speed=1.50"),
+            ("speed nan", "speed=4.00"),
+            ("speed 1.5", "speed=1.50"),
             ("mute", "muted=False"),
             ("mute 1", "muted=True"),
             ("mute --toggle", "muted=False"),
