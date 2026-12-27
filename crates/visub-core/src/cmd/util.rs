@@ -74,6 +74,27 @@ fn same_frame(frames: &[i64], a_ms: i64, b_ms: i64) -> bool {
     next(a_ms).is_some() && next(a_ms) == next(b_ms)
 }
 
+/// `ms` moved `delta` frames (later when positive), stopping at the first
+/// or last frame; `ms` itself when `delta` is 0. Python's
+/// `_shift_by_frames`.
+pub(crate) fn step_frames(frames: &[i64], ms: i64, delta: i64) -> i64 {
+    let mut pos = ms;
+    for _ in 0..delta.unsigned_abs() {
+        let next = if delta > 0 {
+            let at = frames.partition_point(|&frame| frame < pos + 1);
+            frames.get(at)
+        } else {
+            let at = frames.partition_point(|&frame| frame < pos);
+            at.checked_sub(1).and_then(|at| frames.get(at))
+        };
+        match next {
+            Some(&frame) => pos = frame,
+            None => break,
+        }
+    }
+    pos
+}
+
 /// A command's refusal, flashed as it is.
 pub(crate) fn failed(message: impl Into<String>) -> CommandError {
     CommandError::Failed(message.into())
@@ -83,6 +104,25 @@ pub(crate) fn failed(message: impl Into<String>) -> CommandError {
 mod tests {
     use super::*;
     use crate::document::SubtitleLine;
+
+    #[test]
+    fn stepping_by_frames_stops_at_the_ends() {
+        let frames = [0, 40, 80, 120];
+        let cases = [
+            (50, 0, 50),
+            (40, 1, 80),
+            (50, 1, 80),
+            (50, -1, 40),
+            (40, -1, 0),
+            (40, 9, 120),
+            (40, -9, 0),
+            (-5, -1, -5),
+        ];
+        for (ms, delta, expected) in cases {
+            assert_eq!(step_frames(&frames, ms, delta), expected, "{ms} {delta}");
+        }
+        assert_eq!(step_frames(&[], 7, 3), 7);
+    }
 
     fn glued() -> SubsNamespace {
         let line = |start_time_ms, end_time_ms| SubtitleLine {

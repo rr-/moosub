@@ -2,14 +2,14 @@
 //! `sub_shift_time`, `snap_sub_boundary` and `resize_sub`, all through
 //! [`set_boundary`], so a glued neighbour goes along.
 //!
-//! Differences from Python: there is no video or playback yet, so
-//! `--frames` moves nothing (as Python with no video), `resize_sub` takes
-//! the pts as given, and nothing previews the boundary afterwards
+//! Differences from Python: `--frames` steps through the loaded video's
+//! frame times (and moves nothing with no video, as Python), `resize_sub`
+//! takes the pts as given, and nothing previews the boundary afterwards
 //! (`timing_preview`). Autoglue is the `timing_autoglue` setting:
 //! `unglue_next` is not ported.
 
 use crate::cmd::grid::args::{Words, number, words};
-use crate::cmd::util::{Edge, set_boundary};
+use crate::cmd::util::{Edge, set_boundary, step_frames};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec};
 use crate::document::SubtitleLine;
 
@@ -78,15 +78,16 @@ impl Edit for ShiftTime {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, args: ShiftArgs) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        if args.frames {
-            // a frame step needs the video's timecodes: none yet
-            return Ok(());
-        }
         let delta = args.delta.saturating_mul(i64::from(count.unwrap_or(1)));
         let autoglue = editor.settings.timing_autoglue;
         let frames = editor.media.frame_times();
         for index in subs.target_indices() {
-            let target = (edge_ms(subs.line(index), args.edge) + delta).max(0);
+            let current = edge_ms(subs.line(index), args.edge);
+            let target = if args.frames {
+                step_frames(frames, current, delta).max(0)
+            } else {
+                (current + delta).max(0)
+            };
             set_boundary(subs, index, args.edge, target, autoglue, frames);
         }
         Ok(())
@@ -175,6 +176,7 @@ impl Edit for ResizeSub {
 mod tests {
     use crate::cmd::Registry;
     use crate::cmd::grid::testing::ex;
+    use crate::cmd::media::fixture::Machine;
     use crate::cmd::testing::setup;
     use crate::document::{Selection, SubsNamespace, SubtitleLine};
     use crate::session::Core;
@@ -235,6 +237,25 @@ mod tests {
             let (mut core, registry) = glued();
             ex(&mut core, &registry, command);
             assert_eq!(times(&mut core), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn sub_shift_time_steps_by_the_loaded_videos_frames() {
+        // the fake video shows a frame every 250 ms
+        let cases = [
+            ("sub_shift_time 2 --frames --end", 1500),
+            ("sub_shift_time -3 --frames --end", 250),
+            ("sub_shift_time -9 --frames --end", 0),
+        ];
+        for (command, end_ms) in cases {
+            let mut m = Machine::new(1);
+            let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+            subs.line_mut(0).start_time_ms = 0;
+            subs.line_mut(0).end_time_ms = 1000;
+            m.ex(command);
+            let line = m.core.documents.active().unwrap().document.subs.line(0);
+            assert_eq!(line.end_time_ms, end_ms, "{command}: {}", m.flash());
         }
     }
 
