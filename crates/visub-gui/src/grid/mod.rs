@@ -11,14 +11,14 @@
 //! moves is painted where it went, and a frame on a steady screen only
 //! paints.
 //!
-//! Furigana are not drawn. The core has `furigana::Furigana`, but nothing
-//! implements its `Morphology` (no dictionary backs it yet) and the
-//! `Editor` holds none; so, as Python does without its dictionary, the
-//! grid only flashes that furigana are not installed while the setting is
-//! on. A click in timing mode does not move the time selection: the core
+//! Furigana are drawn above the current line's note cell ([`ruby`]); the
+//! dictionary is downloaded the first time the setting is on, and the grid
+//! flashes what it is doing, as Python flashes that it is not installed.
+//! A click in timing mode does not move the time selection: the core
 //! has no `sync_timing_selection` yet.
 
 mod model;
+mod ruby;
 mod text;
 
 use std::ops::Range;
@@ -41,6 +41,7 @@ use crate::fonts::FONT_SIZE;
 use crate::grid::model::{
     COLUMN_NUMBER, COLUMN_TEXT, GridModel, Row, WIDEST_CPS, WIDEST_TIME, column_align,
 };
+use crate::grid::ruby::{Notice, Rubies};
 use crate::grid::text::{CompactedText, Run, compact_tags, layout_lines, runs, wavy_points};
 use crate::pane::{Pane, PaneCx, PaneSetup, refresh_if_stale};
 
@@ -63,9 +64,11 @@ const LINES_PER_WHEEL_NOTCH: i64 = 2;
 /// The points of a trackpad's scroll that make one notch (egui's own
 /// points per line).
 const POINTS_PER_NOTCH: f32 = 50.0;
-/// What the grid flashes while furigana are on (Python's, without its
-/// install hint: this build has no dictionary to install).
+/// What the grid flashes while furigana are on and this build has none
+/// (Python's, without its install hint).
 const FURIGANA_MISSING: &str = "furigana: not installed";
+/// What it flashes when it starts getting the dictionary.
+const FURIGANA_STARTING: &str = "furigana: getting the dictionary";
 
 /// The field edit the grid hosts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,6 +178,7 @@ pub(crate) struct Grid {
     scratch: Scratch,
     /// The settings changed since furigana were last checked for.
     check_furigana: bool,
+    rubies: Rubies,
 }
 
 impl Grid {
@@ -192,6 +196,7 @@ impl Grid {
             edges: Vec::new(),
             scratch: Scratch::default(),
             check_furigana: true,
+            rubies: Rubies::new(),
         }
     }
 
@@ -432,16 +437,87 @@ impl Grid {
         }
     }
 
-    /// Flashes that furigana are not installed, once per change of the
-    /// settings while they are on (Python's `_apply_grid_style`).
-    fn flash_missing_furigana(&mut self, cx: &mut PaneCx<'_>) {
-        if !std::mem::take(&mut self.check_furigana) {
+    /// Gets the dictionary going and flashes what is worth knowing, once
+    /// per change of the settings while furigana are on (Python's
+    /// `_apply_grid_style`), and again when a try fails.
+    fn check_furigana(&mut self, cx: &mut PaneCx<'_>) {
+        let changed = std::mem::take(&mut self.check_furigana);
+        if !cx.core().editor.settings.furigana {
             return;
         }
+        let notice = if changed {
+            self.rubies.ensure()
+        } else if Rubies::pending() {
+            None
+        } else {
+            self.rubies
+                .ensure()
+                .filter(|n| matches!(n, Notice::Failed(_)))
+        };
         let editor = &mut cx.core_mut().editor;
-        if editor.settings.furigana {
-            editor.flash(FURIGANA_MISSING);
+        match notice {
+            Some(Notice::NotInstalled) => editor.flash(FURIGANA_MISSING),
+            Some(Notice::Starting) => editor.flash(FURIGANA_STARTING),
+            Some(Notice::Failed(why)) => editor.flash(format!("furigana: {why}")),
+            None => {}
         }
+    }
+
+    /// Draws the current line's note readings over the row above's note
+    /// cell, when there are any.
+    fn paint_furigana(&mut self, ui: &Ui, cx: &PaneCx<'_>, font: &FontId, unit: f32) {
+        let settings = &cx.core().editor.settings;
+        if !settings.furigana {
+            return;
+        }
+        if Rubies::pending() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if !self.rubies.available() {
+            return;
+        }
+        let Some(note) = self.model.column_for_field(FieldName::Note) else {
+            return;
+        };
+        let Some(at) = self.model.rows.iter().position(|row| row.current) else {
+            return;
+        };
+        // none, or the top row: no row above to use
+        let (Some(above), Some(row)) = (
+            at.checked_sub(1).and_then(|n| self.rows.get(n)),
+            self.rows.get(at),
+        ) else {
+            return;
+        };
+        let (Some(cell), Some(above_cell)) = (row.cells.get(note), above.cells.get(note)) else {
+            return;
+        };
+        let Some((galley_pos, galley)) = &cell.galley else {
+            return;
+        };
+        let text = self.model.rows[at].cell(note);
+        if !self.rubies.lay_out(ui, text, font, settings.furigana_size) {
+            return;
+        }
+        // half a row's height at the bottom of the row above's cell
+        let height = (unit / 2.0).min(above.bottom - above.top);
+        let strip = Rect::from_min_max(
+            pos2(above_cell.rect.left(), above.bottom - height),
+            pos2(above_cell.rect.right(), above.bottom),
+        );
+        self.rubies.paint(
+            ui.painter(),
+            &self.laid.as_ref().expect("laid out").colors,
+            strip,
+            cell.background,
+            cell.text_rect.left(),
+            row.top + galley_pos.y,
+            galley
+                .rows
+                .first()
+                .map_or(galley.size().y, |row| row.height()),
+        );
     }
 }
 
@@ -723,7 +799,7 @@ impl Pane for Grid {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
-        self.flash_missing_furigana(cx);
+        self.check_furigana(cx);
         let rect = ui.max_rect();
         let colors = cx.colors;
         let font = FontId::monospace(FONT_SIZE);
@@ -791,6 +867,7 @@ impl Pane for Grid {
 
         self.handle_pointer(ui, cx, body);
         self.paint(ui, colors, header);
+        self.paint_furigana(ui, cx, &font, unit);
         if let Some(editor_rect) = self.editor_rect(rect, line_height) {
             self.field_editor.show(ui, cx, editor_rect);
         }

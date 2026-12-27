@@ -211,7 +211,7 @@ fn entering_an_edit_lays_out_only_its_row() {
 }
 
 #[test]
-fn furigana_on_flash_that_they_are_not_installed() {
+fn furigana_on_flash_what_the_dictionary_is_doing() {
     let mut fixture = Fixture::new();
     fixture.topics = Topic::CURSOR;
     fixture.frame(Vec::new());
@@ -224,10 +224,14 @@ fn furigana_on_flash_that_they_are_not_installed() {
         .edit(|settings| settings.furigana = true);
     fixture.grid.refresh(Topic::SETTINGS, &fixture.session.core);
     fixture.frame(Vec::new());
-    assert_eq!(
-        fixture.core().editor.flash.as_deref(),
-        Some(FURIGANA_MISSING)
-    );
+    // a build with the dictionary says it is getting it (or why not), one
+    // without says it is not installed
+    let flash = fixture.core().editor.flash.clone();
+    if cfg!(feature = "furigana") {
+        assert!(flash.is_some_and(|flash| flash.starts_with("furigana:")));
+    } else {
+        assert_eq!(flash.as_deref(), Some(FURIGANA_MISSING));
+    }
     // once per change of the settings
     fixture.session.core.editor.clear_flash();
     fixture.frame(Vec::new());

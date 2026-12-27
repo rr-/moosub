@@ -31,6 +31,7 @@ use visub_core::app_setup::PluginHost;
 use visub_core::autobreak::TextMeasurer;
 use visub_core::cmd::Registry;
 use visub_core::config::Paths;
+use visub_core::furigana_dict;
 use visub_core::headless::{self, Headless, HeadlessError};
 use visub_core::media::host::Media;
 use visub_core::problems::DocumentLinter;
@@ -110,6 +111,9 @@ impl App {
             scene_cuts,
             player,
         } = options;
+        if let Some(paths) = &paths {
+            furigana_dict::configure(paths.cache_dir());
+        }
         // with no player nothing shows the preview until a screenshot asks
         let lazy = player.is_none();
         let mut plugins = paths
