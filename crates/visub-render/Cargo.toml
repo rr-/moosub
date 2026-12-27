@@ -5,13 +5,9 @@ version.workspace = true
 license.workspace = true
 publish = false
 
-# Links the system's libass (`#[link(name = "ass")]` in src/libass.rs).
-# A static Windows build (see spikes/exe) would instead need libass and
-# its C dependencies built static for the MSVC or GNU target (freetype,
-# fribidi, harfbuzz, and DirectWrite as the font provider, no
-# fontconfig), a build script pointing the linker at them with
-# `cargo:rustc-link-lib=static=ass` and friends, and the system
-# libraries DirectWrite needs (dwrite, ole32, user32, gdi32).
+# Links the system's libass (`#[link(name = "ass")]` in src/libass.rs). A
+# Windows build links it static instead: build.rs adds the search path and
+# the archives from `VISUB_MEDIA_PREFIX` (see scripts/build-windows.sh).
 
 [dependencies]
 visub-core = { path = "../visub-core" }
