@@ -16,10 +16,14 @@
 //! argparse would (usage errors exit 2), without argparse's prefix
 //! matching of long options; `--commands` prints a command's name where
 //! Python prints its argparse usage; `-v` is accepted and does nothing
-//! until visub logs. Plugins, the checks and the video are the seams of
-//! [`Headless`]: until their rounds land, no plugin loads, `--problems`
-//! finds nothing and `--video` fails with "no video". Documents are
-//! written with autobreak measuring as libass draws (see [`crate::measure`]).
+//! until visub logs.
+//!
+//! What fills [`Headless`]'s seams here:
+//!
+//! - `--problems` lists the problems engine's (see [`crate::checks`]);
+//! - no plugin loads yet, and `--video` fails with "no video";
+//! - documents are written with autobreak measuring as libass draws (see
+//!   [`crate::measure`]).
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -31,6 +35,7 @@ use visub_core::autobreak::TextMeasurer;
 use visub_core::config::Paths;
 use visub_core::headless::{Headless, HeadlessError, Options};
 
+use crate::checks::EngineChecks;
 use crate::measure::VideoMeasurer;
 
 const PROG: &str = "visub run";
@@ -179,6 +184,7 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
                 .as_mut()
                 .map(|host| &mut **host as &mut dyn PluginHost),
             video: args.video,
+            checks: Some(Box::new(EngineChecks::default())),
             ..Options::default()
         },
     )?;
