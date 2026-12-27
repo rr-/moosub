@@ -3,6 +3,7 @@
 
 mod checks;
 mod measure;
+mod plugins;
 mod run;
 
 use std::env;

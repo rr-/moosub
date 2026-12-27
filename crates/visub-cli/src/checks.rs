@@ -11,6 +11,8 @@ use visub_core::headless::{Checks, LineProblem};
 use visub_core::problems::{Environment, Problem, checking_language};
 use visub_core::session::Core;
 
+use crate::plugins::ScriptLinter;
+
 /// The scene cuts of the active video, in ms; filled by the video loader.
 pub(crate) type SceneCuts = Rc<RefCell<Vec<i64>>>;
 
@@ -18,6 +20,8 @@ pub(crate) type SceneCuts = Rc<RefCell<Vec<i64>>>;
 #[derive(Debug, Default)]
 pub(crate) struct EngineChecks {
     pub(crate) scene_cuts: SceneCuts,
+    /// The document linter, told the `trust_all_scripts` setting.
+    pub(crate) linter: Option<Rc<ScriptLinter>>,
 }
 
 impl Checks for EngineChecks {
@@ -25,6 +29,9 @@ impl Checks for EngineChecks {
         let Some(open) = core.documents.active() else {
             return Vec::new();
         };
+        if let Some(linter) = &self.linter {
+            linter.trust_all.set(core.editor.settings.trust_all_scripts);
+        }
         let document = &open.document;
         let language = checking_language(document);
         let cuts = self.scene_cuts.borrow();

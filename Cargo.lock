@@ -1520,6 +1520,7 @@ dependencies = [
  "tempfile",
  "visub-core",
  "visub-ffmpeg",
+ "visub-lua",
  "visub-render",
 ]
 

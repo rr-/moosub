@@ -1,0 +1,203 @@
+//! The Lua side of `visub run`: the user's plugins (visub-lua's
+//! [`Plugins`], from the config dir's `plugins`, as Python's
+//! `plugins_dir()`) and the document's own `lint`, both line checkers of
+//! the problems engine.
+//!
+//! The document's scripts are trusted as the user's trust file says
+//! (`trusted_scripts.txt` in the config dir), read afresh for each
+//! listing so a `:trust_scripts` run by `-c` counts; `trust_all_scripts`
+//! is as it was when the listing started.
+//!
+//! Python logs a failing checker; here [`LuaPlugins::take_failures`]
+//! has what failed, each once, for the caller to print.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use visub_core::app_setup::PluginHost;
+use visub_core::cmd::Registry;
+use visub_core::document::Document;
+use visub_core::includes::IncludeCache;
+use visub_core::problems::{DocumentLinter, LineChecker, LineContext, Problem, Reads};
+use visub_core::scripting::{TRUST_FILE, TrustStore, runnable_source, source_digest};
+use visub_core::session::Core;
+use visub_lua::{LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
+
+/// Loads the plugins and hands their checkers to the problems engine.
+#[derive(Debug)]
+pub(crate) struct LuaPlugins {
+    /// The user's config dir, where the plugins keep their settings.
+    config_dir: PathBuf,
+    plugins: Option<Rc<RefCell<Plugins>>>,
+}
+
+impl LuaPlugins {
+    pub(crate) fn new(config_dir: &Path) -> Self {
+        Self {
+            config_dir: config_dir.to_path_buf(),
+            plugins: None,
+        }
+    }
+
+    /// Why the plugins' line checkers failed since the last call.
+    pub(crate) fn take_failures(&self) -> Vec<String> {
+        self.plugins
+            .as_ref()
+            .map_or_else(Vec::new, |plugins| plugins.borrow_mut().take_failures())
+    }
+}
+
+impl PluginHost for LuaPlugins {
+    fn load(&mut self, dir: &Path, core: &mut Core, registry: &mut Registry) -> Vec<String> {
+        let plugins = Plugins::load(dir, &self.config_dir, registry);
+        let errors = plugins.errors().to_vec();
+        let plugins = Rc::new(RefCell::new(plugins));
+        let checker = Rc::new(PluginChecker(Rc::clone(&plugins)));
+        let problems = core.editor.problems.get_mut();
+        problems.register_line_checker("plugins", checker);
+        self.plugins = Some(plugins);
+        errors
+    }
+}
+
+/// The plugins' `visub.lint` checkers as one line checker.
+struct PluginChecker(Rc<RefCell<Plugins>>);
+
+impl LineChecker for PluginChecker {
+    fn check(&self, context: &LineContext<'_>, found: &mut Vec<Problem>) {
+        let Some(document) = context.document else {
+            return;
+        };
+        let problems = self
+            .0
+            .borrow_mut()
+            .lint(document, input(context, context.index));
+        found.extend(problems.into_iter().map(problem));
+    }
+
+    fn reads(&self) -> Reads {
+        // a plugin may look at any line
+        Reads::Document
+    }
+}
+
+/// The document's own `lint`, once its scripts are trusted.
+#[derive(Debug)]
+pub(crate) struct ScriptLinter {
+    runner: Rc<RefCell<ScriptRunner>>,
+    includes: RefCell<IncludeCache>,
+    /// The user's trust file; `None`: nothing is trusted but by
+    /// `trust_all`.
+    trust_path: Option<PathBuf>,
+    /// The `trust_all_scripts` setting.
+    pub(crate) trust_all: Cell<bool>,
+}
+
+impl ScriptLinter {
+    pub(crate) fn new(runner: ScriptRunner, trust_path: Option<PathBuf>) -> Self {
+        Self {
+            runner: Rc::new(RefCell::new(runner)),
+            includes: RefCell::new(IncludeCache::new()),
+            trust_path,
+            trust_all: Cell::new(false),
+        }
+    }
+
+    /// The trust file's path under `config_dir`.
+    pub(crate) fn trust_path(config_dir: &Path) -> PathBuf {
+        config_dir.join(TRUST_FILE)
+    }
+
+    /// Why the document's scripts failed since the last call.
+    pub(crate) fn take_failures(&self) -> Vec<String> {
+        let events = self.runner.borrow_mut().take_events();
+        events
+            .into_iter()
+            .filter_map(|event| match event {
+                ScriptEvent::Failed(message) => Some(message),
+                ScriptEvent::Untrusted => None,
+            })
+            .collect()
+    }
+}
+
+impl DocumentLinter for ScriptLinter {
+    fn checker_for(&self, document: &Document) -> Option<Rc<dyn LineChecker>> {
+        let source = runnable_source(document, &mut self.includes.borrow_mut());
+        if source.trim().is_empty() {
+            return None;
+        }
+        let digest = source_digest(&source);
+        let trust = self
+            .trust_path
+            .clone()
+            .map_or_else(TrustStore::in_memory, TrustStore::at);
+        let trust_all = self.trust_all.get();
+        if !(trust_all || trust.is_trusted(&digest)) {
+            return None;
+        }
+        let mut hasher = DefaultHasher::new();
+        digest.hash(&mut hasher);
+        Some(Rc::new(ScriptChecker {
+            runner: Rc::clone(&self.runner),
+            trust,
+            trust_all,
+            version: hasher.finish(),
+            found: OnceCell::new(),
+        }))
+    }
+}
+
+/// A document's `lint` over all its lines at once (its context is built
+/// once for them), answered line by line.
+struct ScriptChecker {
+    runner: Rc<RefCell<ScriptRunner>>,
+    trust: TrustStore,
+    trust_all: bool,
+    version: u64,
+    found: OnceCell<Vec<Vec<LintProblem>>>,
+}
+
+impl LineChecker for ScriptChecker {
+    fn check(&self, context: &LineContext<'_>, found: &mut Vec<Problem>) {
+        let Some(document) = context.document else {
+            return;
+        };
+        let all = self.found.get_or_init(|| {
+            let inputs = (0..context.lines.len()).map(|index| input(context, index));
+            let mut runner = self.runner.borrow_mut();
+            runner.lint_lines(document, inputs, &self.trust, self.trust_all)
+        });
+        if let Some(problems) = all.get(context.index) {
+            found.extend(problems.iter().cloned().map(problem));
+        }
+    }
+
+    fn reads(&self) -> Reads {
+        Reads::Document
+    }
+
+    fn version(&self) -> u64 {
+        self.version
+    }
+}
+
+/// What a Lua checker gets for line `index` of `context`'s lines.
+fn input<'a>(context: &LineContext<'a>, index: usize) -> LintInput<'a> {
+    LintInput {
+        index,
+        language: context.language,
+        scene_changes_ms: context.scene_changes_ms,
+        frame_times_ms: context.frame_times_ms,
+    }
+}
+
+fn problem(found: LintProblem) -> Problem {
+    let problem = Problem::new(found.start, found.end, found.message);
+    match found.fix {
+        Some(fix) => problem.with_fix(fix),
+        None => problem,
+    }
+}

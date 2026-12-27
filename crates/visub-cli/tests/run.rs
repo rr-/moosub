@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
+use visub_core::includes::IncludeCache;
+use visub_core::scripting::{TRUST_FILE, runnable_source, set_scripts_source, source_digest};
 use visub_core::session::Core;
 use visub_core::subtitle_files::load_subtitles;
 
@@ -170,4 +172,127 @@ fn writing_soft_breaks_a_line_too_wide_for_the_screen() {
     let written = fs::read_to_string(&path).unwrap();
     assert!(written.contains("\\n"), "{written}");
     assert_eq!(texts(&path), [LONG]);
+}
+
+// test_headless.py: plugins and the problem listing
+
+/// A plugin `name.lua` in the fixture's config dir.
+fn plugin(fixture: &Fixture, name: &str, source: &str) {
+    let dir = fixture.0.join("config/bubblesub2/plugins");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(format!("{name}.lua")), source).unwrap();
+}
+
+const HELLO: &str = r#"visub.command{name = "hello", run = function(cx) cx:flash("hi") end}"#;
+
+const OOPS: &str = r#"visub.lint(function(context)
+  local first, last = context.line.text:find("oops")
+  if not first then return {} end
+  return {{first = first, last = last, message = "oops", fix = ""}}
+end)"#;
+
+#[test]
+fn a_broken_plugin_is_reported_and_the_others_load() {
+    let fixture = Fixture::new();
+    plugin(&fixture, "broken", "error('nope')");
+    plugin(&fixture, "hello", HELLO);
+    let path = fixture.subtitles();
+    let output = fixture.run(&[path.to_str().unwrap(), "-c", "hello"]);
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.starts_with("visub run: plugin failed: broken: "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("nope"), "{stderr}");
+    assert_eq!(text(&output.stdout), "hi\n");
+}
+
+#[test]
+fn plugins_can_be_left_out() {
+    let fixture = Fixture::new();
+    plugin(&fixture, "hello", HELLO);
+    let path = fixture.subtitles();
+    let output = fixture.run(&[path.to_str().unwrap(), "-c", "hello", "--no-plugins"]);
+    assert_eq!(text(&output.stdout), "Unknown command: hello\n");
+}
+
+#[test]
+fn problems_are_numbered_like_the_grid() {
+    let fixture = Fixture::new();
+    plugin(&fixture, "oops", OOPS);
+    let path = fixture.subtitles();
+    let output = fixture.run(&[
+        path.to_str().unwrap(),
+        "-c",
+        "%s/line 1/line 1 oops/",
+        "--problems",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).ends_with("2: oops: 'oops' -> ''\n"),
+        "{}",
+        text(&output.stdout)
+    );
+}
+
+const MAKO: &str = r#"function lint(context)
+  local first, last = context.line.text:find("Mako")
+  if not first then return {} end
+  return {{first = first, last = last, message = "say Makoto", fix = "Makoto"}}
+end"#;
+
+#[test]
+fn a_document_s_own_lint_runs_once_its_scripts_are_trusted() {
+    let fixture = Fixture::new();
+    let path = fixture.subtitles();
+    let mut document = load_subtitles(&path).unwrap();
+    document.subs.line_mut(1).text = "Mako".to_owned();
+    set_scripts_source(&mut document, MAKO);
+    let digest = source_digest(&runnable_source(&document, &mut IncludeCache::new()));
+    let mut core = Core::default();
+    core.open(document);
+    let mut registry = Registry::new();
+    builtin::register(&mut registry).unwrap();
+    ex::execute(&mut core, &registry, "w").unwrap();
+    // (trust_all_scripts is on unless the user turned it off)
+    let off = "set trust_all_scripts=off";
+    let args = [
+        path.to_str().unwrap(),
+        "-c",
+        off,
+        "--problems",
+        "--no-plugins",
+    ];
+    let set = "trust_all_scripts=False\n";
+    assert_eq!(text(&fixture.run(&args).stdout), set);
+    let config = fixture.0.join("config/bubblesub2");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join(TRUST_FILE), format!("{digest}\n")).unwrap();
+    let output = fixture.run(&args);
+    assert_eq!(
+        text(&output.stdout),
+        format!("{set}2: say Makoto: 'Mako' -> 'Makoto'\n"),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn a_failing_checker_is_reported_after_the_rest() {
+    let fixture = Fixture::new();
+    plugin(
+        &fixture,
+        "bad",
+        "visub.lint(function(context) error('broken checker') end)",
+    );
+    let path = fixture.subtitles();
+    let output = fixture.run(&[path.to_str().unwrap(), "--problems"]);
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.starts_with("visub run: Line checker failed: "),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
 }

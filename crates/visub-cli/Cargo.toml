@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 visub-core = { path = "../visub-core" }
 visub-ffmpeg = { path = "../visub-ffmpeg" }
+visub-lua = { path = "../visub-lua" }
 visub-render = { path = "../visub-render" }
 
 [dev-dependencies]
