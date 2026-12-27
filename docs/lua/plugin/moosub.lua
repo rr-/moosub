@@ -653,3 +653,20 @@ function Cx:flash(message) end
 ---*For plugins only.*
 function Cx:fit_video() end
 
+---The style `name` as the document's lines use it: its own, or
+---one its includes bring in (only its own while an include
+---can't be read).
+---
+---The styles are read once, when a command first asks.
+---
+---*For plugins only.*
+---@param name string The style's name.
+---@return moosub.Style? style The style; nil when there's none of that name.
+function Cx:style(name) end
+
+---Returns to normal mode, as an edit made from visual mode
+---does once it's done.
+---
+---*For plugins only.*
+function Cx:normal_mode() end
+

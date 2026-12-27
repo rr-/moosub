@@ -1,6 +1,6 @@
 //! Timing commands: ports of `bubblesub2/commands/karaoke_commands.py`
-//! ([`karaoke`]), `timing_ex_commands.py` ([`times`]) and
-//! `fade_commands.py` ([`fade`]), `merged_commands.py` ([`merged`]) and
+//! ([`karaoke`]), `timing_ex_commands.py` ([`times`]),
+//! `merged_commands.py` ([`merged`]) and
 //! `merge_next` from `timing_selection_commands.py` ([`merge_next`]).
 //!
 //! Differences from Python: each command reads the playhead and the frame
@@ -9,8 +9,9 @@
 //! with no video (`No karaoke boundary picked`, times in frames fail).
 //! Each command's logic takes a [`Media`], so the tests run it against a
 //! fake one; the seeks, plays and previews go to the media services.
+//!
+//! `:fade` is Lua now: the repo's `commands/fade.lua`.
 
-mod fade;
 mod karaoke;
 mod merge_next;
 mod merged;
@@ -21,7 +22,6 @@ use crate::media::host::MediaSnapshot;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    fade::register(registry)?;
     karaoke::register(registry)?;
     merge_next::register(registry)?;
     merged::register(registry)?;

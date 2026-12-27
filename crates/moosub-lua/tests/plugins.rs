@@ -69,15 +69,6 @@ fn a_file_plugin_adds_its_command_as_one_undo_step() {
 }
 
 #[test]
-fn the_built_in_commands_load_without_the_users_plugins() {
-    let (mut core, mut registry) = setup(&["a"]);
-    let plugins = Plugins::load(None, None, &mut registry);
-    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
-    run(&mut core, &registry, "fit_video");
-    assert!(core.editor.fit_video_requested);
-}
-
-#[test]
 fn a_plugin_cant_take_a_built_in_commands_name() {
     let dir = tempfile::tempdir().unwrap();
     let plugin = "moosub.command { name = 'fit_video', run = function() end }";

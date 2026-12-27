@@ -31,12 +31,14 @@ use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
 use moosub_core::cmd::{
     ArgError, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec,
 };
-use moosub_core::document::Document;
 use moosub_core::document::subtitle::SubtitleLine;
+use moosub_core::document::{AssStyle, Document};
+use moosub_core::includes::IncludeCache;
+use moosub_core::state::VimMode;
 
 use crate::api::{self, Class, Field, Group, InstallCx, Scope, lua_api, lua_fields};
 use crate::engine;
-use crate::line::{self, LineView};
+use crate::line::{self, LineView, style_table};
 use crate::runner::{LintContext, LintInput, LintProblem, problems};
 
 include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
@@ -400,6 +402,25 @@ cx:insert(i + 1, {
             /// ignores it.
             fn "fit_video"()
             scope Plugin since 6;
+
+            /// The style `name` as the document's lines use it: its own, or
+            /// one its includes bring in (only its own while an include
+            /// can't be read).
+            ///
+            /// The styles are read once, when a command first asks.
+            fn "style"(
+                /// The style's name.
+                name: "string",
+            ) -> (
+                /// The style; nil when there's none of that name.
+                style: "moosub.Style?",
+            )
+            scope Plugin since 6;
+
+            /// Returns to normal mode, as an edit made from visual mode
+            /// does once it's done.
+            fn "normal_mode"()
+            scope Plugin since 6;
         },
     }],
 };
@@ -630,7 +651,7 @@ impl Edit for LuaCommand {
             if let Some(count) = count {
                 arguments.set("count", count)?;
             }
-            let handle = scope.create_userdata(LuaCx { cx })?;
+            let handle = scope.create_userdata(LuaCx { cx, styles: None })?;
             self.run.call::<()>((handle, arguments))
         });
         ran.map_err(|e| CommandError::Failed(failure(&e)))
@@ -668,6 +689,8 @@ fn failure(error: &mlua::Error) -> String {
 /// `cx` in a plugin's command.
 struct LuaCx<'c, 'a> {
     cx: &'c mut Cx<'a>,
+    /// The styles in effect, read when `cx:style` first asks.
+    styles: Option<Vec<AssStyle>>,
 }
 
 impl LuaCx<'_, '_> {
@@ -766,6 +789,21 @@ impl UserData for LuaCx<'_, '_> {
         );
         methods.add_method_mut("flash", |_, this, message: String| {
             this.cx.editor_mut().flash(message);
+            Ok(())
+        });
+        methods.add_method_mut("style", |lua, this, name: String| {
+            if this.styles.is_none() {
+                let styles = IncludeCache::new().styles_in_effect(this.document()?);
+                this.styles = Some(styles);
+            }
+            let styles = this.styles.as_deref().unwrap_or_default();
+            styles
+                .iter()
+                .find(|style| style.name == name)
+                .map_or(Ok(Value::Nil), |style| style_table(lua, style))
+        });
+        methods.add_method_mut("normal_mode", |_, this, ()| {
+            this.cx.editor_mut().set_mode(VimMode::Normal);
             Ok(())
         });
         methods.add_method_mut("fit_video", |_, this, ()| {

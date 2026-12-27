@@ -1709,3 +1709,36 @@ Asks the frontend to size the video pane to the picture's
 aspect, so it shows no bars; a frontend without panes
 ignores it.
 
+#### `moosub.Cx:style`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:style(name: string): moosub.Style?
+```
+
+The style `name` as the document's lines use it: its own, or
+one its includes bring in (only its own while an include
+can't be read).
+
+The styles are read once, when a command first asks.
+
+**Parameters**
+
+- `name` (`string`): The style's name.
+
+**Returns**
+
+- `style` (`moosub.Style?`): The style; nil when there's none of that name.
+
+#### `moosub.Cx:normal_mode`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:normal_mode()
+```
+
+Returns to normal mode, as an edit made from visual mode
+does once it's done.
+

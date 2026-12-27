@@ -565,14 +565,11 @@ mod tests {
             .document
             .subs
             .set_current(Some(0));
-        ex(&mut core, &registry, "fade in 200");
-        let faded = text_in(&mut core, 0, "ja");
-        assert!(
-            faded.ends_with("日本語") && faded.len() > "日本語".len(),
-            "{faded}"
-        );
+        ex(&mut core, &registry, "s/^/edited /");
+        let edited = text_in(&mut core, 0, "ja");
+        assert_eq!(edited, "edited 日本語");
         assert_eq!(text_in(&mut core, 0, "pl"), "polski");
-        for (command, ja) in [("undo", "日本語"), ("redo", faded.as_str())] {
+        for (command, ja) in [("undo", "日本語"), ("redo", edited.as_str())] {
             ex(&mut core, &registry, command);
             assert_eq!(view(&mut core), pair("ja", "pl"), "{command}");
             let line = document(&mut core).subs.line(0);
