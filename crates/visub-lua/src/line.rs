@@ -5,15 +5,19 @@
 //! `end_time` (ms), `style`, `actor`, `layer`, `margin_l`, `margin_r`,
 //! `margin_v`, `effect`, plus `comment`, `note` and `postprocess`. A
 //! script's line also has `language`, `info` (the Script Info),
-//! `style_info` (its style, or nil) and `play_res` (`{x =, y =}`).
+//! `style_info` (its style, or nil), `play_res` (`{x =, y =}`), `video`
+//! and `video_crop`, and `line:with{...}` copies it with fields replaced
+//! (Python's `dataclasses.replace`).
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use mlua::{IntoLua as _, Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value};
 use visub_core::document::subtitle::{LineKind, SubtitleLine};
 use visub_core::document::{AssStyle, OrderedMap};
+use visub_core::media::video_crop::Crop;
 
-use crate::api::{Class, Group, Scope, lua_fields};
+use crate::api::{Class, Group, Scope, lua_api, lua_fields};
 
 /// Lines, events and styles as scripts and plugins see them.
 pub(crate) const LINES: Group = Group {
@@ -70,9 +74,41 @@ pub(crate) const LINES: Group = Group {
                 style_info: "visub.Style?",
                 /// The script's resolution, `PlayResX` and `PlayResY`
                 /// (384 by 288 when the document doesn't say).
-                play_res: "visub.PlayRes",
+                play_res: "visub.PlayRes";
+                scope Script since 2;
+                /// The document's video file, as its `Video File` header
+                /// names it and resolved against the document's folder; nil
+                /// when it names none.
+                video: "string?",
+                /// The picture in the video, from the `Video Crop` header
+                /// (its includes' counted); nil when there's none or it isn't
+                /// `W:H:X:Y`.
+                video_crop: "visub.Crop?",
             ],
-            methods: &[],
+            methods: lua_api! {
+                /// A copy of the line with the fields `fields` names replaced,
+                /// as Python's `dataclasses.replace(line, ...)`: for handing
+                /// another function the line with, say, another text.
+                ///
+                /// Only the fields an event has can be replaced; the copy
+                /// keeps the line's `language`, `info`, `style_info`,
+                /// `play_res`, `video` and `video_crop`, and stays valid
+                /// after the call. `style_info` stays the original line's
+                /// even when `style` is replaced, as in Python.
+                fn "with"(
+                    /// The fields to replace, by name.
+                    fields: "visub.LineEdit",
+                ) -> (
+                    /// The copy.
+                    line: "visub.ScriptLine",
+                )
+                errors "When `fields` names a field events don't have, or \
+                       gives one a value of the wrong type (a float in an \
+                       integer field, `1000.0` included)."
+                example "local _, rest = visub.split_tags(line.text)
+            local bare = line:with{text = rest}"
+                scope Script since 2;
+            },
         },
         Class {
             name: "visub.Event",
@@ -144,7 +180,11 @@ pub(crate) const LINES: Group = Group {
                 /// Its translator's note; `""` when none.
                 note: "string",
                 /// Whether it's a comment rather than dialogue.
-                comment: "boolean",
+                comment: "boolean";
+                scope Both since 2;
+                /// Its event type, as the file writes it: `"Dialogue"`,
+                /// `"Comment"`, or another type kept as it was.
+                kind: "string",
             ],
             methods: &[],
         },
@@ -182,7 +222,10 @@ pub(crate) const LINES: Group = Group {
                 /// Its translator's note.
                 note: "string?",
                 /// Whether it's a comment rather than dialogue.
-                comment: "boolean?",
+                comment: "boolean?";
+                scope Plugin since 2;
+                /// Its event type: `"Dialogue"`, `"Comment"`, or another.
+                kind: "string?",
             ],
             methods: &[],
         },
@@ -257,6 +300,54 @@ pub(crate) const LINES: Group = Group {
             ],
             methods: &[],
         },
+        Class {
+            name: "visub.Crop",
+            scope: Scope::Script,
+            since: 2,
+            doc: "A rectangle of the video file, in its pixels: the part \
+                  `Video Crop: W:H:X:Y` says is the picture.",
+            fields: lua_fields![scope Script since 2;
+                /// Its left edge.
+                x: "integer",
+                /// Its top edge.
+                y: "integer",
+                /// Its width.
+                width: "integer",
+                /// Its height.
+                height: "integer",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.LineEdit",
+            scope: Scope::Script,
+            since: 2,
+            doc: "The fields `line:with` replaces, as a table: any of an \
+                  event's.",
+            fields: lua_fields![scope Script since 2;
+                /// The text.
+                text: "string?",
+                /// When it starts, in ms.
+                start_time: "integer?",
+                /// When it ends, in ms.
+                end_time: "integer?",
+                /// Its style's name.
+                style: "string?",
+                /// Its actor name.
+                actor: "string?",
+                /// Its layer.
+                layer: "integer?",
+                /// Its left margin in pixels.
+                margin_l: "integer?",
+                /// Its right margin in pixels.
+                margin_r: "integer?",
+                /// Its vertical margin in pixels.
+                margin_v: "integer?",
+                /// Its ASS `Effect` field.
+                effect: "string?",
+            ],
+            methods: &[],
+        },
     ],
 };
 
@@ -277,39 +368,121 @@ impl UserData for LineView {
 }
 
 /// The line a document script is given, borrowed for the call.
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptLine<'a> {
     pub line: &'a SubtitleLine,
     /// The owner's `[Script Info]`.
     pub info: &'a OrderedMap<String>,
     pub language: &'a str,
     pub style: Option<&'a AssStyle>,
+    /// The owner's video file, resolved.
+    pub video: Option<&'a str>,
+    pub video_crop: Option<Crop>,
+}
+
+impl ScriptLine<'_> {
+    fn index(self, lua: &Lua, key: &str) -> Result<Value> {
+        match key {
+            "language" => self.language.into_lua(lua),
+            "info" => lua
+                .create_table_from(self.info.iter().map(|(k, v)| (k, v.as_str())))
+                .map(Value::Table),
+            "style_info" => self.style.map_or(Ok(Value::Nil), |s| style_table(lua, s)),
+            "play_res" => {
+                let info = self.info;
+                let read = |name: &str, default: i64| {
+                    info.get(name)
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(default)
+                };
+                let table = lua.create_table()?;
+                table.set("x", read("PlayResX", DEFAULT_PLAY_RES.0))?;
+                table.set("y", read("PlayResY", DEFAULT_PLAY_RES.1))?;
+                Ok(Value::Table(table))
+            }
+            "video" => self.video.into_lua(lua),
+            "video_crop" => self.video_crop.map_or(Ok(Value::Nil), |crop| {
+                let table = lua.create_table()?;
+                table.set("x", crop.x)?;
+                table.set("y", crop.y)?;
+                table.set("width", crop.width)?;
+                table.set("height", crop.height)?;
+                Ok(Value::Table(table))
+            }),
+            key if EVENT_FIELDS.contains(&key) => field(lua, self.line, key),
+            _ => Ok(Value::Nil),
+        }
+    }
+
+    /// `line:with{...}`: an owned copy with `fields` set, sharing `rest`
+    /// when the line is a copy already.
+    fn with(self, rest: Option<&Rc<Rest>>, fields: &Table) -> Result<CopiedLine> {
+        let mut line = self.line.clone();
+        set_event_fields(&mut line, fields)
+            .map_err(|error| mlua::Error::runtime(format!("with: {error}")))?;
+        let rest = rest.map_or_else(
+            || {
+                Rc::new(Rest {
+                    info: self.info.clone(),
+                    language: self.language.to_owned(),
+                    style: self.style.cloned(),
+                    video: self.video.map(str::to_owned),
+                    video_crop: self.video_crop,
+                })
+            },
+            Rc::clone,
+        );
+        Ok(CopiedLine { line, rest })
+    }
 }
 
 impl UserData for ScriptLine<'_> {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("with", |_, this, fields: Table| this.with(None, &fields));
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: mlua::String| {
-            let key = key.to_str()?;
-            match &*key {
-                "language" => this.language.into_lua(lua),
-                "info" => lua
-                    .create_table_from(this.info.iter().map(|(k, v)| (k, v.as_str())))
-                    .map(Value::Table),
-                "style_info" => this.style.map_or(Ok(Value::Nil), |s| style_table(lua, s)),
-                "play_res" => {
-                    let info = this.info;
-                    let read = |name: &str, default: i64| {
-                        info.get(name)
-                            .and_then(|v| v.trim().parse().ok())
-                            .unwrap_or(default)
-                    };
-                    let table = lua.create_table()?;
-                    table.set("x", read("PlayResX", DEFAULT_PLAY_RES.0))?;
-                    table.set("y", read("PlayResY", DEFAULT_PLAY_RES.1))?;
-                    Ok(Value::Table(table))
-                }
-                key if EVENT_FIELDS.contains(&key) => field(lua, this.line, key),
-                _ => Ok(Value::Nil),
-            }
+            this.index(lua, &key.to_str()?)
+        });
+    }
+}
+
+/// What a [`CopiedLine`] keeps of the line it copies besides its fields,
+/// shared by the copies of copies.
+#[derive(Debug)]
+pub(crate) struct Rest {
+    info: OrderedMap<String>,
+    language: String,
+    style: Option<AssStyle>,
+    video: Option<String>,
+    video_crop: Option<Crop>,
+}
+
+/// A script line `line:with{...}` made: owned, so it outlives the call.
+#[derive(Debug)]
+pub(crate) struct CopiedLine {
+    line: SubtitleLine,
+    rest: Rc<Rest>,
+}
+
+impl CopiedLine {
+    fn view(&self) -> ScriptLine<'_> {
+        ScriptLine {
+            line: &self.line,
+            info: &self.rest.info,
+            language: &self.rest.language,
+            style: self.rest.style.as_ref(),
+            video: self.rest.video.as_deref(),
+            video_crop: self.rest.video_crop,
+        }
+    }
+}
+
+impl UserData for CopiedLine {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("with", |_, this, fields: Table| {
+            this.view().with(Some(&this.rest), &fields)
+        });
+        methods.add_meta_method(MetaMethod::Index, |lua, this, key: mlua::String| {
+            this.view().index(lua, &key.to_str()?)
         });
     }
 }
@@ -331,6 +504,7 @@ pub(crate) const LINE_FIELDS: &[&str] = &[
     "postprocess",
     "note",
     "comment",
+    "kind",
 ];
 
 /// The fields a script reads and an event sets, Python's `Event`: what
@@ -368,6 +542,7 @@ pub(crate) fn field(lua: &Lua, line: &SubtitleLine, key: &str) -> Result<Value> 
         "postprocess" => line.extras().postprocess.as_str().into_lua(lua),
         "note" => line.note.as_str().into_lua(lua),
         "comment" => (line.kind == LineKind::Comment).into_lua(lua),
+        "kind" => line.kind.as_str().into_lua(lua),
         _ => Ok(Value::Nil),
     }
 }
@@ -419,6 +594,12 @@ pub(crate) fn style_table(lua: &Lua, style: &AssStyle) -> Result<Value> {
 /// Sets the fields `fields` names on `line`; an error names a field lines
 /// don't have or a value of the wrong type.
 pub(crate) fn apply(line: &mut SubtitleLine, fields: &Table) -> std::result::Result<(), String> {
+    // which of the two would win depends on the table's order
+    if fields.contains_key("comment").unwrap_or(false)
+        && fields.contains_key("kind").unwrap_or(false)
+    {
+        return Err("set comment or kind, not both".to_owned());
+    }
     for pair in fields.pairs::<String, Value>() {
         let (key, value) = pair.map_err(|e| e.to_string())?;
         set(line, &key, &value).map_err(|wanted| format!("{key} wants {wanted}"))?;
@@ -465,7 +646,28 @@ fn set(line: &mut SubtitleLine, key: &str, value: &Value) -> std::result::Result
                 LineKind::Dialogue
             };
         }
+        "kind" => {
+            // written back as the event line's first word
+            let kind = text(value)?;
+            if kind.is_empty() || !kind.chars().all(char::is_alphanumeric) {
+                return Err("a single word");
+            }
+            line.kind = LineKind::from(&*kind);
+        }
         _ => return Err(UNKNOWN),
+    }
+    Ok(())
+}
+
+/// Sets the [`EVENT_FIELDS`] `fields` names on `line`; an error names a
+/// field events don't have or a value of the wrong type.
+fn set_event_fields(line: &mut SubtitleLine, fields: &Table) -> std::result::Result<(), String> {
+    for pair in fields.pairs::<String, Value>() {
+        let (key, value) = pair.map_err(|e| e.to_string())?;
+        if !EVENT_FIELDS.contains(&key.as_str()) {
+            return Err(format!("events have no field {key}"));
+        }
+        set(line, &key, &value).map_err(|wanted| format!("{key} wants {wanted}"))?;
     }
     Ok(())
 }
@@ -516,17 +718,8 @@ pub(crate) fn events(
             return Err(format!("event {} has no text", at + 1));
         }
         let mut event = keyed_copy(source);
-        for pair in fields.pairs::<String, Value>() {
-            let (key, value) = pair.map_err(|e| e.to_string())?;
-            let wanted = if EVENT_FIELDS.contains(&key.as_str()) {
-                set(&mut event, &key, &value).err()
-            } else {
-                Some("nothing: events have no such field")
-            };
-            if let Some(wanted) = wanted {
-                return Err(format!("event {}: {key} wants {wanted}", at + 1));
-            }
-        }
+        set_event_fields(&mut event, &fields)
+            .map_err(|error| format!("event {}: {error}", at + 1))?;
         events.push(event);
     }
     Ok(events)
@@ -549,5 +742,29 @@ impl UserData for Lines<'_> {
                 .map(|line| LineView(Arc::clone(line))))
         });
         methods.add_meta_method(MetaMethod::Len, |_, this, ()| Ok(this.0.len()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn apply_lua(fields: &str) -> std::result::Result<SubtitleLine, String> {
+        let lua = Lua::new();
+        let fields: Table = lua.load(format!("return {fields}")).eval().unwrap();
+        let mut line = SubtitleLine::with_text("a");
+        apply(&mut line, &fields).map(|()| line)
+    }
+
+    #[test]
+    fn kind_is_one_word_and_not_set_with_comment() {
+        let line = apply_lua(r#"{kind = "Comment"}"#).unwrap();
+        assert_eq!(line.kind, LineKind::Comment);
+        for bad in ["''", "'Two words'", "'Comment,0'", "'a\\nb'"] {
+            let error = apply_lua(&format!("{{kind = {bad}}}")).unwrap_err();
+            assert_eq!(error, "kind wants a single word", "{bad}");
+        }
+        let both = apply_lua(r#"{comment = false, kind = "Comment"}"#).unwrap_err();
+        assert_eq!(both, "set comment or kind, not both");
     }
 }

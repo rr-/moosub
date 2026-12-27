@@ -40,10 +40,16 @@ fn check_committed(path: &str, generated: &str) {
 
 /// Each [`SCRIPT_API_VERSION`] with the digest of what scripts' Lua
 /// sees ([`api::script_surface`]) when it was bumped, oldest first.
-const PINNED_SURFACES: &[(u32, &str)] = &[(
-    1,
-    "cef9a81c9cb156601278ba60347269f7bb5123218cba21d5228cdfbf13f03f19",
-)];
+const PINNED_SURFACES: &[(u32, &str)] = &[
+    (
+        1,
+        "cef9a81c9cb156601278ba60347269f7bb5123218cba21d5228cdfbf13f03f19",
+    ),
+    (
+        2,
+        "c4e2785fb9b638ca6596ba8e34947397c3f52fea7ea0dd5a686d4c1543951a0c",
+    ),
+];
 
 #[test]
 fn the_scripts_surface_is_pinned() {

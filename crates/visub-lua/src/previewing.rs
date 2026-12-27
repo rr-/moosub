@@ -23,6 +23,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use visub_core::document::subtitle::{LineId, SubtitleLine};
 use visub_core::document::{AssStyle, OrderedMap};
 use visub_core::jobs::{Jobs, Poster};
+use visub_core::media::video_crop::Crop;
 use visub_core::progress::{Progress, ProgressList};
 use visub_core::script_cache::ScriptCache;
 use visub_core::worker::Worker;
@@ -41,6 +42,9 @@ pub(crate) struct Job {
     pub style: Option<AssStyle>,
     /// The owner's `[Script Info]`.
     pub info: OrderedMap<String>,
+    /// The owner's video file and its crop.
+    pub video: Option<String>,
+    pub video_crop: Option<Crop>,
 }
 
 /// What the loop's thread and the worker share.

@@ -188,6 +188,75 @@ end"#,
 }
 
 #[test]
+fn script_sees_the_video_and_its_crop() {
+    const SHOW_VIDEO: &str = r#"function twice(line)
+  local crop = line.video_crop
+  local text = tostring(line.video)
+  if crop then
+    text = text .. string.format(" %d,%d %dx%d", crop.x, crop.y, crop.width, crop.height)
+  end
+  return {{text = text}}
+end"#;
+    let mut document = document();
+    set_scripts_source(&mut document, SHOW_VIDEO);
+    let shown = |document: &Document| {
+        let trust = trusted(document);
+        export(document, "en", &mut ScriptRunner::default(), &trust)[0].clone()
+    };
+    assert!(shown(&document).ends_with(",nil"));
+    document
+        .script_info
+        .insert("Video File", "ep.mkv".to_owned());
+    document
+        .script_info
+        .insert("Video Crop", "640:360:0:60".to_owned());
+    document.refresh_video_entries();
+    let seen = shown(&document);
+    assert!(seen.ends_with(",ep.mkv 0,60 640x360"), "{seen}");
+    document.script_info.insert("Video Crop", "wide".to_owned());
+    assert!(shown(&document).ends_with(",ep.mkv"));
+}
+
+#[test]
+fn with_copies_the_line_with_fields_replaced() {
+    let mut document = document();
+    set_scripts_source(
+        &mut document,
+        r#"function twice(line)
+  local copy = line:with{text = "copy", layer = 3}
+  local again = copy:with{actor = "Mako"}
+  return {
+    {text = string.format("%s %d %s %s", copy.text, copy.layer, copy.language, line.text)},
+    {text = string.format("%s %d [%s] %s", again.text, again.layer, again.actor, again.style_info.name)},
+  }
+end
+
+function boom(line)
+  local ok = pcall(line.with, line, {note = "x"})
+  local _, err = pcall(line.with, line, {layer = 1.5})
+  local said = tostring(err):match("with: layer wants an integer") or tostring(err)
+  return {{text = tostring(ok) .. " " .. said}}
+end"#,
+    );
+    let trust = trusted(&document);
+    let shown = export(&document, "en", &mut ScriptRunner::default(), &trust);
+    assert!(shown[0].ends_with(",copy 3 en Episode 1"), "{}", shown[0]);
+    assert!(shown[1].ends_with(",copy 3 [Mako] Sign"), "{}", shown[1]);
+    document.subs.line_mut(0).extras_mut().postprocess = "boom".to_owned();
+    let shown = export(
+        &document,
+        "en",
+        &mut ScriptRunner::default(),
+        &trusted(&document),
+    );
+    assert!(
+        shown[0].ends_with(",false with: layer wants an integer"),
+        "{}",
+        shown[0]
+    );
+}
+
+#[test]
 fn failing_script_leaves_the_line_and_says_so_once() {
     for (call, message) in [
         ("boom()", "Script boom failed: scripts:11: kaboom"),
@@ -366,6 +435,22 @@ fn a_documents_lint_checks_its_lines_when_trusted() {
 }
 
 #[test]
+fn a_lint_sees_each_line_s_kind() {
+    let mut document = document();
+    set_scripts_source(
+        &mut document,
+        r"function lint(context)
+  return {{first = 1, last = 0, message = context.line.kind}}
+end",
+    );
+    document.subs.line_mut(1).kind = LineKind::Comment;
+    let trust = trusted(&document);
+    let found = ScriptRunner::default().lint_lines(&document, (0..2).map(input), &trust, false);
+    let kinds: Vec<&str> = found.iter().map(|p| p[0].message.as_str()).collect();
+    assert_eq!(kinds, ["Dialogue", "Comment"]);
+}
+
+#[test]
 fn a_lint_sees_the_other_lines_and_one_that_fails_finds_nothing() {
     let mut document = document();
     set_scripts_source(
@@ -409,7 +494,7 @@ end",
     assert!(made[1].ends_with(",Mako"), "{made:?}");
     assert_eq!(
         failures(&mut first),
-        ["Script hide: event 1: comment wants nothing: events have no such field"]
+        ["Script hide: event 1: events have no field comment"]
     );
     let mut second = runner();
     assert_eq!(export(&document, "en", &mut second, &trust), made);

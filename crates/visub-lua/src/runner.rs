@@ -21,9 +21,11 @@ use std::time::Duration;
 
 use mlua::{Function, Table, UserData, UserDataMethods, Value};
 use visub_core::document::subtitle::SubtitleLine;
-use visub_core::document::{AssStyle, Document, OrderedMap};
+use visub_core::document::{AssStyle, Document};
 use visub_core::includes::IncludeCache;
 use visub_core::jobs::Jobs;
+use visub_core::media::video_crop::{Crop, video_crop_of};
+use visub_core::media_entries::build_video_entries;
 use visub_core::script_cache::{self, KeyParts, ScriptCache};
 use visub_core::scripting::{
     SCRIPT_API_VERSION, ScriptHost, TrustStore, call_name, is_postprocessed, parse_call,
@@ -160,15 +162,15 @@ impl ScriptRunner {
     /// Runs `job` (the preview's worker does): its events, kept in the
     /// cache, or `None` when it failed (reported).
     pub(crate) fn run_job(&mut self, job: &Job) -> Option<Vec<SubtitleLine>> {
-        let style = job.style.as_ref();
-        match self.run(
-            &job.source,
-            &job.digest,
-            &job.info,
-            &job.line,
-            &job.language,
-            style,
-        ) {
+        let target = ScriptLine {
+            line: &job.line,
+            info: &job.info,
+            language: &job.language,
+            style: job.style.as_ref(),
+            video: job.video.as_deref(),
+            video_crop: job.video_crop,
+        };
+        match self.run(&job.source, &job.digest, target) {
             Ok(events) => {
                 if let Some(cache) = self.cache.as_mut() {
                     cache.put(&job.key, &events);
@@ -299,16 +301,14 @@ impl ScriptRunner {
         self.results.insert(key, lines);
     }
 
-    /// Runs `postprocess` on `line`: its events, or why it failed.
+    /// Runs `target`'s postprocess: its events, or why it failed.
     fn run(
         &mut self,
         source: &str,
         digest: &str,
-        info: &OrderedMap<String>,
-        line: &SubtitleLine,
-        language: &str,
-        style: Option<&AssStyle>,
+        target: ScriptLine<'_>,
     ) -> Result<Vec<SubtitleLine>, String> {
+        let line = target.line;
         let postprocess = &line.extras().postprocess;
         let name = call_name(postprocess);
         let call = parse_call(postprocess).map_err(|e| format!("Script {name} failed: {e}"))?;
@@ -319,12 +319,7 @@ impl ScriptRunner {
         let lua = engine.lua();
         let returned = lua
             .scope(|scope| {
-                let target = scope.create_userdata(ScriptLine {
-                    line,
-                    info,
-                    language,
-                    style,
-                })?;
+                let target = scope.create_userdata(target)?;
                 engine.call(&function, (target, engine::arguments(lua, &call)?))
             })
             .map_err(|e| format!("Script {name} failed: {}", engine::message(&e)))?;
@@ -338,11 +333,21 @@ pub struct RunnerHost<'a> {
     runner: &'a mut ScriptRunner,
     trust: &'a TrustStore,
     trust_all: bool,
-    /// Each owner's scripts and their digest, by the owner's address:
+    /// What each owner's lines are run with, by the owner's address:
     /// owners don't move while a dump runs.
-    sources: Vec<(usize, Arc<str>, Arc<str>)>,
+    sources: Vec<Owner>,
     /// Within a preview pass: where a line not worked out yet goes.
     previewing: Option<Previewing<'a>>,
+}
+
+/// An owner's scripts and their digest, and the video its lines see.
+#[derive(Debug)]
+struct Owner {
+    address: usize,
+    source: Arc<str>,
+    digest: Arc<str>,
+    video: Option<String>,
+    video_crop: Option<Crop>,
 }
 
 /// A preview pass's worker, and the jobs' poster it reports through.
@@ -363,13 +368,27 @@ impl Drop for RunnerHost<'_> {
 impl RunnerHost<'_> {
     fn source_of(&mut self, owner: &Document) -> usize {
         let address = std::ptr::from_ref(owner) as usize;
-        if let Some(at) = self.sources.iter().position(|(a, _, _)| *a == address) {
+        if let Some(at) = self.sources.iter().position(|o| o.address == address) {
             return at;
         }
-        let source = runnable_source(owner, &mut self.runner.includes);
+        let runner = &mut *self.runner;
+        let source = runnable_source(owner, &mut runner.includes);
         let digest = source_digest(&source);
-        self.sources
-            .push((address, Arc::from(source), Arc::from(digest)));
+        // from the header as it is now, as Python's (an exported copy
+        // of a document doesn't carry its remembered entries)
+        let video = build_video_entries(&owner.script_info, owner.source_path.as_deref())
+            .into_iter()
+            .next()
+            .map(|entry| entry.resolved_path);
+        // a malformed crop is no crop, as Python's (which logs it once)
+        let video_crop = video_crop_of(owner, &mut runner.includes).ok().flatten();
+        self.sources.push(Owner {
+            address,
+            source: Arc::from(source),
+            digest: Arc::from(digest),
+            video,
+            video_crop,
+        });
         self.sources.len() - 1
     }
 }
@@ -385,7 +404,13 @@ impl ScriptHost for RunnerHost<'_> {
             return vec![line.clone()];
         }
         let at = self.source_of(owner);
-        let (_, source, digest) = &self.sources[at];
+        let Owner {
+            source,
+            digest,
+            video,
+            video_crop,
+            ..
+        } = &self.sources[at];
         let runner = &mut *self.runner;
         if !(self.trust_all || self.trust.is_trusted(digest)) {
             if !runner.untrusted_reported.contains(&**digest) {
@@ -441,6 +466,8 @@ impl ScriptHost for RunnerHost<'_> {
                 language: language.to_owned(),
                 style: style.as_deref().cloned(),
                 info: owner.script_info.clone(),
+                video: video.clone(),
+                video_crop: *video_crop,
             };
             if background.want(&key, job, previewing.jobs) {
                 return vec![line.clone()];
@@ -452,8 +479,15 @@ impl ScriptHost for RunnerHost<'_> {
         if let Some(known) = known {
             return known.to_vec();
         }
-        let info = &owner.script_info;
-        match runner.run(source, digest, info, line, language, style.as_deref()) {
+        let target = ScriptLine {
+            line,
+            info: &owner.script_info,
+            language,
+            style: style.as_deref(),
+            video: video.as_deref(),
+            video_crop: *video_crop,
+        };
+        match runner.run(source, digest, target) {
             Ok(events) => {
                 if let Some(cache) = runner.cache.as_mut() {
                     cache.put(&key, &events);

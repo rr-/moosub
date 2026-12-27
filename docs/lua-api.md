@@ -4,7 +4,7 @@
 changing a doc there, run `VISUB_BLESS=1 cargo test -p visub-lua --test
 api_docs` to rewrite this file and the stubs in docs/lua/. -->
 
-This is version 1 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+This is version 2 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
 
 ## Contents
 
@@ -285,6 +285,43 @@ The line a postprocess function is called with, read-only. `text` is the line's 
 | `info` | `table<string, string>` | The document's `[Script Info]`, key to value, as written. |
 | `style_info` | `visub.Style?` | The line's style; nil when the document has no style of that name. |
 | `play_res` | `visub.PlayRes` | The script's resolution, `PlayResX` and `PlayResY` (384 by 288 when the document doesn't say). |
+| `video` | `string?` | The document's video file, as its `Video File` header names it and resolved against the document's folder; nil when it names none. |
+| `video_crop` | `visub.Crop?` | The picture in the video, from the `Video Crop` header (its includes' counted); nil when there's none or it isn't `W:H:X:Y`. |
+
+#### `visub.ScriptLine:with`
+
+*For document scripts, since API 2.*
+
+```lua
+function visub.ScriptLine:with(fields: visub.LineEdit): visub.ScriptLine
+```
+
+A copy of the line with the fields `fields` names replaced,
+as Python's `dataclasses.replace(line, ...)`: for handing
+another function the line with, say, another text.
+
+Only the fields an event has can be replaced; the copy
+keeps the line's `language`, `info`, `style_info`,
+`play_res`, `video` and `video_crop`, and stays valid
+after the call. `style_info` stays the original line's
+even when `style` is replaced, as in Python.
+
+**Parameters**
+
+- `fields` (`visub.LineEdit`): The fields to replace, by name.
+
+**Returns**
+
+- `line` (`visub.ScriptLine`): The copy.
+
+**Errors**: When `fields` names a field events don't have, or gives one a value of the wrong type (a float in an integer field, `1000.0` included).
+
+**Example**
+
+```lua
+local _, rest = visub.split_tags(line.text)
+local bare = line:with{text = rest}
+```
 
 ### `visub.Event`
 
@@ -326,6 +363,7 @@ A line of the document, read-only: what `cx:line(i)` and `context.lines[i]` give
 | `postprocess` | `string` | The postprocess call it names, as written: `"f(dy=7)"`; `""` when none. |
 | `note` | `string` | Its translator's note; `""` when none. |
 | `comment` | `boolean` | Whether it's a comment rather than dialogue. |
+| `kind` | `string` | Its event type, as the file writes it: `"Dialogue"`, `"Comment"`, or another type kept as it was. |
 
 ### `visub.LineFields`
 
@@ -348,6 +386,7 @@ The fields `cx:edit` and `cx:insert` set, as a table: any of `visub.Line`'s. A n
 | `postprocess` | `string?` | The postprocess call it names. |
 | `note` | `string?` | Its translator's note. |
 | `comment` | `boolean?` | Whether it's a comment rather than dialogue. |
+| `kind` | `string?` | Its event type: `"Dialogue"`, `"Comment"`, or another. |
 
 ### `visub.Style`
 
@@ -391,6 +430,38 @@ The script's resolution: the coordinates `\pos` and the margins are in.
 |---|---|---|
 | `x` | `integer` | `PlayResX`. |
 | `y` | `integer` | `PlayResY`. |
+
+### `visub.Crop`
+
+*For document scripts, since API 2.*
+
+A rectangle of the video file, in its pixels: the part `Video Crop: W:H:X:Y` says is the picture.
+
+| field | type | |
+|---|---|---|
+| `x` | `integer` | Its left edge. |
+| `y` | `integer` | Its top edge. |
+| `width` | `integer` | Its width. |
+| `height` | `integer` | Its height. |
+
+### `visub.LineEdit`
+
+*For document scripts, since API 2.*
+
+The fields `line:with` replaces, as a table: any of an event's.
+
+| field | type | |
+|---|---|---|
+| `text` | `string?` | The text. |
+| `start_time` | `integer?` | When it starts, in ms. |
+| `end_time` | `integer?` | When it ends, in ms. |
+| `style` | `string?` | Its style's name. |
+| `actor` | `string?` | Its actor name. |
+| `layer` | `integer?` | Its layer. |
+| `margin_l` | `integer?` | Its left margin in pixels. |
+| `margin_r` | `integer?` | Its right margin in pixels. |
+| `margin_v` | `integer?` | Its vertical margin in pixels. |
+| `effect` | `string?` | Its ASS `Effect` field. |
 
 ## Tag helpers
 

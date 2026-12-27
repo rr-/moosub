@@ -3,7 +3,7 @@
 -- The visub Lua API, as lua-language-server reads it. Generated from
 -- crates/visub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 1, for plugins.
+-- API version 2, for plugins.
 
 ---A line checker: a document script's global `lint`, or a function given to `visub.lint` by a plugin. The editor calls it for each line it checks, with a context that describes the line and its document, and lists the problems it returns next to its own.
 ---
@@ -217,6 +217,7 @@ function visub.lint(checker) end
 ---@field postprocess string The postprocess call it names, as written: `"f(dy=7)"`; `""` when none.
 ---@field note string Its translator's note; `""` when none.
 ---@field comment boolean Whether it's a comment rather than dialogue.
+---@field kind string Its event type, as the file writes it: `"Dialogue"`, `"Comment"`, or another type kept as it was.
 
 ---The fields `cx:edit` and `cx:insert` set, as a table: any of `visub.Line`'s. A name lines don't have, or a value of the wrong type, is an error; a float in an integer field (`1000.0` included) is the wrong type.
 ---
@@ -235,6 +236,7 @@ function visub.lint(checker) end
 ---@field postprocess? string The postprocess call it names.
 ---@field note? string Its translator's note.
 ---@field comment? boolean Whether it's a comment rather than dialogue.
+---@field kind? string Its event type: `"Dialogue"`, `"Comment"`, or another.
 
 ---A style of the document's `[V4+ Styles]`, as a table of its fields. Colours are ASS colour strings as written (`"&H00FFFFFF"`, alpha then blue, green, red).
 ---@class visub.Style

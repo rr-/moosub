@@ -251,13 +251,14 @@ macro_rules! lua_api {
     };
 }
 
-/// Declares fields, each with its doc comment and type, all of one
-/// scope: `lua_fields![scope Both since 1; /// The text. text: "string"]`.
+/// Declares fields, each with its doc comment and type, in runs of one
+/// scope and version: `lua_fields![scope Both since 1; /// The text.
+/// text: "string"; scope Both since 2; /// Its kind. kind: "string"]`.
 /// A `visub` field adds `= install`.
 macro_rules! lua_fields {
-    (scope $scope:ident since $since:literal;
-     $( $(#[doc = $doc:literal])* $name:ident : $ty:literal $( = $install:expr )? ),* $(,)?) => {
-        &[$(
+    ($(scope $scope:ident since $since:literal;
+     $( $(#[doc = $doc:literal])* $name:ident : $ty:literal $( = $install:expr )? ),* $(,)?);+) => {
+        &[$($(
             $crate::api::Field {
                 name: stringify!($name),
                 ty: $ty,
@@ -265,8 +266,8 @@ macro_rules! lua_fields {
                 scope: $crate::api::Scope::$scope,
                 since: $since,
                 install: $crate::api::lua_api!(@install $($install)?),
-            }
-        ),*]
+            },
+        )*)+]
     };
 }
 
@@ -858,6 +859,7 @@ mod tests {
     use visub_core::cmd::{Registry, builtin, ex};
     use visub_core::document::subtitle::SubtitleLine;
     use visub_core::document::{AssStyle, Document, OrderedMap, SubsNamespace};
+    use visub_core::media::video_crop::Crop;
     use visub_core::session::Core;
 
     use super::*;
@@ -1166,7 +1168,7 @@ mod tests {
             .create_userdata(LineView(Arc::new(full_line())))
             .unwrap();
         assert!(nil_fields(&view, LINE_FIELDS).is_empty());
-        assert_eq!(nil_fields(&view, &["kind", "start_time_ms"]).len(), 2);
+        assert_eq!(nil_fields(&view, &["video", "start_time_ms"]).len(), 2);
         let settable = class("visub.LineFields");
         assert_eq!(field_names(settable), names(LINE_FIELDS));
     }
@@ -1184,6 +1186,13 @@ mod tests {
                 info: &info,
                 language: "en",
                 style: Some(&style),
+                video: Some("ep.mkv"),
+                video_crop: Some(Crop {
+                    x: 0,
+                    y: 0,
+                    width: 640,
+                    height: 480,
+                }),
             })?;
             let declared: Vec<&str> = declared.iter().map(String::as_str).collect();
             assert!(nil_fields(&view, &declared).is_empty());
@@ -1197,8 +1206,22 @@ mod tests {
         })
         .unwrap();
         let mut events: BTreeSet<String> = field_names(class("visub.Event"));
-        events.extend(["language", "info", "style_info", "play_res"].map(str::to_owned));
+        events.extend(
+            [
+                "language",
+                "info",
+                "style_info",
+                "play_res",
+                "video",
+                "video_crop",
+            ]
+            .map(str::to_owned),
+        );
         assert_eq!(declared, events);
+        assert_eq!(
+            field_names(class("visub.LineEdit")),
+            field_names(class("visub.Event"))
+        );
     }
 
     #[test]

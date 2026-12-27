@@ -3,7 +3,7 @@
 -- The visub Lua API, as lua-language-server reads it. Generated from
 -- crates/visub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 1, for document scripts.
+-- API version 2, for document scripts.
 
 ---A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
 ---
@@ -161,6 +161,32 @@ function visub.shift_times(tags, offset, duration) end
 ---@field info table<string, string> The document's `[Script Info]`, key to value, as written.
 ---@field style_info? visub.Style The line's style; nil when the document has no style of that name.
 ---@field play_res visub.PlayRes The script's resolution, `PlayResX` and `PlayResY` (384 by 288 when the document doesn't say).
+---@field video? string The document's video file, as its `Video File` header names it and resolved against the document's folder; nil when it names none.
+---@field video_crop? visub.Crop The picture in the video, from the `Video Crop` header (its includes' counted); nil when there's none or it isn't `W:H:X:Y`.
+local ScriptLine = {}
+
+---A copy of the line with the fields `fields` names replaced,
+---as Python's `dataclasses.replace(line, ...)`: for handing
+---another function the line with, say, another text.
+---
+---Only the fields an event has can be replaced; the copy
+---keeps the line's `language`, `info`, `style_info`,
+---`play_res`, `video` and `video_crop`, and stays valid
+---after the call. `style_info` stays the original line's
+---even when `style` is replaced, as in Python.
+---
+---*For document scripts only.*
+---
+---Errors: When `fields` names a field events don't have, or gives one a value of the wrong type (a float in an integer field, `1000.0` included).
+---
+---Example:
+---```lua
+---local _, rest = visub.split_tags(line.text)
+---local bare = line:with{text = rest}
+---```
+---@param fields visub.LineEdit The fields to replace, by name.
+---@return visub.ScriptLine line The copy.
+function ScriptLine:with(fields) end
 
 ---One line a postprocess function returns, as a table. Only `text` is needed: a field left out takes the value of the line the function was called with, so `{text = "x"}` is the line with another text. A field events don't have (such as `note`) is an error, and so is a float in an integer field (`1000.0` included).
 ---
@@ -192,6 +218,7 @@ function visub.shift_times(tags, offset, duration) end
 ---@field postprocess string The postprocess call it names, as written: `"f(dy=7)"`; `""` when none.
 ---@field note string Its translator's note; `""` when none.
 ---@field comment boolean Whether it's a comment rather than dialogue.
+---@field kind string Its event type, as the file writes it: `"Dialogue"`, `"Comment"`, or another type kept as it was.
 
 ---A style of the document's `[V4+ Styles]`, as a table of its fields. Colours are ASS colour strings as written (`"&H00FFFFFF"`, alpha then blue, green, red).
 ---@class visub.Style
@@ -225,4 +252,28 @@ function visub.shift_times(tags, offset, duration) end
 ---@class visub.PlayRes
 ---@field x integer `PlayResX`.
 ---@field y integer `PlayResY`.
+
+---A rectangle of the video file, in its pixels: the part `Video Crop: W:H:X:Y` says is the picture.
+---
+---*For document scripts only.*
+---@class visub.Crop
+---@field x integer Its left edge.
+---@field y integer Its top edge.
+---@field width integer Its width.
+---@field height integer Its height.
+
+---The fields `line:with` replaces, as a table: any of an event's.
+---
+---*For document scripts only.*
+---@class visub.LineEdit
+---@field text? string The text.
+---@field start_time? integer When it starts, in ms.
+---@field end_time? integer When it ends, in ms.
+---@field style? string Its style's name.
+---@field actor? string Its actor name.
+---@field layer? integer Its layer.
+---@field margin_l? integer Its left margin in pixels.
+---@field margin_r? integer Its right margin in pixels.
+---@field margin_v? integer Its vertical margin in pixels.
+---@field effect? string Its ASS `Effect` field.
 
