@@ -26,5 +26,8 @@ visub-core = { path = "../visub-core" }
 visub-ffmpeg = { path = "../visub-ffmpeg" }
 visub-render = { path = "../visub-render" }
 
+[dev-dependencies]
+tempfile = "3"
+
 [lints]
 workspace = true

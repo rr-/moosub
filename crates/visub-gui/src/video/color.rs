@@ -9,8 +9,8 @@
 //! through that shift. A script says so with `YCbCr Matrix: TV.601` (or
 //! by having no such line); mpv then shifts the colours the same way,
 //! and so does this pane. `None` (or a matrix that matches the video)
-//! leaves them alone. Like mpv's `basic` mode, only BT.601 scripts over
-//! BT.709 video are shifted.
+//! leaves them alone. Like mpv's `basic` mode, only limited-range BT.601
+//! scripts over limited-range BT.709 video are shifted.
 
 use visub_core::media::video_frame::{ColorInfo, Matrix};
 
@@ -162,8 +162,8 @@ pub(crate) fn mangle(script: ScriptMatrix, video: ColorInfo) -> Option<Mangle> {
         ScriptMatrix::Known(matrix, full) => (matrix, full),
         ScriptMatrix::None | ScriptMatrix::Other => return None,
     };
-    // mpv's `basic`: `VSFilter`'s BT.601 over a BT.709 picture, nothing else
-    if matrix != Matrix::Bt601 || video.matrix != Matrix::Bt709 {
+    // mpv's `basic`: `VSFilter`'s TV.601 over a TV.709 picture, nothing else
+    if matrix != Matrix::Bt601 || video.matrix != Matrix::Bt709 || full || video.full_range {
         return None;
     }
     let (encode, codes) = rgb_to_codes(matrix, full);
@@ -240,6 +240,23 @@ mod tests {
             ..BT709_TV
         };
         assert_eq!(mangle(ScriptMatrix::Missing, bt601), None);
+    }
+
+    #[test]
+    fn full_range_on_either_side_leaves_colours_alone() {
+        let pc_709 = ColorInfo {
+            full_range: true,
+            ..BT709_TV
+        };
+        assert_eq!(
+            mangle(ScriptMatrix::Known(Matrix::Bt601, true), BT709_TV),
+            None
+        );
+        assert_eq!(
+            mangle(ScriptMatrix::Known(Matrix::Bt601, false), pc_709),
+            None
+        );
+        assert_eq!(mangle(ScriptMatrix::Missing, pc_709), None);
     }
 
     #[test]

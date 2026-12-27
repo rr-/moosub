@@ -52,6 +52,19 @@ The video and audio panes never touch the player: they read
 `position_ms()` and `playback`, and play, seek and pause through
 commands (`cx.run`). Neither edits `setup.rs` nor `app.rs`.
 
+What the player shows over the video is the core's preview
+(`media::preview`, Python's `preview_subs`): each `Session::pump` builds
+the active document's ASS once per edit, its scripts' postprocess run
+through the `ScriptRunner` (`setup` installs `ScriptPreview`), and hands
+it with the `Video Crop` and fonts directory to the player, which puts
+them in `Shown`. With a player a script not worked out yet runs on
+visub-lua's `Background` thread (Python's `previewing()`): the line
+shows its last result or itself until the thread posts a reload. The
+video pane draws only that, libass laying it out over the whole pane
+with the letterbox as margins (cut at the picture, as mpv did); headless `save_screenshot --with-subs`
+draws the same preview, waiting for the scripts. The video's
+sample aspect comes from `media.host()?.sample_aspect()`.
+
 The video band and its scene cuts live in the core, as in Python's
 session: `setup` installs the band (`Options::video_band`), filled from
 ffmpeg on its worker and cached on disk, and it follows the active

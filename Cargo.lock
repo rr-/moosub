@@ -3291,6 +3291,7 @@ dependencies = [
  "eframe",
  "log",
  "regex",
+ "tempfile",
  "visub-cli",
  "visub-core",
  "visub-ffmpeg",

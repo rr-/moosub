@@ -4,6 +4,7 @@
 
 use eframe::egui::{Rect, Vec2, pos2, vec2};
 use visub_core::media::video_crop::Crop;
+use visub_render::libass::Margins;
 
 /// The part of a decoded picture that is shown: left, top, width and
 /// height in pixels.
@@ -102,9 +103,81 @@ pub(crate) fn framebuffer_size(width: f32, height: f32, ratio: f32) -> (u32, u32
     (side(width), side(height))
 }
 
+/// The picture's rectangle inside the pane, in device pixels: libass is
+/// given the whole pane (`frame`, as mpv draws its OSD over the whole
+/// widget) with the letterbox around the picture as margins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Placement {
+    /// The pane's size.
+    pub(crate) frame: (u32, u32),
+    /// The picture's left, top, width and height in the pane.
+    pub(crate) picture: [u32; 4],
+}
+
+impl Placement {
+    /// Where `picture` (from [`fit`]) is in `area`, at `ppp` pixels a
+    /// point; `None` when either is empty.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "rounded screen positions, clamped to non-negative"
+    )]
+    pub(crate) fn of(area: Rect, picture: Rect, ppp: f32) -> Option<Self> {
+        let frame = framebuffer_size(area.width(), area.height(), ppp);
+        let edge = |v: f32| (v * ppp).round();
+        let left = (edge(picture.min.x) - edge(area.min.x)).max(0.0) as u32;
+        let top = (edge(picture.min.y) - edge(area.min.y)).max(0.0) as u32;
+        let width = ((edge(picture.max.x) - edge(picture.min.x)).max(0.0) as u32)
+            .min(frame.0.saturating_sub(left));
+        let height = ((edge(picture.max.y) - edge(picture.min.y)).max(0.0) as u32)
+            .min(frame.1.saturating_sub(top));
+        (width > 0 && height > 0).then_some(Self {
+            frame,
+            picture: [left, top, width, height],
+        })
+    }
+
+    /// The bands around the picture.
+    pub(crate) const fn margins(&self) -> Margins {
+        let [left, top, width, height] = self.picture;
+        Margins {
+            top,
+            bottom: self.frame.1.saturating_sub(top + height),
+            left,
+            right: self.frame.0.saturating_sub(left + width),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_letterbox_becomes_the_margins() {
+        // a 4:3 picture pillarboxed in a 200x100 pane at 1.5 px a point
+        let area = Rect::from_min_size(pos2(10.0, 20.0), vec2(200.0, 100.0));
+        let picture = fit(area, 4.0 / 3.0, 1.5);
+        let place = Placement::of(area, picture, 1.5).expect("not empty");
+        assert_eq!(place.frame, (300, 150));
+        assert_eq!(place.picture, [50, 0, 200, 150]);
+        assert_eq!(
+            place.margins(),
+            Margins {
+                top: 0,
+                bottom: 0,
+                left: 50,
+                right: 50
+            }
+        );
+    }
+
+    #[test]
+    fn an_empty_picture_has_no_placement() {
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 100.0));
+        let picture = Rect::from_min_size(pos2(0.0, 0.0), vec2(0.0, 100.0));
+        assert_eq!(Placement::of(area, picture, 1.0), None);
+    }
 
     #[test]
     fn framebuffer_size_rounds_instead_of_truncating() {

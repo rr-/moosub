@@ -466,6 +466,9 @@ fn the_metadata_editor_paints_a_steady_frame_without_allocating() {
 #[test]
 fn the_video_subtitles_follow_frames_without_allocating() {
     let mut bench = Bench::new();
+    bench.paint(0);
+    // the script loads off the UI thread
+    bench.settle();
     for index in [0, 1, 0, 1] {
         bench.paint(index);
     }

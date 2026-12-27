@@ -67,6 +67,8 @@ unsafe extern "C" {
     fn ass_renderer_done(renderer: *mut AssRenderer);
     fn ass_set_frame_size(renderer: *mut AssRenderer, width: c_int, height: c_int);
     fn ass_set_storage_size(renderer: *mut AssRenderer, width: c_int, height: c_int);
+    fn ass_set_margins(renderer: *mut AssRenderer, t: c_int, b: c_int, l: c_int, r: c_int);
+    fn ass_set_use_margins(renderer: *mut AssRenderer, use_margins: c_int);
     fn ass_set_fonts(
         renderer: *mut AssRenderer,
         default_font: *const c_char,
@@ -147,6 +149,20 @@ fn size_int(value: u32) -> c_int {
     c_int::try_from(value).unwrap_or(c_int::MAX)
 }
 
+/// Where the video sits in libass's frame: the bands around it, in
+/// pixels. mpv hands libass the whole window with the letterbox as
+/// margins and `use_margins` off (`--sub-ass-force-margins=no`, its
+/// default and what bubblesub's player ran): lines are laid out at the
+/// window's resolution, placed on the video and cut at its edges, as
+/// libass clips to the video when it may not use the margins.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Margins {
+    pub top: u32,
+    pub bottom: u32,
+    pub left: u32,
+    pub right: u32,
+}
+
 /// A libass library, renderer and at most one track, freed together.
 #[derive(Debug)]
 pub struct Libass {
@@ -155,6 +171,7 @@ pub struct Libass {
     track: Option<NonNull<AssTrack>>,
     fonts: FontSetup,
     size: RenderSize,
+    margins: Margins,
     /// The current image's coverage, row after row with no padding.
     coverage: Vec<u8>,
 }
@@ -187,6 +204,7 @@ impl Libass {
             track: None,
             fonts,
             size,
+            margins: Margins::default(),
             coverage: Vec::new(),
         };
         libass.apply_size();
@@ -196,6 +214,12 @@ impl Libass {
 
     fn apply_size(&mut self) {
         let RenderSize { frame, storage } = self.size;
+        let Margins {
+            top,
+            bottom,
+            left,
+            right,
+        } = self.margins;
         // SAFETY: the renderer is live for `self`'s lifetime.
         unsafe {
             ass_set_frame_size(self.renderer.as_ptr(), size_int(frame.0), size_int(frame.1));
@@ -204,6 +228,14 @@ impl Libass {
                 size_int(storage.0),
                 size_int(storage.1),
             );
+            ass_set_margins(
+                self.renderer.as_ptr(),
+                size_int(top),
+                size_int(bottom),
+                size_int(left),
+                size_int(right),
+            );
+            ass_set_use_margins(self.renderer.as_ptr(), 0);
         }
     }
 
@@ -238,6 +270,19 @@ impl Libass {
     pub fn set_size(&mut self, size: RenderSize) {
         if size != self.size {
             self.size = size;
+            self.apply_size();
+        }
+    }
+
+    pub fn margins(&self) -> Margins {
+        self.margins
+    }
+
+    /// Places the video `margins` inside the frame from now on (see
+    /// [`Margins`]); the frame size is the whole area drawn on.
+    pub fn set_margins(&mut self, margins: Margins) {
+        if margins != self.margins {
+            self.margins = margins;
             self.apply_size();
         }
     }

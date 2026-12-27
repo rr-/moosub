@@ -113,7 +113,7 @@ struct SubQuad {
 #[derive(Debug, Default)]
 pub(crate) struct SubFrame {
     pub(crate) atlas: Atlas,
-    /// The video's rectangle on screen in pixels, which the quads are in.
+    /// The pane's size on screen in pixels, which the quads are in.
     pub(crate) frame_px: (u32, u32),
     /// The script's colour shift over this video (`color::mangle`).
     pub(crate) mangle: Option<Mangle>,
@@ -338,11 +338,13 @@ pub(crate) fn install(render_state: &RenderState, subs: SharedSubs) {
     render_state.renderer.write().callback_resources.insert(gpu);
 }
 
-/// Paints `frame`, its `crop` part stretched over the callback's
-/// rectangle, with the subtitles of generation `subs` over it.
+/// Paints `frame`, its `crop` part stretched over `picture` (left, top,
+/// width, height in pixels within the callback's rectangle, the pane),
+/// with the subtitles of generation `subs` over the whole rectangle.
 pub(crate) struct VideoCallback {
     pub(crate) frame: Arc<VideoFrame>,
     pub(crate) crop: [f32; 4],
+    pub(crate) picture: [u32; 4],
     pub(crate) subs: u64,
 }
 
@@ -374,17 +376,35 @@ impl CallbackTrait for VideoCallback {
 
     fn paint(
         &self,
-        _info: PaintCallbackInfo,
+        info: PaintCallbackInfo,
         pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
     ) {
         let Some(gpu) = resources.get::<Gpu>() else {
             return;
         };
+        let pane = info.viewport_in_pixels();
         if let Some(yuv) = &gpu.yuv {
+            // egui clamps the pane to the screen; keep the picture in it
+            let [x, y, w, h] = self.picture.map(px_f32);
+            let w = w.min(px_f32_i(pane.width_px) - x);
+            let h = h.min(px_f32_i(pane.height_px) - y);
+            if w <= 0.0 || h <= 0.0 {
+                return;
+            }
+            let (left, top) = (px_f32_i(pane.left_px), px_f32_i(pane.top_px));
+            pass.set_viewport(left + x, top + y, w, h, 0.0, 1.0);
             pass.set_pipeline(&gpu.video_pipe);
             pass.set_bind_group(0, &yuv.bind, &[]);
             pass.draw(0..4, 0..1);
+            pass.set_viewport(
+                px_f32_i(pane.left_px),
+                px_f32_i(pane.top_px),
+                px_f32_i(pane.width_px),
+                px_f32_i(pane.height_px),
+                0.0,
+                1.0,
+            );
         }
         if let Some(atlas) = &gpu.atlas
             && gpu.instance_count > 0
@@ -395,6 +415,16 @@ impl CallbackTrait for VideoCallback {
             pass.draw(0..4, 0..gpu.instance_count);
         }
     }
+}
+
+#[expect(clippy::cast_precision_loss, reason = "screen pixels")]
+const fn px_f32(v: u32) -> f32 {
+    v as f32
+}
+
+#[expect(clippy::cast_precision_loss, reason = "screen pixels")]
+const fn px_f32_i(v: i32) -> f32 {
+    v as f32
 }
 
 fn texture(
@@ -442,17 +472,16 @@ fn write_texture(
     );
 }
 
-/// Appends `plane`'s samples, wider than 8 bits, shifted down to 8.
+/// Appends `plane`'s samples, wider than 8 bits, rounded down to 8.
 fn shift_to_8_bits(plane: &visub_core::media::video_frame::Plane, bits: u8, out: &mut Vec<u8>) {
     let shift = bits - 8;
+    let half = (1_u32 << shift) >> 1;
     for row in 0..plane.height {
         let line = &plane.data[row * plane.stride..][..plane.width * 2];
-        out.extend(
-            line.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| u8::try_from(u16::from_le_bytes(*pair) >> shift).unwrap_or(u8::MAX)),
-        );
+        out.extend(line.as_chunks::<2>().0.iter().map(|pair| {
+            let sample = u32::from(u16::from_le_bytes(*pair));
+            u8::try_from((sample + half) >> shift).unwrap_or(u8::MAX)
+        }));
     }
 }
 
