@@ -105,6 +105,7 @@ pub mod file;
 mod grid;
 mod grid_motion;
 pub(crate) mod media;
+mod scripts;
 mod style;
 #[cfg(test)]
 mod testing;
@@ -112,6 +113,7 @@ mod timing;
 mod util;
 
 pub use crate::cmd::cx::{Cx, Handler};
+pub use crate::cmd::scripts::{finish_edit, scripts_to_edit};
 
 use std::borrow::Cow;
 use std::collections::HashMap;
