@@ -1,7 +1,7 @@
 //! The headless editor's media: [`FfmpegVideoLoader`] backs
 //! [`VideoLoader`] with visub-ffmpeg. As Python's session does on every
 //! run, it gives the commands the active document's frames, a playhead
-//! and its audio (opened on first use), and `:snap` its cuts; `--video`
+//! and its audio (app on first use), and `:snap` its cuts; `--video`
 //! makes a video without frames fatal and finds its scene cuts for the
 //! checkers.
 //!
@@ -58,7 +58,7 @@ use visub_render::blend::{RgbaTarget, blend_rgba};
 use visub_render::libass::FontSetup;
 use visub_render::renderer::AssRenderer;
 
-use crate::setup::SceneCuts;
+use crate::SceneCuts;
 
 /// Installs the ffmpeg-backed media and opens the active document's
 /// video; says why, as Python does, when it has no frames.
@@ -128,7 +128,7 @@ impl VideoLoader for FfmpegVideoLoader {
     }
 }
 
-/// The video band of each document's video, opened and filled on its
+/// The video band of each document's video, app and filled on its
 /// worker and saved in `cache_dir`.
 fn video_band(cache_dir: Option<PathBuf>) -> BinManager<VideoBand> {
     BinManager::new(video_entry, move |path: &Path, _: &Document| {
@@ -519,7 +519,7 @@ impl VideoView for PlayingVideo {
         self.still.sample_aspect()
     }
 }
-/// A document's audio, opened on first use.
+/// A document's audio, app on first use.
 pub(crate) struct HeadlessAudio {
     path: PathBuf,
     track: u32,
@@ -569,7 +569,7 @@ impl AudioView for HeadlessAudio {
             return;
         }
         match FfmpegSource::open(&self.path) {
-            Ok(opened) => *source = Some(opened),
+            Ok(app) => *source = Some(app),
             Err(error) => {
                 let _ = self.error.set(error.to_string());
             }

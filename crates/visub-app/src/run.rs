@@ -20,7 +20,7 @@
 //!
 //! The editor opens as every frontend's does: the user's plugins, the
 //! problems engine, ffmpeg media and libass measuring (see
-//! [`visub_cli::setup`]); what failed in the checkers is printed to
+//! [`crate::App`]); what failed in the checkers is printed to
 //! stderr after the rest.
 
 use std::fmt::Write as _;
@@ -28,13 +28,13 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use visub_cli::setup::{self, SceneCuts};
+use crate::{App, Options, SceneCuts};
 use visub_core::config::Paths;
 use visub_core::headless::{Headless, HeadlessError};
 
 const PROG: &str = "visub run";
 
-pub(crate) const USAGE: &str = "usage: visub run [-h] [-c COMMAND] [--video] [--no-plugins] \
+pub const USAGE: &str = "usage: visub run [-h] [-c COMMAND] [--video] [--no-plugins] \
 [--timeout TIMEOUT] [--problems] [--commands [QUERY]] [-v] [paths ...]";
 
 const HELP: &str = "\
@@ -142,7 +142,7 @@ fn parse(words: &[String]) -> Result<Args, Usage> {
 }
 
 /// `visub run`: the exit code.
-pub(crate) fn main(words: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+pub fn main(words: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let args = match parse(words) {
         Ok(args) => args,
         Err(Usage(message)) => return usage_error(err, &message),
@@ -169,9 +169,9 @@ fn usage_error(err: &mut dyn Write, message: &str) -> u8 {
 }
 
 fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), HeadlessError> {
-    let mut opened = setup::open(
+    let mut app = App::open(
         &args.paths,
-        setup::Options {
+        Options {
             paths: Paths::discover(),
             plugins: !args.no_plugins,
             require_video: args.video,
@@ -183,7 +183,7 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
             player: None,
         },
     )?;
-    let bsub = &mut opened.headless;
+    let bsub = &mut app.headless;
     for error in &bsub.plugin_errors {
         let _ = writeln!(err, "{PROG}: plugin failed: {error}");
     }
@@ -193,7 +193,7 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
     }
     let ran = run_commands(bsub, args, out);
     // (also when a command failed: what the checkers said until then)
-    for failure in opened.take_failures() {
+    for failure in app.take_failures() {
         let _ = writeln!(err, "{PROG}: {failure}");
     }
     ran

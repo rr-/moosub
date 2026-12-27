@@ -1,0 +1,13 @@
+//! What `visub` and the GUI share: the [`App`], the editor opened with
+//! the user's plugins, the problems engine, ffmpeg media and libass
+//! measuring (see [`app`]), and the `visub` command line (see [`cli`]).
+
+pub mod app;
+mod checks;
+pub mod cli;
+mod measure;
+mod media;
+mod plugins;
+pub mod run;
+
+pub use crate::app::{App, Options, SceneCuts};

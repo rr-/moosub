@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use visub_cli::setup;
+use visub_app::{App, Options, SceneCuts};
 use visub_core::changes::Topic;
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
@@ -25,7 +25,7 @@ struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("visub-cli-{}-{id}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("visub-app-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("config")).unwrap();
         let fixture = Self(root);
@@ -135,14 +135,14 @@ fn a_frontend_with_a_waker_plays_the_video_and_is_woken() {
     };
     let woken = Arc::new(AtomicU32::new(0));
     let counter = Arc::clone(&woken);
-    let options = setup::Options {
+    let options = Options {
         player: Some(Arc::new(move || {
             counter.fetch_add(1, Ordering::Relaxed);
         })),
-        ..setup::Options::default()
+        ..Options::default()
     };
-    let mut opened = setup::open(&[path], options).unwrap();
-    let media = &mut opened.headless.core_mut().editor.services.media;
+    let mut app = App::open(&[path], options).unwrap();
+    let media = &mut app.headless.core_mut().editor.services.media;
     let deadline = Instant::now() + Duration::from_secs(10);
     // the player may show its first frame before the first drive, so
     // drive until both the frame and what the player reported are in
@@ -253,12 +253,12 @@ fn the_video_band_finds_the_scene_cuts_in_the_background() {
     let Some(path) = with_video(&fixture) else {
         return;
     };
-    let options = setup::Options {
-        scene_cuts: setup::SceneCuts::Band,
-        ..setup::Options::default()
+    let options = Options {
+        scene_cuts: SceneCuts::Band,
+        ..Options::default()
     };
-    let mut opened = setup::open(&[path], options).unwrap();
-    let media = &mut opened.headless.core_mut().editor.services.media;
+    let mut app = App::open(&[path], options).unwrap();
+    let media = &mut app.headless.core_mut().editor.services.media;
     assert!(
         media.scene_cuts().is_empty(),
         "opening does not wait for them"

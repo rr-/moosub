@@ -1,7 +1,7 @@
 //! `visub-gui`: the editor's desktop window, egui's port of the Qt
 //! frontend `bubblesub2_qt`. This module is `bubblesub2_qt/__main__.py`:
 //! the arguments, the logger and the editor's start-up wiring, shared
-//! with `visub` through [`visub_cli::setup`].
+//! with `visub` through [`visub_app::App`].
 //!
 //! Not ported: the history file and the usage log, which the core has
 //! not got yet.
@@ -32,7 +32,7 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use eframe::egui::{self, ViewportBuilder};
-use visub_cli::setup::{self, SceneCuts};
+use visub_app::{App, Options, SceneCuts};
 use visub_core::app_setup::{
     SettingsAutosave, load_bundled_keymap, load_persisted_keymap, wire_recovery,
 };
@@ -104,7 +104,7 @@ fn main() -> ExitCode {
     // dropped, and the first frame drives the players anyway
     let window: Arc<OnceLock<egui::Context>> = Arc::default();
     let wake_window = Arc::clone(&window);
-    let options = setup::Options {
+    let options = Options {
         paths: paths.clone(),
         plugins: true,
         require_video: false,
@@ -116,15 +116,15 @@ fn main() -> ExitCode {
             }
         })),
     };
-    let mut opened = match setup::open(&args.files, options) {
-        Ok(opened) => opened,
+    let mut app = match App::open(&args.files, options) {
+        Ok(app) => app,
         Err(error) => {
             eprintln!("visub-gui: {error}");
             return ExitCode::FAILURE;
         }
     };
-    let failures = opened.take_failures();
-    let headless = &mut opened.headless;
+    let failures = app.take_failures();
+    let headless = &mut app.headless;
     let core = &mut headless.session.core;
     // after the plugins: the user's bindings may name their commands
     let (keymap, skipped) = load_bundled_keymap(&headless.registry);
@@ -176,7 +176,7 @@ fn main() -> ExitCode {
             Ok(Box::new(VisubApp::new(
                 &cc.egui_ctx,
                 cc.wgpu_render_state.clone(),
-                opened,
+                app,
                 autosave,
                 exit,
             )))

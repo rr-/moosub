@@ -1,22 +1,12 @@
-//! `visub`: the command line. `visub run` runs ex commands on subtitle
-//! files with no UI (see [`run`]).
+//! The command-line dispatch: `visub run` runs ex commands on
+//! subtitle files with no UI (see [`crate::run`]).
 
-mod run;
+use std::io::Write;
 
-use std::env;
-use std::io::{self, Write};
-use std::process::ExitCode;
-
-use crate::run::USAGE;
-
-fn main() -> ExitCode {
-    let argv: Vec<String> = env::args().skip(1).collect();
-    let code = dispatch(&argv, &mut io::stdout().lock(), &mut io::stderr().lock());
-    ExitCode::from(code)
-}
+use crate::run::{self, USAGE};
 
 /// Runs the subcommand `argv` names; the exit code.
-fn dispatch(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+pub fn dispatch(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     match argv.split_first() {
         Some((command, rest)) if command == "run" => run::main(rest, out, err),
         Some((flag, _)) if flag == "-h" || flag == "--help" => {

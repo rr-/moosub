@@ -76,7 +76,7 @@ it stops the band's worker on exit so it saves. `audio.rs` only reads
 the band: `media.video_band()?.active_cache()` for `stripes` and
 `request_frames` (the frames in view first). The grid's problem column
 rebuilds on `MEDIA` too, building the checkers' `Environment` with
-`media.scene_cuts()` and `media.frame_times()` as `visub-cli`'s
+`media.scene_cuts()` and `media.frame_times()` as `visub-app`'s
 `checks.rs` does.
 
 ## Input methods

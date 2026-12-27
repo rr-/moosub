@@ -1,12 +1,12 @@
 [package]
-name = "visub-cli"
+name = "visub-app"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish = false
 
 [lib]
-name = "visub_cli"
+name = "visub_app"
 path = "src/lib.rs"
 
 [[bin]]

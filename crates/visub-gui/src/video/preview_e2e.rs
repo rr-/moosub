@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use visub_cli::setup::{self, SceneCuts};
+use visub_app::{App, Options, SceneCuts};
 use visub_core::cmd::ex;
 use visub_core::headless::Headless;
 use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool, VideoFrame};
@@ -108,15 +108,15 @@ fn a_postprocess_line_reaches_the_panes_libass_track() {
     };
     let bsub = dir.path().join("scripted.bsub");
     fs::write(&bsub, BSUB).unwrap();
-    let options = setup::Options {
+    let options = Options {
         paths: None,
         plugins: false,
         require_video: false,
         scene_cuts: SceneCuts::Unfound,
         player: Some(Arc::new(|| {})),
     };
-    let mut opened = setup::open(&[bsub], options).unwrap();
-    let headless = &mut opened.headless;
+    let mut app = App::open(&[bsub], options).unwrap();
+    let headless = &mut app.headless;
     let command = format!("video {}", clip.display());
     ex::execute(&mut headless.session.core, &headless.registry, &command).unwrap();
     // the raw line first, then the script's event once the background

@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Event, Modifiers, RawInput, Ui, ViewportCommand};
 use eframe::egui_wgpu::RenderState;
-use visub_cli::setup::Opened;
+use visub_app::App;
 use visub_core::app_setup::SettingsAutosave;
 use visub_core::changes::Topic;
 use visub_core::file_watch::NotifyWatcher;
@@ -42,7 +42,7 @@ const UNSAVED_CHANGES: &str = "Unsaved changes (add ! to :qa to override)";
 
 /// The app: the editor, the window's panes and what keeps them in step.
 pub(crate) struct VisubApp {
-    opened: Opened,
+    app: App,
     colors: ThemedColors,
     window: Window,
     repaint: Repaint,
@@ -63,17 +63,17 @@ impl std::fmt::Debug for VisubApp {
 }
 
 impl VisubApp {
-    /// Wires `opened`'s session to the window: the waker, the watcher,
+    /// Wires `app`'s session to the window: the waker, the watcher,
     /// worker threads' topics, the colours and the panes.
     pub(crate) fn new(
         ctx: &egui::Context,
         render_state: Option<RenderState>,
-        mut opened: Opened,
+        mut app: App,
         autosave: Option<SettingsAutosave>,
         exit_code: Rc<Cell<i32>>,
     ) -> Self {
         let repaint = Repaint::new(ctx.clone());
-        let session = &mut opened.headless.session;
+        let session = &mut app.headless.session;
         wire_wakers(session, &repaint);
         let settings = &session.core.editor.settings;
         let colors = ThemedColors::new(&settings.palette.ui);
@@ -88,7 +88,7 @@ impl VisubApp {
         });
         window.refresh(Topic::ALL, core);
         Self {
-            opened,
+            app,
             colors,
             window,
             clipboard: ClipboardSync::new(SystemClipboard::new(ctx.clone())),
@@ -103,7 +103,7 @@ impl VisubApp {
     /// Flashes what failed in the plugins' and the document's checks
     /// since the last turn.
     fn flash_failures(&mut self) {
-        let failures = self.opened.take_failures();
+        let failures = self.app.take_failures();
         if !failures.is_empty() {
             let core = &mut self.session().core;
             core.editor
@@ -112,7 +112,7 @@ impl VisubApp {
     }
 
     fn session(&mut self) -> &mut Session {
-        &mut self.opened.headless.session
+        &mut self.app.headless.session
     }
 
     /// Refuses the window manager's close while a document has unsaved
@@ -166,7 +166,7 @@ impl eframe::App for VisubApp {
             .events
             .iter()
             .any(|e| matches!(e, Event::WindowFocused(true)));
-        let headless = &mut self.opened.headless;
+        let headless = &mut self.app.headless;
         let core = &mut headless.session.core;
         if focused {
             self.clipboard.pull(&mut core.editor.clipboard);
@@ -183,7 +183,7 @@ impl eframe::App for VisubApp {
         let media = self.session().core.editor.services.media.drive();
         let topics = pump(self.session()) | media | std::mem::take(&mut self.pending);
         self.flash_failures();
-        let core = &self.opened.headless.session.core;
+        let core = &self.app.headless.session.core;
         if core.editor.quit_requested {
             self.exit_code.set(core.editor.exit_code);
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -204,7 +204,7 @@ impl eframe::App for VisubApp {
             self.clipboard.push(&core.editor.clipboard);
         }
         let wake = [
-            self.opened.headless.session.next_wake(),
+            self.app.headless.session.next_wake(),
             self.autosave.as_ref().and_then(SettingsAutosave::next_wake),
             core.editor.services.media.next_wake(),
         ];
@@ -214,7 +214,7 @@ impl eframe::App for VisubApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let headless = &mut self.opened.headless;
+        let headless = &mut self.app.headless;
         let mut cx = PaneCx {
             session: &mut headless.session,
             registry: &headless.registry,
@@ -223,14 +223,14 @@ impl eframe::App for VisubApp {
         };
         self.window.ui(ui, &mut cx);
         // what a click did: refreshed next frame
-        self.pending |= pump(&mut self.opened.headless.session);
+        self.pending |= pump(&mut self.app.headless.session);
         if !self.pending.is_empty() {
             self.repaint.now();
         }
     }
 
     fn on_exit(&mut self) {
-        let core = &mut self.opened.headless.session.core;
+        let core = &mut self.app.headless.session.core;
         if let Some(autosave) = &mut self.autosave
             && let Err(error) = autosave.flush(&core.editor.settings)
         {
