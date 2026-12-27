@@ -174,7 +174,9 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
         setup::Options {
             paths: Paths::discover(),
             plugins: !args.no_plugins,
-            video: args.video,
+            require_video: args.video,
+            scene_cuts: args.video,
+            player: None,
         },
     )?;
     let bsub = &mut opened.headless;

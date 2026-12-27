@@ -3,8 +3,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
+use visub_cli::setup;
+use visub_core::changes::Topic;
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::includes::IncludeCache;
@@ -121,6 +125,36 @@ fn video_without_one_fails() {
     let output = fixture.run(&[path.to_str().unwrap(), "--video", "--no-plugins"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("video"));
+}
+
+#[test]
+fn a_frontend_with_a_waker_plays_the_video_and_is_woken() {
+    let fixture = Fixture::new();
+    let Some(path) = with_video(&fixture) else {
+        return;
+    };
+    let woken = Arc::new(AtomicU32::new(0));
+    let counter = Arc::clone(&woken);
+    let options = setup::Options {
+        player: Some(Arc::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        })),
+        ..setup::Options::default()
+    };
+    let mut opened = setup::open(&[path], options).unwrap();
+    let media = &mut opened.headless.core_mut().editor.media;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // the player may show its first frame before the first drive, so
+    // drive until both the frame and what the player reported are in
+    let mut topics = Topic::NONE;
+    while media.shown().and_then(|shown| shown.frame).is_none()
+        || !topics.contains(Topic::PLAYBACK | Topic::MEDIA)
+    {
+        assert!(Instant::now() < deadline, "no frame shown: {topics:?}");
+        topics |= media.drive();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(woken.load(Ordering::Relaxed) > 0);
 }
 
 /// The fixture's subtitles naming `clip.mkv` (six seconds of 64x48 at

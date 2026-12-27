@@ -12,11 +12,13 @@
 //!   check its lines (see `plugins`); [`Opened::take_failures`] has what
 //!   failed in them;
 //! - the active document's media open with ffmpeg on every open, as in
-//!   Python (see `media`); [`Options::video`] makes a video with no frames
-//!   fatal, and finds its scene cuts;
+//!   Python (see `media`); [`Options::require_video`] makes a video with
+//!   no frames fatal, [`Options::scene_cuts`] finds its scene cuts, and
+//!   [`Options::player`] makes the videos play;
 //! - documents are written with autobreak measuring as libass draws (see
 //!   `measure`).
 
+use std::fmt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -27,6 +29,7 @@ use visub_core::headless::{self, Headless, HeadlessError};
 use visub_core::problems::DocumentLinter;
 use visub_core::script_cache::{self, ScriptCache};
 use visub_core::scripting::TrustStore;
+use visub_ffmpeg::Waker;
 use visub_lua::ScriptRunner;
 
 use crate::checks::EngineChecks;
@@ -35,15 +38,33 @@ use crate::media::FfmpegVideoLoader;
 use crate::plugins::{LuaPlugins, ScriptLinter};
 
 /// What [`open`] opens with, besides the files.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Options {
     /// Where the user's config is; `None`: nothing of the user's is read.
     pub paths: Option<Paths>,
     /// Whether the user's plugins load.
     pub plugins: bool,
-    /// Whether the active document's video must load (opening fails if
-    /// it does not), and its scene cuts be found.
-    pub video: bool,
+    /// Whether the active document's video must load: opening fails if
+    /// it does not.
+    pub require_video: bool,
+    /// Whether the video's scene cuts are found, for the checkers.
+    pub scene_cuts: bool,
+    /// Makes the videos play, with sound: the waker is called from the
+    /// player's thread after each event, for a frontend that sleeps until
+    /// woken. `None`: the playhead only moves where the commands seek.
+    pub player: Option<Waker>,
+}
+
+impl fmt::Debug for Options {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Options")
+            .field("paths", &self.paths)
+            .field("plugins", &self.plugins)
+            .field("require_video", &self.require_video)
+            .field("scene_cuts", &self.scene_cuts)
+            .field("player", &self.player.is_some())
+            .finish()
+    }
 }
 
 /// An opened editor and the Lua runtimes that keep checking its lines.
@@ -72,7 +93,9 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
     let Options {
         paths,
         plugins,
-        video,
+        require_video,
+        scene_cuts,
+        player,
     } = options;
     let mut plugins = paths
         .as_ref()
@@ -84,14 +107,15 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
         ..EngineChecks::default()
     };
     let mut video_loader = FfmpegVideoLoader {
-        scene_cuts: video.then(|| Rc::clone(&checks.scene_cuts)),
+        scene_cuts: scene_cuts.then(|| Rc::clone(&checks.scene_cuts)),
+        player,
     };
     let mut bsub = Headless::open(
         files,
         headless::Options {
             paths: paths.clone(),
             plugins: plugins.as_mut().map(|host| host as &mut dyn PluginHost),
-            video,
+            video: require_video,
             video_loader: Some(&mut video_loader),
             checks: Some(Box::new(checks)),
             ..headless::Options::default()

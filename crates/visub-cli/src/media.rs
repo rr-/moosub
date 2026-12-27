@@ -9,38 +9,72 @@
 //! and playing never starts (Python's headless session has no player to
 //! start either). A screenshot decodes the frame under the playhead.
 //!
+//! A frontend that plays (the GUI) gives the loader a waker instead: its
+//! videos are [`PlayingVideo`]s, with an ffmpeg player made on first use
+//! that plays the sound on the default device, as `bubblesub2_qt`'s mpv
+//! did. The frontend drives it once a turn through `Media::drive`, woken
+//! by the player after each event.
+//!
 //! Differences from Python: the scene cuts come from decoding the video's
 //! thumbnails now, not from the cached video band; and a screenshot with
 //! the subtitles on it is refused, as the document's edits do not reach
 //! the media.
 
 use std::cell::{OnceCell, RefCell};
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use visub_core::document::Document;
+use visub_core::event_hook::Outbox;
 use visub_core::headless::VideoLoader;
 use visub_core::include_snap::CutFinder;
-use visub_core::media::backend::{FrameFormat, MediaError, MediaSource, PlayerCommand};
-use visub_core::media::host::{AudioView, Hub, Screenshot, VideoView};
+use visub_core::media::backend::{
+    FrameFormat, MediaError, MediaSource, PlayerCommand, PlayerEvent,
+};
+use visub_core::media::host::{AudioView, Hub, Screenshot, Shown, VideoView};
 use visub_core::media::managers::{AudioManager, DocumentAudio, DocumentVideo, VideoManager};
-use visub_core::media::playback::PlaybackTarget;
+use visub_core::media::playback::{PlaybackTarget, PlayerSession};
 use visub_core::session::{Core, SessionEvent};
-use visub_ffmpeg::{FfmpegBackend, FfmpegSource};
+use visub_ffmpeg::{FfmpegBackend, FfmpegPlayer, FfmpegSource, PlayerOptions, Waker};
 
 use crate::checks::SceneCuts;
 
 /// Installs the ffmpeg-backed media and opens the active document's
 /// video; says why, as Python does, when it has no frames.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct FfmpegVideoLoader {
     /// Where to put the video's scene cuts (`--video`); `None` leaves
     /// them unfound.
     pub(crate) scene_cuts: Option<SceneCuts>,
+    /// Wakes the frontend that plays the videos; `None`: nothing plays.
+    pub(crate) player: Option<Waker>,
+}
+
+impl fmt::Debug for FfmpegVideoLoader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FfmpegVideoLoader")
+            .field("scene_cuts", &self.scene_cuts)
+            .field("player", &self.player.is_some())
+            .finish()
+    }
 }
 
 impl VideoLoader for FfmpegVideoLoader {
     fn load(&mut self, core: &mut Core) -> Result<(), String> {
-        core.editor.media.install(Box::new(hub()));
+        match &self.player {
+            Some(wake) => {
+                let wake = Arc::clone(wake);
+                let open = move |path: &Path, _: &Document| PlayingVideo::open(path, &wake);
+                core.editor.media.install(Box::new(hub(open)));
+            }
+            None => core
+                .editor
+                .media
+                .install(Box::new(hub(|path: &Path, _: &Document| {
+                    HeadlessVideo::open(path)
+                }))),
+        }
         let active = core.documents.active_index();
         core.editor
             .media
@@ -62,8 +96,10 @@ impl VideoLoader for FfmpegVideoLoader {
     }
 }
 
-fn hub() -> Hub<HeadlessAudio, HeadlessVideo> {
-    let video = VideoManager::new(|path: &Path, _: &Document| HeadlessVideo::open(path));
+fn hub<V: VideoView + 'static>(
+    open_video: impl FnMut(&Path, &Document) -> V + 'static,
+) -> Hub<HeadlessAudio, V> {
+    let video = VideoManager::new(open_video);
     let audio = AudioManager::new(|path: &Path, document: &Document| {
         HeadlessAudio::new(path, document.audio_track())
     });
@@ -198,6 +234,103 @@ impl VideoView for HeadlessVideo {
     }
 }
 
+/// A video that plays: the headless video's frames and errors, and an
+/// ffmpeg player, made when playback first needs it, for the playhead.
+pub(crate) struct PlayingVideo {
+    still: HeadlessVideo,
+    session: PlayerSession<FfmpegPlayer>,
+}
+
+impl PlayingVideo {
+    fn open(path: &Path, wake: &Waker) -> Self {
+        let still = HeadlessVideo::open(path);
+        let path = path.to_owned();
+        let wake = Arc::clone(wake);
+        let session = PlayerSession::new(still.source.is_ok(), move || {
+            FfmpegPlayer::spawn_waking(&path, PlayerOptions::default(), Arc::clone(&wake))
+        });
+        Self { still, session }
+    }
+}
+
+impl DocumentVideo for PlayingVideo {
+    fn error(&self) -> Option<&str> {
+        self.still.error()
+    }
+
+    fn pause(&mut self) {
+        // pausing makes no player
+        if self.session.has_backend() {
+            self.session.apply(PlayerCommand::Paused(true));
+        }
+    }
+
+    fn stop(&mut self) {
+        self.session.stop();
+    }
+
+    // the GUI lays the subtitles out over the frame itself, from the
+    // document
+    fn reload_subtitles(&mut self) {}
+
+    fn set_autobreak(&mut self, _: bool) {}
+}
+
+impl PlaybackTarget for PlayingVideo {
+    fn is_ready(&self) -> bool {
+        self.session.is_ready()
+    }
+
+    fn has_backend(&self) -> bool {
+        self.session.has_backend()
+    }
+
+    fn paused(&self) -> bool {
+        self.session.paused()
+    }
+
+    fn apply(&mut self, command: PlayerCommand) {
+        self.session.apply(command);
+    }
+
+    fn request_pause_at(&mut self, ms: Option<i64>) {
+        self.session.request_pause_at(ms);
+    }
+
+    fn cancel_pause_at(&mut self) {
+        self.session.cancel_pause_at();
+    }
+}
+
+impl VideoView for PlayingVideo {
+    fn frame_times_ms(&self) -> &[i64] {
+        self.still.frame_times_ms()
+    }
+
+    fn position_ms(&self) -> Option<i64> {
+        self.session.position_ms()
+    }
+
+    fn capture(&mut self, with_subs: bool) -> Result<Screenshot, String> {
+        self.still.position_ms = self.session.position_ms().unwrap_or(0);
+        self.still.capture(with_subs)
+    }
+
+    fn drive(&mut self, out: &mut Outbox<PlayerEvent>) {
+        self.session.sync();
+        self.session.poll_events(out);
+    }
+
+    fn shown(&self) -> Option<Shown<'_>> {
+        let player = self.session.player()?;
+        Some(Shown {
+            frame: player.frame(),
+            subtitles: player.subtitles(),
+            fonts_dir: player.fonts_dir(),
+            crop: player.crop(),
+        })
+    }
+}
 /// A document's audio, opened on first use.
 pub(crate) struct HeadlessAudio {
     path: PathBuf,

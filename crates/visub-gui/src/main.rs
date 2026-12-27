@@ -100,7 +100,9 @@ fn main() -> ExitCode {
     let options = setup::Options {
         paths: paths.clone(),
         plugins: true,
-        video: false,
+        require_video: false,
+        scene_cuts: false,
+        player: None,
     };
     let mut opened = match setup::open(&args.files, options) {
         Ok(opened) => opened,
