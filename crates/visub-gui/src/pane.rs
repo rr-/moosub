@@ -27,6 +27,7 @@ use eframe::egui::{Context, Ui};
 use eframe::egui_wgpu::RenderState;
 use visub_core::changes::Topic;
 use visub_core::cmd::Registry;
+use visub_core::cmd::invoke::Invoke;
 use visub_core::session::{Buses, Core, Session};
 
 use crate::colors::ThemedColors;
@@ -100,7 +101,7 @@ impl fmt::Debug for PaneSetup<'_> {
 /// What a pane is handed each frame.
 pub(crate) struct PaneCx<'a> {
     pub(crate) session: &'a mut Session,
-    /// The commands, for running one ([`PaneCx::run`]).
+    /// The commands, for running one ([`PaneCx::invoke`]).
     pub(crate) registry: &'a Registry,
     /// The theme's colours; the app's single instance, rebuilt when the
     /// theme changes. Never build another or derive one while painting.
@@ -130,11 +131,11 @@ impl PaneCx<'_> {
         self.session.core.editor.changes.notify(topics);
     }
 
-    /// Runs `command` as typed after `:`; a failure is flashed in the
-    /// footer, as a key's would be.
-    pub(crate) fn run(&mut self, command: &str) {
+    /// Runs a command a pane built (see [`Invoke`]); a failure is flashed
+    /// in the footer, as a key's would be.
+    pub(crate) fn invoke(&mut self, invoke: Invoke) {
         let core = &mut self.session.core;
-        if let Err(error) = visub_core::cmd::ex::execute(core, self.registry, command) {
+        if let Err(error) = invoke.run(core, self.registry) {
             core.editor.flash(error.to_string());
         }
     }

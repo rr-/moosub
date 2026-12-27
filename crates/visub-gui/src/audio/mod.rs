@@ -27,6 +27,7 @@ use eframe::egui::{
     CursorIcon, Event, Modifiers, MouseWheelUnit, PointerButton, Rect, Sense, Ui, pos2, vec2,
 };
 use visub_core::changes::Topic;
+use visub_core::cmd::invoke::{Boundary, Invoke};
 use visub_core::document::Document;
 use visub_core::media::bin_cache::{BinCache, BinStore, cache_path};
 use visub_core::media::managers::{BinManager, audio_entry, follow};
@@ -368,7 +369,10 @@ impl Audio {
                     })
                     .map(|o| o.number);
                 if let (Some(number), false) = (hit, shift) {
-                    cx.run(&format!(":select_subtitle_number {number}"));
+                    cx.invoke(Invoke::SelectSubtitleNumber {
+                        number,
+                        toggle: false,
+                    });
                     return;
                 }
                 let kind = if resize {
@@ -395,11 +399,11 @@ impl Audio {
                 }
             }
             (PointerButton::Primary, true) => {
-                cx.run(&format!(":new_sub_at_pts {pts} --anchor"));
+                cx.invoke(Invoke::NewSubAtPts { pts, by_end: false });
                 return;
             }
             (PointerButton::Secondary, true) => {
-                cx.run(&format!(":new_sub_at_pts {pts} --anchor --by-end"));
+                cx.invoke(Invoke::NewSubAtPts { pts, by_end: true });
                 return;
             }
             (PointerButton::Middle, true) => {
@@ -444,31 +448,41 @@ impl Audio {
                 self.time_selection = Some(selection);
                 cx.core_mut().editor.select_time(Some(selection));
             }
-            DragKind::ResizeStart => cx.run(&format!(":resize_sub --start {pts}")),
-            DragKind::ResizeEnd => cx.run(&format!(":resize_sub --end {pts}")),
-            DragKind::Split => cx.run(&format!(":split_sub --pts {pts}")),
+            DragKind::ResizeStart => cx.invoke(Invoke::ResizeSub {
+                boundary: Boundary::Start,
+                pts,
+            }),
+            DragKind::ResizeEnd => cx.invoke(Invoke::ResizeSub {
+                boundary: Boundary::End,
+                pts,
+            }),
+            DragKind::Split => cx.invoke(Invoke::SplitSub { pts }),
             DragKind::Karaoke(index) => {
                 self.karaoke.end_preview();
-                cx.run(&format!(
-                    ":karaoke_set_boundary --boundary {} --pts {pts}",
-                    index + 1
-                ));
+                cx.invoke(Invoke::KaraokeSetBoundary {
+                    boundary: index + 1,
+                    pts,
+                });
             }
             DragKind::Syllable(index) => {
-                cx.run(&format!(":karaoke_play_syllable {}", index + 1));
+                cx.invoke(Invoke::KaraokePlaySyllable {
+                    syllable: index + 1,
+                });
             }
         }
     }
 
     fn wheel(&mut self, cx: &mut PaneCx<'_>, notches: f64, zoom: bool, mouse_x: f32, width: f32) {
         if !zoom {
-            cx.run(&format!(":scroll_waveform {}", -0.1 * notches));
+            cx.invoke(Invoke::ScrollWaveform {
+                fraction: -0.1 * notches,
+            });
             return;
         }
         let mouse_ms = self.view.ms_for_x(mouse_x, width);
         let fraction = self.view.fraction(mouse_ms);
         let step = self.view.zoom_step_cs(notches);
-        cx.run(&format!(":zoom_waveform {step} --centiseconds"));
+        cx.invoke(Invoke::ZoomWaveform { step });
         if cx.core().documents.active().is_none() {
             return;
         }

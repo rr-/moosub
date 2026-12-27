@@ -30,6 +30,7 @@ use eframe::egui::{
     Sense, Stroke, TextFormat, Ui, Vec2, pos2, vec2,
 };
 use visub_core::changes::Topic;
+use visub_core::cmd::invoke::Invoke;
 use visub_core::field_edit::FieldName;
 use visub_core::session::Core;
 use visub_core::viewport_sync::notify_resize;
@@ -406,8 +407,7 @@ impl Grid {
             && let Some(row) = self.model.rows.get(at)
         {
             let number = row.index + 1;
-            let suffix = if toggle { " --toggle" } else { "" };
-            cx.run(&format!("select_subtitle_number {number}{suffix}"));
+            cx.invoke(Invoke::SelectSubtitleNumber { number, toggle });
         }
         if response.contains_pointer() {
             let notches = ui.input(|input| {
@@ -427,7 +427,7 @@ impl Grid {
             });
             if notches != 0 {
                 let lines = -notches * LINES_PER_WHEEL_NOTCH;
-                cx.run(&format!("scroll_grid {lines}"));
+                cx.invoke(Invoke::ScrollGrid { lines });
             }
         }
     }
