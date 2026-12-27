@@ -367,9 +367,10 @@ impl Session {
         self.from_threads = Some(from_threads);
     }
 
-    /// One loop turn: delivers every queued event, folds in files changed
-    /// on disk, lets recovery write, and returns what to redraw. Allocates
-    /// nothing when there is nothing to do.
+    /// One loop turn: runs the work jobs posted, delivers every queued
+    /// event, folds in files changed on disk, lets recovery write, and
+    /// returns what to redraw. Allocates nothing when there is nothing to
+    /// do.
     ///
     /// When subscribers keep emitting for [`MAX_ROUNDS`] rounds, counted
     /// over the whole pump (its three deliveries share one count), the
@@ -379,6 +380,7 @@ impl Session {
         if let Some(from_threads) = &self.from_threads {
             self.core.editor.changes.receive(from_threads);
         }
+        crate::jobs::run_posted(&mut self.core);
         let mut rounds = 0;
         let mut result = self.deliver(&mut rounds);
         if self.core.documents.paths_changed && self.watcher.is_some() {

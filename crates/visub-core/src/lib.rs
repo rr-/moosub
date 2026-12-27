@@ -21,6 +21,7 @@ pub mod file_watch;
 pub mod history_persistence;
 pub mod includes;
 pub mod input;
+pub mod jobs;
 pub mod karaoke;
 pub mod keymap;
 pub mod media;

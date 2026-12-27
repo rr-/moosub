@@ -21,6 +21,7 @@ use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::FieldEdit;
+use crate::jobs::Jobs;
 use crate::keymap::{Keymap, UserBindings};
 use crate::settings::SettingsStore;
 use crate::state::{SearchState, ViewportState, VimMode};
@@ -196,6 +197,10 @@ pub struct Editor {
     pub keymap: Rc<Keymap>,
     /// The user's bindings file, which `:bind` and `:unbind` write to.
     pub user_bindings: Option<UserBindings>,
+    /// Background jobs' progress and the work they post back.
+    pub jobs: Jobs,
+    /// What the process exits with once the frontend has quit (`:cquit`).
+    pub exit_code: i32,
 }
 
 impl Editor {
