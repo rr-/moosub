@@ -16,13 +16,16 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::changes::Topic;
 use crate::document::Document;
 use crate::event_hook::Outbox;
-use crate::media::backend::AudioTrackInfo;
+use crate::media::backend::{AudioTrackInfo, PlayerEvent};
 use crate::media::managers::{AudioManager, DocumentAudio, DocumentVideo, VideoManager};
 use crate::media::playback::{Playback, PlaybackTarget, Target};
+use crate::media::video_crop::Crop;
+use crate::media::video_frame::VideoFrame;
 use crate::session::{Documents, SessionEvent};
 
 /// A picture of a video frame: tightly packed RGB.
@@ -37,6 +40,19 @@ pub struct Screenshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioClip {
     pub sample_rate: u32,
+}
+
+/// What a playing video shows now, for the frontend that paints it.
+#[derive(Debug, Clone)]
+pub struct Shown<'a> {
+    /// The frame the player's clock has reached; `None` before the first.
+    pub frame: Option<Arc<VideoFrame>>,
+    /// The subtitles last loaded into the player, as ASS.
+    pub subtitles: Option<&'a Arc<str>>,
+    /// Where the subtitles' fonts are (`PlayerCommand::FontsDir`).
+    pub fonts_dir: Option<&'a Arc<str>>,
+    /// The crop to show the frame with (`PlayerCommand::VideoCrop`).
+    pub crop: Option<Crop>,
 }
 
 /// A document's audio, as the commands use it. Sessions are shared
@@ -61,6 +77,19 @@ pub trait VideoView: DocumentVideo + PlaybackTarget {
 
     /// The current frame, with the subtitles on it when `with_subs`.
     fn capture(&mut self, with_subs: bool) -> Result<Screenshot, String>;
+
+    /// The frontend's turn: make the player if playback needs one, apply
+    /// a pause a range end queued, and append what the player reported
+    /// since the last turn to `out`. A video with no player (the
+    /// headless one) has nothing to drive.
+    fn drive(&mut self, out: &mut Outbox<PlayerEvent>) {
+        let _ = out;
+    }
+
+    /// What the player shows now; `None` with no player.
+    fn shown(&self) -> Option<Shown<'_>> {
+        None
+    }
 }
 
 /// The part of the media services that depends on the backend's types.
@@ -115,6 +144,13 @@ pub trait MediaHost {
     /// Whether the videos show autobreak's breaks (the `autobreak`
     /// setting).
     fn set_autobreak(&mut self, enabled: bool);
+
+    /// Drives the active video's player ([`VideoView::drive`]) and feeds
+    /// what it reported to `playback`; returns what changed.
+    fn drive(&mut self, playback: &mut Playback) -> Topic;
+
+    /// What the active video's player shows now.
+    fn shown(&self) -> Option<Shown<'_>>;
 }
 
 /// The editor's media services: playback, and the backend if any.
@@ -232,6 +268,21 @@ impl Media {
         }
     }
 
+    /// The frontend's once-a-turn call while it shows media: drives the
+    /// active video's player and takes in what it reported (Python's
+    /// window-level `_sync_video`). Returns what changed, for the panes.
+    pub fn drive(&mut self) -> Topic {
+        match self.host.as_deref_mut() {
+            Some(host) => host.drive(&mut self.playback),
+            None => Topic::NONE,
+        }
+    }
+
+    /// What the active video's player shows now, for painting it.
+    pub fn shown(&self) -> Option<Shown<'_>> {
+        self.host()?.shown()
+    }
+
     /// Passes a session event on to the backend.
     pub fn follow(&mut self, event: SessionEvent, documents: &Documents) -> Topic {
         match self.host.as_deref_mut() {
@@ -249,6 +300,9 @@ pub struct Hub<A, V> {
     pub video: VideoManager<V>,
     probe: Probe,
     active: Option<u64>,
+    /// What the active player reported this turn; kept to reuse its
+    /// buffer.
+    events: Outbox<PlayerEvent>,
 }
 
 impl<A, V> fmt::Debug for Hub<A, V> {
@@ -273,6 +327,7 @@ impl<A: AudioView, V: VideoView> Hub<A, V> {
             video,
             probe: Box::new(probe),
             active: None,
+            events: Outbox::new(),
         }
     }
 
@@ -404,6 +459,23 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
     fn set_autobreak(&mut self, enabled: bool) {
         self.video.set_autobreak(enabled);
     }
+
+    fn drive(&mut self, playback: &mut Playback) -> Topic {
+        let Some(video) = self.video.active_session_mut() else {
+            return Topic::NONE;
+        };
+        video.drive(&mut self.events);
+        let mut topics = Topic::NONE;
+        for event in self.events.as_slice() {
+            topics |= playback.handle_event(video, event);
+        }
+        self.events.clear();
+        topics
+    }
+
+    fn shown(&self) -> Option<Shown<'_>> {
+        self.video.active_session()?.shown()
+    }
 }
 
 /// A [`Hub`] over the fake backend, for the tests of this module and of
@@ -416,8 +488,9 @@ pub(crate) mod fakes {
 
     use super::{AudioView, Hub, Screenshot, VideoView};
     use crate::document::Document;
+    use crate::event_hook::Outbox;
     use crate::media::backend::{
-        AudioTrackInfo, FrameFormat, MediaBackend, MediaSource, PlayerCommand,
+        AudioTrackInfo, FrameFormat, MediaBackend, MediaSource, PlayerCommand, PlayerEvent,
     };
     use crate::media::managers::{AudioManager, DocumentAudio, DocumentVideo, VideoManager};
     use crate::media::playback::{PlaybackTarget, PlayerSession};
@@ -514,6 +587,11 @@ pub(crate) mod fakes {
 
         fn position_ms(&self) -> Option<i64> {
             self.session.position_ms()
+        }
+
+        fn drive(&mut self, out: &mut Outbox<PlayerEvent>) {
+            self.session.sync();
+            self.session.poll_events(out);
         }
 
         fn capture(&mut self, with_subs: bool) -> Result<Screenshot, String> {
@@ -617,6 +695,7 @@ mod tests {
 
     use super::fakes::{Log, hub};
     use super::*;
+    use crate::media::backend::PlayerCommand;
     use crate::test_support::TempDir;
 
     /// A document in `dir` naming `clip.mkv` as its video and audio.
@@ -662,6 +741,24 @@ mod tests {
         );
         assert!(media.seek(500, false));
         assert_eq!(log.borrow().seeks(), [500]);
+    }
+
+    #[test]
+    fn driving_makes_the_player_and_takes_in_what_it_reports() {
+        let dir = TempDir::new();
+        let log = Rc::default();
+        let mut media = media(&log);
+        assert_eq!(media.drive(), Topic::NONE, "no document, no video");
+        open(&mut media, document(&dir, "clip.mkv"));
+        log.borrow_mut().commands.clear();
+        let topics = media.drive();
+        assert!(topics.contains(Topic::PLAYBACK | Topic::MEDIA));
+        assert!(
+            log.borrow().commands.contains(&PlayerCommand::Paused(true)),
+            "the new player is told the playback state"
+        );
+        assert_eq!(media.drive(), Topic::NONE, "nothing more reported");
+        assert!(media.shown().is_none(), "the fake shows nothing");
     }
 
     #[test]
