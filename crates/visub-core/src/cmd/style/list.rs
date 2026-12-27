@@ -8,13 +8,13 @@
 use std::sync::Arc;
 
 use crate::ass::{parse_style_line, style_line};
-use crate::cmd::style_popup::PopupState;
 use crate::cmd::util::failed;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
 };
 use crate::document::{AssStyle, Document};
 use crate::editor::{Editor, Overlay};
+use crate::overlay::PopupState;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([

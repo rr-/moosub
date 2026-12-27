@@ -22,8 +22,9 @@ use eframe::egui::{Align2, Color32, FontId, Rect, Sense, Stroke, TextStyle, Ui, 
 use visub_core::ass::{ass_color_opacity_percent, ass_color_to_rgb_hex};
 use visub_core::changes::Topic;
 use visub_core::cmd::style_edit::{Field, Kind};
-use visub_core::cmd::style_popup::{EditPage, PopupState};
+use visub_core::cmd::style_popup::EditPage;
 use visub_core::input::dispatch_key;
+use visub_core::overlay::PopupState;
 use visub_core::session::Core;
 
 use crate::colors::ThemedColors;

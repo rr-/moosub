@@ -7,8 +7,9 @@
 //! rows in [`Editor::overlay`] as plain text, and the commands a popup
 //! runs on its selected row (`style_delete`, `style_move`...) take it as
 //! `--index` (the styles popups' keys pass it). The styles popups are
-//! ported: their state is `popup`, the field logic `edit`, their keys are
-//! in `input::popup`.
+//! ported: their state is [`PopupState`](crate::overlay::PopupState)
+//! (the edit page's is `popup`), the field logic `edit`, their keys are
+//! in `input::popup::styles`.
 
 mod actor;
 pub mod edit;

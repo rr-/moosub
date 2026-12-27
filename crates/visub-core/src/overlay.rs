@@ -1,37 +1,46 @@
-//! Port of `bubblesub2/overlay.py`: what kind of popup is open, and the
-//! selection, scrolling, filtering and vim-like navigation every popup
-//! that is a list of rows shares.
+//! Port of `bubblesub2/overlay.py`: which popup is open, the state of
+//! the ones that keep more than their rows, and the selection,
+//! scrolling, filtering and vim-like navigation every popup that is a
+//! list of rows shares.
 //!
-//! The editor's `Overlay` is still the read-only text popup; popups that
-//! hold this state (and nest, closing back to their parent) arrive with
-//! the editor's overlay mode.
+//! Python's `OverlayKind` is [`PopupState`]'s variant here: the popups
+//! that hold state (the styles list, a style's edit page) are its
+//! variants, and an [`Overlay`](crate::editor::Overlay) without one is a
+//! plain list of rows (help, bindings, themes, actors, lint, conflicts),
+//! whose keys are the list's own. The popups' keys are in
+//! `input::popup`, one handler per variant; closing a nested popup goes
+//! back to its parent (`Overlay::parent`).
 
-/// Which popup an overlay is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OverlayKind {
-    StylesList,
-    StyleEdit,
-    MetadataEdit,
-    Help,
-    Bindings,
-    Themes,
-    Actors,
-    Lint,
-    Conflicts,
+use crate::cmd::style_popup::EditPage;
+use crate::command_line::CommandLineState;
+
+/// The state of a popup that is more than a list of rows: Python's
+/// `OverlayState`s, by their `OverlayKind`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PopupState {
+    /// `styles_list` (`:styles`): the rows are the style names; `rename`
+    /// is the name being typed over the selected one.
+    StylesList { rename: Option<CommandLineState> },
+    /// `style_edit`, pushed from the list: the rows are the field labels.
+    StyleEdit(Box<EditPage>),
 }
 
-impl OverlayKind {
-    pub fn name(self) -> &'static str {
+impl PopupState {
+    /// The line being typed into, if any.
+    pub fn entry(&self) -> Option<&CommandLineState> {
         match self {
-            Self::StylesList => "styles_list",
-            Self::StyleEdit => "style_edit",
-            Self::MetadataEdit => "metadata_edit",
-            Self::Help => "help",
-            Self::Bindings => "bindings",
-            Self::Themes => "themes",
-            Self::Actors => "actors",
-            Self::Lint => "lint",
-            Self::Conflicts => "conflicts",
+            Self::StylesList { rename } => rename.as_ref(),
+            Self::StyleEdit(page) => page.entry.as_ref().map(|(_, line)| line),
+        }
+    }
+
+    pub const fn entry_mut(&mut self) -> Option<&mut CommandLineState> {
+        match self {
+            Self::StylesList { rename } => rename.as_mut(),
+            Self::StyleEdit(page) => match &mut page.entry {
+                Some((_, line)) => Some(line),
+                None => None,
+            },
         }
     }
 }

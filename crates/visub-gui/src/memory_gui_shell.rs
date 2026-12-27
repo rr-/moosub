@@ -18,10 +18,10 @@ use std::sync::Arc;
 use eframe::egui::{Context, Event, RawInput, Rect, Ui, pos2};
 use visub_core::app_setup::load_bundled_keymap;
 use visub_core::changes::Topic;
-use visub_core::cmd::style_popup::PopupState;
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::subtitle::SubtitleLine;
 use visub_core::document::{AssStyle, Document, SubsNamespace};
+use visub_core::overlay::PopupState;
 use visub_core::session::{Core, Session};
 use visub_core::settings::{Settings, SettingsStore};
 
