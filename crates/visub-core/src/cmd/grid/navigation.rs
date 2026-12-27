@@ -10,18 +10,8 @@ use crate::cmd::{
 use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("goto_subtitle_number")
-                .describe("move to the subtitle line at the given 1-based number"),
-            Handler::edit(GotoNumber { select: false }),
-        ),
-        (
-            Spec::new("select_subtitle_number")
-                .describe("move to and select the subtitle line at the given 1-based number"),
-            Handler::edit(GotoNumber { select: true }),
-        ),
-    ])?;
+    registry.add::<GotoNumber<false>>()?;
+    registry.add::<GotoNumber<true>>()?;
     registry.add::<GotoCounted>()?;
     registry.register_all([
         (
@@ -59,26 +49,38 @@ fn go(cx: &mut Cx<'_>, index: usize) -> Result<bool, CommandError> {
 
 /// `goto_subtitle_number N`, or with `select`, `select_subtitle_number
 /// N [--toggle]`: that one drops the selection, or toggles the line in it.
-struct GotoNumber {
-    select: bool,
-}
+#[derive(Default)]
+struct GotoNumber<const SELECT: bool>;
 
-impl ParseArgs for GotoNumber {
+command!(
+    GotoNumber<false>,
+    AsEdit,
+    "goto_subtitle_number",
+    "move to the subtitle line at the given 1-based number"
+);
+command!(
+    GotoNumber<true>,
+    AsEdit,
+    "select_subtitle_number",
+    "move to and select the subtitle line at the given 1-based number"
+);
+
+impl<const SELECT: bool> ParseArgs for GotoNumber<SELECT> {
     type Args<'a> = (i64, bool);
 
     fn parse(&self, argv: Argv<'_>) -> Result<(i64, bool), String> {
         let words = words(argv, ["--toggle"], 1)?;
-        if words.has(0) && !self.select {
+        if words.has(0) && !SELECT {
             return Err("unknown option: --toggle".to_owned());
         }
         Ok((number(words.required(0, "a number")?)?, words.has(0)))
     }
 }
 
-impl Edit for GotoNumber {
+impl<const SELECT: bool> Edit for GotoNumber<SELECT> {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (number, toggle): (i64, bool)) -> CommandResult {
         let index = index_of(number);
-        if !go(cx, index)? || !self.select {
+        if !go(cx, index)? || !SELECT {
             return Ok(());
         }
         // A click takes text normal mode's edit along (Python's
