@@ -185,3 +185,71 @@ impl Pane for Video {
         ));
     }
 }
+
+/// The subtitles' per-frame path, for the allocation budget in
+/// `memory_gui_shell.rs`.
+#[cfg(test)]
+pub(crate) mod hot_path {
+    use std::sync::{Arc, Mutex};
+
+    use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool, VideoFrame};
+    use visub_render::libass::FontSetup;
+
+    use crate::video::geometry::Source;
+    use crate::video::gpu::SubFrame;
+    use crate::video::subs::Subs;
+
+    /// A moving box drawn over two frames 40 ms apart: a drawing, so
+    /// whichever system font libass falls back to draws the same.
+    const SCRIPT: &str = "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n\
+        [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n\
+        Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,\
+        {\\move(0,0,600,300)\\p1}m 0 0 l 100 0 100 100 0 100{\\p0}\n";
+
+    pub(crate) struct Bench {
+        shared: Arc<Mutex<SubFrame>>,
+        subs: Subs,
+        frames: [Arc<VideoFrame>; 2],
+        text: Arc<str>,
+    }
+
+    impl Bench {
+        pub(crate) fn new() -> Self {
+            let pool = FramePool::new(2);
+            let layout = FrameLayout {
+                width: 640,
+                height: 360,
+                bits: 8,
+                chroma_shift: (1, 1),
+            };
+            let frame = |pts| Arc::new(pool.frame(layout, ColorInfo::default(), pts, 0));
+            let shared = Arc::new(Mutex::new(SubFrame::default()));
+            Self {
+                subs: Subs::new(Arc::clone(&shared), FontSetup::default()),
+                shared,
+                frames: [frame(1000), frame(1040)],
+                text: Arc::from(SCRIPT),
+            }
+        }
+
+        /// How many images the last paint packed.
+        pub(crate) fn images(&self) -> usize {
+            self.shared
+                .lock()
+                .map_or(0, |shared| shared.atlas.quads().len())
+        }
+
+        /// Brings the subtitles up to date for frame `index` (0 or 1),
+        /// as a paint does; returns their generation.
+        pub(crate) fn paint(&mut self, index: usize) -> u64 {
+            let source = Source::of(640, 360, None);
+            self.subs.update(
+                Some(&self.text),
+                None,
+                &self.frames[index],
+                source,
+                (640, 360),
+            )
+        }
+    }
+}

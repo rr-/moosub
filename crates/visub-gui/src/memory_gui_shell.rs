@@ -35,6 +35,7 @@ use crate::keys::press;
 use crate::pane::{Pane, PaneCx, PaneSetup, Repaint};
 use crate::styles::StylesEditor;
 use crate::styles::preview::Preview;
+use crate::video::hot_path::Bench;
 use crate::window::Window;
 
 thread_local! {
@@ -460,4 +461,25 @@ fn the_metadata_editor_paints_a_steady_frame_without_allocating() {
         popup.refresh(Topic::INPUT, cx.core());
     });
     assert_eq!(painted, bare, "{painted} - {bare} allocations");
+}
+
+#[test]
+fn the_video_subtitles_follow_frames_without_allocating() {
+    let mut bench = Bench::new();
+    for index in [0, 1, 0, 1] {
+        bench.paint(index);
+    }
+    let steady = bench.paint(1);
+    assert!(bench.images() > 0, "libass drew nothing");
+    // paused: the same frame again draws nothing
+    let used = allocations(|| {
+        bench.paint(1);
+    });
+    assert_eq!(used, 0);
+    assert_eq!(bench.paint(1), steady);
+    // playing: libass draws each new frame into the reused atlas
+    let mut generation = steady;
+    let used = allocations(|| generation = bench.paint(0));
+    assert_eq!(used, 0);
+    assert!(generation > steady, "the moved box was not packed again");
 }
