@@ -8,6 +8,7 @@
 //! so they work against whatever backend was installed there (the fake
 //! one in the tests).
 
+mod burned;
 mod overlay;
 mod playback;
 mod sources;
@@ -21,6 +22,7 @@ use crate::cmd::{Argv, CommandError, Registry};
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     playback::register(registry)?;
     sources::register(registry)?;
+    burned::register(registry)?;
     overlay::register(registry)
 }
 
