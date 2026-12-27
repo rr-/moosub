@@ -13,6 +13,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::rc::Rc;
 
+use std::sync::Arc;
+
 use eframe::egui::Context;
 use visub_core::app_setup::load_bundled_keymap;
 use visub_core::changes::Topic;
@@ -23,8 +25,9 @@ use visub_core::session::{Core, Session};
 use visub_core::settings::{Settings, SettingsStore};
 
 use crate::footer::FooterText;
+use crate::grid::Grid;
 use crate::keys::press;
-use crate::pane::{PaneSetup, Repaint};
+use crate::pane::{Pane, PaneSetup, Repaint};
 use crate::window::Window;
 
 thread_local! {
@@ -113,4 +116,57 @@ fn the_window_refreshes_without_allocating() {
     window.refresh(Topic::ALL, &session.core);
     let used = allocations(|| window.refresh(Topic::ALL, &session.core));
     assert_eq!(used, 0);
+}
+
+/// A grid on 200 lines in a 40-row viewport, a search on and the first
+/// line made by a script (so its `#` has a tooltip).
+fn grid_session(document: Document) -> (Session, Registry, Grid) {
+    let (mut session, registry) = session();
+    let lines = (0..200).map(|n| {
+        let mut line = SubtitleLine::with_text(&format!("{{\\i1}}line {n} of words"));
+        line.end_time_ms = 1500;
+        if n == 0 {
+            "water_ripple(amp=0.6)".clone_into(&mut line.extras_mut().postprocess);
+        }
+        line
+    });
+    let index = session.core.open(Document {
+        subs: SubsNamespace::new(lines.collect()),
+        ..document
+    });
+    session.core.documents.set_active(Some(index)).unwrap();
+    session.core.editor.viewport.height = 40;
+    "word".clone_into(&mut session.core.editor.search.query);
+    let grid = Grid::new(&mut PaneSetup {
+        core: &mut session.core,
+        buses: &mut session.buses,
+        repaint: Repaint::new(Context::default()),
+        render_state: None,
+    });
+    (session, registry, grid)
+}
+
+#[test]
+fn the_grid_refreshes_without_allocating() {
+    let (session, _registry, mut grid) = grid_session(Document::default());
+    grid.refresh(Topic::ALL, &session.core);
+    grid.refresh(Topic::ALL, &session.core);
+    let used = allocations(|| grid.refresh(Topic::ALL, &session.core));
+    assert_eq!(used, 0);
+}
+
+#[test]
+fn a_multilingual_grid_refreshes_with_one_allocation() {
+    let view = Arc::new(("en".to_owned(), "note".to_owned()));
+    let mut document = Document::new();
+    document.languages = ["ja", "en"].map(str::to_owned).to_vec();
+    document.view = Some(view);
+    document.columns = Some(vec!["all".to_owned()]);
+    let (session, _registry, mut grid) = grid_session(document);
+    grid.refresh(Topic::ALL, &session.core);
+    grid.refresh(Topic::ALL, &session.core);
+    let used = allocations(|| grid.refresh(Topic::ALL, &session.core));
+    // `column_keys` borrows the document, so its `Vec` can't be kept
+    // between refreshes; a refresh runs on a change, not every frame
+    assert_eq!(used, 1);
 }

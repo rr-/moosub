@@ -3290,6 +3290,7 @@ dependencies = [
  "bytemuck",
  "eframe",
  "log",
+ "regex",
  "visub-cli",
  "visub-core",
  "visub-ffmpeg",

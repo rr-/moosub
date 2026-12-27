@@ -8,6 +8,11 @@
 
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "the grid's painting reads the rows, next")
+)]
+mod model;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "the grid's painting uses it, next")
 )]
 mod text;
@@ -17,18 +22,21 @@ use visub_core::changes::Topic;
 use visub_core::session::Core;
 
 use crate::editors::field::FieldEditor;
+use crate::grid::model::GridModel;
 use crate::pane::{Pane, PaneCx, PaneSetup, placeholder};
 
 /// The grid pane.
 #[derive(Debug)]
 pub(crate) struct Grid {
     field_editor: FieldEditor,
+    model: GridModel,
 }
 
 impl Grid {
     pub(crate) fn new(setup: &mut PaneSetup<'_>) -> Self {
         Self {
             field_editor: FieldEditor::new(setup),
+            model: GridModel::default(),
         }
     }
 
@@ -47,6 +55,7 @@ impl Pane for Grid {
     }
 
     fn refresh(&mut self, topics: Topic, core: &Core) {
+        self.model.update(core);
         crate::pane::refresh_if_stale(&mut self.field_editor, topics, core);
     }
 
