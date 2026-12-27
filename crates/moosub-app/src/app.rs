@@ -40,12 +40,12 @@ use moosub_core::script_cache::{self, ScriptCache};
 use moosub_core::scripting::TrustStore;
 use moosub_core::session::{Core, Session};
 use moosub_core::timing::timed;
+use moosub_export::measure::VideoMeasurer;
 use moosub_ffmpeg::{FfmpegSpans, Waker};
 use moosub_lua::{Background, Fonts, ScriptRunner};
 use moosub_render::fonts;
 
 use crate::checks::EngineChecks;
-use crate::measure::VideoMeasurer;
 use crate::media::FfmpegVideoLoader;
 use crate::plugins::{LuaPlugins, ScriptLinter, ScriptPreview};
 

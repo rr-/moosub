@@ -398,6 +398,13 @@ impl Drop for RunnerHost<'_> {
 }
 
 impl RunnerHost<'_> {
+    /// What happened in the runner since the last call, oldest first (see
+    /// [`ScriptRunner::take_events`]): for a caller that holds the host
+    /// for a whole dump and wants what went wrong at the end.
+    pub fn take_events(&mut self) -> Vec<ScriptEvent> {
+        self.runner.take_events()
+    }
+
     fn source_of(&mut self, owner: &Document) -> usize {
         let address = std::ptr::from_ref(owner) as usize;
         if let Some(at) = self.sources.iter().position(|o| o.address == address) {

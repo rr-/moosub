@@ -1,5 +1,5 @@
-//! The editor's measurer for `moosub run`: libass's widths (moosub-render's
-//! [`LibassMeasurer`]), on the shape of the document's video as
+//! The measurer the editor and the exporter break lines with: libass's
+//! widths (moosub-render's [`LibassMeasurer`]), on the shape of the document's video as
 //! `ffprobe` (moosub-ffmpeg's probe) reports it, as Python's autobreak
 //! measures with `_video_aspect`.
 //!
@@ -12,17 +12,29 @@ use std::path::Path;
 use moosub_core::autobreak::TextMeasurer;
 use moosub_core::document::{AssStyle, Document};
 use moosub_core::includes::IncludeCache;
-use moosub_core::media::video_aspect::AspectCache;
+use moosub_core::media::video_aspect::{AspectCache, Shape};
 use moosub_core::media::video_crop::video_crop_of;
+#[cfg(feature = "video")]
 use moosub_ffmpeg::probe::probe_shape;
 use moosub_render::fonts;
 use moosub_render::libass::FontSetup;
 use moosub_render::measure::LibassMeasurer;
 
+/// The shape of `path`'s video; with no `video` feature, none.
+fn shape_of(path: &Path) -> Option<Shape> {
+    #[cfg(feature = "video")]
+    return probe_shape(path);
+    #[cfg(not(feature = "video"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// A [`LibassMeasurer`] that measures each document on its own video's
 /// shape.
 #[derive(Debug)]
-pub(crate) struct VideoMeasurer {
+pub struct VideoMeasurer {
     libass: LibassMeasurer,
     aspects: AspectCache,
     includes: IncludeCache,
@@ -33,7 +45,7 @@ pub(crate) struct VideoMeasurer {
 impl VideoMeasurer {
     /// Finds fonts in the system's and `fonts_dir`'s (the setting); `None`
     /// when libass won't start.
-    pub(crate) fn new(fonts_dir: &str) -> Option<Self> {
+    pub fn new(fonts_dir: &str) -> Option<Self> {
         let dir = fonts::resolve(fonts_dir);
         let libass = LibassMeasurer::new(FontSetup::with_dir(dir.as_deref())).ok()?;
         Some(Self {
@@ -59,7 +71,7 @@ impl VideoMeasurer {
             let crop = video_crop_of(document, &mut self.includes).ok().flatten();
             let aspect =
                 self.aspects
-                    .display_aspect(Path::new(&video.resolved_path), crop, probe_shape)?;
+                    .display_aspect(Path::new(&video.resolved_path), crop, shape_of)?;
             // rounded, as Python does, so re-encodes keep the widths
             Some((aspect * 1000.0).round() / 1000.0)
         });

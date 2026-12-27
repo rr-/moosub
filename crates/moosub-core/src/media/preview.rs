@@ -68,6 +68,19 @@ pub trait PreviewScripts {
         context: PreviewContext<'_>,
     ) -> Result<String, DumpError>;
 
+    /// As [`dump`](Self::dump) for an export: every script the trust list
+    /// allows has run when it returns, whatever the preview does for a
+    /// live video.
+    fn export(
+        &self,
+        document: &Document,
+        includes: &mut IncludeCache,
+        options: DumpOptions<'_>,
+        context: PreviewContext<'_>,
+    ) -> Result<String, DumpError> {
+        self.dump(document, includes, options, context)
+    }
+
     /// What the scripts reported since the last call, to flash.
     fn take_reports(&self) -> Vec<String> {
         Vec::new()
@@ -101,6 +114,11 @@ impl PreviewSync {
     pub fn set_scripts(&mut self, scripts: Option<Box<dyn PreviewScripts>>) {
         self.scripts = scripts;
         self.key = None;
+    }
+
+    /// The scripts the preview runs, if a frontend installed any.
+    pub fn scripts(&self) -> Option<&dyn PreviewScripts> {
+        self.scripts.as_deref()
     }
 
     /// Lays the subtitles out afresh at the next sync (Python's

@@ -70,5 +70,8 @@ codegen-units = 256
 [profile.release.package.moosub-app]
 codegen-units = 256
 
+[profile.release.package.moosub-export]
+codegen-units = 256
+
 [profile.release.package.moosub-gui]
 codegen-units = 256

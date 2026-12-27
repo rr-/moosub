@@ -8,9 +8,10 @@
 //! wrong stop the export, so a release never quietly loses its effects.
 //!
 //! Differences from Python:
-//! - It is a library function: no command line, and no `fonts_dir` (there
-//!   is no fonts module yet; whoever holds the fonts makes the autobreaker
-//!   measure with them).
+//! - It is a library function: the command line is `moosub-export`'s
+//!   (the `moosub-export` crate), which also holds the fonts: whoever
+//!   does makes the script runner and the autobreaker use them.
+//! - A document whose `[scripts]` are Python is refused: moosub runs Lua.
 //! - The script runner and the autobreaker are passed in: the runner as an
 //!   [`ExportHost`] (a [`ScriptHost`] that also says whether a document's
 //!   scripts are trusted), the breaker as an [`AutoBreaker`], used only if
@@ -54,6 +55,28 @@ impl fmt::Display for ExportError {
 }
 
 impl std::error::Error for ExportError {}
+
+/// Whether `source` is bubblesub2's Python rather than Lua: a line that
+/// defines a function the Python way (`def name(...):`) or imports a
+/// module. Lua has no such statement, so no Lua source matches.
+fn is_python_source(source: &str) -> bool {
+    source.lines().map(str::trim).any(|line| {
+        (line.starts_with("def ") && line.ends_with(':'))
+            || line.starts_with("import ")
+            || (line.starts_with("from ") && line.contains(" import "))
+    })
+}
+
+/// The first file `document`'s header includes whose scripts are Python.
+/// An include that can't be read is left to the export to report.
+fn python_header_include(document: &Document, includes: &mut IncludeCache) -> Option<PathBuf> {
+    let paths = includes.header_include_paths(document).ok()?;
+    paths.into_iter().find(|path| {
+        includes
+            .get(path)
+            .is_some_and(|included| is_python_source(&scripts_source(included)))
+    })
+}
 
 /// A script runner an export can use.
 pub trait ExportHost: ScriptHost {
@@ -247,6 +270,21 @@ pub fn export(
             document.languages.join(", ")
         )));
     }
+    if is_python_source(&scripts_source(&document)) {
+        return Err(fail(
+            "its [scripts] are Python, which moosub doesn't run: migrate the document to .moo \
+             with Lua scripts"
+                .to_owned(),
+        ));
+    }
+    let mut includes = IncludeCache::new();
+    if let Some(included) = python_header_include(&document, &mut includes) {
+        return Err(fail(format!(
+            "the [scripts] of {} (its Include) are Python, which moosub doesn't run: migrate \
+             that file to .moo with Lua scripts",
+            included.display()
+        )));
+    }
     if host.is_none()
         && (!scripts_source(&document).trim().is_empty() || document.subs.iter().any(scripted))
     {
@@ -263,7 +301,6 @@ pub fn export(
                 .to_owned(),
         ));
     }
-    let mut includes = IncludeCache::new();
     let total = if host.is_some() && progress.is_some() {
         languages
             .iter()
@@ -486,6 +523,67 @@ def twice(): pass
         let error = export(&path, &["en"], &out, &settings(), None, None, None).unwrap_err();
         assert!(error.to_string().contains("no host"), "{error}");
         assert!(!out.exists());
+    }
+
+    #[test]
+    fn python_scripts_are_refused_with_the_way_out() {
+        let dir = TempDir::new();
+        let python = BSUB.replace("def twice(): pass", "def twice(line):\n    return [line]");
+        for name in ["01.bsub", "01.moo"] {
+            let path = dir.path().join(name);
+            fs::write(&path, &python).unwrap();
+            let error = run(
+                &path,
+                &["pl"],
+                &dir.path().join("out"),
+                &settings(),
+                &mut Twice::new(true),
+                None,
+            )
+            .unwrap_err();
+            assert!(error.0.contains("are Python"), "{error}");
+            assert!(error.0.contains("migrate"), "{error}");
+        }
+    }
+
+    #[test]
+    fn python_scripts_in_an_include_are_refused_naming_it() {
+        let dir = TempDir::new();
+        let common = "[Script Info]\n\n[scripts]\nimport dataclasses\n\n[Events]\n";
+        fs::write(dir.path().join("common.bsub"), common).unwrap();
+        let episode = BSUB
+            .replace("Editing: pl\n", "Editing: pl\nInclude: common.bsub\n")
+            .replace("[scripts]\ndef twice(): pass\n\n", "");
+        let path = dir.path().join("01.bsub");
+        fs::write(&path, episode).unwrap();
+        let out = dir.path().join("out");
+        let error = run(
+            &path,
+            &["pl"],
+            &out,
+            &settings(),
+            &mut Twice::new(true),
+            None,
+        )
+        .unwrap_err();
+        assert!(error.0.contains("common.bsub"), "{error}");
+        assert!(error.0.contains("are Python"), "{error}");
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn only_python_looks_like_python() {
+        for (source, python) in [
+            ("def twice(line):\n  pass", true),
+            ("import os", true),
+            ("from os import path", true),
+            ("def twice(): pass", false),
+            ("function twice(line)\n  return {}\nend", false),
+            ("local from = 1 -- import this", false),
+            ("", false),
+        ] {
+            assert_eq!(is_python_source(source), python, "{source}");
+        }
     }
 
     #[test]

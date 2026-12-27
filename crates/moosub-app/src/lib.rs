@@ -11,7 +11,6 @@ mod checks;
 pub mod cli;
 mod gui;
 mod lua_api_docs;
-mod measure;
 mod media;
 mod plugins;
 pub mod run;

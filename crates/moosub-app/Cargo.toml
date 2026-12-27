@@ -18,6 +18,7 @@ moosub-hack = { path = "../moosub-hack" }
 log = "0.4"
 serde_json = "1"
 moosub-core = { path = "../moosub-core" }
+moosub-export = { path = "../moosub-export" }
 moosub-ffmpeg = { path = "../moosub-ffmpeg" }
 moosub-lua = { path = "../moosub-lua" }
 moosub-render = { path = "../moosub-render" }

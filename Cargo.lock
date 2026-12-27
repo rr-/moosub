@@ -1818,6 +1818,7 @@ version = "0.1.0"
 dependencies = [
  "log",
  "moosub-core",
+ "moosub-export",
  "moosub-ffmpeg",
  "moosub-hack",
  "moosub-lua",
@@ -1869,6 +1870,17 @@ dependencies = [
  "moosub-hack",
  "moosub-text",
  "regex",
+]
+
+[[package]]
+name = "moosub-export"
+version = "0.1.0"
+dependencies = [
+ "moosub-core",
+ "moosub-ffmpeg",
+ "moosub-lua",
+ "moosub-render",
+ "tempfile",
 ]
 
 [[package]]

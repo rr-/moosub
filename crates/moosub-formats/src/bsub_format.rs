@@ -54,10 +54,16 @@ const SNAP: &str = "snap";
 const RESERVED: [&str; 6] = [NOTE, NEUTRAL, EFFECT, POSTPROCESS, INCLUDE, SNAP];
 const INDENT: &str = "  ";
 
+/// The extension documents are given from now on: the same format as
+/// [`SUFFIX`].
+pub const MOO_SUFFIX: &str = ".moo";
+
 pub fn is_bsub_path(path: &Path) -> bool {
     let bytes = path.as_os_str().as_encoded_bytes();
-    bytes.len() >= SUFFIX.len()
-        && bytes[bytes.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX.as_bytes())
+    [SUFFIX, MOO_SUFFIX].iter().any(|suffix| {
+        bytes.len() >= suffix.len()
+            && bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+    })
 }
 
 #[derive(Debug)]
@@ -615,6 +621,14 @@ pub fn export_ass(
     includes: &mut IncludeCache,
     mut options: DumpOptions<'_>,
 ) -> Result<String, DumpError> {
+    let plain = export_document(document, language);
+    options.export = true;
+    dump_ass(&plain, includes, options)
+}
+
+/// `document` as [`export_ass`] dumps it: a single-language copy, for
+/// whoever dumps it with the scripts of their own.
+pub fn export_document(document: &Document, language: &str) -> Document {
     let mut plain = Document {
         source_path: document.source_path.clone(),
         script_info: document.script_info.clone(),
@@ -651,8 +665,7 @@ pub fn export_ass(
             ..SubtitleLine::default()
         });
     }
-    options.export = true;
-    dump_ass(&plain, includes, options)
+    plain
 }
 
 pub fn valid_language(code: &str) -> bool {

@@ -14,8 +14,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::ass::DumpOptions;
-use crate::bsub_format::{export_ass, valid_language};
+use crate::ass::{DumpOptions, dump_ass};
+use crate::bsub_format::{export_document, valid_language};
 use crate::cmd::ArgError;
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
@@ -24,6 +24,7 @@ use crate::document::languages::{ALL_COLUMNS, NOTE, apply_view, arrange, column_
 use crate::document::subtitle::SharedView;
 use crate::editor::Editor;
 use crate::includes::IncludeCache;
+use crate::media::preview::{PreviewContext, PreviewScripts};
 
 const NOT_MULTILINGUAL: &str = "Only one language here: save it as .bsub to add more";
 const LANGUAGE_USAGE: &str = "Usage: language [-l | <code> | -d <code>]";
@@ -354,22 +355,37 @@ impl Edit for Export {
             return Err(failed("No file name"));
         };
         let enabled = editor.settings.autobreak;
-        let written = editor
-            .services
-            .measurer
-            .with_breaker(enabled, |autobreak| {
-                let options = DumpOptions {
-                    autobreak,
-                    ..DumpOptions::default()
-                };
-                export_ass(document, language, &mut IncludeCache::new(), options)
-            })
+        let plain = export_document(document, language);
+        let context = PreviewContext {
+            trust: &editor.services.trust,
+            trust_all: editor.settings.trust_all_scripts,
+            jobs: &editor.services.jobs,
+        };
+        let scripts = editor.services.preview.scripts();
+        let dumped = editor.services.measurer.with_breaker(enabled, |autobreak| {
+            let options = DumpOptions {
+                autobreak,
+                export: true,
+                ..DumpOptions::default()
+            };
+            let includes = &mut IncludeCache::new();
+            match scripts {
+                Some(scripts) => scripts.export(&plain, includes, options, context),
+                None => dump_ass(&plain, includes, options),
+            }
+        });
+        let reports = scripts.map(PreviewScripts::take_reports);
+        let written = dumped
             .map_err(|error| error.to_string())
             .and_then(|text| fs::write(&path, text).map_err(|error| error.to_string()));
         if let Err(error) = written {
             return Err(failed(format!("Cannot export {}: {error}", path.display())));
         }
-        let message = format!("Exported {language} to {}", path.display());
+        let mut message = format!("Exported {language} to {}", path.display());
+        let reports = reports.unwrap_or_default();
+        if !reports.is_empty() {
+            message = format!("{message} ({})", reports.join("; "));
+        }
         editor.flash(message);
         Ok(())
     }

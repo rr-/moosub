@@ -1,0 +1,33 @@
+[package]
+name = "moosub-export"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "moosub_export"
+path = "src/lib.rs"
+
+[[bin]]
+name = "moosub-export"
+path = "src/main.rs"
+
+[dependencies]
+moosub-core = { path = "../moosub-core" }
+moosub-lua = { path = "../moosub-lua" }
+moosub-render = { path = "../moosub-render" }
+# ffprobe's shape of the video (autobreak) and the frames a script reads
+# (`moosub.video_frames`); without it autobreak measures on no video and
+# scripts reading frames fail.
+moosub-ffmpeg = { path = "../moosub-ffmpeg", optional = true }
+
+[features]
+default = ["video"]
+video = ["dep:moosub-ffmpeg"]
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
