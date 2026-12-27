@@ -10,9 +10,11 @@
 mod engine;
 mod line;
 pub mod plugins;
+pub mod previewing;
 pub mod reach;
 pub mod runner;
 
 pub use engine::{Engine, TIME_LIMIT};
 pub use plugins::Plugins;
+pub use previewing::Background;
 pub use runner::{LintInput, LintProblem, RunnerHost, ScriptEvent, ScriptRunner};

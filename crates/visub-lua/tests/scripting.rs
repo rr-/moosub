@@ -1,18 +1,20 @@
 //! Port of `tests/bubblesub2/test_scripting.py` (the engine's part) and of
 //! the `lint` hook in `test_problems.py`, with the scripts in Lua.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use visub_core::ass::{DumpOptions, dump_ass};
 use visub_core::bsub_format::{export_ass, parse_bsub};
 use visub_core::document::Document;
 use visub_core::document::subtitle::LineKind;
 use visub_core::includes::IncludeCache;
+use visub_core::jobs::run_posted_within;
 use visub_core::script_cache::{DIR, ScriptCache};
 use visub_core::scripting::{
     TrustStore, runnable_source, scripts_source, set_scripts_source, source_digest,
 };
-use visub_lua::{LintInput, LintProblem, ScriptEvent, ScriptRunner};
+use visub_core::session::Core;
+use visub_lua::{Background, LintInput, LintProblem, ScriptEvent, ScriptRunner};
 
 const SCRIPTS: &str = r#"-- two copies, one lower
 function twice(line, args)
@@ -270,6 +272,7 @@ fn trust_all_runs_them_without_asking() {
         ..DumpOptions::default()
     };
     let ass = export_ass(&document, "en", &mut IncludeCache::new(), options).unwrap();
+    drop(host);
     assert_eq!(events(&ass).len(), 5);
     assert!(runner.take_events().is_empty());
 }
@@ -504,4 +507,121 @@ fn a_script_cant_take_all_memory_or_reach_shared_metatables() {
         "{shown:?} {:?}",
         runner.take_events()
     );
+}
+
+/// One pass of the video's preview over `document`: its events.
+fn preview_pass(
+    document: &Document,
+    runner: &mut ScriptRunner,
+    background: &mut Background,
+    core: &Core,
+    trust: &TrustStore,
+) -> Vec<String> {
+    let mut host = runner.previewing(trust, false, background, &core.editor.jobs);
+    let options = DumpOptions {
+        scripts: Some(&mut host),
+        ..DumpOptions::default()
+    };
+    events(&dump_ass(document, &mut IncludeCache::new(), options).unwrap())
+}
+
+/// Runs what the worker posts until a preview pass's events are as
+/// `done` wants; that pass's events.
+fn preview_settled(
+    document: &Document,
+    runner: &mut ScriptRunner,
+    background: &mut Background,
+    core: &mut Core,
+    trust: &TrustStore,
+    done: impl Fn(&[String]) -> bool,
+) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        run_posted_within(core, Duration::from_millis(50));
+        let shown = preview_pass(document, runner, background, core, trust);
+        if done(&shown) || Instant::now() > deadline {
+            return shown;
+        }
+    }
+}
+
+#[test]
+fn a_preview_pass_shows_the_lines_while_their_scripts_run_elsewhere() {
+    let document = document();
+    let trust = trusted(&document);
+    let mut core = Core::default();
+    let mut runner = ScriptRunner::default();
+    let mut background = Background::new(None);
+    let first = preview_pass(&document, &mut runner, &mut background, &core, &trust);
+    // nothing worked out yet: the lines as written
+    assert_eq!(first.len(), 3, "{first:?}");
+    assert!(first[0].contains(",Odcinek 1{NOTE"), "{first:?}");
+    let settled = preview_settled(
+        &document,
+        &mut runner,
+        &mut background,
+        &mut core,
+        &trust,
+        |shown| shown.len() == 5,
+    );
+    assert_eq!(settled.len(), 5, "{settled:?}");
+    assert!(settled[1].contains(",pl:Odcinek 1"), "{settled:?}");
+    // nothing failed
+    assert_eq!(core.editor.flash, None);
+}
+
+#[test]
+fn a_preview_pass_keeps_a_lines_last_result_while_the_new_one_runs() {
+    let mut document = document();
+    let trust = trusted(&document);
+    let mut core = Core::default();
+    let mut runner = ScriptRunner::default();
+    let mut background = Background::new(None);
+    preview_settled(
+        &document,
+        &mut runner,
+        &mut background,
+        &mut core,
+        &trust,
+        |shown| shown.len() == 5,
+    );
+    document.subs.line_mut(0).extras_mut().postprocess = "twice(dy=9)".to_owned();
+    let tweaked = preview_pass(&document, &mut runner, &mut background, &core, &trust);
+    // the old copies, not the line alone, until dy=9's are in
+    assert_eq!(tweaked.len(), 5, "{tweaked:?}");
+    assert!(tweaked[1].contains(",0,0,7,"), "{tweaked:?}");
+    let settled = preview_settled(
+        &document,
+        &mut runner,
+        &mut background,
+        &mut core,
+        &trust,
+        |shown| shown[1].contains(",0,0,9,"),
+    );
+    assert!(settled[1].contains(",0,0,9,"), "{settled:?}");
+}
+
+#[test]
+fn a_script_failing_in_the_background_is_flashed_and_its_line_shown() {
+    let mut document = document();
+    document.subs.line_mut(0).extras_mut().postprocess = "boom()".to_owned();
+    let trust = trusted(&document);
+    let mut core = Core::default();
+    let mut runner = ScriptRunner::default();
+    let mut background = Background::new(None);
+    let settled = preview_settled(
+        &document,
+        &mut runner,
+        &mut background,
+        &mut core,
+        &trust,
+        |shown| shown.len() == 4,
+    );
+    assert!(settled[0].contains(",Odcinek 1{NOTE"), "{settled:?}");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while core.editor.flash.is_none() && Instant::now() < deadline {
+        run_posted_within(&mut core, Duration::from_millis(50));
+    }
+    let flash = core.editor.flash.clone().unwrap_or_default();
+    assert!(flash.starts_with("Script boom failed"), "{flash}");
 }

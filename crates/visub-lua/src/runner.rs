@@ -10,8 +10,9 @@
 //!
 //! Differences from Python: a script returning no events shows none
 //! (Python showed the line the first time and nothing once cached), and
-//! the background preview worker isn't ported: expanding always waits.
-//! A cached result is copied out for each dump, because the dump keeps
+//! a script runs where it is asked unless within a preview pass
+//! ([`ScriptRunner::previewing`], see [`crate::previewing`]). A cached
+//! result is copied out for each dump, because the dump keeps
 //! the lines it writes.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -20,8 +21,9 @@ use std::time::Duration;
 
 use mlua::{Function, Table, UserData, UserDataMethods, Value};
 use visub_core::document::subtitle::SubtitleLine;
-use visub_core::document::{AssStyle, Document};
+use visub_core::document::{AssStyle, Document, OrderedMap};
 use visub_core::includes::IncludeCache;
+use visub_core::jobs::Jobs;
 use visub_core::script_cache::{self, KeyParts, ScriptCache};
 use visub_core::scripting::{
     ScriptHost, TrustStore, call_name, is_postprocessed, parse_call, runnable_source, source_digest,
@@ -29,6 +31,7 @@ use visub_core::scripting::{
 
 use crate::engine::{self, Engine};
 use crate::line::{self, Lines, ScriptLine};
+use crate::previewing::{Background, Job};
 use crate::reach::reach_digest;
 
 /// The name of the scripts' function that lints their document.
@@ -48,7 +51,7 @@ const HELPERS: &str = concat!(
 static CODE: LazyLock<String> =
     LazyLock::new(|| format!("visub-lua {} lua54", source_digest(HELPERS)));
 /// Results kept in memory.
-const RESULTS_KEPT: usize = 4096;
+pub(crate) const RESULTS_KEPT: usize = 4096;
 /// Messages remembered as told, before they're forgotten all at once.
 const REPORTS_KEPT: usize = 256;
 
@@ -124,6 +127,54 @@ impl ScriptRunner {
             trust,
             trust_all,
             sources: Vec::new(),
+            previewing: None,
+        }
+    }
+
+    /// A host for one pass of the video's preview (Python's
+    /// `previewing()`): a line whose result isn't known yet shows what
+    /// its script last made of it, or itself, while `background` works
+    /// it out; nothing runs here. The pass's lines are what stays wanted
+    /// when the host is dropped.
+    pub fn previewing<'a>(
+        &'a mut self,
+        trust: &'a TrustStore,
+        trust_all: bool,
+        background: &'a mut Background,
+        jobs: &'a Jobs,
+    ) -> RunnerHost<'a> {
+        background.start_pass();
+        RunnerHost {
+            runner: self,
+            trust,
+            trust_all,
+            sources: Vec::new(),
+            previewing: Some(Previewing { background, jobs }),
+        }
+    }
+
+    /// Runs `job` (the preview's worker does): its events, kept in the
+    /// cache, or `None` when it failed (reported).
+    pub(crate) fn run_job(&mut self, job: &Job) -> Option<Vec<SubtitleLine>> {
+        let style = job.style.as_ref();
+        match self.run(
+            &job.source,
+            &job.digest,
+            &job.info,
+            &job.line,
+            &job.language,
+            style,
+        ) {
+            Ok(events) => {
+                if let Some(cache) = self.cache.as_mut() {
+                    cache.put(&job.key, &events);
+                }
+                Some(events)
+            }
+            Err(message) => {
+                self.report(&message);
+                None
+            }
         }
     }
 
@@ -249,7 +300,7 @@ impl ScriptRunner {
         &mut self,
         source: &str,
         digest: &str,
-        owner: &Document,
+        info: &OrderedMap<String>,
         line: &SubtitleLine,
         language: &str,
         style: Option<&AssStyle>,
@@ -266,7 +317,7 @@ impl ScriptRunner {
             .scope(|scope| {
                 let target = scope.create_userdata(ScriptLine {
                     line,
-                    owner,
+                    info,
                     language,
                     style,
                 })?;
@@ -285,7 +336,24 @@ pub struct RunnerHost<'a> {
     trust_all: bool,
     /// Each owner's scripts and their digest, by the owner's address:
     /// owners don't move while a dump runs.
-    sources: Vec<(usize, String, String)>,
+    sources: Vec<(usize, Arc<str>, Arc<str>)>,
+    /// Within a preview pass: where a line not worked out yet goes.
+    previewing: Option<Previewing<'a>>,
+}
+
+/// A preview pass's worker, and the jobs' poster it reports through.
+#[derive(Debug)]
+struct Previewing<'a> {
+    background: &'a mut Background,
+    jobs: &'a Jobs,
+}
+
+impl Drop for RunnerHost<'_> {
+    fn drop(&mut self) {
+        if let Some(previewing) = self.previewing.take() {
+            previewing.background.end_pass();
+        }
+    }
 }
 
 impl RunnerHost<'_> {
@@ -296,7 +364,8 @@ impl RunnerHost<'_> {
         }
         let source = runnable_source(owner, &mut self.runner.includes);
         let digest = source_digest(&source);
-        self.sources.push((address, source, digest));
+        self.sources
+            .push((address, Arc::from(source), Arc::from(digest)));
         self.sources.len() - 1
     }
 }
@@ -315,11 +384,11 @@ impl ScriptHost for RunnerHost<'_> {
         let (_, source, digest) = &self.sources[at];
         let runner = &mut *self.runner;
         if !(self.trust_all || self.trust.is_trusted(digest)) {
-            if !runner.untrusted_reported.contains(digest) {
+            if !runner.untrusted_reported.contains(&**digest) {
                 if runner.untrusted_reported.len() >= REPORTS_KEPT {
                     runner.untrusted_reported.clear();
                 }
-                runner.untrusted_reported.insert(digest.clone());
+                runner.untrusted_reported.insert(digest.to_string());
                 runner.events.push(ScriptEvent::Untrusted);
             }
             return vec![line.clone()];
@@ -338,14 +407,49 @@ impl ScriptHost for RunnerHost<'_> {
             },
             line,
         );
-        if let Some(known) = runner.results.get(&key) {
+        let mut known = runner.results.get(&key).cloned();
+        if known.is_none()
+            && let Some(lines) = runner.cache.as_mut().and_then(|cache| cache.get(&key))
+        {
+            let lines: Arc<[SubtitleLine]> = Arc::from(lines);
+            runner.remember(key.clone(), Arc::clone(&lines));
+            known = Some(lines);
+        }
+        if let Some(previewing) = self.previewing.as_mut() {
+            let background = &mut *previewing.background;
+            if known.is_none()
+                && let Some(lines) = background.take_done(&key)
+            {
+                runner.remember(key.clone(), Arc::clone(&lines));
+                known = Some(lines);
+            }
+            let name = call_name(postprocess);
+            let who = (std::ptr::from_ref(owner) as usize, line.id);
+            if let Some(known) = known {
+                background.show(who, name, Arc::clone(&known));
+                return known.to_vec();
+            }
+            let job = || Job {
+                key: key.clone(),
+                source: Arc::clone(source),
+                digest: Arc::clone(digest),
+                line: line.clone(),
+                language: language.to_owned(),
+                style: style.as_deref().cloned(),
+                info: owner.script_info.clone(),
+            };
+            if background.want(&key, job, previewing.jobs) {
+                return vec![line.clone()];
+            }
+            return background
+                .shown(who, name)
+                .map_or_else(|| vec![line.clone()], |lines| lines.to_vec());
+        }
+        if let Some(known) = known {
             return known.to_vec();
         }
-        if let Some(known) = runner.cache.as_mut().and_then(|cache| cache.get(&key)) {
-            runner.remember(key, Arc::from(known.as_slice()));
-            return known;
-        }
-        match runner.run(source, digest, owner, line, language, style.as_deref()) {
+        let info = &owner.script_info;
+        match runner.run(source, digest, info, line, language, style.as_deref()) {
             Ok(events) => {
                 if let Some(cache) = runner.cache.as_mut() {
                     cache.put(&key, &events);

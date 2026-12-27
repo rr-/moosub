@@ -16,7 +16,10 @@
 //!   no frames fatal, [`Options::scene_cuts`] says how its scene cuts
 //!   are found, and [`Options::player`] makes the videos play;
 //! - documents are written with autobreak measuring as libass draws (see
-//!   `measure`).
+//!   `measure`);
+//! - the video shows the document's scripted lines as their scripts make
+//!   them (`ScriptPreview`, the linter's runner; with a player the scripts
+//!   not worked out yet run on a thread of their own).
 
 use std::fmt;
 use std::path::PathBuf;
@@ -30,12 +33,12 @@ use visub_core::problems::DocumentLinter;
 use visub_core::script_cache::{self, ScriptCache};
 use visub_core::scripting::TrustStore;
 use visub_ffmpeg::Waker;
-use visub_lua::ScriptRunner;
+use visub_lua::{Background, ScriptRunner};
 
 use crate::checks::EngineChecks;
 use crate::measure::VideoMeasurer;
 use crate::media::FfmpegVideoLoader;
-use crate::plugins::{LuaPlugins, ScriptLinter};
+use crate::plugins::{LuaPlugins, ScriptLinter, ScriptPreview};
 
 /// What [`open`] opens with, besides the files.
 #[derive(Clone, Default)]
@@ -113,6 +116,8 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
         scene_cuts,
         player,
     } = options;
+    // with no player nothing shows the preview until a screenshot asks
+    let lazy = player.is_none();
     let mut plugins = paths
         .as_ref()
         .filter(|_| plugins)
@@ -144,6 +149,17 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
     linter.trust_all.set(core.editor.settings.trust_all_scripts);
     let problems = core.editor.problems.get_mut();
     problems.set_document_linter(Some(Rc::clone(&linter) as Rc<dyn DocumentLinter>));
+    // the video shows the scripts' events, as Python's preview does; a
+    // live one doesn't wait on them (Python's `previewing()`)
+    let background = (!lazy).then(|| {
+        let cache_dir = paths
+            .as_ref()
+            .map(|p| p.cache_dir().join(script_cache::DIR));
+        Background::new(cache_dir)
+    });
+    let scripts = ScriptPreview::new(Rc::clone(&linter), background);
+    core.editor.preview.set_scripts(Some(Box::new(scripts)));
+    core.editor.preview.set_lazy(lazy);
     let measurer = VideoMeasurer::new(&bsub.core().editor.settings.fonts_dir);
     bsub.core()
         .editor

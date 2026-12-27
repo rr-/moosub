@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use mlua::{IntoLua as _, Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value};
 use visub_core::document::subtitle::{LineKind, SubtitleLine};
-use visub_core::document::{AssStyle, Document};
+use visub_core::document::{AssStyle, OrderedMap};
 
 /// `PlayResX` and `PlayResY` when the Script Info doesn't say.
 const DEFAULT_PLAY_RES: (i64, i64) = (384, 288);
@@ -32,7 +32,8 @@ impl UserData for LineView {
 /// The line a document script is given, borrowed for the call.
 pub(crate) struct ScriptLine<'a> {
     pub line: &'a SubtitleLine,
-    pub owner: &'a Document,
+    /// The owner's `[Script Info]`.
+    pub info: &'a OrderedMap<String>,
     pub language: &'a str,
     pub style: Option<&'a AssStyle>,
 }
@@ -44,11 +45,11 @@ impl UserData for ScriptLine<'_> {
             match &*key {
                 "language" => this.language.into_lua(lua),
                 "info" => lua
-                    .create_table_from(this.owner.script_info.iter().map(|(k, v)| (k, v.as_str())))
+                    .create_table_from(this.info.iter().map(|(k, v)| (k, v.as_str())))
                     .map(Value::Table),
                 "style_info" => this.style.map_or(Ok(Value::Nil), |s| style_table(lua, s)),
                 "play_res" => {
-                    let info = &this.owner.script_info;
+                    let info = this.info;
                     let read = |name: &str, default: i64| {
                         info.get(name)
                             .and_then(|v| v.trim().parse().ok())

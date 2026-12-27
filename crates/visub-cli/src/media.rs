@@ -20,10 +20,15 @@
 //! did. The frontend drives it once a turn through `Media::drive`, woken
 //! by the player after each event.
 //!
-//! Differences from Python: without the band (`--video`), the scene cuts
-//! come from decoding the video's thumbnails at once; and a screenshot with
-//! the subtitles on it is refused, as the document's edits do not reach
-//! the media.
+//! Each video keeps what the core's preview sync last gave it to show
+//! (`show_preview`): the document's subtitles, scripted lines run, and
+//! its crop. A playing video hands them to its player, for the GUI to
+//! draw over the frame; a screenshot with the subtitles draws them with
+//! libass over the frame decoded, cut to the crop, as mpv's `subtitles`
+//! screenshot does.
+//!
+//! Difference from Python: without the band (`--video`), the scene cuts
+//! come from decoding the video's thumbnails at once.
 
 use std::cell::{OnceCell, RefCell};
 use std::fmt;
@@ -35,7 +40,7 @@ use visub_core::event_hook::Outbox;
 use visub_core::headless::VideoLoader;
 use visub_core::include_snap::CutFinder;
 use visub_core::media::backend::{
-    FrameFormat, MediaError, MediaSource, PlayerCommand, PlayerEvent,
+    FrameFormat, MediaError, MediaSource, Player, PlayerCommand, PlayerEvent,
 };
 use visub_core::media::bin_cache::cache_path;
 use visub_core::media::host::{AudioView, Hub, Screenshot, Shown, VideoView};
@@ -43,9 +48,15 @@ use visub_core::media::managers::{
     AudioManager, BinManager, DocumentAudio, DocumentVideo, VideoManager, video_entry,
 };
 use visub_core::media::playback::{PlaybackTarget, PlayerSession};
+use visub_core::media::preview::Preview;
+use visub_core::media::subtitle_render::{RenderSize, SubtitleRenderer};
 use visub_core::media::video_band::{CACHE_SUFFIX, VideoBand, VideoBandBins};
+use visub_core::media::video_crop::Crop;
 use visub_core::session::{Core, SessionEvent};
 use visub_ffmpeg::{FfmpegBackend, FfmpegPlayer, FfmpegSource, PlayerOptions, Waker};
+use visub_render::blend::{RgbaTarget, blend_rgba};
+use visub_render::libass::FontSetup;
+use visub_render::renderer::AssRenderer;
 
 use crate::setup::SceneCuts;
 
@@ -144,6 +155,10 @@ pub(crate) struct HeadlessVideo {
     source: Result<FfmpegSource, String>,
     position_ms: i64,
     paused: bool,
+    /// What to show over the frames, as last given.
+    preview: Option<Preview>,
+    /// Where the subtitles' fonts are (`PlayerCommand::FontsDir`).
+    fonts_dir: Option<Arc<str>>,
 }
 
 impl HeadlessVideo {
@@ -165,6 +180,8 @@ impl HeadlessVideo {
             source,
             position_ms: 0,
             paused: true,
+            preview: None,
+            fonts_dir: None,
         }
     }
 
@@ -214,6 +231,7 @@ impl PlaybackTarget for HeadlessVideo {
             PlayerCommand::Seek(ms) => self.position_ms = ms.max(0),
             // Nothing plays: the playhead stays put.
             PlayerCommand::Paused(_) => self.paused = true,
+            PlayerCommand::FontsDir(dir) => self.fonts_dir = dir,
             _ => {}
         }
     }
@@ -250,27 +268,104 @@ impl VideoView for HeadlessVideo {
     }
 
     fn capture(&mut self, with_subs: bool) -> Result<Screenshot, String> {
-        if with_subs {
-            return Err(
-                "Rendered screenshot not supported headless; try without --with-subs".to_owned(),
-            );
-        }
         let index = self.frame_index();
         let source = self.source.as_mut().map_err(|error| error.clone())?;
         let frame = source
             .frame(index, FrameFormat { size: None })
             .map_err(|error| error.to_string())?;
-        let row = frame.width as usize * 3;
-        let mut rgb = Vec::with_capacity(row * frame.height as usize);
-        for y in 0..frame.height {
-            rgb.extend_from_slice(&frame.row(y)[..row]);
-        }
-        Ok(Screenshot {
+        let preview = self.preview.as_ref().filter(|_| with_subs);
+        let whole = Crop {
+            x: 0,
+            y: 0,
             width: frame.width,
             height: frame.height,
-            rgb,
-        })
+        };
+        let crop = preview
+            .and_then(|preview| preview.crop)
+            .and_then(|crop| clip_crop(crop, frame.width, frame.height))
+            .unwrap_or(whole);
+        let (left, row) = (crop.x as usize * 3, crop.width as usize * 3);
+        let mut shot = Screenshot {
+            width: crop.width,
+            height: crop.height,
+            rgb: Vec::with_capacity(row * crop.height as usize),
+        };
+        for y in crop.y..crop.y + crop.height {
+            shot.rgb.extend_from_slice(&frame.row(y)[left..left + row]);
+        }
+        if let Some(preview) = preview {
+            let time_ms = self.frame_times_ms().get(index).copied().unwrap_or(0);
+            draw_subtitles(
+                &mut shot,
+                &preview.subtitles,
+                time_ms,
+                self.fonts_dir.as_deref(),
+            )?;
+        }
+        Ok(shot)
     }
+
+    fn show_preview(&mut self, preview: &Preview) {
+        self.preview = Some(preview.clone());
+    }
+
+    fn sample_aspect(&self) -> Option<f64> {
+        let source = self.source.as_ref().ok()?;
+        Some(source.info().video.as_ref()?.sample_aspect)
+    }
+}
+
+/// `crop` inside a `width` by `height` picture; `None` when nothing of
+/// it is.
+fn clip_crop(crop: Crop, width: u32, height: u32) -> Option<Crop> {
+    let x = crop.x.min(width);
+    let y = crop.y.min(height);
+    let crop = Crop {
+        x,
+        y,
+        width: crop.width.min(width - x),
+        height: crop.height.min(height - y),
+    };
+    (crop.width > 0 && crop.height > 0).then_some(crop)
+}
+
+/// Draws `ass` as at `time_ms` over `shot`, laid out by libass on the
+/// picture's own size, with the fonts in `fonts_dir` too.
+fn draw_subtitles(
+    shot: &mut Screenshot,
+    ass: &str,
+    time_ms: i64,
+    fonts_dir: Option<&str>,
+) -> Result<(), String> {
+    let (width, height) = (shot.width, shot.height);
+    let size = RenderSize {
+        frame: (width, height),
+        storage: (width, height),
+    };
+    let fonts = FontSetup::with_dir(fonts_dir.map(Path::new));
+    let mut renderer = AssRenderer::new(fonts, size).map_err(|error| error.to_string())?;
+    renderer
+        .load_track(ass)
+        .map_err(|error| format!("Cannot draw the subtitles: {error}"))?;
+    let mut rgba: Vec<u8> = shot
+        .rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b]| [r, g, b, u8::MAX])
+        .collect();
+    let mut target = RgbaTarget {
+        data: &mut rgba,
+        width,
+        height,
+        stride: width as usize * 4,
+    };
+    renderer.render(time_ms, &mut |image| blend_rgba(&mut target, image));
+    let pixels = rgba.as_chunks::<4>().0;
+    for (out, &[r, g, b, _]) in shot.rgb.as_chunks_mut::<3>().0.iter_mut().zip(pixels) {
+        *out = [r, g, b];
+    }
+    Ok(())
 }
 
 /// A video that plays: the headless video's frames and errors, and an
@@ -279,6 +374,8 @@ impl VideoView for HeadlessVideo {
 pub(crate) struct PlayingVideo {
     still: HeadlessVideo,
     session: PlayerSession<FfmpegPlayer>,
+    /// Whether the player has the preview the still has.
+    preview_sent: bool,
 }
 
 impl PlayingVideo {
@@ -289,7 +386,24 @@ impl PlayingVideo {
         let session = PlayerSession::new(still.source.is_ok(), move || {
             FfmpegPlayer::spawn_waking(&path, PlayerOptions::default(), Arc::clone(&wake))
         });
-        Self { still, session }
+        Self {
+            still,
+            session,
+            preview_sent: false,
+        }
+    }
+
+    /// Hands the player the preview, once it has one and a player.
+    fn send_preview(&mut self) {
+        if self.preview_sent {
+            return;
+        }
+        let (Some(preview), Some(player)) = (&self.still.preview, self.session.player_mut()) else {
+            return;
+        };
+        player.load_subtitles(Arc::clone(&preview.subtitles));
+        player.apply(PlayerCommand::VideoCrop(preview.crop));
+        self.preview_sent = true;
     }
 }
 
@@ -307,10 +421,10 @@ impl DocumentVideo for PlayingVideo {
 
     fn stop(&mut self) {
         self.session.stop();
+        // the next player starts without it
+        self.preview_sent = false;
     }
 
-    // the GUI lays the subtitles out over the frame itself, from the
-    // document
     fn reload_subtitles(&mut self) {}
 
     fn set_autobreak(&mut self, _: bool) {}
@@ -330,6 +444,9 @@ impl PlaybackTarget for PlayingVideo {
     }
 
     fn apply(&mut self, command: PlayerCommand) {
+        if let PlayerCommand::FontsDir(dir) = &command {
+            self.still.fonts_dir.clone_from(dir);
+        }
         self.session.apply(command);
     }
 
@@ -362,6 +479,7 @@ impl VideoView for PlayingVideo {
 
     fn drive(&mut self, out: &mut Outbox<PlayerEvent>) {
         self.session.sync();
+        self.send_preview();
         self.session.poll_events(out);
     }
 
@@ -373,6 +491,16 @@ impl VideoView for PlayingVideo {
             fonts_dir: player.fonts_dir(),
             crop: player.crop(),
         })
+    }
+
+    fn show_preview(&mut self, preview: &Preview) {
+        self.still.show_preview(preview);
+        self.preview_sent = false;
+        self.send_preview();
+    }
+
+    fn sample_aspect(&self) -> Option<f64> {
+        self.still.sample_aspect()
     }
 }
 /// A document's audio, opened on first use.

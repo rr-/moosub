@@ -290,18 +290,26 @@ fn video_takes_a_screenshot_of_the_playhead() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let png = fs::read(&shot).unwrap_or_else(|_| panic!("{}", text(&output.stdout)));
     assert!(png.starts_with(b"\x89PNG"));
-    let subs = fixture.run(&[
+    // a white box over the whole picture
+    let mut ass = fs::read_to_string(&path).unwrap();
+    ass.push_str(
+        "Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,\
+         {\\an7\\pos(0,0)\\bord0\\shad0\\p1}m 0 0 l 384 0 384 288 0 288\n",
+    );
+    fs::write(&path, ass).unwrap();
+    let with_subs = fixture.0.join("subs.png");
+    let command = format!("save_screenshot {} --with-subs", with_subs.display());
+    let output = fixture.run(&[
         path.to_str().unwrap(),
         "--video",
         "--no-plugins",
         "-c",
-        "save_screenshot --with-subs",
+        &command,
     ]);
-    assert!(
-        text(&subs.stdout).contains("without --with-subs"),
-        "{}",
-        text(&subs.stdout)
-    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let drawn = fs::read(&with_subs).unwrap_or_else(|_| panic!("{}", text(&output.stdout)));
+    assert!(drawn.starts_with(b"\x89PNG"));
+    assert_ne!(drawn, png, "the subtitles are drawn over the frame");
 }
 
 #[test]
@@ -426,6 +434,54 @@ fn problems_are_numbered_like_the_grid() {
         text(&output.stdout).ends_with("2: oops: 'oops' -> ''\n"),
         "{}",
         text(&output.stdout)
+    );
+}
+
+/// Draws a white box over the whole picture, whatever the line says.
+const WHITE_BOX: &str = r#"function white_box(line)
+  return {{text = "{\\an7\\pos(0,0)\\bord0\\shad0\\p1}m 0 0 l 384 0 384 288 0 288"}}
+end"#;
+
+/// A screenshot with the subtitles of `path` saved as a `.bsub` whose
+/// first line is empty, run through `postprocess`.
+fn scripted_screenshot(fixture: &Fixture, path: &Path, postprocess: &str) -> Vec<u8> {
+    let mut document = load_subtitles(path).unwrap();
+    set_scripts_source(&mut document, WHITE_BOX);
+    let line = document.subs.line_mut(0);
+    line.start_time_ms = 0;
+    line.end_time_ms = 5000;
+    line.text = String::new();
+    postprocess.clone_into(&mut line.extras_mut().postprocess);
+    let bsub = fixture.0.join(format!("scripted-{postprocess}.bsub"));
+    let mut core = Core::default();
+    core.open(document);
+    let mut registry = Registry::new();
+    builtin::register(&mut registry).unwrap();
+    ex::execute(&mut core, &registry, &format!("w {}", bsub.display())).unwrap();
+    let shot = fixture.0.join(format!("scripted-{postprocess}.png"));
+    let command = format!("save_screenshot {} --with-subs", shot.display());
+    let output = fixture.run(&[
+        bsub.to_str().unwrap(),
+        "--video",
+        "--no-plugins",
+        "-c",
+        &command,
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    fs::read(&shot).unwrap_or_else(|_| panic!("{}", text(&output.stdout)))
+}
+
+#[test]
+fn a_screenshot_with_subs_draws_the_scripts_events() {
+    let fixture = Fixture::new();
+    let Some(path) = with_video(&fixture) else {
+        return;
+    };
+    let raw = scripted_screenshot(&fixture, &path, "");
+    let scripted = scripted_screenshot(&fixture, &path, "white_box");
+    assert_ne!(
+        raw, scripted,
+        "the script's box is drawn, not the empty line"
     );
 }
 

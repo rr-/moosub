@@ -17,13 +17,15 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use visub_core::app_setup::PluginHost;
+use visub_core::ass::{AutoBreaker, DumpError, DumpOptions, dump_ass};
 use visub_core::cmd::Registry;
 use visub_core::document::Document;
 use visub_core::includes::IncludeCache;
+use visub_core::media::preview::{PreviewContext, PreviewScripts};
 use visub_core::problems::{DocumentLinter, LineChecker, LineContext, Problem, Reads};
 use visub_core::scripting::{TRUST_FILE, TrustStore, runnable_source, source_digest};
 use visub_core::session::Core;
-use visub_lua::{LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
+use visub_lua::{Background, LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
 
 /// Loads the plugins and hands their checkers to the problems engine.
 #[derive(Debug)]
@@ -120,6 +122,74 @@ impl ScriptLinter {
                 ScriptEvent::Untrusted => None,
             })
             .collect()
+    }
+}
+
+/// The document's scripts for the video's preview: the linter's runner,
+/// trusting what it trusts. With a [`Background`] (a live preview) the
+/// scripts not worked out yet run there and the dump doesn't wait; without
+/// (a screenshot's) it does.
+#[derive(Debug)]
+pub(crate) struct ScriptPreview {
+    linter: Rc<ScriptLinter>,
+    background: Option<RefCell<Background>>,
+}
+
+impl ScriptPreview {
+    pub(crate) fn new(linter: Rc<ScriptLinter>, background: Option<Background>) -> Self {
+        Self {
+            linter,
+            background: background.map(RefCell::new),
+        }
+    }
+}
+
+impl PreviewScripts for ScriptPreview {
+    fn dump(
+        &self,
+        document: &Document,
+        includes: &mut IncludeCache,
+        options: DumpOptions<'_>,
+        context: PreviewContext<'_>,
+    ) -> Result<String, DumpError> {
+        let DumpOptions {
+            autobreak, export, ..
+        } = options;
+        let PreviewContext {
+            trust,
+            trust_all,
+            jobs,
+        } = context;
+        let mut runner = self.linter.runner.borrow_mut();
+        let mut background = self.background.as_ref().map(RefCell::borrow_mut);
+        let mut host = match background.as_deref_mut() {
+            Some(background) => runner.previewing(trust, trust_all, background, jobs),
+            None => runner.host(trust, trust_all),
+        };
+        let options = DumpOptions {
+            autobreak: autobreak.map(|breaker| -> &mut dyn AutoBreaker { breaker }),
+            scripts: Some(&mut host),
+            export,
+        };
+        dump_ass(document, includes, options)
+    }
+
+    fn take_reports(&self) -> Vec<String> {
+        let events = self.linter.runner.borrow_mut().take_events();
+        let untrusted = events.contains(&ScriptEvent::Untrusted);
+        let mut reports: Vec<String> = events
+            .into_iter()
+            .filter_map(|event| match event {
+                ScriptEvent::Failed(message) => Some(format!("Script failed: {message}")),
+                ScriptEvent::Untrusted => None,
+            })
+            .collect();
+        if untrusted {
+            reports.push(
+                "The document's scripts are not trusted: :trust_scripts runs them".to_owned(),
+            );
+        }
+        reports
     }
 }
 
