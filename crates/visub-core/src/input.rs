@@ -1371,4 +1371,38 @@ mod tests {
         m.press("i <c-k>");
         assert_eq!(edit(&m).2, 0);
     }
+
+    // test_editor.py: search mode
+    #[test]
+    fn slash_searches_down_and_question_mark_up_from_the_cursor() {
+        let mut m = Machine::new(4);
+        m.press("/ l i n e <space> 2");
+        assert_eq!(m.mode(), VimMode::CommandLine);
+        assert_eq!(
+            m.core.editor.modal.command_line.as_ref().unwrap().prompt,
+            "/"
+        );
+        m.press("<tab> <enter>");
+        assert_eq!((m.current(), m.mode()), (Some(2), VimMode::Normal));
+        assert_eq!(m.core.editor.search.query, "line 2");
+        m.press("? l i n e <enter>");
+        assert_eq!(m.current(), Some(1));
+        m.press("n");
+        assert_eq!(m.current(), Some(0));
+        assert_eq!(m.core.editor.search_history, ["line 2", "line"]);
+        assert!(m.core.editor.command_history.is_empty());
+        m.press("/ <up>");
+        assert_eq!(m.prompt(), "line");
+        m.press("<esc> / <enter>");
+        assert_eq!((m.current(), m.mode()), (Some(0), VimMode::Normal));
+    }
+
+    #[test]
+    fn slash_in_the_field_writes_it_back_and_searches_from_the_grid() {
+        let mut m = Machine::new(3);
+        m.press("e x <esc> / l i n e <enter>");
+        assert_eq!(m.texts(), ["line 0x", "line 1", "line 2"]);
+        assert!(m.core.editor.modal.field_edit.is_none());
+        assert_eq!((m.current(), m.mode()), (Some(1), VimMode::Normal));
+    }
 }

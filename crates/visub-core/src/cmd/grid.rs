@@ -1,12 +1,10 @@
 //! The subtitle grid's commands: port of
 //! `bubblesub2/commands/grid_commands.py`.
 //!
-//! Differences from Python: `enter_mode` knows normal, timing, visual and
-//! `command_line` (search and the field editor are not ported yet). Not
-//! ported:
-//!
-//! - `move`, `move_visual`, `start_operator`, `apply_operator`: the key
-//!   loop (`input.rs`) does them itself, as calls;
+//! Differences from Python: `move`, `move_visual`, `start_operator` and
+//! `apply_operator` are no commands: the key loop (`input.rs`) does them
+//! itself, and a bound sequence's `move <motion>` step runs the motion
+//! ([`crate::keymap::MOVE`]).
 //!
 //! What plays the video or moves its playhead ([`playhead`]) and what
 //! times lines from it ([`boundaries`], [`lines`]) goes through the
@@ -27,7 +25,7 @@ use std::borrow::Cow;
 
 use crate::cmd::ArgError;
 use crate::cmd::Argv;
-use crate::cmd::{CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
+use crate::cmd::{CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, field_base};
 use crate::document::Selection;
 use crate::editor::Editor;
 use crate::state::VimMode;
@@ -56,34 +54,65 @@ command!(
     "switch to the given editor mode"
 );
 
-impl ParseArgs for EnterMode {
-    type Args<'a> = VimMode;
+/// Where `enter_mode` goes: a mode, or the search prompt.
+#[derive(Clone, Copy)]
+enum ModeTarget {
+    Mode(VimMode),
+    /// `/`, or `?` upward (`backward`).
+    Search {
+        backward: bool,
+    },
+}
 
-    fn parse(&self, argv: Argv<'_>) -> Result<VimMode, ArgError> {
-        let mode = match (argv.get(0), argv.len()) {
-            (Some(word), 1) => VimMode::from_name(word),
-            _ => return Err(ArgError::Invalid("expected a mode".to_owned())),
+const MODE_NAMES: [&str; 6] = [
+    "normal",
+    "timing",
+    "visual",
+    "command_line",
+    "search",
+    "search_backward",
+];
+
+impl ParseArgs for EnterMode {
+    type Args<'a> = ModeTarget;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<ModeTarget, ArgError> {
+        let (Some(word), 1) = (argv.get(0), argv.len()) else {
+            return Err(ArgError::Invalid("expected a mode".to_owned()));
         };
-        match mode {
-            Some(
-                mode @ (VimMode::Normal | VimMode::Timing | VimMode::Visual | VimMode::CommandLine),
-            ) => Ok(mode),
-            _ => Err(ArgError::Invalid(format!(
-                "unknown mode: {}",
-                argv.get(0).unwrap_or_default()
-            ))),
+        match word {
+            "search" => Ok(ModeTarget::Search { backward: false }),
+            "search_backward" => Ok(ModeTarget::Search { backward: true }),
+            _ => match VimMode::from_name(word) {
+                Some(
+                    mode @ (VimMode::Normal
+                    | VimMode::Timing
+                    | VimMode::Visual
+                    | VimMode::CommandLine),
+                ) => Ok(ModeTarget::Mode(mode)),
+                _ => Err(ArgError::Invalid(format!("unknown mode: {word}"))),
+            },
         }
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        ["normal", "timing", "visual", "command_line"]
-            .map(Cow::Borrowed)
-            .to_vec()
+        MODE_NAMES.map(Cow::Borrowed).to_vec()
     }
 }
 
 impl Edit for EnterMode {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, mode: VimMode) -> CommandResult {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, target: ModeTarget) -> CommandResult {
+        let mode = match target {
+            ModeTarget::Mode(mode) => mode,
+            ModeTarget::Search { backward } => {
+                // what was typed into the field is kept, as Python commits it
+                if cx.editor().modal.field_edit.is_some() {
+                    field_base::commit(cx)?;
+                }
+                cx.editor_mut().enter_search(backward);
+                return Ok(());
+            }
+        };
         let (document, editor, _) = cx.parts();
         match mode {
             VimMode::CommandLine => editor.enter_command_line(),

@@ -252,6 +252,8 @@ pub struct Editor {
     /// The unnamed yank register.
     pub clipboard: Clipboard,
     pub command_history: Vec<String>,
+    /// What was searched for with `/` and `?`, oldest first.
+    pub search_history: Vec<String>,
     pub flash: Option<String>,
     /// The installed font families, for the frontend to fill in: the
     /// style edit popup's `<c-a>`/`<c-x>` cycle the font name through them.
@@ -474,6 +476,18 @@ impl Editor {
         self.set_mode(VimMode::CommandLine);
     }
 
+    /// Opens the `/` (or, `backward`, `?`) prompt to search for what is
+    /// typed. Python's `enter_search_mode`: the field edit closes (the
+    /// caller writes it back first) and the search returns to normal mode.
+    pub fn enter_search(&mut self, backward: bool) {
+        self.modal.command_line_return = VimMode::Normal;
+        self.modal.field_edit = None;
+        self.modal.overlay = None;
+        self.modal.input.clear();
+        self.modal.command_line = Some(CommandLineState::new(if backward { "?" } else { "/" }));
+        self.set_mode(VimMode::CommandLine);
+    }
+
     /// Closes the prompt and hands back what was typed.
     pub fn leave_command_line(&mut self) -> Option<String> {
         let line = self.modal.command_line.take()?;
@@ -483,11 +497,12 @@ impl Editor {
 
     /// Remembers an executed line, dropping an earlier copy of it.
     pub fn remember_command(&mut self, line: &str) {
-        if line.trim().is_empty() {
-            return;
-        }
-        self.command_history.retain(|old| old != line);
-        self.command_history.push(line.to_owned());
+        remember(&mut self.command_history, line);
+    }
+
+    /// Remembers a search, dropping an earlier copy of it.
+    pub fn remember_search(&mut self, query: &str) {
+        remember(&mut self.search_history, query);
     }
 
     /// Steps through the history entries that start with what was typed
@@ -501,7 +516,11 @@ impl Editor {
         }
         let prefix = line.history_saved_buffer.as_str();
         let matches = |entry: &&String| entry.starts_with(prefix);
-        let history = &self.command_history;
+        let history = if line.is_search() {
+            &self.search_history
+        } else {
+            &self.command_history
+        };
         let next = match (line.history_index, older) {
             (None, true) => history.iter().rposition(|e| matches(&e)),
             (Some(at), true) => history[..at].iter().rposition(|e| matches(&e)),
@@ -524,6 +543,16 @@ impl Editor {
             None => {}
         }
     }
+}
+
+/// Appends `line` to `history`, dropping an earlier copy; a blank line
+/// is not kept.
+fn remember(history: &mut Vec<String>, line: &str) {
+    if line.trim().is_empty() {
+        return;
+    }
+    history.retain(|old| old != line);
+    history.push(line.to_owned());
 }
 
 #[cfg(test)]

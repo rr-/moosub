@@ -9,10 +9,10 @@ use std::borrow::Cow;
 
 use crate::cmd::ArgError;
 use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
-    ex, no_args,
+    self, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top,
+    TopLevel, ex, no_args,
 };
-use crate::command_line::CommandLineState;
+use crate::command_line::{CommandLineState, SEARCH_PROMPTS};
 
 /// The commands that edit the command line's own text
 /// (`command_line_edit_commands.py`).
@@ -179,7 +179,8 @@ impl Edit for CmdlineComplete {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (_, editor, registry) = cx.parts();
         // out of the editor for the while, so the candidates can read it
-        let Some(mut line) = editor.modal.command_line.take() else {
+        // a search completes nothing
+        let Some(mut line) = editor.modal.command_line.take_if(|line| !line.is_search()) else {
             return Ok(());
         };
         line.complete(|command| match command {
@@ -235,11 +236,25 @@ no_args!(CmdlineExecute);
 
 impl TopLevel for CmdlineExecute {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let Some(line) = top.core.editor.leave_command_line() else {
+        let editor = &mut top.core.editor;
+        let prompt = editor.modal.command_line.as_ref().map(|line| line.prompt);
+        let Some(line) = editor.leave_command_line() else {
             return Ok(());
         };
-        top.core.editor.remember_command(&line);
-        ex::execute(top.core, top.registry, line.trim())
+        if !prompt.is_some_and(|prompt| SEARCH_PROMPTS.contains(&prompt)) {
+            editor.remember_command(&line);
+            return ex::execute(top.core, top.registry, line.trim());
+        }
+        // Python's `_execute_search`: from where the cursor is
+        let query = line.trim();
+        if query.is_empty() || top.core.documents.active().is_none() {
+            return Ok(());
+        }
+        editor.remember_search(query);
+        query.clone_into(&mut editor.search.query);
+        editor.search.backward = prompt == Some("?");
+        let id = top.registry.resolve_ex("search_next")?;
+        cmd::run(top.core, top.registry, id, None, Argv::Strs(&["--all"]))
     }
 }
 
@@ -277,7 +292,7 @@ mod tests {
         line.insert_text(text);
         for key in keys {
             let id = registry.resolve(key).unwrap();
-            crate::cmd::run(core, registry, id, None, Argv::NONE)?;
+            cmd::run(core, registry, id, None, Argv::NONE)?;
         }
         Ok(())
     }
@@ -320,7 +335,7 @@ mod tests {
     fn the_command_line_executes_and_remembers() {
         let (mut core, registry) = setup(2);
         let id = |name| registry.resolve(name).unwrap();
-        crate::cmd::run(
+        cmd::run(
             &mut core,
             &registry,
             id("enter_mode"),
@@ -334,7 +349,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .insert_text("1d ");
-        crate::cmd::run(
+        cmd::run(
             &mut core,
             &registry,
             id("cmdline_execute"),

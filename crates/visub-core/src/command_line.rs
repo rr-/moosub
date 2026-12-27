@@ -56,7 +56,16 @@ impl Default for CommandLineState {
     }
 }
 
+/// The prompts of `/` and `?`: what is typed is a search, not an ex
+/// command.
+pub const SEARCH_PROMPTS: [&str; 2] = ["/", "?"];
+
 impl CommandLineState {
+    /// Whether what is typed is a search (`/` or `?`).
+    pub fn is_search(&self) -> bool {
+        SEARCH_PROMPTS.contains(&self.prompt)
+    }
+
     pub const fn new(prompt: &'static str) -> Self {
         Self {
             prompt,
