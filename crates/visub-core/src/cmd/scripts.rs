@@ -70,6 +70,8 @@ impl TopLevel for Trust {
             core.trust.untrust(&digest)
         };
         saved.map_err(|e| CommandError::Failed(format!("Cannot save the trusted scripts: {e}")))?;
+        // the scripted lines over the video run, or stop running
+        core.editor.preview.reload();
         let state = if self.0 {
             "trusted: they run"
         } else {

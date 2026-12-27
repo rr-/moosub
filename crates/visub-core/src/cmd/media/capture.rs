@@ -11,7 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cmd::media::{encode, optional_word};
 use crate::cmd::util::failed;
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{
+    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
+};
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([
@@ -23,7 +25,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         ),
         (
             Spec::new("save_screenshot").describe("save a screenshot of the current video frame"),
-            Handler::edit(SaveScreenshot),
+            Handler::top_level(SaveScreenshot),
         ),
     ])
 }
@@ -126,14 +128,18 @@ impl ParseArgs for SaveScreenshot {
     }
 }
 
-impl Edit for SaveScreenshot {
+impl TopLevel for SaveScreenshot {
     fn run(
         &self,
-        cx: &mut Cx<'_>,
+        top: Top<'_>,
         _: Option<u32>,
         (path, with_subs): Self::Args<'_>,
     ) -> CommandResult {
-        let editor = cx.editor_mut();
+        if with_subs {
+            // a lazy (headless) preview is built only now
+            top.core.show_preview_now();
+        }
+        let editor = &mut top.core.editor;
         let host = editor
             .media
             .host_mut()

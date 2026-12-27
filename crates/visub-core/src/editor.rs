@@ -28,6 +28,7 @@ use crate::jobs::Jobs;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
 use crate::media::host::Media;
+use crate::media::preview::PreviewSync;
 use crate::overlay::PopupState;
 use crate::problems::Problems;
 use crate::settings::SettingsStore;
@@ -278,6 +279,8 @@ pub struct Editor {
     /// How wide text draws, for autobreak when a document is written; set
     /// by a frontend that has a renderer.
     pub measurer: MeasurerSlot,
+    /// What the video was last given to show over the frame.
+    pub preview: PreviewSync,
     /// The spell checker of the active document's language, made on first
     /// use; a cell for the same reason.
     pub spell: RefCell<SpellState>,

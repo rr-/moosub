@@ -30,6 +30,7 @@ use crate::media::managers::{
     self, AudioManager, BinManager, DocumentAudio, DocumentVideo, VideoManager,
 };
 use crate::media::playback::{Playback, PlaybackTarget, Target};
+use crate::media::preview::Preview;
 use crate::media::video_band::{SCENE_CHANGES_REFRESH, VideoBand};
 use crate::media::video_crop::Crop;
 use crate::media::video_frame::VideoFrame;
@@ -100,6 +101,17 @@ pub trait VideoView: DocumentVideo + PlaybackTarget {
     fn shown(&self) -> Option<Shown<'_>> {
         None
     }
+
+    /// Shows `preview` over the frames from now on (Python's
+    /// `load_subtitles` and `video-crop`).
+    fn show_preview(&mut self, preview: &Preview) {
+        let _ = preview;
+    }
+
+    /// The width of a pixel over its height, from the file.
+    fn sample_aspect(&self) -> Option<f64> {
+        None
+    }
 }
 
 /// The part of the media services that depends on the backend's types.
@@ -164,6 +176,16 @@ pub trait MediaHost {
 
     /// What the active video's player shows now.
     fn shown(&self) -> Option<Shown<'_>>;
+
+    /// Shows `preview` over the active video ([`VideoView::show_preview`]).
+    fn show_preview(&mut self, preview: &Preview) {
+        let _ = preview;
+    }
+
+    /// The active video's [`VideoView::sample_aspect`].
+    fn sample_aspect(&self) -> Option<f64> {
+        None
+    }
 }
 
 /// The editor's media services: playback, and the backend if any.
@@ -582,6 +604,16 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
 
     fn shown(&self) -> Option<Shown<'_>> {
         self.video.active_session()?.shown()
+    }
+
+    fn show_preview(&mut self, preview: &Preview) {
+        if let Some(video) = self.video.active_session_mut() {
+            video.show_preview(preview);
+        }
+    }
+
+    fn sample_aspect(&self) -> Option<f64> {
+        self.video.active_session()?.sample_aspect()
     }
 }
 

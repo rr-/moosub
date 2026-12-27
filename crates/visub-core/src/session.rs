@@ -491,6 +491,8 @@ impl Session {
         if result.is_ok() {
             result = self.deliver(&mut rounds);
         }
+        let preview = self.core.sync_preview();
+        self.core.editor.changes.notify(preview);
         let topics = self.core.editor.changes.take();
         let core = &mut self.core;
         if let Some(recovery) = core.recovery.as_mut() {

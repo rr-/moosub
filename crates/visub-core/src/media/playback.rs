@@ -409,6 +409,11 @@ impl<P: Player> PlayerSession<P> {
         self.player.as_ref()
     }
 
+    /// The player, if made, to hand it what isn't a [`PlayerCommand`].
+    pub const fn player_mut(&mut self) -> Option<&mut P> {
+        self.player.as_mut()
+    }
+
     pub fn position_ms(&self) -> Option<i64> {
         self.player.as_ref().and_then(Player::position_ms)
     }
