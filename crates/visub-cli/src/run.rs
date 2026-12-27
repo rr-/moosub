@@ -24,7 +24,9 @@
 //! - the user's Lua plugins load, and they and the document's own `lint`
 //!   check its lines (see [`crate::plugins`]); what failed in them is
 //!   printed to stderr after the rest;
-//! - `--video` fails with "no video";
+//! - the active document's media open with ffmpeg on every run, as in
+//!   Python (see [`crate::media`]); `--video` fails with why when the
+//!   video has no frames, and finds its scene cuts;
 //! - documents are written with autobreak measuring as libass draws (see
 //!   [`crate::measure`]).
 
@@ -45,6 +47,7 @@ use visub_lua::ScriptRunner;
 
 use crate::checks::EngineChecks;
 use crate::measure::VideoMeasurer;
+use crate::media::FfmpegVideoLoader;
 use crate::plugins::{LuaPlugins, ScriptLinter};
 
 const PROG: &str = "visub run";
@@ -194,12 +197,16 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
         linter: Some(Rc::clone(&linter)),
         ..EngineChecks::default()
     };
+    let mut video_loader = FfmpegVideoLoader {
+        scene_cuts: args.video.then(|| Rc::clone(&checks.scene_cuts)),
+    };
     let mut bsub = Headless::open(
         &args.paths,
         Options {
             paths: paths.clone(),
             plugins: plugins.as_mut().map(|host| host as &mut dyn PluginHost),
             video: args.video,
+            video_loader: Some(&mut video_loader),
             checks: Some(Box::new(checks)),
             ..Options::default()
         },

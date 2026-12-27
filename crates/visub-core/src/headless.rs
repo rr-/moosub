@@ -12,7 +12,7 @@
 //!
 //! - plugins load through a [`PluginHost`] (the Lua round);
 //! - [`Checks`] finds the problems (the problems round);
-//! - [`VideoLoader`] loads the active document's video (the backend and
+//! - [`VideoLoader`] opens the active document's media (the backend and
 //!   render rounds); asked for a video without one, opening fails with
 //!   "no video", as Python does when the video will not load.
 //!
@@ -83,10 +83,12 @@ pub trait Checks {
     fn line_problems(&mut self, core: &Core) -> Vec<(usize, Vec<LineProblem>)>;
 }
 
-/// Loads the active document's video, its frames and its scene cuts: the
-/// backend's.
+/// Opens the active document's media (its video's frames, its audio,
+/// and the scene cuts when asked for): the backend's. It is called on
+/// every open, as Python's session opens the media on every run.
 pub trait VideoLoader {
-    /// Why the video would not load, if it would not.
+    /// Why the video would not load, if it would not; fatal only when
+    /// [`Options::video`] asks for the video.
     fn load(&mut self, core: &mut Core) -> Result<(), String>;
 }
 
@@ -100,7 +102,8 @@ pub struct Options<'a> {
     pub settings: Option<Settings>,
     /// Loads the user's plugins, as the editor does at start-up.
     pub plugins: Option<&'a mut dyn PluginHost>,
-    /// Whether to load the active document's video, for the commands that
+    /// Whether the active document's video must load (opening fails if
+    /// it does not), and its scene cuts be found, for the commands that
     /// snap to its frames and cuts.
     pub video: bool,
     pub video_loader: Option<&'a mut dyn VideoLoader>,
@@ -162,9 +165,11 @@ impl Headless {
             (Some(host), Some(dir)) => host.load(&dir, &mut core, &mut registry),
             _ => Vec::new(),
         };
+        // Python's session opens the active document's media on every
+        // run; `video` makes a video with no frames fatal.
+        let loaded = video_loader.map_or_else(|| Err("no video".to_owned()), |l| l.load(&mut core));
         if video {
-            let loader = video_loader.ok_or_else(|| HeadlessError::Video("no video".to_owned()))?;
-            loader.load(&mut core).map_err(HeadlessError::Video)?;
+            loaded.map_err(HeadlessError::Video)?;
         }
         Ok(Self {
             session: Session::new(core),

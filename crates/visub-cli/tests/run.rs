@@ -123,6 +123,140 @@ fn video_without_one_fails() {
     assert!(text(&output.stderr).contains("video"));
 }
 
+/// The fixture's subtitles naming `clip.mkv` (six seconds of 64x48 at
+/// 10 fps, its frames 100 ms apart, cutting from a test pattern to red
+/// at 3 s) next to them; `None`, skipping, without ffmpeg.
+fn with_video(fixture: &Fixture) -> Option<PathBuf> {
+    let clip = fixture.0.join("clip.mkv");
+    let made = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("testsrc=size=64x48:rate=10:duration=3")
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:size=64x48:rate=10:duration=3",
+        ])
+        .args([
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1",
+            "-c:v",
+            "ffv1",
+        ])
+        .arg(&clip)
+        .status();
+    if !made.is_ok_and(|status| status.success()) {
+        eprintln!("skipped: ffmpeg cannot make a test video");
+        return None;
+    }
+    let path = fixture.subtitles();
+    let output = fixture.run(&[
+        path.to_str().unwrap(),
+        "-c",
+        "video clip.mkv",
+        "-c",
+        "w",
+        "--no-plugins",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    Some(path)
+}
+
+fn end_times(path: &Path) -> Vec<i64> {
+    let document = load_subtitles(path).unwrap();
+    document
+        .subs
+        .lines()
+        .iter()
+        .map(|line| line.end_time_ms)
+        .collect()
+}
+
+#[test]
+fn video_gives_the_commands_its_frames() {
+    let fixture = Fixture::new();
+    let Some(path) = with_video(&fixture) else {
+        return;
+    };
+    // (Python's session opens the video with or without --video)
+    for video in [&["--video"][..], &[]] {
+        let before = end_times(&path)[0];
+        let args = [path.to_str().unwrap(), "--no-plugins", "-c"];
+        let command = ["1,1sub_shift_time 3 --frames --end", "-c", "w"];
+        let shift = fixture.run(&[&args[..], &command, video].concat());
+        assert_eq!(shift.status.code(), Some(0), "{}", text(&shift.stderr));
+        assert_eq!(end_times(&path)[0], before + 300, "{}", text(&shift.stdout));
+    }
+}
+
+#[test]
+fn video_gives_the_checkers_its_scene_cuts() {
+    let fixture = Fixture::new();
+    let Some(path) = with_video(&fixture) else {
+        return;
+    };
+    plugin(
+        &fixture,
+        "cuts",
+        r#"visub.lint(function(context)
+  if context.line.text ~= "line 0" then return {} end
+  local cuts = {}
+  for i = 1, #context.scene_changes_ms do cuts[i] = context.scene_changes_ms[i] end
+  local message = #context.frame_times_ms .. " frames, cuts " .. table.concat(cuts, ",")
+  return {{first = 1, last = 1, message = message}}
+end)"#,
+    );
+    let output = fixture.run(&[path.to_str().unwrap(), "--problems", "--video"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "1: 60 frames, cuts 3000: 'l'\n");
+    let output = fixture.run(&[path.to_str().unwrap(), "--problems"]);
+    assert_eq!(text(&output.stdout), "1: 60 frames, cuts : 'l'\n");
+}
+
+#[test]
+fn video_takes_a_screenshot_of_the_playhead() {
+    let fixture = Fixture::new();
+    let Some(path) = with_video(&fixture) else {
+        return;
+    };
+    let shot = fixture.0.join("shot.png");
+    let command = format!("save_screenshot {}", shot.display());
+    let output = fixture.run(&[
+        path.to_str().unwrap(),
+        "--video",
+        "--no-plugins",
+        "-c",
+        &command,
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let png = fs::read(&shot).unwrap_or_else(|_| panic!("{}", text(&output.stdout)));
+    assert!(png.starts_with(b"\x89PNG"));
+    let subs = fixture.run(&[
+        path.to_str().unwrap(),
+        "--video",
+        "--no-plugins",
+        "-c",
+        "save_screenshot --with-subs",
+    ]);
+    assert!(
+        text(&subs.stdout).contains("without --with-subs"),
+        "{}",
+        text(&subs.stdout)
+    );
+}
+
+#[test]
+fn video_that_will_not_open_fails_with_why() {
+    let fixture = Fixture::new();
+    let Some(path) = with_video(&fixture) else {
+        return;
+    };
+    fs::write(fixture.0.join("clip.mkv"), b"not a video").unwrap();
+    let output = fixture.run(&[path.to_str().unwrap(), "--video", "--no-plugins"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!text(&output.stderr).trim().is_empty());
+}
+
 #[test]
 fn needs_a_file() {
     let fixture = Fixture::new();

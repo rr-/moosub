@@ -3,6 +3,7 @@
 
 mod checks;
 mod measure;
+mod media;
 mod plugins;
 mod run;
 
