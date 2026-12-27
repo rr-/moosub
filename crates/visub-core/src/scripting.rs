@@ -93,6 +93,13 @@ pub fn runnable_source(document: &Document, includes: &mut IncludeCache) -> Stri
         .unwrap_or_else(|_| scripts_source(document))
 }
 
+/// What the helpers scripts are given do, as a number a cache can key
+/// on (`visub-lua` keys its results by it). Bump it by hand whenever a
+/// helper here, in `call` or in `tags` changes what it returns; the test
+/// `the_helpers_public_surface_is_pinned` fails when their public
+/// signatures change without it.
+pub const SCRIPT_API_VERSION: u32 = 1;
+
 /// The sha256 of `source`, in hex: what trust and caches go by.
 pub fn source_digest(source: &str) -> String {
     hex_digest(Sha256::digest(source.as_bytes()).as_slice())
@@ -229,11 +236,36 @@ pub fn ask_to_trust(editor: &mut Editor) {
 
 #[cfg(test)]
 mod tests {
+    /// The helpers' public lines, as [`PUBLIC_DIGEST`] pins them.
+    const PUBLIC_SOURCES: [&str; 3] = [
+        include_str!("scripting.rs"),
+        include_str!("scripting/call.rs"),
+        include_str!("scripting/tags.rs"),
+    ];
+    /// The digest of [`PUBLIC_SOURCES`]' `pub` lines when
+    /// [`SCRIPT_API_VERSION`] was last bumped.
+    const PUBLIC_DIGEST: &str = "1a271d7222df9d2d1c170042f3e97b2b4f229e3d5b03449e5883e6da96db58d8";
+
     use super::*;
     use crate::bsub_format::parse_bsub;
     use crate::test_support::TempDir;
 
     const BSUB: &str = "[Script Info]\nLanguages: pl\nEditing: pl\n\n[scripts]\nfunction f(line) return {} end\n\n[Events]\n\n0:00:01.000 0:00:02.000 Default\n  pl: A\n  postprocess: f\n";
+
+    #[test]
+    fn the_helpers_public_surface_is_pinned() {
+        let public: String = PUBLIC_SOURCES
+            .iter()
+            .flat_map(|source| source.lines())
+            .filter(|line| line.starts_with("pub ") && !line.contains("SCRIPT_API_VERSION"))
+            .flat_map(|line| [line, "\n"])
+            .collect();
+        assert_eq!(
+            source_digest(&public),
+            PUBLIC_DIGEST,
+            "the helpers' public items changed: bump SCRIPT_API_VERSION and pin this digest"
+        );
+    }
 
     #[test]
     fn set_scripts_source_empty_drops_the_section() {

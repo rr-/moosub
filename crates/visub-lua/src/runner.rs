@@ -26,7 +26,8 @@ use visub_core::includes::IncludeCache;
 use visub_core::jobs::Jobs;
 use visub_core::script_cache::{self, KeyParts, ScriptCache};
 use visub_core::scripting::{
-    ScriptHost, TrustStore, call_name, is_postprocessed, parse_call, runnable_source, source_digest,
+    SCRIPT_API_VERSION, ScriptHost, TrustStore, call_name, is_postprocessed, parse_call,
+    runnable_source, source_digest,
 };
 
 use crate::engine::{self, Engine};
@@ -37,19 +38,21 @@ use crate::reach::reach_digest;
 /// The name of the scripts' function that lints their document.
 pub const DOCUMENT_CHECKER: &str = "lint";
 /// The code a script's result depends on besides the scripts: the
-/// engine, the line views, the tag helpers and the call parser. Python
-/// hashes its own module the same way, so a fix there keys new results.
+/// engine and the line views, as sources of this crate. The tag helpers
+/// and the call parser are core's: [`SCRIPT_API_VERSION`] stands for them.
 const HELPERS: &str = concat!(
     include_str!("engine.rs"),
     include_str!("line.rs"),
     include_str!("runner.rs"),
-    include_str!("../../visub-core/src/scripting.rs"),
-    include_str!("../../visub-core/src/scripting/call.rs"),
-    include_str!("../../visub-core/src/scripting/tags.rs"),
 );
-/// What names the engine in the cache's keys: its helpers and Lua.
-static CODE: LazyLock<String> =
-    LazyLock::new(|| format!("visub-lua {} lua54", source_digest(HELPERS)));
+/// What names the engine in the cache's keys: its helpers, the core's
+/// helpers' version and Lua.
+static CODE: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "visub-lua {} api{SCRIPT_API_VERSION} lua54",
+        source_digest(HELPERS)
+    )
+});
 /// Results kept in memory.
 pub(crate) const RESULTS_KEPT: usize = 4096;
 /// Messages remembered as told, before they're forgotten all at once.
@@ -591,10 +594,16 @@ mod tests {
 
     #[test]
     fn the_key_names_the_helpers_code() {
-        for part in ["const GUARDS", "fn keyed_copy", "pub fn split_tags"] {
+        for part in ["const GUARDS", "fn keyed_copy"] {
             assert!(HELPERS.contains(part), "{part}");
         }
-        assert_eq!(*CODE, format!("visub-lua {} lua54", source_digest(HELPERS)));
+        assert_eq!(
+            *CODE,
+            format!(
+                "visub-lua {} api{SCRIPT_API_VERSION} lua54",
+                source_digest(HELPERS)
+            )
+        );
     }
 
     #[test]
