@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::cmd::ArgError;
 use crate::cmd::field_motion::{direction, no_words, scan, times};
 use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry};
 use crate::field_edit::FieldEdit;
@@ -80,7 +81,7 @@ command!(
 impl ParseArgs for Char {
     type Args<'a> = bool;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
         direction(argv)
     }
 }
@@ -315,7 +316,7 @@ command!(
 impl<const BIG: bool> ParseArgs for Word<BIG> {
     type Args<'a> = bool;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
         direction(argv)
     }
 }
@@ -389,7 +390,7 @@ command!(
 impl<const BIG: bool> ParseArgs for WordEnd<BIG> {
     type Args<'a> = bool;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
         direction(argv)
     }
 }

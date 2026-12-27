@@ -9,6 +9,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
+use crate::cmd::ArgError;
 use crate::cmd::grid::args::{number, words};
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
@@ -59,7 +60,7 @@ struct InsertArgs {
 impl ParseArgs for SubInsert {
     type Args<'a> = InsertArgs;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<InsertArgs, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<InsertArgs, ArgError> {
         let words = words(argv, ["--before", "--after", "--timed"], 0)?;
         let before = words.one_of(&[0, 1], true)? == Some(0);
         Ok(InsertArgs {
@@ -169,7 +170,7 @@ command!(
 impl ParseArgs for SubMove {
     type Args<'a> = i32;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<i32, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<i32, ArgError> {
         let words = words(argv, ["--above", "--below"], 0)?;
         Ok(if words.one_of(&[0, 1], true)? == Some(0) {
             -1
@@ -240,13 +241,13 @@ command!(
 impl ParseArgs for SortSubs {
     type Args<'a> = (SortKey, bool);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(SortKey, bool), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(SortKey, bool), ArgError> {
         let words = words(argv, ["--reverse"], 1)?;
         let field = words.required(0, "a field")?;
         let key = SortKey::NAMES
             .iter()
             .find_map(|&(name, key)| (name == field).then_some(key))
-            .ok_or_else(|| format!("unknown field: {field}"))?;
+            .ok_or_else(|| ArgError::Invalid(format!("unknown field: {field}")))?;
         Ok((key, words.has(0)))
     }
 
@@ -301,7 +302,7 @@ enum Glue {
 impl ParseArgs for Glue {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -348,7 +349,7 @@ command!(
 impl ParseArgs for SplitSub {
     type Args<'a> = Option<i64>;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
         let words = words(argv, ["--pts="], 0)?;
         words.value(0).map(number).transpose()
     }
@@ -405,7 +406,7 @@ struct NewSubArgs {
 impl ParseArgs for NewSubAtPts {
     type Args<'a> = NewSubArgs;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<NewSubArgs, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<NewSubArgs, ArgError> {
         // `--anchor` is what the click passes; the anchor is always used
         let words = words(argv, ["--by-end", "--anchor"], 1)?;
         Ok(NewSubArgs {

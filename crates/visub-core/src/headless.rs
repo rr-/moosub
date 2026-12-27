@@ -295,7 +295,9 @@ mod tests {
     use std::thread;
 
     use super::*;
-    use crate::cmd::{Argv, CommandResult, Handler, ParseArgs, Spec, Top, TopLevel, no_args};
+    use crate::cmd::{
+        ArgError, Argv, CommandResult, Handler, ParseArgs, Spec, Top, TopLevel, no_args,
+    };
     use crate::document::{Document, SubsNamespace, SubtitleLine};
     use crate::subtitle_files::load_subtitles;
     use crate::test_support::TempDir;
@@ -345,7 +347,7 @@ mod tests {
     impl ParseArgs for SlowJob {
         type Args<'a> = ();
 
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }

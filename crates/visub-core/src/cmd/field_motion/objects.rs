@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use crate::cmd::ArgError;
 use crate::cmd::field_motion::scan::{self, Class};
 use crate::cmd::field_motion::{no_words, one_char};
 use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry, field_base};
@@ -147,13 +148,15 @@ struct Pair<'a> {
 impl<const AROUND: bool> ParseArgs for Delimited<AROUND> {
     type Args<'a> = Pair<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Pair<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Pair<'a>, ArgError> {
         match (argv.get(0), argv.get(1), argv.len()) {
             (Some(open), Some(close), 2) if !open.is_empty() => Ok(Pair {
                 open,
                 close: one_char(close)?,
             }),
-            _ => Err("expected the opening and the closing character".to_owned()),
+            _ => Err(ArgError::Invalid(
+                "expected the opening and the closing character".to_owned(),
+            )),
         }
     }
 }
@@ -261,10 +264,10 @@ command!(
 impl<const AROUND: bool> ParseArgs for Quote<AROUND> {
     type Args<'a> = char;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<char, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<char, ArgError> {
         match (argv.get(0), argv.len()) {
             (Some(quote), 1) => one_char(quote),
-            _ => Err("expected the quote character".to_owned()),
+            _ => Err(ArgError::Invalid("expected the quote character".to_owned())),
         }
     }
 }

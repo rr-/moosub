@@ -12,6 +12,7 @@
 use std::fmt::Write as _;
 
 use crate::ass::ass_color_to_rgb_hex;
+use crate::cmd::ArgError;
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::includes::IncludeCache;
@@ -33,7 +34,7 @@ const FALLBACK: Colors<'static> = Colors {
 };
 
 /// `black`, `white`, `RRGGBB` or `#RRGGBB` as upper-case `RRGGBB`.
-fn parse_fade_color(text: &str) -> Result<String, String> {
+fn parse_fade_color(text: &str) -> Result<String, ArgError> {
     match text.to_lowercase().as_str() {
         "black" => return Ok(BLACK.to_owned()),
         "white" => return Ok("FFFFFF".to_owned()),
@@ -41,7 +42,7 @@ fn parse_fade_color(text: &str) -> Result<String, String> {
     }
     let digits = text.strip_prefix('#').unwrap_or(text);
     if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(format!("unknown color '{text}'"));
+        return Err(ArgError::Invalid(format!("unknown color '{text}'")));
     }
     Ok(digits.to_uppercase())
 }
@@ -122,16 +123,16 @@ command!(
 impl ParseArgs for Fade {
     type Args<'a> = FadeArgs;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<FadeArgs, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<FadeArgs, ArgError> {
         let mut color = None;
         let mut positional = Vec::with_capacity(2);
         let mut words = argv.iter();
         while let Some(word) = words.next() {
             match word {
                 "-c" | "--color" => {
-                    let value = words
-                        .next()
-                        .ok_or("argument --color: expected one argument")?;
+                    let value = words.next().ok_or_else(|| {
+                        ArgError::Invalid("argument --color: expected one argument".to_owned())
+                    })?;
                     color = Some(parse_fade_color(value)?);
                 }
                 _ => match word.strip_prefix("--color=") {
@@ -141,17 +142,23 @@ impl ParseArgs for Fade {
             }
         }
         let [mode, duration] = positional[..] else {
-            return Err("expected a mode (in, out or both) and a duration in ms".to_owned());
+            return Err(ArgError::Invalid(
+                "expected a mode (in, out or both) and a duration in ms".to_owned(),
+            ));
         };
         let mode = match mode {
             "in" => FadeMode::In,
             "out" => FadeMode::Out,
             "both" => FadeMode::Both,
-            _ => return Err(format!("invalid mode '{mode}' (choose from in, out, both)")),
+            _ => {
+                return Err(ArgError::Invalid(format!(
+                    "invalid mode '{mode}' (choose from in, out, both)"
+                )));
+            }
         };
         let duration_ms = duration
             .parse()
-            .map_err(|_| format!("invalid duration '{duration}'"))?;
+            .map_err(|_| ArgError::Invalid(format!("invalid duration '{duration}'")))?;
         Ok(FadeArgs {
             mode,
             duration_ms,

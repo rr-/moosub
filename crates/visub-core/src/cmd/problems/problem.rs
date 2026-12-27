@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::cmd::ArgError;
 use crate::cmd::problems::text_jump::{Finder, Match, jump_in_text};
 use crate::cmd::problems::{NO_PROBLEMS, line_problems, text_problems};
 use crate::cmd::{
@@ -50,7 +51,7 @@ struct ProblemMotion {
 impl ParseArgs for ProblemMotion {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -125,7 +126,7 @@ struct ProblemInText {
 impl ParseArgs for ProblemInText {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

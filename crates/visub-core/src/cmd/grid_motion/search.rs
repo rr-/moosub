@@ -5,6 +5,7 @@
 //! through the matches inside the text being edited, from the text
 //! cursor, waits for the field editor.
 
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, Motion, MotionCx, ParseArgs};
 use crate::document::Document;
 use crate::document::SearchField;
@@ -33,7 +34,7 @@ impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
 
     /// `--text`, `--note`, `--style`, `--actor` pick the fields, `--all`
     /// every one; with none, the text.
-    fn parse(&self, argv: Argv<'_>) -> Result<SearchOptions, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<SearchOptions, ArgError> {
         let mut options = SearchOptions {
             text: false,
             note: false,
@@ -48,7 +49,7 @@ impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
                 "--style" => &mut options.style,
                 "--actor" => &mut options.actor,
                 "--all" => &mut options.all_fields,
-                _ => return Err(format!("unrecognized argument: {word}")),
+                _ => return Err(ArgError::Invalid(format!("unrecognized argument: {word}"))),
             };
             *flag = true;
         }
@@ -150,7 +151,10 @@ mod tests {
         assert!(actor.actor && !actor.text);
         let all = parse(&["--all"]).unwrap();
         assert!(all.all_fields && all.text);
-        assert_eq!(parse(&["--x"]).unwrap_err(), "unrecognized argument: --x");
+        assert_eq!(
+            parse(&["--x"]).unwrap_err().to_string(),
+            "unrecognized argument: --x"
+        );
     }
 
     #[test]

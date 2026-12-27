@@ -118,7 +118,7 @@ macro_rules! no_args {
         impl $crate::cmd::ParseArgs for $command {
             type Args<'a> = ();
 
-            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), String> {
+            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), $crate::cmd::ArgError> {
                 $crate::cmd::no_args(argv)
             }
         }
@@ -255,11 +255,46 @@ impl std::error::Error for CommandError {}
 
 pub type CommandResult = Result<(), CommandError>;
 
+/// Why a command's words did not parse. Each variant names the word at
+/// fault; [`Invalid`](Self::Invalid) is a command's own message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArgError {
+    /// A word the command takes no place for.
+    Unexpected(String),
+    /// Words the command does not know (all of them, as one string).
+    Unrecognized(String),
+    /// A `--flag` or a one-letter flag the command does not have.
+    UnknownFlag(String),
+    /// An option the command does not have.
+    UnknownOption(String),
+    /// A word that should have been a number.
+    NotANumber(String),
+    /// What the command needs and was not given.
+    Missing(String),
+    Invalid(String),
+}
+
+impl fmt::Display for ArgError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unexpected(word) => write!(f, "unexpected argument: {word}"),
+            Self::Unrecognized(words) => write!(f, "unrecognized arguments: {words}"),
+            Self::UnknownFlag(word) => write!(f, "unknown flag: {word}"),
+            Self::UnknownOption(word) => write!(f, "unknown option: {word}"),
+            Self::NotANumber(word) => write!(f, "not a number: {word}"),
+            Self::Missing(what) => write!(f, "needs {what}"),
+            Self::Invalid(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for ArgError {}
+
 /// Turns a command's words into its typed arguments.
 pub trait ParseArgs {
     type Args<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, String>;
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, ArgError>;
 
     /// Completions for the command's words on the command line.
     fn arg_candidates(&self, _editor: &Editor) -> Vec<Cow<'static, str>> {
@@ -268,10 +303,10 @@ pub trait ParseArgs {
 }
 
 /// For commands that take no words.
-pub fn no_args(argv: Argv<'_>) -> Result<(), String> {
+pub fn no_args(argv: Argv<'_>) -> Result<(), ArgError> {
     match argv.get(0) {
         None => Ok(()),
-        Some(word) => Err(format!("unexpected argument: {word}")),
+        Some(word) => Err(ArgError::Unexpected(word.to_owned())),
     }
 }
 
@@ -418,10 +453,10 @@ pub trait TopLevel: ParseArgs {
     }
 }
 
-fn args_error(name: &str, message: String) -> CommandError {
+fn args_error(name: &str, error: &ArgError) -> CommandError {
     CommandError::Args {
         command: name.to_owned(),
-        message,
+        message: error.to_string(),
     }
 }
 
@@ -433,7 +468,7 @@ fn parsed<'a, T: ParseArgs + ?Sized>(
 ) -> Result<T::Args<'a>, CommandError> {
     command
         .parse(argv)
-        .map_err(|message| args_error(name, message))
+        .map_err(|error| args_error(name, &error))
 }
 
 /// A command's name and how the ex line and the keymap treat it.
@@ -741,7 +776,10 @@ impl CommandCatalog for Registry {
 
     fn check_args(&self, target: &str, args: &[String]) -> Result<(), String> {
         match self.get(target) {
-            Some(entry) => entry.handler.check(Argv::Words(args)),
+            Some(entry) => entry
+                .handler
+                .check(Argv::Words(args))
+                .map_err(|error| error.to_string()),
             None => Err(format!("unknown command: {target}")),
         }
     }
@@ -907,8 +945,9 @@ mod tests {
     struct Insert;
     impl ParseArgs for Insert {
         type Args<'a> = &'a str;
-        fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, String> {
-            argv.get(0).ok_or_else(|| "needs text".to_owned())
+        fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, ArgError> {
+            argv.get(0)
+                .ok_or_else(|| ArgError::Invalid("needs text".to_owned()))
         }
     }
     impl Edit for Insert {
@@ -924,7 +963,7 @@ mod tests {
     struct Script(&'static str);
     impl ParseArgs for Script {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }
@@ -939,7 +978,7 @@ mod tests {
     struct Undo(Rc<Cell<Option<u32>>>);
     impl ParseArgs for Undo {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }
@@ -1066,7 +1105,7 @@ mod tests {
     struct Recurse(Rc<Cell<u8>>);
     impl ParseArgs for Recurse {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }
@@ -1112,7 +1151,7 @@ mod tests {
     struct Rest;
     impl ParseArgs for Rest {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }
@@ -1144,7 +1183,7 @@ mod tests {
     struct Wild;
     impl ParseArgs for Wild {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }
@@ -1164,7 +1203,7 @@ mod tests {
     struct Shout;
     impl ParseArgs for Shout {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }
@@ -1191,8 +1230,9 @@ mod tests {
     struct NeedsWord;
     impl ParseArgs for NeedsWord {
         type Args<'a> = &'a str;
-        fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, String> {
-            argv.get(0).ok_or_else(|| "needs a word".to_owned())
+        fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, ArgError> {
+            argv.get(0)
+                .ok_or_else(|| ArgError::Invalid("needs a word".to_owned()))
         }
     }
     impl Motion for NeedsWord {

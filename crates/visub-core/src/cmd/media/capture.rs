@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::cmd::ArgError;
 use crate::cmd::media::{encode, optional_word};
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Top, TopLevel};
@@ -57,7 +58,7 @@ command!(
 impl ParseArgs for SaveAudioSample {
     type Args<'a> = Option<&'a str>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, ArgError> {
         optional_word(argv)
     }
 }
@@ -119,14 +120,16 @@ command!(
 impl ParseArgs for SaveScreenshot {
     type Args<'a> = (Option<&'a str>, bool);
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, ArgError> {
         let mut path = None;
         let mut with_subs = false;
         for word in argv.iter() {
             match word {
                 "--with-subs" => with_subs = true,
-                _ if word.starts_with("--") => return Err(format!("unknown option: {word}")),
-                _ if path.is_some() => return Err(format!("unexpected argument: {word}")),
+                _ if word.starts_with("--") => {
+                    return Err(ArgError::UnknownOption(word.to_owned()));
+                }
+                _ if path.is_some() => return Err(ArgError::Unexpected(word.to_owned())),
                 _ => path = Some(word),
             }
         }

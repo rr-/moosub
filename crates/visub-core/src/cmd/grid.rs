@@ -28,6 +28,7 @@ mod view;
 
 use std::borrow::Cow;
 
+use crate::cmd::ArgError;
 use crate::cmd::Argv;
 use crate::cmd::{CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Selection;
@@ -58,16 +59,19 @@ command!(
 impl ParseArgs for EnterMode {
     type Args<'a> = VimMode;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<VimMode, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<VimMode, ArgError> {
         let mode = match (argv.get(0), argv.len()) {
             (Some(word), 1) => VimMode::from_name(word),
-            _ => return Err("expected a mode".to_owned()),
+            _ => return Err(ArgError::Invalid("expected a mode".to_owned())),
         };
         match mode {
             Some(
                 mode @ (VimMode::Normal | VimMode::Timing | VimMode::Visual | VimMode::CommandLine),
             ) => Ok(mode),
-            _ => Err(format!("unknown mode: {}", argv.get(0).unwrap_or_default())),
+            _ => Err(ArgError::Invalid(format!(
+                "unknown mode: {}",
+                argv.get(0).unwrap_or_default()
+            ))),
         }
     }
 

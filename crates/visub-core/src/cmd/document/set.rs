@@ -7,6 +7,7 @@
 
 use std::borrow::Cow;
 
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{Editor, Overlay};
 use crate::settings::{
@@ -37,7 +38,7 @@ command!(
 impl ParseArgs for Set {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 
@@ -158,7 +159,7 @@ command!(
 impl ParseArgs for Unset {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 
@@ -223,10 +224,10 @@ command!(Theme, AsEdit, "theme", "show or change the active theme");
 impl ParseArgs for Theme {
     type Args<'a> = Option<&'a str>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, ArgError> {
         match (argv.get(0), argv.len()) {
             (name, 0 | 1) => Ok(name),
-            _ => Err("Usage: theme <name>".to_owned()),
+            _ => Err(ArgError::Invalid("Usage: theme <name>".to_owned())),
         }
     }
 }

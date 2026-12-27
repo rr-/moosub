@@ -8,6 +8,7 @@
 //! (`timing_preview`). Autoglue is the `timing_autoglue` setting:
 //! `unglue_next` is not ported.
 
+use crate::cmd::ArgError;
 use crate::cmd::grid::args::{Words, number, words};
 use crate::cmd::util::{Edge, set_boundary, step_frames};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
@@ -21,7 +22,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 }
 
 /// The edge `--start` or `--end` (flags `start` and `start + 1`) names.
-fn edge<const F: usize>(words: &Words<'_, F>, start: usize) -> Result<Edge, String> {
+fn edge<const F: usize>(words: &Words<'_, F>, start: usize) -> Result<Edge, ArgError> {
     Ok(if words.one_of(&[start, start + 1], true)? == Some(start) {
         Edge::Start
     } else {
@@ -58,7 +59,7 @@ struct ShiftArgs {
 impl ParseArgs for ShiftTime {
     type Args<'a> = ShiftArgs;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<ShiftArgs, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<ShiftArgs, ArgError> {
         let words = words(argv, ["--frames", "--ms", "--start", "--end"], 1)?;
         Ok(ShiftArgs {
             delta: number(words.required(0, "a delta")?)?,
@@ -104,7 +105,7 @@ command!(
 impl ParseArgs for SnapSubBoundary {
     type Args<'a> = (Edge, bool);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(Edge, bool), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(Edge, bool), ArgError> {
         let words = words(argv, ["--start", "--end", "--prev", "--next"], 0)?;
         let edge = edge(&words, 0)?;
         Ok((edge, words.one_of(&[2, 3], true)? == Some(2)))
@@ -159,7 +160,7 @@ command!(
 impl ParseArgs for ResizeSub {
     type Args<'a> = (Edge, i64);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(Edge, i64), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(Edge, i64), ArgError> {
         let words = words(argv, ["--start", "--end"], 1)?;
         Ok((edge(&words, 0)?, number(words.required(0, "a pts")?)?))
     }

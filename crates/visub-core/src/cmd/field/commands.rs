@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 
+use crate::cmd::ArgError;
 use crate::cmd::field::helpers::{
     blank_word_start_before, line_contents, lines_down, linewise_text, open_above, open_below,
     paste_linewise, to_line_end, toggle_case, word_start_before,
@@ -153,7 +154,7 @@ command!(
 impl ParseArgs for EnterInsert {
     type Args<'a> = InsertAt;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<InsertAt, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<InsertAt, ArgError> {
         one_flag(
             argv,
             &[
@@ -451,7 +452,7 @@ impl ParseArgs for FieldPaste {
     /// Whether it pastes before the cursor.
     type Args<'a> = bool;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
         one_flag(argv, &[("--before", true), ("--after", false)])
     }
 }

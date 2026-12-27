@@ -19,6 +19,7 @@ use std::borrow::Cow;
 
 use regex::{Captures, Regex, RegexBuilder};
 
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 
 /// The words ex runs for a `:s` line (`2,$s#a#b#g`): the range and
@@ -100,13 +101,15 @@ enum Piece<'a> {
 /// Reads Python's `re.sub` template syntax: `\1`, `\12`, `\g<1>`,
 /// `\g<name>`, the escapes `\n \t \r \a \b \f \v \\`; another escaped
 /// ASCII letter is an error, any other escaped character stays as typed.
-fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>, String> {
+fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>, ArgError> {
     let groups = regex.captures_len();
     let group = |index: usize| {
         if index < groups {
             Ok(Piece::Group(index))
         } else {
-            Err(format!("invalid group reference {index}"))
+            Err(ArgError::Invalid(format!(
+                "invalid group reference {index}"
+            )))
         }
     };
     let mut pieces = Vec::new();
@@ -118,7 +121,7 @@ fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>
         let escaped = &rest[at + 1..];
         let mut chars = escaped.chars();
         let Some(c) = chars.next() else {
-            return Err("bad escape (end of pattern)".to_owned());
+            return Err(ArgError::Invalid("bad escape (end of pattern)".to_owned()));
         };
         let mut used = c.len_utf8();
         let piece = match c {
@@ -145,7 +148,7 @@ fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>
                     .strip_prefix('<')
                     .and_then(|name| name.split_once('>'))
                     .map(|(name, _)| name)
-                    .ok_or_else(|| "missing group name".to_owned())?;
+                    .ok_or_else(|| ArgError::Invalid("missing group name".to_owned()))?;
                 used = name.len() + 3;
                 match name.parse::<usize>() {
                     Ok(index) => group(index)?,
@@ -153,10 +156,12 @@ fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>
                         .capture_names()
                         .position(|found| found == Some(name))
                         .map(Piece::Group)
-                        .ok_or_else(|| format!("unknown group name '{name}'"))?,
+                        .ok_or_else(|| ArgError::Invalid(format!("unknown group name '{name}'")))?,
                 }
             }
-            c if c.is_ascii_alphabetic() => return Err(format!("bad escape \\{c}")),
+            c if c.is_ascii_alphabetic() => {
+                return Err(ArgError::Invalid(format!("bad escape \\{c}")));
+            }
             _ => Piece::Text(&rest[at..at + 1 + used]),
         };
         pieces.push(piece);
@@ -219,25 +224,30 @@ command!(
 impl ParseArgs for Substitute {
     type Args<'a> = Substitution<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Substitution<'a>, String> {
-        let pattern = argv.get(0).ok_or_else(|| "expected a pattern".to_owned())?;
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Substitution<'a>, ArgError> {
+        let pattern = argv
+            .get(0)
+            .ok_or_else(|| ArgError::Invalid("expected a pattern".to_owned()))?;
         let replacement = argv.get(1).unwrap_or_default();
         let flags = argv.get(2).unwrap_or_default();
         if let Some(word) = argv.get(3) {
-            return Err(format!("unexpected argument: {word}"));
+            return Err(ArgError::Unexpected(word.to_owned()));
         }
         let mut unknown: Vec<char> = flags.chars().filter(|c| !"gi".contains(*c)).collect();
         if !unknown.is_empty() {
             unknown.sort_unstable();
             unknown.dedup();
-            return Err(format!("unknown flags: {}", String::from_iter(unknown)));
+            return Err(ArgError::Invalid(format!(
+                "unknown flags: {}",
+                String::from_iter(unknown)
+            )));
         }
         let regex = RegexBuilder::new(pattern)
             .case_insensitive(flags.contains('i'))
             .build()
-            .map_err(|error| format!("bad regex: {error}"))?;
+            .map_err(|error| ArgError::Invalid(format!("bad regex: {error}")))?;
         let template = parse_template(&regex, replacement)
-            .map_err(|error| format!("bad replacement: {error}"))?;
+            .map_err(|error| ArgError::Invalid(format!("bad replacement: {error}")))?;
         Ok(Substitution {
             pattern,
             regex,

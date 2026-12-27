@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::Path;
 
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, ParseArgs, Registry, Top, TopLevel, no_args};
 use crate::document::Document;
 use crate::includes;
@@ -49,7 +50,7 @@ command!(
 impl ParseArgs for NewTab {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 }
@@ -123,7 +124,7 @@ command!(
 impl<const BACK: bool> ParseArgs for SwitchTab<BACK> {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

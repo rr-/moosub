@@ -2,6 +2,7 @@
 //! `--flags` (some taking a value) and up to two positional words, read
 //! without allocating.
 
+use crate::cmd::ArgError;
 use crate::cmd::Argv;
 
 /// Most positional words a grid command takes.
@@ -24,7 +25,7 @@ pub(super) fn words<'a, const F: usize>(
     argv: Argv<'a>,
     flags: [&'static str; F],
     max_positionals: usize,
-) -> Result<Words<'a, F>, String> {
+) -> Result<Words<'a, F>, ArgError> {
     let mut parsed = Words {
         names: flags.map(|flag| flag.trim_end_matches('=')),
         flags: [None; F],
@@ -35,7 +36,7 @@ pub(super) fn words<'a, const F: usize>(
     while let Some(word) = words.next() {
         if !word.starts_with("--") {
             if positionals == max_positionals.min(MAX_POSITIONALS) {
-                return Err(format!("unexpected argument: {word}"));
+                return Err(ArgError::Unexpected(word.to_owned()));
             }
             parsed.positionals[positionals] = Some(word);
             positionals += 1;
@@ -48,13 +49,13 @@ pub(super) fn words<'a, const F: usize>(
         let index = flags
             .iter()
             .position(|flag| flag.trim_end_matches('=') == name)
-            .ok_or_else(|| format!("unknown option: {name}"))?;
+            .ok_or_else(|| ArgError::UnknownOption(name.to_owned()))?;
         let value = if flags[index].ends_with('=') {
             inline
                 .or_else(|| words.next())
-                .ok_or_else(|| format!("{name} needs a value"))?
+                .ok_or_else(|| ArgError::Invalid(format!("{name} needs a value")))?
         } else if inline.is_some() {
-            return Err(format!("{name} takes no value"));
+            return Err(ArgError::Invalid(format!("{name} takes no value")));
         } else {
             ""
         };
@@ -77,34 +78,42 @@ impl<'a, const F: usize> Words<'a, F> {
     }
 
     /// The positional at `index`, which must be there.
-    pub(super) fn required(&self, index: usize, what: &str) -> Result<&'a str, String> {
+    pub(super) fn required(&self, index: usize, what: &str) -> Result<&'a str, ArgError> {
         self.positional(index)
-            .ok_or_else(|| format!("expected {what}"))
+            .ok_or_else(|| ArgError::Invalid(format!("expected {what}")))
     }
 
     /// Which of `group`'s flags is given; at most one may be, and one
     /// must be when `required`. `None` when none is and that's allowed.
-    pub(super) fn one_of(&self, group: &[usize], required: bool) -> Result<Option<usize>, String> {
+    pub(super) fn one_of(
+        &self,
+        group: &[usize],
+        required: bool,
+    ) -> Result<Option<usize>, ArgError> {
         let mut given = group.iter().copied().filter(|&flag| self.has(flag));
         let first = given.next();
         if let Some(second) = given.next() {
             let first = first.map_or("", |flag| self.names[flag]);
-            return Err(format!(
+            return Err(ArgError::Invalid(format!(
                 "{first} and {} cannot go together",
                 self.names[second]
-            ));
+            )));
         }
         if first.is_none() && required {
             let names: Vec<&str> = group.iter().map(|&flag| self.names[flag]).collect();
-            return Err(format!("one of {} is required", names.join(", ")));
+            return Err(ArgError::Invalid(format!(
+                "one of {} is required",
+                names.join(", ")
+            )));
         }
         Ok(first)
     }
 }
 
 /// Parses `word` as a number, saying which word was wrong.
-pub(super) fn number<T: std::str::FromStr>(word: &str) -> Result<T, String> {
-    word.parse().map_err(|_| format!("not a number: {word}"))
+pub(super) fn number<T: std::str::FromStr>(word: &str) -> Result<T, ArgError> {
+    word.parse()
+        .map_err(|_| ArgError::NotANumber(word.to_owned()))
 }
 
 #[cfg(test)]
@@ -130,7 +139,7 @@ mod tests {
         ];
         for (argv, message) in cases {
             let parsed = words(Argv::Strs(argv), ["--ms", "--pts="], 1);
-            assert_eq!(parsed.unwrap_err(), message);
+            assert_eq!(parsed.unwrap_err().to_string(), message);
         }
     }
 
@@ -138,12 +147,12 @@ mod tests {
     fn a_group_takes_one_flag() {
         let both = words(Argv::Strs(&["--start", "--end"]), ["--start", "--end"], 0).unwrap();
         assert_eq!(
-            both.one_of(&[0, 1], true).unwrap_err(),
+            both.one_of(&[0, 1], true).unwrap_err().to_string(),
             "--start and --end cannot go together"
         );
         let none = words(Argv::NONE, ["--start", "--end"], 0).unwrap();
         assert_eq!(
-            none.one_of(&[0, 1], true).unwrap_err(),
+            none.one_of(&[0, 1], true).unwrap_err().to_string(),
             "one of --start, --end is required"
         );
         assert_eq!(none.one_of(&[0, 1], false), Ok(None));

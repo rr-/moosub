@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::ass::DumpOptions;
+use crate::cmd::ArgError;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Handler, ParseArgs, Registry, Spec, Top, TopLevel, no_args,
 };
@@ -54,11 +55,11 @@ struct File(Action);
 impl ParseArgs for File {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         match self.0 {
-            Action::SaveAs { .. } if argv.is_empty() => {
-                Err("the following arguments are required: path".to_owned())
-            }
+            Action::SaveAs { .. } if argv.is_empty() => Err(ArgError::Invalid(
+                "the following arguments are required: path".to_owned(),
+            )),
             Action::Open { .. } | Action::Write { .. } | Action::SaveAs { .. } => Ok(argv),
             _ => no_args(argv).map(|()| argv),
         }
@@ -154,13 +155,13 @@ command!(
 impl ParseArgs for Cquit {
     type Args<'a> = i32;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<i32, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<i32, ArgError> {
         match (argv.get(0), argv.get(1)) {
             (None, _) => Ok(1),
-            (Some(code), None) => code
-                .parse()
-                .map_err(|_| format!("argument code: invalid int value: '{code}'")),
-            (Some(_), Some(extra)) => Err(format!("unrecognized arguments: {extra}")),
+            (Some(code), None) => code.parse().map_err(|_| {
+                ArgError::Invalid(format!("argument code: invalid int value: '{code}'"))
+            }),
+            (Some(_), Some(extra)) => Err(ArgError::Unrecognized(extra.to_owned())),
         }
     }
 }

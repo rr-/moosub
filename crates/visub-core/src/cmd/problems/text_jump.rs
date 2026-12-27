@@ -204,7 +204,7 @@ fn flash(editor: &mut Editor, message: Option<Rc<str>>) {
 mod tests {
     use super::*;
     use crate::cmd::testing;
-    use crate::cmd::{Argv, Edit, Handler, ParseArgs, Spec, no_args, run};
+    use crate::cmd::{ArgError, Argv, Edit, Handler, ParseArgs, Spec, no_args, run};
 
     /// A match far past the end of every line but the one being edited.
     struct PastTheEnd;
@@ -240,7 +240,7 @@ mod tests {
     impl ParseArgs for Jump {
         type Args<'a> = ();
 
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }

@@ -588,7 +588,7 @@ mod tests {
     use super::*;
     use std::ops::Range;
 
-    use crate::cmd::{FieldMotion, Handler, ParseArgs, Spec, builtin};
+    use crate::cmd::{ArgError, FieldMotion, Handler, ParseArgs, Spec, builtin};
     use crate::document::{Document, SubsNamespace, SubtitleLine};
     use crate::field_edit::{CursorAt, FieldName};
     use crate::keymap::{BUNDLED_BINDINGS, parse_binding_fields};
@@ -849,7 +849,7 @@ mod tests {
     impl ParseArgs for Step {
         type Args<'a> = ();
 
-        fn parse(&self, _: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, _: Argv<'_>) -> Result<(), ArgError> {
             Ok(())
         }
     }

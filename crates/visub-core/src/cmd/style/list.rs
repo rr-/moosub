@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use crate::ass::{parse_style_line, style_line};
+use crate::cmd::ArgError;
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::{AssStyle, Document};
@@ -35,7 +36,7 @@ struct Words<'a> {
     index: Option<i64>,
 }
 
-fn parse_words<'a>(argv: Argv<'a>, positional: Option<&str>) -> Result<Words<'a>, String> {
+fn parse_words<'a>(argv: Argv<'a>, positional: Option<&str>) -> Result<Words<'a>, ArgError> {
     parse_words_with(argv, positional, true)
 }
 
@@ -44,28 +45,31 @@ fn parse_words_with<'a>(
     argv: Argv<'a>,
     positional: Option<&str>,
     required: bool,
-) -> Result<Words<'a>, String> {
+) -> Result<Words<'a>, ArgError> {
     let mut words = Words::default();
     let mut iter = argv.iter();
     while let Some(word) = iter.next() {
         let value = match word.strip_prefix("--index") {
-            Some("") => Some(iter.next().ok_or("--index needs a number")?),
+            Some("") => Some(
+                iter.next()
+                    .ok_or_else(|| ArgError::Invalid("--index needs a number".to_owned()))?,
+            ),
             Some(rest) => rest.strip_prefix('='),
             None => None,
         };
         if let Some(value) = value {
             let index = value
                 .parse()
-                .map_err(|_| format!("--index: not a number: {value}"))?;
+                .map_err(|_| ArgError::Invalid(format!("--index: not a number: {value}")))?;
             words.index = Some(index);
         } else if positional.is_some() && words.positional.is_none() {
             words.positional = Some(word);
         } else {
-            return Err(format!("unexpected argument: {word}"));
+            return Err(ArgError::Unexpected(word.to_owned()));
         }
     }
     match (positional, words.positional) {
-        (Some(name), None) if required => Err(format!("needs {name}")),
+        (Some(name), None) if required => Err(ArgError::Missing(name.to_owned())),
         _ => Ok(words),
     }
 }
@@ -145,7 +149,7 @@ impl Edit for Add {
 }
 
 /// Parses `[--index N]` only.
-fn parse_index(argv: Argv<'_>) -> Result<Option<i64>, String> {
+fn parse_index(argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
     parse_words(argv, None).map(|words| words.index)
 }
 
@@ -157,7 +161,7 @@ command!(Delete, AsEdit, "style_delete", "delete a style");
 impl ParseArgs for Delete {
     type Args<'a> = Option<i64>;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
         parse_index(argv)
     }
 }
@@ -184,7 +188,7 @@ command!(
 impl ParseArgs for Duplicate {
     type Args<'a> = Option<i64>;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
         parse_index(argv)
     }
 }
@@ -216,7 +220,7 @@ command!(
 impl ParseArgs for Yank {
     type Args<'a> = Option<i64>;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
         parse_index(argv)
     }
 }
@@ -247,7 +251,7 @@ command!(
 impl ParseArgs for Paste {
     type Args<'a> = Option<i64>;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
         parse_index(argv)
     }
 }
@@ -283,12 +287,12 @@ command!(
 impl ParseArgs for Move {
     type Args<'a> = (i64, Option<i64>);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(i64, Option<i64>), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(i64, Option<i64>), ArgError> {
         let words = parse_words(argv, Some("a delta"))?;
         let delta = words.positional.unwrap_or_default();
         let delta = delta
             .parse()
-            .map_err(|_| format!("delta: not a number: {delta}"))?;
+            .map_err(|_| ArgError::Invalid(format!("delta: not a number: {delta}")))?;
         Ok((delta, words.index))
     }
 }
@@ -327,7 +331,7 @@ command!(
 impl ParseArgs for SetFields {
     type Args<'a> = Words<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Words<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Words<'a>, ArgError> {
         parse_words_with(argv, Some("a Style line"), false)
     }
 }
@@ -377,7 +381,7 @@ command!(
 impl ParseArgs for Rename {
     type Args<'a> = Words<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Words<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Words<'a>, ArgError> {
         parse_words(argv, Some("a new name"))
     }
 }

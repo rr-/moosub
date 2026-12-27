@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{Editor, Overlay};
 use crate::keymap::{Binding, Mode, parse_binding_fields, tokenize_keys};
@@ -63,9 +64,9 @@ command!(
 impl ParseArgs for Bind {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         if argv.len() < 2 {
-            return Err("expected a mode and keys".to_owned());
+            return Err(ArgError::Invalid("expected a mode and keys".to_owned()));
         }
         Ok(argv)
     }
@@ -115,11 +116,11 @@ command!(
 impl ParseArgs for Unbind {
     type Args<'a> = (&'a str, &'a str);
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<(&'a str, &'a str), String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<(&'a str, &'a str), ArgError> {
         match (argv.get(0), argv.get(1), argv.get(2)) {
             (Some(mode), Some(keys), None) => Ok((mode, keys)),
-            (_, _, Some(word)) => Err(format!("unexpected argument: {word}")),
-            _ => Err("expected a mode and keys".to_owned()),
+            (_, _, Some(word)) => Err(ArgError::Unexpected(word.to_owned())),
+            _ => Err(ArgError::Invalid("expected a mode and keys".to_owned())),
         }
     }
 }
@@ -246,7 +247,7 @@ command!(
 impl ParseArgs for Help {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 }

@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use crate::bsub_format::valid_language;
 use crate::burned::{NONE, burned_languages, parse_field};
+use crate::cmd::ArgError;
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 
@@ -27,7 +28,7 @@ command!(
 impl ParseArgs for Burned {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 }

@@ -15,6 +15,7 @@ use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 
+use crate::cmd::ArgError;
 use crate::cmd::timing::Media;
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, no_args};
@@ -366,7 +367,7 @@ command!(
 impl<const BACK: bool> ParseArgs for PickBoundary<BACK> {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -408,13 +409,13 @@ fn int_value<'a>(
     name: &str,
     inline: Option<&'a str>,
     words: &mut impl Iterator<Item = &'a str>,
-) -> Result<i64, String> {
+) -> Result<i64, ArgError> {
     let value = inline
         .or_else(|| words.next())
-        .ok_or_else(|| format!("argument {name}: expected one argument"))?;
+        .ok_or_else(|| ArgError::Invalid(format!("argument {name}: expected one argument")))?;
     value
         .parse()
-        .map_err(|_| format!("argument {name}: invalid int value: '{value}'"))
+        .map_err(|_| ArgError::Invalid(format!("argument {name}: invalid int value: '{value}'")))
 }
 
 #[derive(Default)]
@@ -430,7 +431,7 @@ command!(
 impl ParseArgs for SetBoundary {
     type Args<'a> = SetBoundaryArgs;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<SetBoundaryArgs, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<SetBoundaryArgs, ArgError> {
         let mut args = SetBoundaryArgs::default();
         let mut words = argv.iter();
         while let Some(word) = words.next() {
@@ -440,7 +441,7 @@ impl ParseArgs for SetBoundary {
             match name {
                 "--boundary" => args.boundary = Some(int_value(name, inline, &mut words)?),
                 "--pts" => args.pts_ms = Some(int_value(name, inline, &mut words)?),
-                _ => return Err(format!("unrecognized arguments: {word}")),
+                _ => return Err(ArgError::Unrecognized(word.to_owned())),
             }
         }
         Ok(args)
@@ -498,7 +499,7 @@ command!(
 impl ParseArgs for ShiftBoundary {
     type Args<'a> = (i64, Unit);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(i64, Unit), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(i64, Unit), ArgError> {
         let mut delta = None;
         let mut unit = None;
         for word in argv.iter() {
@@ -506,21 +507,27 @@ impl ParseArgs for ShiftBoundary {
                 "--frames" => Unit::Frames,
                 "--ms" => Unit::Ms,
                 _ if delta.is_none() => {
-                    let value = word
-                        .parse()
-                        .map_err(|_| format!("argument delta: invalid int value: '{word}'"))?;
+                    let value = word.parse().map_err(|_| {
+                        ArgError::Invalid(format!("argument delta: invalid int value: '{word}'"))
+                    })?;
                     delta = Some(value);
                     continue;
                 }
-                _ => return Err(format!("unrecognized arguments: {word}")),
+                _ => return Err(ArgError::Unrecognized(word.to_owned())),
             };
             if unit.is_some_and(|unit| unit != this) {
-                return Err("argument --ms: not allowed with argument --frames".to_owned());
+                return Err(ArgError::Invalid(
+                    "argument --ms: not allowed with argument --frames".to_owned(),
+                ));
             }
             unit = Some(this);
         }
-        let delta = delta.ok_or("the following arguments are required: delta")?;
-        let unit = unit.ok_or("one of the arguments --frames --ms is required")?;
+        let delta = delta.ok_or_else(|| {
+            ArgError::Invalid("the following arguments are required: delta".to_owned())
+        })?;
+        let unit = unit.ok_or_else(|| {
+            ArgError::Invalid("one of the arguments --frames --ms is required".to_owned())
+        })?;
         Ok((delta, unit))
     }
 }
@@ -663,12 +670,15 @@ command!(
 impl ParseArgs for PlaySyllable {
     type Args<'a> = Option<i64>;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
         if let Some(extra) = argv.get(1) {
-            return Err(format!("unexpected argument: {extra}"));
+            return Err(ArgError::Unexpected(extra.to_owned()));
         }
         argv.get(0)
-            .map(|word| word.parse().map_err(|_| format!("not a number: {word}")))
+            .map(|word| {
+                word.parse()
+                    .map_err(|_| ArgError::NotANumber(word.to_owned()))
+            })
             .transpose()
     }
 }

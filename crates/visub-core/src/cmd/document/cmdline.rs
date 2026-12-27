@@ -7,6 +7,7 @@
 
 use std::borrow::Cow;
 
+use crate::cmd::ArgError;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
     ex, no_args,
@@ -124,7 +125,7 @@ impl CmdlineEdit {
 impl ParseArgs for CmdlineEdit {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

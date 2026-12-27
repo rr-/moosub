@@ -9,6 +9,7 @@
 
 use std::ops::Range;
 
+use crate::cmd::ArgError;
 use crate::cmd::{CommandError, CommandResult, Cx, Spec};
 use crate::document::SubsNamespace;
 use crate::field_edit::{FieldEdit, FieldName};
@@ -26,11 +27,13 @@ pub(super) fn spec(name: &str, description: &str) -> Spec {
 
 /// Whether a direction word (`1`, `-1`) goes backward. No word goes
 /// forward.
-pub(super) fn backward(word: Option<&str>) -> Result<bool, String> {
+pub(super) fn backward(word: Option<&str>) -> Result<bool, ArgError> {
     match word {
         None | Some("1") => Ok(false),
         Some("-1") => Ok(true),
-        Some(word) => Err(format!("direction must be 1 or -1, not {word}")),
+        Some(word) => Err(ArgError::Invalid(format!(
+            "direction must be 1 or -1, not {word}"
+        ))),
     }
 }
 
@@ -164,10 +167,11 @@ mod tests {
     impl ParseArgs for Open {
         type Args<'a> = (usize, FieldName);
 
-        fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, String> {
+        fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, ArgError> {
             let line = argv.get(0).and_then(|word| word.parse().ok());
             let field = argv.get(1).and_then(|word| word.parse().ok());
-            line.zip(field).ok_or_else(|| "open LINE FIELD".to_owned())
+            line.zip(field)
+                .ok_or_else(|| ArgError::Invalid("open LINE FIELD".to_owned()))
         }
     }
 

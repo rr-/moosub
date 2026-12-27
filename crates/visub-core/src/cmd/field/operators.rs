@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use crate::cmd::ArgError;
 use crate::cmd::field::helpers::{lines_down, swap_case};
 use crate::cmd::field::{commit_to, cut, flash_yanked, text_in};
 use crate::cmd::field_base::spec;
@@ -57,7 +58,7 @@ macro_rules! no_words {
         impl ParseArgs for $operator {
             type Args<'a> = ();
 
-            fn parse(&self, _: Argv<'_>) -> Result<(), String> {
+            fn parse(&self, _: Argv<'_>) -> Result<(), ArgError> {
                 Ok(())
             }
         }
@@ -190,12 +191,14 @@ command!(
 impl ParseArgs for CaseLine {
     type Args<'a> = Case;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Case, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Case, ArgError> {
         match argv.get(0) {
             Some("lower") => Ok(Case::Lower),
             Some("upper") => Ok(Case::Upper),
             Some("swap") => Ok(Case::Swap),
-            _ => Err("expected lower, upper or swap".to_owned()),
+            _ => Err(ArgError::Invalid(
+                "expected lower, upper or swap".to_owned(),
+            )),
         }
     }
 }

@@ -22,6 +22,7 @@ mod visual;
 use std::ops::Range;
 
 use crate::clipboard::Clipboard;
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Spec};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
@@ -54,7 +55,7 @@ enum Plain {
 impl ParseArgs for Plain {
     type Args<'a> = ();
 
-    fn parse(&self, _: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, _: Argv<'_>) -> Result<(), ArgError> {
         Ok(())
     }
 }
@@ -75,20 +76,20 @@ impl Edit for Plain {
 /// The one flag of `flags` among `argv`'s words, as argparse's required
 /// mutually exclusive group of `store_true` flags; other words are the
 /// ignored `nargs="*"`.
-fn one_flag<T: Copy + PartialEq>(argv: Argv<'_>, flags: &[(&str, T)]) -> Result<T, String> {
+fn one_flag<T: Copy + PartialEq>(argv: Argv<'_>, flags: &[(&str, T)]) -> Result<T, ArgError> {
     let mut found = None;
     for word in argv.iter().filter(|word| word.starts_with("--")) {
         let Some(&(_, value)) = flags.iter().find(|(flag, _)| *flag == word) else {
-            return Err(format!("unknown flag: {word}"));
+            return Err(ArgError::UnknownFlag(word.to_owned()));
         };
         if found.is_some_and(|old| old != value) {
-            return Err("only one flag can be given".to_owned());
+            return Err(ArgError::Invalid("only one flag can be given".to_owned()));
         }
         found = Some(value);
     }
     found.ok_or_else(|| {
         let names: Vec<&str> = flags.iter().map(|(flag, _)| *flag).collect();
-        format!("expected one of {}", names.join(", "))
+        ArgError::Invalid(format!("expected one of {}", names.join(", ")))
     })
 }
 
@@ -133,7 +134,7 @@ mod testing {
 
     use std::ops::Range;
 
-    use crate::cmd::{self, Argv, FieldMotion, Handler, ParseArgs, Registry, Spec};
+    use crate::cmd::{self, ArgError, Argv, FieldMotion, Handler, ParseArgs, Registry, Spec};
     use crate::field_edit::{FieldEdit, FieldName};
     use crate::session::Core;
     use crate::state::VimMode;
@@ -145,11 +146,11 @@ mod testing {
     impl ParseArgs for Bytes {
         type Args<'a> = Range<usize>;
 
-        fn parse(&self, argv: Argv<'_>) -> Result<Range<usize>, String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<Range<usize>, ArgError> {
             let word = |index| {
                 argv.get(index)
                     .and_then(|word: &str| word.parse().ok())
-                    .ok_or_else(|| "expected two offsets".to_owned())
+                    .ok_or_else(|| ArgError::Invalid("expected two offsets".to_owned()))
             };
             Ok(word(0)?..word(1)?)
         }

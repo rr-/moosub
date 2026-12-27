@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use crate::cmd::ArgError;
 use crate::cmd::style::show_list;
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
@@ -72,11 +73,13 @@ command!(
 impl ParseArgs for Rename {
     type Args<'a> = (&'a str, &'a str);
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<(&'a str, &'a str), String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<(&'a str, &'a str), ArgError> {
         match (argv.get(0), argv.get(1), argv.get(2)) {
             (Some(old), Some(new), None) => Ok((old, new)),
-            (_, _, Some(extra)) => Err(format!("unexpected argument: {extra}")),
-            _ => Err("needs the old and the new name".to_owned()),
+            (_, _, Some(extra)) => Err(ArgError::Unexpected(extra.to_owned())),
+            _ => Err(ArgError::Invalid(
+                "needs the old and the new name".to_owned(),
+            )),
         }
     }
 }

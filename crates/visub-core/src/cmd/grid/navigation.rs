@@ -1,6 +1,7 @@
 //! The grid's commands that move the cursor or the selection by number,
 //! and `request_quit`.
 
+use crate::cmd::ArgError;
 use crate::cmd::field_base::open_on_line;
 use crate::cmd::grid::args::{number, words};
 use crate::cmd::{
@@ -68,10 +69,10 @@ command!(
 impl<const SELECT: bool> ParseArgs for GotoNumber<SELECT> {
     type Args<'a> = (i64, bool);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(i64, bool), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(i64, bool), ArgError> {
         let words = words(argv, ["--toggle"], 1)?;
         if words.has(0) && !SELECT {
-            return Err("unknown option: --toggle".to_owned());
+            return Err(ArgError::Invalid("unknown option: --toggle".to_owned()));
         }
         Ok((number(words.required(0, "a number")?)?, words.has(0)))
     }
@@ -131,7 +132,7 @@ enum Selecting {
 impl ParseArgs for Selecting {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

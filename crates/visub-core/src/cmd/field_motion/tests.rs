@@ -6,6 +6,7 @@
 
 use std::ops::Range;
 
+use crate::cmd::ArgError;
 use crate::cmd::{
     self, Argv, CommandError, CommandId, CommandResult, Cx, FieldOperator, Handler, ParseArgs,
     Registry, Spec, no_args, testing,
@@ -22,7 +23,7 @@ struct Noop;
 impl ParseArgs for Noop {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

@@ -14,6 +14,7 @@
 //! playback); a word starting with `-` is a time, not an option, with no
 //! `--` needed, since these commands take no options.
 
+use crate::cmd::ArgError;
 use crate::cmd::timing::{Media, round_ms};
 use crate::cmd::util::failed;
 use crate::cmd::util::{Edge, set_boundary};
@@ -52,13 +53,16 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 }
 
 /// Parses exactly `N` times.
-fn times<const N: usize>(argv: Argv<'_>) -> Result<[TimeArg; N], String> {
+fn times<const N: usize>(argv: Argv<'_>) -> Result<[TimeArg; N], ArgError> {
     if argv.len() != N {
-        return Err(format!("expected {N} time(s), got {}", argv.len()));
+        return Err(ArgError::Invalid(format!(
+            "expected {N} time(s), got {}",
+            argv.len()
+        )));
     }
     let mut parsed = [TimeArg::new(0, false); N];
     for (slot, word) in parsed.iter_mut().zip(argv.iter()) {
-        *slot = parse_time_arg(word).map_err(|error| error.to_string())?;
+        *slot = parse_time_arg(word).map_err(|error| ArgError::Invalid(error.to_string()))?;
     }
     Ok(parsed)
 }
@@ -82,7 +86,7 @@ command!(
 impl ParseArgs for Shift {
     type Args<'a> = TimeArg;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<TimeArg, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<TimeArg, ArgError> {
         times::<1>(argv).map(|[delta]| delta)
     }
 }
@@ -147,7 +151,7 @@ command!(
 impl ParseArgs for Stretch {
     type Args<'a> = [TimeArg; 2];
 
-    fn parse(&self, argv: Argv<'_>) -> Result<[TimeArg; 2], String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<[TimeArg; 2], ArgError> {
         times::<2>(argv)
     }
 }
@@ -249,7 +253,7 @@ struct SetTime(Which);
 impl ParseArgs for SetTime {
     type Args<'a> = TimeArg;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<TimeArg, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<TimeArg, ArgError> {
         times::<1>(argv).map(|[time]| time)
     }
 }

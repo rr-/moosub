@@ -190,7 +190,7 @@ fn goto_address(core: &mut Core, address: Address, raw: &str) -> CommandResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::{Cx, Edit, Handler, Operator, ParseArgs, Spec, no_args};
+    use crate::cmd::{ArgError, Cx, Edit, Handler, Operator, ParseArgs, Spec, no_args};
     use crate::document::{Document, SubtitleLine};
 
     #[test]
@@ -224,7 +224,7 @@ mod tests {
     struct Note;
     impl ParseArgs for Note {
         type Args<'a> = Argv<'a>;
-        fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+        fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
             Ok(argv)
         }
     }
@@ -241,7 +241,7 @@ mod tests {
     struct Delete;
     impl ParseArgs for Delete {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }

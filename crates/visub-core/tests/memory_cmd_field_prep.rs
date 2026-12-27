@@ -12,8 +12,8 @@ mod common;
 use std::ops::Range;
 
 use visub_core::cmd::{
-    self, Argv, CommandResult, Cx, FieldMotion, FieldOperator, Handler, ParseArgs, Registry, Spec,
-    builtin, no_args,
+    self, ArgError, Argv, CommandResult, Cx, FieldMotion, FieldOperator, Handler, ParseArgs,
+    Registry, Spec, builtin, no_args,
 };
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::field_edit::{CursorAt, FieldEdit, FieldName};
@@ -28,7 +28,7 @@ const LINES: usize = 10_000;
 struct Right;
 impl ParseArgs for Right {
     type Args<'a> = ();
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -54,7 +54,7 @@ impl FieldMotion for Right {
 struct Delete;
 impl ParseArgs for Delete {
     type Args<'a> = ();
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

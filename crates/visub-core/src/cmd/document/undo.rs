@@ -3,6 +3,7 @@
 //! Differences from Python: there is no field editor to resync after an
 //! undo yet.
 
+use crate::cmd::ArgError;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, ParseArgs, Registry, Top, TopLevel, no_args,
 };
@@ -31,7 +32,7 @@ command!(
 impl<const REDO: bool> ParseArgs for Undo<REDO> {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -77,6 +78,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 
 #[cfg(test)]
 mod tests {
+    use crate::cmd::ArgError;
     use crate::cmd::testing::{ex, setup, texts};
     use crate::cmd::{
         Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec, ex, no_args,
@@ -102,7 +104,7 @@ mod tests {
     struct DeleteThenUndo;
     impl ParseArgs for DeleteThenUndo {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }
@@ -133,7 +135,7 @@ mod tests {
     struct Nested(&'static str);
     impl ParseArgs for Nested {
         type Args<'a> = ();
-        fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
             no_args(argv)
         }
     }

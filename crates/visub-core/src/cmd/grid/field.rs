@@ -2,6 +2,7 @@
 //! `FieldEditController.start_edit`, which open the field editor on the
 //! current line (and on every selected one).
 
+use crate::cmd::ArgError;
 use crate::cmd::grid::args::words;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::field_edit::{CursorAt, FieldEdit, FieldName};
@@ -36,7 +37,7 @@ command!(
 impl ParseArgs for StartFieldEdit {
     type Args<'a> = Start;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Start, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Start, ArgError> {
         const CLEAR: usize = 0;
         const NORMAL: usize = 1;
         const CURSOR: usize = 2;
@@ -44,12 +45,17 @@ impl ParseArgs for StartFieldEdit {
         let at = match words.value(CURSOR) {
             None | Some("end") => CursorAt::End,
             Some("start") => CursorAt::Start,
-            Some(other) => return Err(format!("--cursor takes start or end, not {other}")),
+            Some(other) => {
+                return Err(ArgError::Invalid(format!(
+                    "--cursor takes start or end, not {other}"
+                )));
+            }
         };
         Ok(Start {
             field: words
                 .required(0, "a field: text, note, actor or style")?
-                .parse()?,
+                .parse()
+                .map_err(ArgError::Invalid)?,
             clear: words.has(CLEAR),
             at,
             normal: words.has(NORMAL),

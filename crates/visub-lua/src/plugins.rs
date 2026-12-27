@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
 use visub_core::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec,
+    ArgError, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec,
 };
 use visub_core::document::Document;
 use visub_core::document::subtitle::SubtitleLine;
@@ -586,7 +586,7 @@ struct LuaCommand {
 impl ParseArgs for LuaCommand {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 }

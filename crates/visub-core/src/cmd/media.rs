@@ -18,6 +18,7 @@ mod sources;
 #[cfg(test)]
 pub(super) mod fixture;
 
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, Registry};
 
 /// Adds this module's commands to `registry`.
@@ -30,14 +31,14 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 }
 
 /// The one optional word of `argv`, for `:video [path]` and the like.
-fn optional_word(argv: Argv<'_>) -> Result<Option<&str>, String> {
+fn optional_word(argv: Argv<'_>) -> Result<Option<&str>, ArgError> {
     match argv.get(1) {
-        Some(extra) => Err(format!("unexpected argument: {extra}")),
+        Some(extra) => Err(ArgError::Unexpected(extra.to_owned())),
         None => Ok(argv.get(0)),
     }
 }
 
 /// The one required word of `argv`.
-fn required_word<'a>(argv: Argv<'a>, what: &str) -> Result<&'a str, String> {
-    optional_word(argv)?.ok_or_else(|| format!("expected {what}"))
+fn required_word<'a>(argv: Argv<'a>, what: &str) -> Result<&'a str, ArgError> {
+    optional_word(argv)?.ok_or_else(|| ArgError::Invalid(format!("expected {what}")))
 }

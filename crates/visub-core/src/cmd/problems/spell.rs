@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 
+use crate::cmd::ArgError;
 use crate::cmd::problems::text_jump::{Finder, Match, jump_in_text};
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, Motion, MotionCx, ParseArgs, Registry,
@@ -87,7 +88,7 @@ struct WordCommand {
 impl ParseArgs for WordCommand {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -207,7 +208,7 @@ command!(
 impl<const BACKWARD: bool> ParseArgs for JumpMisspelled<BACKWARD> {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -249,7 +250,7 @@ command!(
 impl<const BACKWARD: bool> ParseArgs for SpellcheckMotion<BACKWARD> {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

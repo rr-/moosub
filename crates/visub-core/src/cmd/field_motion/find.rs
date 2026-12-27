@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::cmd::ArgError;
 use crate::cmd::field_motion::{no_words, one_char};
 use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry, field_base};
 use crate::field_edit::{FieldEdit, FindKind, LastFind, PendingFind};
@@ -68,15 +69,23 @@ struct FindArgs {
 impl<const TILL: bool> ParseArgs for Find<TILL> {
     type Args<'a> = FindArgs;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<FindArgs, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<FindArgs, ArgError> {
         let character = match (argv.get(1), argv.len()) {
             (_, 0..=1) => None,
             (Some(word), 2) => Some(one_char(word)?),
-            _ => return Err("expected a direction and a character".to_owned()),
+            _ => {
+                return Err(ArgError::Invalid(
+                    "expected a direction and a character".to_owned(),
+                ));
+            }
         };
         let backward = match argv.get(0) {
             Some(word) => field_base::backward(Some(word))?,
-            None => return Err("expected a direction, 1 or -1".to_owned()),
+            None => {
+                return Err(ArgError::Invalid(
+                    "expected a direction, 1 or -1".to_owned(),
+                ));
+            }
         };
         Ok(FindArgs {
             backward,

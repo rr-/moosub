@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use crate::cmd::ArgError;
 use crate::cmd::grid::args::words;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec};
 use crate::document::{SubsNamespace, SubtitleLine};
@@ -113,7 +114,7 @@ impl ParseArgs for Cycle {
     type Args<'a> = bool;
 
     /// Whether to go backwards.
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
         Ok(words(argv, ["--reverse"], 0)?.has(0))
     }
 }

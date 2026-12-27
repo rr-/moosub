@@ -26,6 +26,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
+use crate::cmd::ArgError;
 use crate::cmd::field_base;
 use crate::cmd::{Argv, CommandError, Registry};
 
@@ -42,19 +43,23 @@ fn times(count: Option<u32>) -> usize {
 }
 
 /// A motion's one direction word (`1` or `-1`): whether it goes back.
-fn direction(argv: Argv<'_>) -> Result<bool, String> {
+fn direction(argv: Argv<'_>) -> Result<bool, ArgError> {
     match (argv.get(0), argv.len()) {
         (Some(word), 1) => field_base::backward(Some(word)),
-        _ => Err("expected a direction, 1 or -1".to_owned()),
+        _ => Err(ArgError::Invalid(
+            "expected a direction, 1 or -1".to_owned(),
+        )),
     }
 }
 
 /// A word that must be one character (a find's target, a quote).
-fn one_char(word: &str) -> Result<char, String> {
+fn one_char(word: &str) -> Result<char, ArgError> {
     let mut chars = word.chars();
     match (chars.next(), chars.next()) {
         (Some(character), None) => Ok(character),
-        _ => Err(format!("expected one character, not {word:?}")),
+        _ => Err(ArgError::Invalid(format!(
+            "expected one character, not {word:?}"
+        ))),
     }
 }
 
@@ -64,7 +69,7 @@ macro_rules! no_words {
         impl<$(const $param: bool),+> $crate::cmd::ParseArgs for $motion<$($param),+> {
             type Args<'a> = ();
 
-            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), String> {
+            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), ArgError> {
                 $crate::cmd::no_args(argv)
             }
         }
@@ -73,7 +78,7 @@ macro_rules! no_words {
         impl $crate::cmd::ParseArgs for $motion {
             type Args<'a> = ();
 
-            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), String> {
+            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), ArgError> {
                 $crate::cmd::no_args(argv)
             }
         }

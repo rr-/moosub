@@ -1,5 +1,6 @@
 //! Port of `playback_commands.py`: the speed, the volume, the mute.
 
+use crate::cmd::ArgError;
 use crate::cmd::media::required_word;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 
@@ -25,9 +26,10 @@ command!(
 impl ParseArgs for AdjustSpeed {
     type Args<'a> = f64;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<f64, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<f64, ArgError> {
         let word = required_word(argv, "a delta")?;
-        word.parse().map_err(|_| format!("not a number: {word}"))
+        word.parse()
+            .map_err(|_| ArgError::NotANumber(word.to_owned()))
     }
 }
 
@@ -73,9 +75,10 @@ command!(
 impl ParseArgs for AdjustVolume {
     type Args<'a> = i64;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<i64, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<i64, ArgError> {
         let word = required_word(argv, "a delta")?;
-        word.parse().map_err(|_| format!("not a number: {word}"))
+        word.parse()
+            .map_err(|_| ArgError::NotANumber(word.to_owned()))
     }
 }
 

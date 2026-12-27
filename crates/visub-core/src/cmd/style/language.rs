@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::ass::DumpOptions;
 use crate::bsub_format::{export_ass, valid_language};
+use crate::cmd::ArgError;
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Document;
@@ -165,7 +166,7 @@ command!(
 impl ParseArgs for Language {
     type Args<'a> = LanguageArgs<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<LanguageArgs<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<LanguageArgs<'a>, ArgError> {
         let mut args = LanguageArgs::default();
         let mut list = false;
         let mut words = argv.iter();
@@ -177,14 +178,14 @@ impl ParseArgs for Language {
                     args.delete = Some(
                         words
                             .next()
-                            .ok_or_else(|| "-d needs a language".to_owned())?,
+                            .ok_or_else(|| ArgError::Invalid("-d needs a language".to_owned()))?,
                     );
                 }
                 _ => args.parts.push(word),
             }
         }
         if list && args.delete.is_some() {
-            return Err("-l and -d don't go together".to_owned());
+            return Err(ArgError::Invalid("-l and -d don't go together".to_owned()));
         }
         Ok(args)
     }
@@ -264,7 +265,7 @@ command!(
 impl ParseArgs for Ref {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 
@@ -323,7 +324,7 @@ command!(
 impl ParseArgs for Export {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 

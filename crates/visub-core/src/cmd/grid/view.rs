@@ -2,6 +2,7 @@
 //! `scroll_grid`, `scroll_cursor` (vim's `zt`, `zz`, `zb`) and the
 //! waveform's zoom and scroll, which are only settings.
 
+use crate::cmd::ArgError;
 use crate::cmd::grid::args::{number, words};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
@@ -32,7 +33,7 @@ command!(
 impl ParseArgs for ScrollGrid {
     type Args<'a> = isize;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<isize, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<isize, ArgError> {
         number(words(argv, [], 1)?.required(0, "a delta")?)
     }
 }
@@ -90,7 +91,7 @@ command!(
 impl ParseArgs for ScrollCursor {
     type Args<'a> = Place;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<Place, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<Place, ArgError> {
         let words = words(argv, ["--top", "--middle", "--bottom"], 0)?;
         Ok(match words.one_of(&[0, 1, 2], true)? {
             Some(0) => Place::Top,
@@ -152,7 +153,7 @@ impl ParseArgs for ZoomWaveform {
     type Args<'a> = i64;
 
     /// The span change in ms.
-    fn parse(&self, argv: Argv<'_>) -> Result<i64, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<i64, ArgError> {
         let words = words(argv, ["--seconds", "--centiseconds"], 1)?;
         let delta: i64 = number(words.required(0, "a delta")?)?;
         let step = if words.one_of(&[0, 1], true)? == Some(0) {
@@ -210,12 +211,14 @@ command!(
 impl ParseArgs for ScrollWaveform {
     type Args<'a> = f64;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<f64, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<f64, ArgError> {
         let fraction: f64 = number(words(argv, [], 1)?.required(0, "a fraction")?)?;
         if fraction.is_finite() {
             Ok(fraction)
         } else {
-            Err(format!("not a finite number: {fraction}"))
+            Err(ArgError::Invalid(format!(
+                "not a finite number: {fraction}"
+            )))
         }
     }
 }

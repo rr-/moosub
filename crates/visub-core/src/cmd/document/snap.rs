@@ -7,6 +7,7 @@
 
 use std::fmt::Write;
 
+use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, no_args};
 use crate::include_snap::snap;
 use crate::includes::{IncludeCache, format_snap, format_time};
@@ -25,7 +26,7 @@ command!(
 impl ParseArgs for Snap {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }

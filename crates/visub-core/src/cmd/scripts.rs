@@ -9,6 +9,7 @@
 
 use std::io;
 
+use crate::cmd::ArgError;
 use crate::cmd::{
     Argv, Command, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Top, TopLevel,
     no_args, run,
@@ -48,7 +49,7 @@ command!(
 impl<const ON: bool> ParseArgs for Trust<ON> {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -173,10 +174,12 @@ command!(
 impl ParseArgs for SetScripts {
     type Args<'a> = &'a str;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, ArgError> {
         match (argv.get(0), argv.len()) {
             (Some(source), 1) => Ok(source),
-            _ => Err("takes the scripts as one argument".to_owned()),
+            _ => Err(ArgError::Invalid(
+                "takes the scripts as one argument".to_owned(),
+            )),
         }
     }
 }
@@ -202,7 +205,7 @@ command!(
 impl ParseArgs for Postprocess {
     type Args<'a> = Argv<'a>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
     }
 }

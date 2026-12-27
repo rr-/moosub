@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use crate::cmd::ArgError;
 use crate::cmd::media::optional_word;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::document::Document;
@@ -39,7 +40,7 @@ enum Source {
 impl ParseArgs for Source {
     type Args<'a> = Option<&'a str>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, ArgError> {
         optional_word(argv)
     }
 }
@@ -95,7 +96,7 @@ command!(
 impl ParseArgs for AudioTrack {
     type Args<'a> = Option<&'a str>;
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, String> {
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, ArgError> {
         optional_word(argv)
     }
 }

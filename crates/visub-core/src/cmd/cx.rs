@@ -14,6 +14,7 @@ use std::fmt;
 use std::ops::Range;
 
 use crate::changes::Snapshot;
+use crate::cmd::ArgError;
 use crate::cmd::{
     Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, MAX_DEPTH,
     Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_target, parsed,
@@ -259,7 +260,7 @@ fn dispatch_unannounced(
 // The kinds, erased: each parses its words, then runs.
 
 trait DynEdit {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError>;
     fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>>;
     fn run_dyn(
         &self,
@@ -271,7 +272,7 @@ trait DynEdit {
 }
 
 impl<T: Edit> DynEdit for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         self.parse(argv).map(drop)
     }
     fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>> {
@@ -290,7 +291,7 @@ impl<T: Edit> DynEdit for T {
 }
 
 trait DynMotion {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError>;
     fn target_dyn(
         &self,
         name: &str,
@@ -302,7 +303,7 @@ trait DynMotion {
 }
 
 impl<T: Motion> DynMotion for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         self.parse(argv).map(drop)
     }
     fn target_dyn(
@@ -319,7 +320,7 @@ impl<T: Motion> DynMotion for T {
 }
 
 trait DynOperator {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError>;
     fn run_dyn(
         &self,
         name: &str,
@@ -331,7 +332,7 @@ trait DynOperator {
 }
 
 impl<T: Operator> DynOperator for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         self.parse(argv).map(drop)
     }
     fn run_dyn(
@@ -348,7 +349,7 @@ impl<T: Operator> DynOperator for T {
 }
 
 trait DynFieldMotion {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError>;
     fn range_dyn(
         &self,
         name: &str,
@@ -374,7 +375,7 @@ trait DynFieldMotion {
 }
 
 impl<T: FieldMotion> DynFieldMotion for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         self.parse(argv).map(drop)
     }
     fn range_dyn(
@@ -412,7 +413,7 @@ impl<T: FieldMotion> DynFieldMotion for T {
 }
 
 trait DynFieldOperator {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError>;
     fn run_dyn(
         &self,
         name: &str,
@@ -424,7 +425,7 @@ trait DynFieldOperator {
 }
 
 impl<T: FieldOperator> DynFieldOperator for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         self.parse(argv).map(drop)
     }
     fn run_dyn(
@@ -441,7 +442,7 @@ impl<T: FieldOperator> DynFieldOperator for T {
 }
 
 trait DynTopLevel {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String>;
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError>;
     fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>>;
     fn run_dyn(
         &self,
@@ -460,7 +461,7 @@ trait DynTopLevel {
 }
 
 impl<T: TopLevel> DynTopLevel for T {
-    fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn check(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         self.parse(argv).map(drop)
     }
     fn candidates(&self, editor: &Editor) -> Vec<Cow<'static, str>> {
@@ -573,7 +574,7 @@ impl Handler {
         }
     }
 
-    pub fn check(&self, argv: Argv<'_>) -> Result<(), String> {
+    pub fn check(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         match &self.erased {
             Erased::Edit(command) => command.check(argv),
             Erased::Motion(command) => command.check(argv),

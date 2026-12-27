@@ -10,6 +10,7 @@
 mod search;
 use std::sync::Arc;
 
+use crate::cmd::ArgError;
 use crate::cmd::grid_motion::search::SearchStep;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Handler, Motion, MotionCx, Operator, ParseArgs,
@@ -92,10 +93,12 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 }
 
 /// A motion's one number argument (`relative 1`, `goto_silence -1`).
-fn parse_delta(argv: Argv<'_>) -> Result<isize, String> {
+fn parse_delta(argv: Argv<'_>) -> Result<isize, ArgError> {
     match (argv.get(0), argv.len()) {
-        (Some(word), 1) => word.parse().map_err(|_| format!("not a number: {word}")),
-        _ => Err("expected one number".to_owned()),
+        (Some(word), 1) => word
+            .parse()
+            .map_err(|_| ArgError::NotANumber(word.to_owned())),
+        _ => Err(ArgError::Invalid("expected one number".to_owned())),
     }
 }
 
@@ -114,7 +117,7 @@ command!(
 impl ParseArgs for Relative {
     type Args<'a> = isize;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<isize, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<isize, ArgError> {
         parse_delta(argv)
     }
 }
@@ -146,7 +149,7 @@ struct Plain(PlainTarget);
 impl ParseArgs for Plain {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -243,7 +246,7 @@ command!(
 impl ParseArgs for GotoSilence {
     type Args<'a> = isize;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<isize, String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<isize, ArgError> {
         parse_delta(argv)
     }
 }
@@ -303,7 +306,7 @@ command!(
 impl ParseArgs for SubDelete {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
@@ -350,7 +353,7 @@ command!(
 impl ParseArgs for SubMerge {
     type Args<'a> = ();
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
         no_args(argv)
     }
 }
