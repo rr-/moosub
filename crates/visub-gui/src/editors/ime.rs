@@ -36,6 +36,10 @@ pub(crate) trait ImeSeat {
     fn text_rect(&self) -> Option<Rect> {
         self.caret_rect()
     }
+
+    /// A frame starts, before the panes paint: forget last frame's caret,
+    /// for a seat whose host may skip painting it.
+    fn begin_frame(&mut self) {}
 }
 
 /// Which seat the editor's mode types into.
@@ -89,6 +93,7 @@ impl Ime {
         command_line: &mut dyn ImeSeat,
         field_editor: &mut dyn ImeSeat,
     ) {
+        field_editor.begin_frame();
         let seat = Seat::of(cx.core());
         if self.seat != seat {
             if let Some(old) = self.seat {
@@ -108,8 +113,10 @@ impl Ime {
                         target.set_preedit(text, cx.core());
                     }
                     Event::Ime(ImeEvent::Commit(text)) => {
-                        target.set_preedit("", cx.core());
+                        // typed first, so the seat shows the text as the
+                        // preedit goes, without a frame of neither
                         cx.core_mut().editor.type_text(text);
+                        target.set_preedit("", cx.core());
                     }
                     // the window lost focus, and the input method with it
                     // (egui no longer sends `ImeEvent::Disabled`): Qt

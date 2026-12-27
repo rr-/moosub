@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use std::sync::Arc;
 
-use eframe::egui::{Context, Event, RawInput, Rect, pos2};
+use eframe::egui::{Context, Event, RawInput, Rect, Ui, pos2};
 use visub_core::app_setup::load_bundled_keymap;
 use visub_core::changes::Topic;
 use visub_core::cmd::style_popup::PopupState;
@@ -27,6 +27,7 @@ use visub_core::settings::{Settings, SettingsStore};
 
 use crate::audio::Audio;
 use crate::colors::ThemedColors;
+use crate::editors::field::FieldEditor;
 use crate::footer::FooterText;
 use crate::grid::Grid;
 use crate::keys::press;
@@ -343,4 +344,81 @@ fn a_steady_audio_frame_paints_without_allocating() {
     frame();
     frame();
     assert_eq!(frame(), 0);
+}
+
+/// A pane's cost over egui's own: the fewest allocations of a steady
+/// frame with `paint`, less those of one that adds as many empty shapes
+/// (`shapes`), so egui's frame-old paint list grows alike.
+fn paint_cost(
+    session: &mut Session,
+    registry: &Registry,
+    shapes: usize,
+    mut paint: impl FnMut(&mut Ui, &mut PaneCx<'_>),
+) -> (usize, usize) {
+    let colors = ThemedColors::new(&session.core.editor.settings.palette.ui);
+    let ctx = Context::default();
+    let repaint = Repaint::new(ctx.clone());
+    let mut frame = |painted: bool| {
+        let mut output = None;
+        let used = allocations(|| {
+            output = Some(ctx.run_ui(RawInput::default(), |ui| {
+                if painted {
+                    let mut cx = PaneCx {
+                        session: &mut *session,
+                        registry,
+                        colors: &colors,
+                        repaint: &repaint,
+                    };
+                    paint(ui, &mut cx);
+                } else {
+                    for _ in 0..shapes {
+                        ui.painter().add(eframe::egui::Shape::Noop);
+                    }
+                }
+            }));
+        });
+        if let Some(mut output) = output {
+            output.textures_delta.clear();
+        }
+        used
+    };
+    for _ in 0..3 {
+        frame(true);
+        frame(false);
+    }
+    let painted = (0..5).map(|_| frame(true)).min().unwrap_or(0);
+    let bare = (0..5).map(|_| frame(false)).min().unwrap_or(0);
+    (painted, bare)
+}
+
+/// The field editor on the first line, open in insert mode.
+fn field_editor(session: &mut Session, registry: &Registry) -> FieldEditor {
+    press(&mut session.core, registry, "e");
+    FieldEditor::new(&mut PaneSetup {
+        core: &mut session.core,
+        buses: &mut session.buses,
+        repaint: Repaint::new(Context::default()),
+        render_state: None,
+    })
+}
+
+#[test]
+fn the_field_editor_refreshes_without_allocating() {
+    let (mut session, registry) = session();
+    let mut editor = field_editor(&mut session, &registry);
+    editor.refresh(Topic::INPUT, &session.core);
+    let used = allocations(|| editor.refresh(Topic::INPUT, &session.core));
+    assert_eq!(used, 0);
+}
+
+#[test]
+fn the_field_editor_paints_a_steady_frame_without_allocating() {
+    let (mut session, registry) = session();
+    let mut editor = field_editor(&mut session, &registry);
+    // a plain line: its cursor, its text; a layout would be dozens
+    let (painted, bare) = paint_cost(&mut session, &registry, 2, |ui, cx| {
+        let rect = ui.max_rect();
+        editor.show(ui, cx, rect);
+    });
+    assert_eq!(painted, bare, "{painted} - {bare} allocations");
 }
