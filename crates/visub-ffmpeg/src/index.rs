@@ -77,8 +77,10 @@ impl From<Index> for SharedIndex {
 /// A file as the cache tells it apart: path, modification time, size.
 type Key = (PathBuf, SystemTime, u64);
 
-/// How many files' indexes are kept; the band, the track list, the
-/// player and the scan open the same one, one at a time or in a burst.
+/// How many files' indexes are kept; the band, the track list and the
+/// scan open the same one, one at a time or in a burst. They stay for
+/// the life of the process, even after the video closes: about a
+/// megabyte for an episode, so two files cost little.
 const KEPT: usize = 2;
 
 type Slot = Arc<Mutex<Option<SharedIndex>>>;
