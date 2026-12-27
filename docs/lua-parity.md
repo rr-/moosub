@@ -478,6 +478,13 @@ parallel with anything after it.
   Round 10 should build what doesn't change between lines once per
   `lint_lines`. The Lua port of Mako's
   scripts stays outside the repo, as the owner's scripts do.
+- Round 3's result: done. The outline probe (`scripts/parity/outlines/`)
+  matches Python on 86 of 86 checks, about 20x faster. The Lua port of
+  Mako's scripts (`mesh_warp` and the rest) lives outside the repo too.
+  `visub.text_outline` holds the font book's lock for the whole layout,
+  not just the font lookup: the face borrows from the book, so letting go
+  early means copying the font data per call. Not cheap, so left; two
+  runners laying text out at once take turns.
 - `scripts/parity/probe/` reruns a comparison anyone can: a made-up
   document (`probe.bsub`) and a made-up lint, in Python (`lint.py`) and
   Lua (`lint.lua`), each of whose rules finds something (10 problems,

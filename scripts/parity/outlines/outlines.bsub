@@ -1,0 +1,19 @@
+[Script Info]
+PlayResX: 640
+PlayResY: 360
+Languages: pl
+Editing: pl
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Sign,Noto Sans,30.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,90.0,100.0,1.0,0.0,1,2.0,0.0,5,20,20,20,1
+
+[Events]
+
+0:00:01.000 0:00:01.400 Sign | Sign
+  pl: {\pos(320,180)\blur1}Żółta łódź
+  postprocess: ripple(amp=3, wavelength=50)
+
+0:00:02.000 0:00:02.300 Sign | Sign
+  pl: {\an9\pos(600,40)}Poczta\Nna rogu
+  postprocess: swell(grow=1.5)

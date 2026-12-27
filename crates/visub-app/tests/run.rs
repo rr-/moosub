@@ -612,3 +612,88 @@ fn the_bench_s_probe_lint_finds_what_python_found() {
         .collect();
     assert_eq!(made, ["visub_run"]);
 }
+
+/// The numbers in `text` and what lies between them.
+fn numbers_and_words(text: &str) -> (Vec<f64>, String) {
+    let mut numbers = Vec::new();
+    let mut words = String::new();
+    let mut number = String::new();
+    for char in text.chars().chain(['\0']) {
+        if char.is_ascii_digit() || char == '.' || (char == '-' && number.is_empty()) {
+            number.push(char);
+            continue;
+        }
+        match number.parse::<f64>() {
+            Ok(value) => {
+                numbers.push(value);
+                words.push('#');
+            }
+            Err(_) => words.push_str(&number),
+        }
+        number.clear();
+        words.push(char);
+    }
+    (numbers, words)
+}
+
+/// What `--bench-postprocess` makes of `scripts/parity/outlines/`'s two
+/// made-up warps with `warp.lua` (the outline natives), against what
+/// bubblesub2 made with `warp.py` (Python loops; `expected.jsonl`, by
+/// `py_run.py`), compared as `compare.py` compares drawings: the same
+/// events, every coordinate within 0.01 px. Needs Noto Sans, as the
+/// font tests do.
+#[test]
+fn the_bench_s_outline_warps_draw_what_python_drew() {
+    let installed = Command::new("fc-match")
+        .args(["-f", "%{file}", "Noto Sans"])
+        .output()
+        .is_ok_and(|output| text(&output.stdout).ends_with("NotoSans-Regular.ttf"));
+    if !installed {
+        assert!(
+            std::env::var_os("VISUB_REQUIRE_FONTS").is_none(),
+            "VISUB_REQUIRE_FONTS is set, but Noto Sans isn't installed"
+        );
+        eprintln!("no Noto Sans: not checked (set VISUB_REQUIRE_FONTS to fail)");
+        return;
+    }
+    let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/parity/outlines");
+    let fixture = Fixture::new();
+    let output = fixture.run(&[
+        probe.to_str().unwrap(),
+        "--bench-postprocess",
+        probe.join("cases.txt").to_str().unwrap(),
+        "--cache",
+        fixture.0.join("bench").to_str().unwrap(),
+        "--scripts-override",
+        probe.join("warp.lua").to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let expected = fs::read_to_string(probe.join("expected.jsonl")).unwrap();
+    let found = text(&output.stdout);
+    assert_eq!(found.lines().count(), 2);
+    for (found, expected) in found.lines().zip(expected.lines()) {
+        let found: serde_json::Value = serde_json::from_str(found).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(expected).unwrap();
+        assert_eq!(found["errors"], serde_json::json!([]), "{found}");
+        let (found, expected) = (
+            found["events"].as_array().unwrap(),
+            expected["events"].as_array().unwrap(),
+        );
+        assert_eq!(found.len(), expected.len());
+        assert!(found.len() >= 7);
+        for (found, expected) in found.iter().zip(expected) {
+            for field in ["start", "end", "style", "layer"] {
+                assert_eq!(found[field], expected[field], "{field}");
+            }
+            let (found, expected) = (
+                numbers_and_words(found["text"].as_str().unwrap()),
+                numbers_and_words(expected["text"].as_str().unwrap()),
+            );
+            assert_eq!(found.1, expected.1);
+            assert!(found.0.len() > 500, "{}", found.0.len());
+            for (a, b) in found.0.iter().zip(&expected.0) {
+                assert!((a - b).abs() <= 0.010_000_1, "{a} against {b}");
+            }
+        }
+    }
+}
