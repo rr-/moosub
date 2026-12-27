@@ -73,6 +73,27 @@ impl Default for PlayerOptions {
     }
 }
 
+/// Wakes the frontend's loop, from the player's thread.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// The player thread's half of the event channel: wakes the frontend
+/// after each event, so it polls (and paints a new frame, which comes
+/// with a [`PlayerEvent::Position`]) without polling on a timer.
+struct Reporter {
+    events: Sender<PlayerEvent>,
+    wake: Option<Waker>,
+}
+
+impl Reporter {
+    fn send(&self, event: PlayerEvent) -> Result<(), mpsc::SendError<PlayerEvent>> {
+        self.events.send(event)?;
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+        Ok(())
+    }
+}
+
 enum Message {
     Command(PlayerCommand),
     Stop,
@@ -116,8 +137,26 @@ impl fmt::Debug for FfmpegPlayer {
 impl FfmpegPlayer {
     /// Start a player for `path` on its own thread, paused at the start.
     pub fn spawn(path: &Path, options: PlayerOptions) -> Result<Self, MediaError> {
+        Self::start(path, options, None)
+    }
+
+    /// As [`spawn`](Self::spawn), calling `wake` after each event the
+    /// player reports, for a frontend that sleeps until woken.
+    pub fn spawn_waking(
+        path: &Path,
+        options: PlayerOptions,
+        wake: Waker,
+    ) -> Result<Self, MediaError> {
+        Self::start(path, options, Some(wake))
+    }
+
+    fn start(path: &Path, options: PlayerOptions, wake: Option<Waker>) -> Result<Self, MediaError> {
         let (commands, inbox) = mpsc::channel();
-        let (outbox, events) = mpsc::channel();
+        let (events_in, events) = mpsc::channel();
+        let outbox = Reporter {
+            events: events_in,
+            wake,
+        };
         let shown = Arc::new(Mutex::new(None));
         let cancel = Arc::new(AtomicBool::new(false));
         let thread_shown = Arc::clone(&shown);
@@ -236,7 +275,7 @@ fn run(
     options: PlayerOptions,
     cancel: &AtomicBool,
     inbox: &Receiver<Message>,
-    events: &Sender<PlayerEvent>,
+    events: &Reporter,
     shown: &Mutex<Option<Arc<VideoFrame>>>,
 ) {
     let mut engine = match Engine::open(path, options, cancel) {
@@ -453,7 +492,7 @@ impl Engine {
     fn apply(
         &mut self,
         command: &PlayerCommand,
-        events: &Sender<PlayerEvent>,
+        events: &Reporter,
         shown: &Mutex<Option<Arc<VideoFrame>>>,
     ) {
         let report = |event| {
@@ -514,12 +553,7 @@ impl Engine {
 
     /// Jump to `ms`: show the last frame at or before it and restart the
     /// audio there.
-    fn seek(
-        &mut self,
-        ms: i64,
-        events: &Sender<PlayerEvent>,
-        shown: &Mutex<Option<Arc<VideoFrame>>>,
-    ) {
+    fn seek(&mut self, ms: i64, events: &Reporter, shown: &Mutex<Option<Arc<VideoFrame>>>) {
         self.generation += 1;
         self.queue.clear();
         self.eof_sent = false;
@@ -607,7 +641,7 @@ impl Engine {
 
     /// Show the frames the clock has reached, and stop at a range's end
     /// or the file's.
-    fn present(&mut self, events: &Sender<PlayerEvent>, shown: &Mutex<Option<Arc<VideoFrame>>>) {
+    fn present(&mut self, events: &Reporter, shown: &Mutex<Option<Arc<VideoFrame>>>) {
         if self.paused {
             return;
         }
@@ -657,7 +691,7 @@ impl Engine {
         }
     }
 
-    fn pause_here(&mut self, events: &Sender<PlayerEvent>, ms: f64) {
+    fn pause_here(&mut self, events: &Reporter, ms: f64) {
         self.paused = true;
         self.restart_clock(ms);
         let _ = events.send(PlayerEvent::Paused(true));

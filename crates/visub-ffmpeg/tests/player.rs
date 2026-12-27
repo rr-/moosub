@@ -7,11 +7,13 @@
 mod common;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use visub_core::event_hook::Outbox;
 use visub_core::media::backend::{MediaError, Player, PlayerCommand, PlayerEvent};
-use visub_ffmpeg::{AudioOutput, FfmpegPlayer, PlayerOptions};
+use visub_ffmpeg::{AudioOutput, FfmpegPlayer, PlayerOptions, Waker};
 
 const QUIET: PlayerOptions = PlayerOptions {
     audio: AudioOutput::None,
@@ -159,6 +161,19 @@ fn settings_are_echoed_back() {
     player.apply(PlayerCommand::VideoCrop(None));
     player.load_subtitles("[Script Info]".into());
     assert_eq!(player.subtitles().map(|s| &**s), Some("[Script Info]"));
+}
+
+#[test]
+fn a_waking_player_wakes_the_frontend_for_each_event() {
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&woken);
+    let wake: Waker = Arc::new(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+    let mut player =
+        FfmpegPlayer::spawn_waking(Path::new("no such file.mkv"), QUIET, wake).unwrap();
+    let seen = wait_for(&mut player, |e| matches!(e, PlayerEvent::Error(_)));
+    assert_eq!(woken.load(Ordering::Relaxed), seen.len());
 }
 
 #[test]

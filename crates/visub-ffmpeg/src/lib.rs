@@ -15,5 +15,5 @@ pub mod probe;
 mod source;
 mod video;
 
-pub use player::{AudioOutput, FfmpegPlayer, PlayerOptions};
+pub use player::{AudioOutput, FfmpegPlayer, PlayerOptions, Waker};
 pub use source::{FfmpegBackend, FfmpegSource};
