@@ -553,6 +553,11 @@ impl Registry {
         names
     }
 
+    /// Every command, in the order registered.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
