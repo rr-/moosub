@@ -32,6 +32,7 @@ use crate::editor::Editor;
 use crate::event_hook::{EventBus, MAX_ROUNDS, Outbox, Runaway};
 use crate::file_watch::{PathWatcher, WatchFailure};
 use crate::recovery::{Recovery, RecoveryEvent, RecoverySource};
+use crate::scripting::TrustStore;
 use crate::settings::{SettingChanged, SettingsStore};
 use crate::state::VimMode;
 use crate::theme::react_to_theme_change;
@@ -255,6 +256,9 @@ pub struct Core {
     pub editor: Editor,
     pub recovery: Option<Recovery>,
     pub paths: Option<Paths>,
+    /// Which documents' scripts may run: in memory until the frontend
+    /// opens `TrustStore::at(config_dir/TRUST_FILE)`.
+    pub trust: TrustStore,
 }
 
 impl Core {
