@@ -72,6 +72,21 @@ pub(crate) fn clip() -> Option<PathBuf> {
     )
 }
 
+/// [`clip`]'s two seconds of picture with only its first second of
+/// sound.
+#[rustfmt::skip]
+pub(crate) fn short_audio() -> Option<PathBuf> {
+    media(
+        "short-audio.mkv",
+        &[
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=2",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+            "-ac", "2", "-c:v", "libx264", "-preset", "ultrafast", "-g", "12",
+            "-pix_fmt", "yuv420p", "-c:a", "aac",
+        ],
+    )
+}
+
 /// One second at 24000/1001 fps in MP4, whose time base keeps the
 /// frames' exact (fractional ms) times.
 #[rustfmt::skip]

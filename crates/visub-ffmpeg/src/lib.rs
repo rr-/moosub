@@ -9,8 +9,11 @@
 
 mod audio;
 mod index;
+mod output;
+pub mod player;
 pub mod probe;
 mod source;
 mod video;
 
+pub use player::{AudioOutput, FfmpegPlayer, PlayerOptions};
 pub use source::{FfmpegBackend, FfmpegSource};
