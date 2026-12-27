@@ -422,3 +422,23 @@ fn the_field_editor_paints_a_steady_frame_without_allocating() {
     });
     assert_eq!(painted, bare, "{painted} - {bare} allocations");
 }
+
+#[test]
+fn the_text_list_paints_a_steady_frame_without_allocating() {
+    let (mut session, registry) = session();
+    let rows = ["one", "two", "three"].map(str::to_owned).to_vec();
+    let overlay = visub_core::editor::Overlay::new("Title".to_owned(), rows);
+    session.core.editor.enter_overlay_mode(overlay);
+    let mut popup = crate::editors::text_list::TextListPopup::new(&mut PaneSetup {
+        core: &mut session.core,
+        buses: &mut session.buses,
+        repaint: Repaint::new(Context::default()),
+        render_state: None,
+    });
+    // the bars and their texts, two borders, three rows and the band
+    let (painted, bare) = paint_cost(&mut session, &registry, 10, |ui, cx| {
+        popup.ui(ui, cx);
+        popup.refresh(Topic::INPUT, cx.core());
+    });
+    assert_eq!(painted, bare, "{painted} - {bare} allocations");
+}
