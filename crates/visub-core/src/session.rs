@@ -34,15 +34,11 @@ use crate::editor::Editor;
 use crate::event_hook::{EventBus, MAX_ROUNDS, Outbox, Runaway};
 use crate::file_watch::{PathWatcher, WatchFailure};
 use crate::recovery::{Recovery, RecoveryEvent, RecoverySource};
-use crate::settings::{SettingChanged, SettingsStore};
+use crate::settings::{SettingChanged, SettingId, SettingsStore};
 use crate::state::VimMode;
 use crate::theme::react_to_theme_change;
 use crate::undo::UndoHistory;
 use crate::{playback_follow, viewport_sync};
-
-const UNDOLEVELS: &str = "undolevels";
-const AUDIO_DELAY: &str = "audio_delay";
-const AUTOBREAK: &str = "autobreak";
 
 /// A document and what keeps it company while it is open.
 #[derive(Debug)]
@@ -376,22 +372,22 @@ impl Buses {
         });
         self.settings.subscribe(|core, event| {
             core.editor.changes.notify(Topic::SETTINGS);
-            if event.name == "scrolloff"
+            if event.id() == SettingId::Scrolloff
                 && let Some(open) = core.documents.active()
             {
                 viewport_sync::sync(&mut core.editor, &open.document);
             }
-            if event.name == AUDIO_DELAY {
+            if event.id() == SettingId::AudioDelay {
                 let delay_ms = core.editor.settings.audio_delay;
                 core.editor.services.media.set_audio_delay_ms(delay_ms);
             }
-            if event.name == AUTOBREAK {
+            if event.id() == SettingId::Autobreak {
                 let enabled = core.editor.settings.autobreak;
                 core.editor.services.media.set_autobreak(enabled);
             }
             // as Python drops its problems memo on any setting
             core.editor.services.problems.borrow_mut().invalidate();
-            if event.name == UNDOLEVELS {
+            if event.id() == SettingId::Undolevels {
                 let levels = core.undolevels();
                 for open in &mut core.documents.open {
                     open.history.set_levels(levels);
@@ -671,7 +667,7 @@ mod tests {
             .core
             .editor
             .settings
-            .set_by_name(UNDOLEVELS, "1")
+            .set_by_name("undolevels", "1")
             .unwrap();
         assert_eq!(session.pump(), Ok(Topic::SETTINGS));
         let open = session.core.documents.active_mut().unwrap();
@@ -697,7 +693,7 @@ mod tests {
             .core
             .editor
             .settings
-            .set_by_name(UNDOLEVELS, "3")
+            .set_by_name("undolevels", "3")
             .unwrap();
         session.pump().unwrap();
         let problems = &session.core.editor.services.problems;

@@ -811,9 +811,53 @@ pub struct SettingChanged {
     pub applied: bool,
 }
 
+/// The settings something reacts to when they change; the one place
+/// their names are spelled for that, with a test that each exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingId {
+    Theme,
+    Scrolloff,
+    AudioDelay,
+    Autobreak,
+    Undolevels,
+    /// Any other: nothing reacts to it by name.
+    Other,
+}
+
+impl SettingId {
+    /// The named setting every variant but `Other` stands for.
+    const NAMED: [(Self, &'static str); 5] = [
+        (Self::Theme, THEME),
+        (Self::Scrolloff, "scrolloff"),
+        (Self::AudioDelay, "audio_delay"),
+        (Self::Autobreak, "autobreak"),
+        (Self::Undolevels, "undolevels"),
+    ];
+
+    /// The id of the setting called `name`.
+    pub fn of(name: &str) -> Self {
+        Self::NAMED
+            .iter()
+            .find_map(|&(id, named)| (named == name).then_some(id))
+            .unwrap_or(Self::Other)
+    }
+
+    /// The setting's name; `None` for `Other`.
+    pub fn name(self) -> Option<&'static str> {
+        Self::NAMED
+            .iter()
+            .find_map(|&(id, named)| (id == self).then_some(named))
+    }
+}
+
 impl SettingChanged {
+    /// Which setting changed.
+    pub fn id(&self) -> SettingId {
+        SettingId::of(self.name)
+    }
+
     pub fn is_theme(&self) -> bool {
-        self.name == THEME
+        self.id() == SettingId::Theme
     }
 }
 
@@ -1365,5 +1409,16 @@ mod tests {
         let error = settings.apply_setting("scrolloff", Value::Bool(true));
         assert!(matches!(error, Err(SettingsError::WrongKind { .. })));
         assert_eq!(settings.scrolloff, 5);
+    }
+
+    #[test]
+    fn every_named_setting_id_is_a_setting() {
+        for (id, name) in SettingId::NAMED {
+            assert!(entry(name).is_ok(), "{name}");
+            assert_eq!(SettingId::of(name), id);
+            assert_eq!(id.name(), Some(name));
+        }
+        assert_eq!(SettingId::of("fonts_dir"), SettingId::Other);
+        assert_eq!(SettingId::Other.name(), None);
     }
 }
