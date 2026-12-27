@@ -1,5 +1,5 @@
 //! The style edit popup's field logic: port of `style_commands.py`'s
-//! `StyleEditState` without the popup (see [the parent module](super)):
+//! `StyleEditState` without the popup:
 //! the fields in the order the popup shows them, the text a field is
 //! edited as, committing that text, and the `<c-a>`/`<c-x>` and
 //! `h`/`s`/`v`/`o` nudges.
@@ -24,7 +24,7 @@ const SV_STEP: f64 = 0.05;
 /// The fields the popup edits, in its order. The name is not one of
 /// them: `style_rename` renames, checking for duplicates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Field {
+pub enum Field {
     FontName,
     FontSize,
     Bold,
@@ -50,7 +50,7 @@ pub(super) enum Field {
 
 /// What a field holds, and so how it is edited and nudged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+pub enum Kind {
     /// The font name: free text; nudging cycles the installed fonts.
     Font,
     Float,
@@ -67,7 +67,7 @@ pub(super) enum Kind {
 
 /// What a colour nudge (`h`/`s`/`v`/`o`) changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Channel {
+pub enum Channel {
     Hue,
     Saturation,
     Value,
@@ -108,7 +108,7 @@ macro_rules! slots {
 }
 
 impl Field {
-    pub(super) const ORDER: [Self; 21] = [
+    pub const ORDER: [Self; 21] = [
         Self::FontName,
         Self::FontSize,
         Self::Bold,
@@ -132,7 +132,35 @@ impl Field {
         Self::Encoding,
     ];
 
-    pub(super) const fn kind(self) -> Kind {
+    /// The name the popup shows for the field: the `AssStyle` member's,
+    /// as Python's `FIELD_ORDER` spells them.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FontName => "font_name",
+            Self::FontSize => "font_size",
+            Self::Bold => "bold",
+            Self::Italic => "italic",
+            Self::Underline => "underline",
+            Self::StrikeOut => "strike_out",
+            Self::PrimaryColour => "primary_colour",
+            Self::SecondaryColour => "secondary_colour",
+            Self::OutlineColour => "outline_colour",
+            Self::BackColour => "back_colour",
+            Self::Outline => "outline",
+            Self::Shadow => "shadow",
+            Self::ScaleX => "scale_x",
+            Self::ScaleY => "scale_y",
+            Self::Spacing => "spacing",
+            Self::Angle => "angle",
+            Self::Alignment => "alignment",
+            Self::MarginL => "margin_l",
+            Self::MarginR => "margin_r",
+            Self::MarginV => "margin_v",
+            Self::Encoding => "encoding",
+        }
+    }
+
+    pub const fn kind(self) -> Kind {
         const ANY: Kind = Kind::Int {
             min: i32::MIN,
             max: i32::MAX,
@@ -244,13 +272,13 @@ fn channel_byte(channel: f64) -> u8 {
 /// committed, and the fonts `<c-a>`/`<c-x>` cycle the font name through
 /// (none without a frontend that knows them).
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct StyleEdit {
+pub struct StyleEdit {
     pub working_copy: AssStyle,
     pub available_fonts: Vec<String>,
 }
 
 impl StyleEdit {
-    pub(super) const fn new(working_copy: AssStyle) -> Self {
+    pub const fn new(working_copy: AssStyle) -> Self {
         Self {
             working_copy,
             available_fonts: Vec::new(),
@@ -259,7 +287,7 @@ impl StyleEdit {
 
     /// What `field`'s text entry starts with: a colour as `RRGGBB`, a
     /// number as Python prints it.
-    pub(super) fn field_text(&self, field: Field) -> String {
+    pub fn field_text(&self, field: Field) -> String {
         match (field.kind(), field.slot_ref(&self.working_copy)) {
             (Kind::Colour, SlotRef::Text(colour)) => ass_color_to_rgb_hex(colour),
             (_, SlotRef::Text(text)) => text.clone(),
@@ -270,7 +298,7 @@ impl StyleEdit {
 
     /// Sets `field` from the text typed for it; text that isn't a value
     /// of the field's kind changes nothing.
-    pub(super) fn commit_text(&mut self, field: Field, raw: &str) {
+    pub fn commit_text(&mut self, field: Field, raw: &str) {
         match (field.kind(), field.slot(&mut self.working_copy)) {
             (Kind::Colour, Slot::Text(colour)) => {
                 if let Ok(new) = rgb_hex_to_ass_color(raw, colour) {
@@ -295,7 +323,7 @@ impl StyleEdit {
     /// or down (clamped to its range), an on/off field flips, the font
     /// name cycles the installed fonts; a colour stays (see
     /// [`StyleEdit::nudge_colour`]).
-    pub(super) fn nudge(&mut self, field: Field, up: bool, step: u32) {
+    pub fn nudge(&mut self, field: Field, up: bool, step: u32) {
         let fonts = &self.available_fonts;
         let delta = if up {
             i64::from(step)
@@ -332,7 +360,7 @@ impl StyleEdit {
     /// `h`/`s`/`v`/`o` (down) or `H`/`S`/`V`/`O` (`up`) `step` times on a
     /// colour field: hue, saturation, value or opacity. The others leave
     /// the alpha byte alone, opacity the colour; other fields stay.
-    pub(super) fn nudge_colour(&mut self, field: Field, channel: Channel, up: bool, step: u32) {
+    pub fn nudge_colour(&mut self, field: Field, channel: Channel, up: bool, step: u32) {
         let (Kind::Colour, Slot::Text(colour)) = (field.kind(), field.slot(&mut self.working_copy))
         else {
             return;

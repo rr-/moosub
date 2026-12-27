@@ -14,11 +14,7 @@
 //! pasting a style wait for a clipboard.
 
 mod actor;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for the style edit popup, not ported yet")
-)]
-mod edit;
+pub mod edit;
 mod language;
 mod list;
 mod metadata;
