@@ -355,6 +355,8 @@ impl Buses {
         core.editor.settings.outbox_mut().clear();
         core.documents.outbox.clear();
         core.editor.services.media.outbox.clear();
+        // a skip whose line change was just dropped must not eat the next
+        core.editor.services.media.take_follow_skip();
         if let Some(recovery) = core.recovery.as_mut() {
             recovery.outbox.clear();
         }
@@ -748,6 +750,25 @@ mod tests {
             1 + i64::try_from(MAX_ROUNDS).unwrap()
         );
         assert_eq!(session.pump(), Ok(Topic::ALL));
+    }
+
+    #[test]
+    fn a_runaway_drops_a_pending_follow_skip_with_its_event() {
+        let mut session = session();
+        session.buses.settings.subscribe(|core, _| {
+            let next = core.editor.settings.scrolloff + 1;
+            core.editor
+                .settings
+                .edit(|settings| settings.scrolloff = next);
+        });
+        session.core.editor.services.media.skip_next_follow();
+        session
+            .core
+            .editor
+            .settings
+            .edit(|settings| settings.scrolloff = 1);
+        assert_eq!(session.pump(), Err(Runaway));
+        assert!(!session.core.editor.services.media.take_follow_skip());
     }
 
     #[test]
