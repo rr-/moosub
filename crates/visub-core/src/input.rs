@@ -4,7 +4,7 @@
 //! [`dispatch_key`] takes one key token (as [`crate::keymap`] spells
 //! them: `j`, `<esc>`, `<c-r>`) and looks it up in the keymap's trie for
 //! the editor's mode, together with the keys typed before it, which wait
-//! in [`InputState`](crate::editor::InputState) while they are a prefix of
+//! in [`InputState`] while they are a prefix of
 //! a longer binding. Counts are typed before a binding (`3j`), after an
 //! operator (`d3j`, multiplied with the operator's) or after a prefix key
 //! (`S2.`). A binding of mode `any` answers a single key in every mode
@@ -31,14 +31,18 @@
 //! glue commands `move`, `move_visual`, `start_operator` and
 //! `apply_operator` are calls here instead of registered commands. A
 //! failing command's error comes back to the caller to flash; a bound
-//! sequence stops at its first failing step. Not ported yet: the text
-//! modes (the field editor), overlay popups' own keys (an overlay only
-//! closes on `<esc>` or `q`) and the usage log.
+//! sequence stops at its first failing step. Not ported yet: overlay
+//! popups' own keys (an overlay only closes on `<esc>` or `q`) and the
+//! usage log.
 
 use std::rc::Rc;
 
+use crate::changes::Topic;
+use crate::cmd::field_base::replace_pending;
 use crate::cmd::{self, Argv, CommandError, CommandId, CommandResult, Registry, Span};
 use crate::document::subs_query::ensure_visual_selection;
+use crate::editor::InputState;
+use crate::field_edit::FieldEdit;
 use crate::keymap::{Binding, CommandKind, Keymap, Mode};
 use crate::session::Core;
 use crate::state::VimMode;
@@ -72,7 +76,36 @@ fn digit(key: &str) -> Option<u32> {
 }
 
 fn is_char(key: &str) -> bool {
-    key.chars().nth(1).is_none() && !key.is_empty()
+    single_char(key).is_some()
+}
+
+/// The character a key types, if it is one.
+fn single_char(key: &str) -> Option<char> {
+    let mut chars = key.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+
+/// Whether `mode` edits a field.
+const fn is_text(mode: VimMode) -> bool {
+    matches!(
+        mode,
+        VimMode::TextNormal | VimMode::TextInsert | VimMode::TextVisual
+    )
+}
+
+/// Two counts typed around an operator multiply (`2d3w`).
+fn resolve_count(operator: Option<u32>, motion: Option<u32>) -> Option<u32> {
+    match (operator, motion) {
+        (None, count) | (count, None) => count,
+        (Some(a), Some(b)) => Some(a.saturating_mul(b)),
+    }
+}
+
+/// Drops the keys and counts typed so far, but not a waiting operator.
+fn clear_partial(input: &mut InputState) {
+    input.keys.clear();
+    input.count = None;
+    input.mid_count = None;
 }
 
 impl Input<'_> {
@@ -81,18 +114,24 @@ impl Input<'_> {
         match mode {
             VimMode::CommandLine => return self.command_line(key),
             VimMode::Overlay => return self.overlay(key),
-            VimMode::TextNormal | VimMode::TextInsert | VimMode::TextVisual => return Ok(()),
-            VimMode::Normal | VimMode::Timing | VimMode::Visual | VimMode::OpPending => {}
-        }
-        // like vim's <esc>: a half-typed count, prefix or operator is
-        // dropped first, and only a bare <esc> leaves the mode
-        if key == "<esc>" && self.core.editor.cancel_pending_input() {
-            return Ok(());
+            VimMode::TextInsert => return self.text_insert(key),
+            VimMode::TextNormal | VimMode::TextVisual => {}
+            VimMode::Normal | VimMode::Timing | VimMode::Visual | VimMode::OpPending => {
+                // like vim's <esc>: a half-typed count, prefix or operator
+                // is dropped first, and only a bare <esc> leaves the mode
+                if key == "<esc>" && self.core.editor.cancel_pending_input() {
+                    return Ok(());
+                }
+            }
         }
         if let Some(result) = self.global(key) {
             return result;
         }
-        self.normal_like(key)
+        if is_text(mode) {
+            self.text_normal(key)
+        } else {
+            self.normal_like(key)
+        }
     }
 
     fn resolve(&self, name: &str) -> Result<CommandId, CommandError> {
@@ -162,6 +201,172 @@ impl Input<'_> {
         Ok(())
     }
 
+    /// Text insert mode: its own bindings, else the key is typed into the
+    /// field.
+    fn text_insert(&mut self, key: &str) -> CommandResult {
+        let keymap = self.keymap;
+        if let Some(binding) = keymap.get_exact(Mode::TextInsert, &[key]) {
+            return self.binding(binding);
+        }
+        let editor = &mut self.core.editor;
+        let Some(edit) = editor.field_edit.as_mut() else {
+            return self.global(key).unwrap_or(Ok(()));
+        };
+        if key == "<enter>" {
+            edit.insert_newline();
+        } else if is_char(key) {
+            edit.insert_text(key);
+        } else {
+            return self.global(key).unwrap_or(Ok(()));
+        }
+        editor.changes.notify(Topic::INPUT);
+        Ok(())
+    }
+
+    /// Text normal and text visual mode: a pending `r` or find takes the
+    /// key first, then the keys run their binding, an operator waiting
+    /// for a field motion (`dw`, `d3w`, `dfx`) or its own keys (`dd`,
+    /// `guu`).
+    fn text_normal(&mut self, key: &str) -> CommandResult {
+        let editor = &mut self.core.editor;
+        editor.changes.notify(Topic::INPUT);
+        let Some(edit) = editor.field_edit.as_mut() else {
+            return Ok(());
+        };
+        if key == "<esc>" && edit.cancel_pending() {
+            editor.input.clear();
+            return Ok(());
+        }
+        if let Some(character) = single_char(key) {
+            if edit.has_pending_replace() && replace_pending(self.core, character) {
+                return Ok(());
+            }
+            if self.find_for_operator(character)? {
+                return Ok(());
+            }
+            if let Some(edit) = self.core.editor.field_edit.as_mut()
+                && edit.handle_find(character)
+            {
+                return Ok(());
+            }
+        }
+        if self.count(key) {
+            return Ok(());
+        }
+        let keymap = self.keymap;
+        let input = &mut self.core.editor.input;
+        input.keys.push(key);
+        let mode = self.core.editor.mode.keymap_mode();
+        if input.operator.command.is_some() {
+            return self.text_operator(mode);
+        }
+        let keys = input.keys.as_slice();
+        if let Some(binding) = keymap.get_exact(mode, keys) {
+            return self.binding(binding);
+        }
+        if !keymap.is_prefix(mode, keys) {
+            clear_partial(input);
+        }
+        Ok(())
+    }
+
+    /// The character a find waits for, after an operator (`dfx`): the
+    /// operator runs up to it. `false` when no operator waits on a find.
+    fn find_for_operator(&mut self, character: char) -> Result<bool, CommandError> {
+        let editor = &mut self.core.editor;
+        let Some(operator) = editor.input.operator.command else {
+            return Ok(false);
+        };
+        let Some((motion, find_count, direction)) = editor
+            .field_edit
+            .as_mut()
+            .and_then(FieldEdit::take_pending_find)
+        else {
+            return Ok(false);
+        };
+        let count = resolve_count(editor.input.operator.count, Some(find_count));
+        editor.input.clear();
+        let motion = self.resolve(motion)?;
+        let mut buffer = [0; 4];
+        let words = [direction, &*character.encode_utf8(&mut buffer)];
+        cmd::apply_field_operator(
+            self.core,
+            self.registry,
+            operator,
+            motion,
+            count,
+            Argv::Strs(&words),
+        )?;
+        Ok(true)
+    }
+
+    /// The keys after a field operator: its own keys again, a field
+    /// motion to run it on, or a prefix of one.
+    fn text_operator(&mut self, mode: Mode) -> CommandResult {
+        let keymap = self.keymap;
+        let input = &mut self.core.editor.input;
+        let Some(operator) = input.operator.command else {
+            return Ok(());
+        };
+        let keys = input.keys.as_slice();
+        let trigger = input.operator.trigger.as_slice();
+        // the doubled form: `dd`, and for a two-key operator both `gugu`
+        // and vim's short `guu`
+        if keys == trigger || (trigger.len() > 1 && keys == &trigger[trigger.len() - 1..]) {
+            let doubled: Vec<String> = trigger.iter().chain(keys).cloned().collect();
+            let count = input.operator.count;
+            input.clear();
+            let Some(binding) = keymap.get_exact(mode, &doubled) else {
+                return Ok(());
+            };
+            // `3dd`: the count typed before the operator goes to the
+            // doubled key's command
+            input.count = count;
+            return self.binding(binding);
+        }
+        // `text_operator` overrides keys only after an operator: plain `T`
+        // opens timing mode, but `dT` is still vim's till-backward
+        let binding = keymap
+            .get_exact(Mode::TextOperator, keys)
+            .or_else(|| keymap.get_exact(mode, keys));
+        let Some(Binding::Command {
+            kind: CommandKind::Motion,
+            target,
+            args,
+            ..
+        }) = binding
+        else {
+            if !keymap.is_prefix(mode, keys) {
+                input.clear();
+            }
+            return Ok(());
+        };
+        let count = resolve_count(input.operator.count, input.take_count());
+        // the trigger stays, for a find that waits for its character
+        clear_partial(input);
+        input.operator.command = None;
+        input.operator.count = None;
+        let motion = self.resolve(target)?;
+        let argv = Argv::Words(args);
+        if cmd::apply_field_operator(self.core, self.registry, operator, motion, count, argv)? {
+            return Ok(());
+        }
+        // a motion that spans nothing still moves, and a find with no
+        // character yet waits for it with the operator
+        cmd::navigate(self.core, self.registry, motion, count, argv)?;
+        let editor = &mut self.core.editor;
+        if editor
+            .field_edit
+            .as_ref()
+            .is_some_and(FieldEdit::has_pending_find)
+        {
+            editor.input.operator.command = Some(operator);
+        } else {
+            editor.input.operator.trigger.clear();
+        }
+        Ok(())
+    }
+
     /// Normal, timing, visual and operator-pending mode.
     fn normal_like(&mut self, key: &str) -> CommandResult {
         if self.mid_count(key) || self.count(key) {
@@ -194,10 +399,7 @@ impl Input<'_> {
                 return Ok(());
             }
         }
-        let input = &mut self.core.editor.input;
-        input.keys.clear();
-        input.count = None;
-        input.mid_count = None;
+        clear_partial(&mut self.core.editor.input);
         self.count(key);
         Ok(())
     }
@@ -247,10 +449,15 @@ impl Input<'_> {
                 args,
                 ..
             } => {
-                if self.core.editor.mode == VimMode::Visual {
-                    self.move_visual(target, count, args)
+                let mode = self.core.editor.mode;
+                if mode == VimMode::Visual {
+                    return self.move_visual(target, count, args);
+                }
+                let id = self.resolve(target)?;
+                if is_text(mode) && self.registry.entry(id).handler.is_field_motion() {
+                    cmd::navigate(self.core, self.registry, id, count, Argv::Words(args)).map(drop)
                 } else {
-                    self.run(target, count, args)
+                    cmd::run(self.core, self.registry, id, count, Argv::Words(args))
                 }
             }
             Binding::Command {
@@ -260,7 +467,19 @@ impl Input<'_> {
                 ..
             } => {
                 let id = self.resolve(target)?;
-                self.core.editor.start_operator(id, count, keys);
+                let editor = &mut self.core.editor;
+                if !is_text(editor.mode) {
+                    editor.start_operator(id, count, keys);
+                } else if self.registry.entry(id).handler.is_field_operator() {
+                    // the field's modes stay while the operator waits
+                    if let Some(edit) = editor.field_edit.as_mut() {
+                        edit.clear_pending_for_operator();
+                    }
+                    let operator = &mut editor.input.operator;
+                    operator.command = Some(id);
+                    operator.count = count;
+                    operator.trigger.copy_from(keys);
+                }
                 Ok(())
             }
             Binding::Sequence { steps, .. } => steps
@@ -308,10 +527,7 @@ impl Input<'_> {
         let input = &mut self.core.editor.input;
         let motion_count = input.take_count();
         let (operator, operator_count) = (input.operator.command, input.operator.count);
-        let count = match (operator_count, motion_count) {
-            (None, count) | (count, None) => count,
-            (Some(a), Some(b)) => Some(a.saturating_mul(b)),
-        };
+        let count = resolve_count(operator_count, motion_count);
         let to = self.resolve(target).and_then(|motion| {
             cmd::motion_target(self.core, self.registry, motion, count, Argv::Words(args))
         });
@@ -335,8 +551,11 @@ impl Input<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::builtin;
+    use std::ops::Range;
+
+    use crate::cmd::{FieldMotion, Handler, ParseArgs, Spec, builtin};
     use crate::document::{Document, SubsNamespace, SubtitleLine};
+    use crate::field_edit::FieldName;
     use crate::keymap::{BUNDLED_BINDINGS, parse_binding_fields};
 
     struct Machine {
@@ -552,5 +771,156 @@ mod tests {
         m.press(": n o p e");
         let result = dispatch_key(&mut m.core, &m.registry, "<enter>");
         assert_eq!(result, Err(CommandError::Unknown("nope".to_owned())));
+    }
+
+    // test_vim_text.py and test_vim_text_visual.py, with `L`, a field
+    // motion of a character forward per count, standing in for the
+    // field_motion module's
+
+    struct Step;
+
+    impl ParseArgs for Step {
+        type Args<'a> = ();
+
+        fn parse(&self, _: Argv<'_>) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    impl FieldMotion for Step {
+        fn range(
+            &self,
+            edit: &FieldEdit,
+            _: Option<&str>,
+            count: Option<u32>,
+            (): (),
+        ) -> Option<Range<usize>> {
+            let count = usize::try_from(count.unwrap_or(1)).unwrap();
+            let end = edit.forward(edit.cursor(), count);
+            (end > edit.cursor()).then(|| edit.cursor()..end)
+        }
+
+        fn navigate(&self, edit: &mut FieldEdit, _: VimMode, count: Option<u32>, (): ()) -> bool {
+            let count = usize::try_from(count.unwrap_or(1)).unwrap();
+            edit.set_cursor(edit.forward(edit.cursor(), count));
+            true
+        }
+    }
+
+    impl Machine {
+        /// One line of text `text`, edited in text normal mode with the
+        /// cursor at byte `cursor`; `L` steps forward.
+        fn editing(text: &str, cursor: usize) -> Self {
+            let mut m = Self::new(1);
+            m.registry
+                .register(Spec::new("step").hidden(), Handler::field_motion(Step))
+                .unwrap();
+            let keymap = Rc::get_mut(&mut m.core.editor.keymap).unwrap();
+            for mode in ["text_normal", "text_visual"] {
+                let binding = parse_binding_fields(&m.registry, mode, "L", &["step"]).unwrap();
+                keymap.add(binding);
+            }
+            let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+            subs.line_mut(0).text = text.to_owned();
+            m.core.editor.field_edit =
+                Some(FieldEdit::new(FieldName::Text, 0, text.to_owned(), cursor));
+            m.core.editor.mode = VimMode::TextNormal;
+            m
+        }
+
+        fn field(&self) -> (&str, usize) {
+            let edit = self.core.editor.field_edit.as_ref().unwrap();
+            (edit.buffer(), edit.cursor())
+        }
+    }
+
+    #[test]
+    fn insert_mode_types_and_esc_writes_it_back() {
+        // test_text_insert_typing_and_escape
+        let mut m = Machine::editing("ab", 0);
+        m.press("i x <space> <backspace> y <esc>");
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert_eq!(m.field(), ("xyab", 1));
+        assert_eq!(m.texts(), ["xyab"]);
+        m.press("A <enter> c <esc>");
+        assert_eq!(m.field(), ("xyab\nc", 5));
+    }
+
+    #[test]
+    fn counts_go_to_the_text_commands() {
+        // test_x_deletes_character_and_p_pastes_it_back
+        let mut m = Machine::editing("abcdef", 1);
+        m.press("2 x");
+        assert_eq!(m.field(), ("adef", 1));
+        m.press("3 L");
+        assert_eq!(m.field(), ("adef", 4));
+        m.press("~");
+        assert_eq!(m.texts(), ["adef"]);
+    }
+
+    #[test]
+    fn r_takes_the_next_key_and_esc_drops_it() {
+        // test_r_replaces_character_under_cursor
+        let mut m = Machine::editing("abc", 0);
+        m.press("2 r x");
+        // the cursor ends after the replacement, as replace_range leaves it
+        assert_eq!(m.field(), ("xxc", 2));
+        assert_eq!(m.texts(), ["xxc"]);
+        m.press("r <esc> x");
+        assert_eq!(m.field(), ("xx", 1));
+    }
+
+    #[test]
+    fn an_operator_runs_on_a_field_motion_with_both_counts() {
+        // test_operator_counts_multiply
+        let mut m = Machine::editing("abcdefgh", 0);
+        m.press("d L");
+        assert_eq!(m.field(), ("bcdefgh", 0));
+        m.press("2 d 3 L");
+        assert_eq!(m.field(), ("h", 0));
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert_eq!(m.core.editor.clipboard.text(), "bcdefg");
+        assert_eq!(m.texts(), ["h"]);
+    }
+
+    #[test]
+    fn an_operator_doubled_runs_on_the_line() {
+        // test_cc_and_guu_gugu
+        let mut m = Machine::editing("abc", 1);
+        m.press("g U U");
+        assert_eq!(m.field(), ("ABC", 0));
+        m.press("g u g u");
+        assert_eq!(m.field(), ("abc", 0));
+        m.press("c c x <esc>");
+        assert_eq!(m.texts(), ["x"]);
+    }
+
+    #[test]
+    fn an_operator_with_an_unbound_key_is_dropped() {
+        let mut m = Machine::editing("abc", 0);
+        m.press("d <f12> L");
+        assert_eq!(m.field(), ("abc", 1));
+        assert_eq!(m.core.editor.input.operator.command, None);
+    }
+
+    #[test]
+    fn esc_in_text_normal_mode_leaves_for_the_grid() {
+        let mut m = Machine::editing("abc", 0);
+        m.press("x <esc>");
+        assert_eq!(m.mode(), VimMode::Normal);
+        assert!(m.core.editor.field_edit.is_none());
+        assert_eq!(m.texts(), ["bc"]);
+    }
+
+    #[test]
+    fn visual_mode_selects_with_field_motions() {
+        // test_text_visual_delete_removes_selection_inclusive
+        let mut m = Machine::editing("abcdef", 1);
+        m.press("v 2 L d");
+        assert_eq!(m.field(), ("aef", 1));
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        m.press("v L r z");
+        assert_eq!(m.field(), ("azz", 1));
+        assert_eq!(m.mode(), VimMode::TextNormal);
     }
 }

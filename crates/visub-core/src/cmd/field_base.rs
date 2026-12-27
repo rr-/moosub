@@ -98,10 +98,6 @@ pub(super) fn commit(cx: &mut Cx<'_>) -> CommandResult {
 /// back in one undo step, then leaves for text normal mode: Python's
 /// `FieldEditController.handle_replace`. `false` when nothing was
 /// replaced; a visual replace leaves the mode all the same.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "input.rs calls it once text modes dispatch")
-)]
 pub(crate) fn replace_pending(core: &mut Core, character: char) -> bool {
     let editor = &mut core.editor;
     let Some(edit) = editor.field_edit.as_mut() else {
