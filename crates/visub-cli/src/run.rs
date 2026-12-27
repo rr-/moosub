@@ -18,37 +18,19 @@
 //! Python prints its argparse usage; `-v` is accepted and does nothing
 //! until visub logs.
 //!
-//! What fills [`Headless`]'s seams here:
-//!
-//! - `--problems` lists the problems engine's (see [`crate::checks`]);
-//! - the user's Lua plugins load, and they and the document's own `lint`
-//!   check its lines (see [`crate::plugins`]); what failed in them is
-//!   printed to stderr after the rest;
-//! - the active document's media open with ffmpeg on every run, as in
-//!   Python (see [`crate::media`]); `--video` fails with why when the
-//!   video has no frames, and finds its scene cuts;
-//! - documents are written with autobreak measuring as libass draws (see
-//!   [`crate::measure`]).
+//! The editor opens as every frontend's does: the user's plugins, the
+//! problems engine, ffmpeg media and libass measuring (see
+//! [`visub_cli::setup`]); what failed in the checkers is printed to
+//! stderr after the rest.
 
 use std::fmt::Write as _;
 use std::io::Write;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
 
-use visub_core::app_setup::PluginHost;
-use visub_core::autobreak::TextMeasurer;
+use visub_cli::setup;
 use visub_core::config::Paths;
-use visub_core::headless::{Headless, HeadlessError, Options};
-use visub_core::problems::DocumentLinter;
-use visub_core::script_cache::{self, ScriptCache};
-use visub_core::scripting::TrustStore;
-use visub_lua::ScriptRunner;
-
-use crate::checks::EngineChecks;
-use crate::measure::VideoMeasurer;
-use crate::media::FfmpegVideoLoader;
-use crate::plugins::{LuaPlugins, ScriptLinter};
+use visub_core::headless::{Headless, HeadlessError};
 
 const PROG: &str = "visub run";
 
@@ -187,53 +169,25 @@ fn usage_error(err: &mut dyn Write, message: &str) -> u8 {
 }
 
 fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), HeadlessError> {
-    let paths = Paths::discover();
-    let mut plugins = paths
-        .as_ref()
-        .filter(|_| !args.no_plugins)
-        .map(|paths| LuaPlugins::new(paths.config_dir()));
-    let linter = Rc::new(script_linter(paths.as_ref()));
-    let checks = EngineChecks {
-        linter: Some(Rc::clone(&linter)),
-        ..EngineChecks::default()
-    };
-    let mut video_loader = FfmpegVideoLoader {
-        scene_cuts: args.video.then(|| Rc::clone(&checks.scene_cuts)),
-    };
-    let mut bsub = Headless::open(
+    let mut opened = setup::open(
         &args.paths,
-        Options {
-            paths: paths.clone(),
-            plugins: plugins.as_mut().map(|host| host as &mut dyn PluginHost),
+        setup::Options {
+            paths: Paths::discover(),
+            plugins: !args.no_plugins,
             video: args.video,
-            video_loader: Some(&mut video_loader),
-            checks: Some(Box::new(checks)),
-            ..Options::default()
         },
     )?;
-    let core = bsub.core_mut();
-    if let Some(paths) = &paths {
-        core.trust = TrustStore::at(ScriptLinter::trust_path(paths.config_dir()));
-    }
-    linter.trust_all.set(core.editor.settings.trust_all_scripts);
-    let problems = core.editor.problems.get_mut();
-    problems.set_document_linter(Some(Rc::clone(&linter) as Rc<dyn DocumentLinter>));
-    let measurer = VideoMeasurer::new(&bsub.core().editor.settings.fonts_dir);
-    bsub.core()
-        .editor
-        .measurer
-        .set(measurer.map(|m| Box::new(m) as Box<dyn TextMeasurer>));
+    let bsub = &mut opened.headless;
     for error in &bsub.plugin_errors {
         let _ = writeln!(err, "{PROG}: plugin failed: {error}");
     }
     if let Some(query) = &args.list_commands {
-        print_commands(&bsub, query, out);
+        print_commands(bsub, query, out);
         return Ok(());
     }
-    let ran = run_commands(&mut bsub, args, out);
+    let ran = run_commands(bsub, args, out);
     // (also when a command failed: what the checkers said until then)
-    let failures = plugins.as_ref().map(LuaPlugins::take_failures);
-    for failure in failures.into_iter().flatten().chain(linter.take_failures()) {
+    for failure in opened.take_failures() {
         let _ = writeln!(err, "{PROG}: {failure}");
     }
     ran
@@ -255,16 +209,6 @@ fn run_commands(
         print_problems(bsub, out);
     }
     Ok(())
-}
-
-/// The document's own `lint`, trusted as the user's trust file says.
-fn script_linter(paths: Option<&Paths>) -> ScriptLinter {
-    let Some(paths) = paths else {
-        return ScriptLinter::new(ScriptRunner::new(None), None);
-    };
-    let cache = ScriptCache::new(paths.cache_dir().join(script_cache::DIR));
-    let trust_path = ScriptLinter::trust_path(paths.config_dir());
-    ScriptLinter::new(ScriptRunner::new(Some(cache)), Some(trust_path))
 }
 
 fn print_commands(bsub: &Headless, query: &str, out: &mut dyn Write) {

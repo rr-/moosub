@@ -1,0 +1,127 @@
+//! The editor every frontend opens: the files, the user's settings and
+//! Lua plugins, the problems engine with the document's own `lint`, the
+//! ffmpeg-backed media and autobreak measuring as libass draws. `visub
+//! run` and the GUI (visub-gui) both start from [`open`], so they check,
+//! play and break lines alike.
+//!
+//! What fills [`Headless`]'s seams:
+//!
+//! - the problems engine lists the plugins' and the document's checks
+//!   (see `checks`);
+//! - the user's Lua plugins load, and they and the document's own `lint`
+//!   check its lines (see `plugins`); [`Opened::take_failures`] has what
+//!   failed in them;
+//! - the active document's media open with ffmpeg on every open, as in
+//!   Python (see `media`); [`Options::video`] makes a video with no frames
+//!   fatal, and finds its scene cuts;
+//! - documents are written with autobreak measuring as libass draws (see
+//!   `measure`).
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use visub_core::app_setup::PluginHost;
+use visub_core::autobreak::TextMeasurer;
+use visub_core::config::Paths;
+use visub_core::headless::{self, Headless, HeadlessError};
+use visub_core::problems::DocumentLinter;
+use visub_core::script_cache::{self, ScriptCache};
+use visub_core::scripting::TrustStore;
+use visub_lua::ScriptRunner;
+
+use crate::checks::EngineChecks;
+use crate::measure::VideoMeasurer;
+use crate::media::FfmpegVideoLoader;
+use crate::plugins::{LuaPlugins, ScriptLinter};
+
+/// What [`open`] opens with, besides the files.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Where the user's config is; `None`: nothing of the user's is read.
+    pub paths: Option<Paths>,
+    /// Whether the user's plugins load.
+    pub plugins: bool,
+    /// Whether the active document's video must load (opening fails if
+    /// it does not), and its scene cuts be found.
+    pub video: bool,
+}
+
+/// An opened editor and the Lua runtimes that keep checking its lines.
+#[derive(Debug)]
+pub struct Opened {
+    pub headless: Headless,
+    plugins: Option<LuaPlugins>,
+    linter: Rc<ScriptLinter>,
+}
+
+impl Opened {
+    /// What failed in the plugins' and the document's checks since the
+    /// last call, each once.
+    pub fn take_failures(&self) -> Vec<String> {
+        let mut failures = self
+            .plugins
+            .as_ref()
+            .map_or_else(Vec::new, LuaPlugins::take_failures);
+        failures.extend(self.linter.take_failures());
+        failures
+    }
+}
+
+/// Opens `files`, the first one active, wired as described above.
+pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError> {
+    let Options {
+        paths,
+        plugins,
+        video,
+    } = options;
+    let mut plugins = paths
+        .as_ref()
+        .filter(|_| plugins)
+        .map(|paths| LuaPlugins::new(paths.config_dir()));
+    let linter = Rc::new(script_linter(paths.as_ref()));
+    let checks = EngineChecks {
+        linter: Some(Rc::clone(&linter)),
+        ..EngineChecks::default()
+    };
+    let mut video_loader = FfmpegVideoLoader {
+        scene_cuts: video.then(|| Rc::clone(&checks.scene_cuts)),
+    };
+    let mut bsub = Headless::open(
+        files,
+        headless::Options {
+            paths: paths.clone(),
+            plugins: plugins.as_mut().map(|host| host as &mut dyn PluginHost),
+            video,
+            video_loader: Some(&mut video_loader),
+            checks: Some(Box::new(checks)),
+            ..headless::Options::default()
+        },
+    )?;
+    let core = bsub.core_mut();
+    if let Some(paths) = &paths {
+        core.trust = TrustStore::at(ScriptLinter::trust_path(paths.config_dir()));
+    }
+    linter.trust_all.set(core.editor.settings.trust_all_scripts);
+    let problems = core.editor.problems.get_mut();
+    problems.set_document_linter(Some(Rc::clone(&linter) as Rc<dyn DocumentLinter>));
+    let measurer = VideoMeasurer::new(&bsub.core().editor.settings.fonts_dir);
+    bsub.core()
+        .editor
+        .measurer
+        .set(measurer.map(|m| Box::new(m) as Box<dyn TextMeasurer>));
+    Ok(Opened {
+        headless: bsub,
+        plugins,
+        linter,
+    })
+}
+
+/// The document's own `lint`, trusted as the user's trust file says.
+fn script_linter(paths: Option<&Paths>) -> ScriptLinter {
+    let Some(paths) = paths else {
+        return ScriptLinter::new(ScriptRunner::new(None), None);
+    };
+    let cache = ScriptCache::new(paths.cache_dir().join(script_cache::DIR));
+    let trust_path = ScriptLinter::trust_path(paths.config_dir());
+    ScriptLinter::new(ScriptRunner::new(Some(cache)), Some(trust_path))
+}
