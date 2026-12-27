@@ -8,8 +8,14 @@ can be ported side by side. A pane is a struct implementing
 
 - `new(setup: &mut PaneSetup)`: built once. `setup.core` is the editor
   as it starts; `setup.buses` are the session's event buses, to
-  subscribe to an event the topics are too coarse for; `setup.repaint`
-  is kept for later wake-ups.
+  subscribe to an event the topics are too coarse for (a callback
+  cannot borrow the pane: send into a channel and call
+  `repaint.waker()`, as `audio.rs` does); `setup.repaint` is kept for
+  later wake-ups; `setup.render_state` is wgpu's device, queue and
+  renderer: a pane that paints with wgpu builds its pipeline in `new`
+  and keeps it in `render_state.renderer.write().callback_resources`,
+  where its paint callback's `prepare` and `paint` find it (see
+  `spikes/video`, `spikes/spectro`).
 - `topics() -> Topic`: what the pane shows. After each pump, a pane
   whose topics meet what changed gets `refresh(topics, &Core)`, where
   it rebuilds its view of the core. Also called once with `Topic::ALL`.
@@ -18,7 +24,9 @@ can be ported side by side. A pane is a struct implementing
   session (`core()`, `core_mut()`), `run(":command")`, `touch(topics)`
   after changing the core directly, the colours and `repaint`.
 - `Popup::is_open(&Core)`: shown centred over the middle while true,
-  in the mode's overlay colours; `extra_height(width)` makes it taller.
+  in the mode's overlay colours, with a 2-point frame; `extra_height(width)`
+  makes it taller, `width` being the popup's inside. The popup is
+  modal: the window keeps clicks from the panes under it.
 
 Rules:
 
@@ -29,10 +37,43 @@ Rules:
   rebuilt by the app when the theme changes). Never build one, never
   derive a colour while painting: add a `UiPaletteSettings` field.
 - Keys never reach a pane: every key goes to the editor
-  (`keys::take_keys`), and the panes show the result. IME events stay
-  in egui's input for the text panes.
+  (`keys::take_keys`), and the panes show the result. IME events go to
+  `editors::ime::Ime`, which the window runs once per frame (below).
+
+## Media
+
+The app owns the players: `setup` opens each document's video with
+visub-ffmpeg's player (audio out, A/V sync on the audio clock, as
+`spikes/video`), and the app calls `core.editor.media.drive()` every
+turn, which syncs the active player, takes in what it reported
+(position, pause, errors) and wakes the window on each player event.
+The video and audio panes never touch the player: they read
+`core.editor.media.shown()` (the frame, subtitles, fonts, crop),
+`position_ms()` and `playback`, and play, seek and pause through
+commands (`cx.run`). Neither edits `setup.rs` nor `app.rs`.
+
+## Input methods
+
+`editors/ime.rs` asks egui for the input method while the editor takes
+text (`editor.takes_text()`: insert mode and the command line), routes
+the preedit to the seat the mode types into and types a commit with
+`editor.type_text`, as a key would. A seat implements `ImeSeat`
+(`set_preedit`, `caret_rect`, `text_rect`): the footer's command line
+does; the field editor's stub does, with its caret at the field's
+start until the IME worker lays out its text and hands the real caret.
+
+## Grid duties from Python's window
+
+- The grid tells the core its visible rows on resize
+  (`_sync_viewport_height`: `notify_resize`); a resize makes
+  `VIEWPORT | MEDIA` stale (the rows, the spectrogram's width).
+- A click that moves the current line runs the same sync a key would
+  (`sync_merged_edit`, `sync_timing_selection`) through `cx.run`.
+- The grid shows the field editor with `FieldEditor::show(ui, cx,
+  field_rect)` in the current row; the stub shows it in a strip.
 - Nothing allocates per frame on a steady screen: rebuild text in
-  `refresh`, cache galleys (see `footer.rs`).
+  `refresh`, cache galleys (see `footer.rs`). `memory_gui_shell.rs`
+  measures the window's refresh; add a pane's per-frame path there.
 - Port the Python tests of the module; the module doc names its source.
 
 ## Who owns what
@@ -41,12 +82,12 @@ Rules:
 | --- | --- | --- |
 | `grid.rs` | `grid.py`, `models.py` | the subtitle grid; hosts the field editor in the current row |
 | `editors/field.rs` | `field_editor.py` | the inline text editor |
-| `editors/ime.rs` (new) | `ime.py` | preedit and candidate window for the field editor and the command line (`Footer::preedit`) |
+| `editors/ime.rs` | `ime.py` | the input method: preedit and candidate window, for the field editor and the command line (done; the field editor's caret is its worker's) |
 | `editors/text_list.rs` | `text_list_popup.py` | the overlay popup (help, lists), open while `editor.overlay` is set |
 | `editors/metadata.rs` | `metadata_editor.py` | the `:metadata` popup |
 | `styles.rs` | `styles_editor.py`, `style_preview.py` | the `:styles` popup and its preview strip (`extra_height`) |
-| `video.rs` | `video.py` | the video and its subtitles; the window draws the border |
-| `audio.rs` | `spectrogram.py`, `timeline.py` | the right column: spectrogram over the video band and snapshot strip |
+| `video.rs` | `video.py` | the video (from `media.shown()`, YUV on wgpu) and its subtitles; the window draws the border |
+| `audio.rs` | `spectrogram.py`, `timeline.py` | the right column: spectrogram over the video band and snapshot strip, and their bin managers (following `buses.session`) |
 
 A worker may split its module into a directory (`styles/mod.rs`,
 `styles/preview.rs`) without touching anyone else's files. Wiring a
@@ -54,8 +95,9 @@ popup's `is_open` to new core state is the popup's own change.
 
 ## The shell (done)
 
-`app.rs` runs the loop (keys, pump, refresh, autosave, clipboard,
-close guard); `window.rs` the layout, tabs and title; `layout.rs` the
+`app.rs` runs the loop (keys, media, pump, refresh, autosave,
+clipboard, close guard) and flashes plugin and check failures;
+`window.rs` the layout, tabs, title and the IME's frame; `layout.rs` the
 splitters and popup maths; `footer.rs` the footer; `keys.rs` key
 tokens; `colors.rs`/`palette.rs` the theme; `clipboard_sync.rs` the
 OS clipboard; `dpi.rs` the `ui.scale` zoom; `fonts.rs` the CJK font.

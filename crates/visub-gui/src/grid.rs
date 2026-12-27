@@ -2,10 +2,11 @@
 //! the current row. To port from `bubblesub2_qt/grid.py` and the row
 //! models of `bubblesub2_qt/models.py`; a placeholder until then.
 //!
-//! The grid owns the [`FieldEditor`] and calls its [`Pane::ui`] with the
-//! current row's field rect, as Python's grid hosts the editor widget.
+//! The grid owns the [`FieldEditor`] and calls [`FieldEditor::show`] with
+//! the current row's field rect, as Python's grid hosts the editor
+//! widget; the stub shows it in a fixed strip at the top.
 
-use eframe::egui::Ui;
+use eframe::egui::{Rect, Ui, vec2};
 use visub_core::changes::Topic;
 use visub_core::session::Core;
 
@@ -24,7 +25,15 @@ impl Grid {
             field_editor: FieldEditor::new(setup),
         }
     }
+
+    /// The field editor, an input method's seat in insert mode.
+    pub(crate) const fn field_editor(&mut self) -> &mut FieldEditor {
+        &mut self.field_editor
+    }
 }
+
+/// The stub's field editor strip's height.
+const FIELD_STRIP: f32 = 24.0;
 
 impl Pane for Grid {
     fn topics(&self) -> Topic {
@@ -37,5 +46,8 @@ impl Pane for Grid {
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
         placeholder(ui, cx, "grid");
+        let rect = ui.max_rect();
+        let strip = Rect::from_min_size(rect.min, vec2(rect.width(), FIELD_STRIP));
+        self.field_editor.show(ui, cx, strip);
     }
 }

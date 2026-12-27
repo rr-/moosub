@@ -14,11 +14,13 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use eframe::egui::text::CCursor;
 use eframe::egui::{Align2, Color32, FontId, Galley, Rect, Ui, pos2, vec2};
 use visub_core::changes::Topic;
 use visub_core::session::Core;
 use visub_core::state::VimMode;
 
+use crate::editors::ime::ImeSeat;
 use crate::pane::{Pane, PaneCx};
 
 const CARET: char = '▏';
@@ -80,6 +82,9 @@ pub(crate) struct FooterText {
     /// Each running job's fraction done, oldest first; `None` while
     /// unknown.
     pub(crate) progress: Vec<Option<f32>>,
+    /// The caret's place in `message`, in characters, while the command
+    /// line shows.
+    pub(crate) caret: Option<usize>,
 }
 
 impl FooterText {
@@ -89,14 +94,17 @@ impl FooterText {
         let editor = &core.editor;
         self.mode = Some(editor.mode);
         self.message.clear();
+        self.caret = None;
         if let Some(command_line) = &editor.command_line {
-            let text = command_line.render();
-            let col = command_line.render_cursor_col();
-            let split = text.char_indices().nth(col).map_or(text.len(), |(i, _)| i);
-            self.message.push_str(&text[..split]);
+            // the prompt and buffer, not `render()`'s new string
+            let buffer = command_line.buffer();
+            let (before, after) = buffer.split_at(command_line.cursor());
+            self.message.push_str(command_line.prompt);
+            self.message.push_str(before);
             self.message.push_str(preedit);
+            self.caret = Some(self.message.chars().count());
             self.message.push(CARET);
-            self.message.push_str(&text[split..]);
+            self.message.push_str(after);
         } else if let Some(flash) = editor.flash.as_deref().filter(|f| !f.is_empty()) {
             self.message.push_str(flash);
         } else {
@@ -184,16 +192,38 @@ struct Galleys {
 #[derive(Debug, Default)]
 pub(crate) struct Footer {
     text: FooterText,
-    /// What an input method is composing on the command line; set by the
-    /// IME handling, shown at the caret.
-    pub(crate) preedit: String,
+    /// What an input method is composing on the command line, shown at
+    /// the caret ([`ImeSeat`]).
+    preedit: String,
     galleys: Option<Galleys>,
+    /// The command line's caret and text, as painted last.
+    caret_rect: Option<Rect>,
+    message_rect: Option<Rect>,
 }
 
 impl Footer {
     /// The footer's height: a line of text and its padding.
     pub(crate) fn height(ui: &Ui) -> f32 {
         ui.fonts_mut(|fonts| fonts.row_height(&font())) + 2.0 * PADDING_V
+    }
+}
+
+impl ImeSeat for Footer {
+    fn set_preedit(&mut self, preedit: &str, core: &Core) {
+        if self.preedit != preedit {
+            self.preedit.clear();
+            self.preedit.push_str(preedit);
+            self.text.update(core, &self.preedit);
+            self.galleys = None;
+        }
+    }
+
+    fn caret_rect(&self) -> Option<Rect> {
+        self.caret_rect
+    }
+
+    fn text_rect(&self) -> Option<Rect> {
+        self.message_rect
     }
 }
 
@@ -273,6 +303,14 @@ impl Pane for Footer {
         let message_pos = Align2::LEFT_CENTER
             .anchor_size(pos2(message_rect.left(), center_y), galleys.message.size())
             .min;
+        self.caret_rect = self.text.caret.map(|caret| {
+            galleys
+                .message
+                .pos_from_cursor(CCursor::new(caret))
+                .translate(message_pos.to_vec2())
+                .intersect(message_rect)
+        });
+        self.message_rect = self.caret_rect.map(|_| message_rect);
         painter.with_clip_rect(message_rect).galley(
             message_pos,
             Arc::clone(&galleys.message),
@@ -369,6 +407,7 @@ mod tests {
         let mut composing = FooterText::default();
         composing.update(&core, "日本");
         assert_eq!(composing.message, ":q日本▏");
+        assert_eq!(composing.caret, Some(4));
     }
 
     #[test]

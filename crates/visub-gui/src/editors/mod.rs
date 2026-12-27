@@ -4,5 +4,6 @@
 //! `metadata_editor.py`).
 
 pub(crate) mod field;
+pub(crate) mod ime;
 pub(crate) mod metadata;
 pub(crate) mod text_list;

@@ -9,15 +9,18 @@
 
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, FontId, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand, pos2, vec2,
+    Align2, FontId, Galley, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand, pos2,
+    vec2,
 };
 use visub_core::changes::Topic;
 use visub_core::session::Core;
 use visub_core::state::VimMode;
 
 use crate::audio::Audio;
+use crate::editors::ime::Ime;
 use crate::editors::metadata::MetadataEditor;
 use crate::editors::text_list::TextListPopup;
 use crate::footer::{Footer, write_time_counter};
@@ -30,7 +33,9 @@ use crate::video::Video;
 const MARGIN: f32 = 6.0;
 const TAB_HEIGHT: f32 = 24.0;
 const TAB_PADDING: f32 = 10.0;
-const POPUP_BORDER: f32 = 1.0;
+/// Python's `STYLES_EDITOR_BORDER_WIDTH`, which every popup's frame used.
+const POPUP_BORDER: f32 = 2.0;
+const TAB_FONT_SIZE: f32 = 13.0;
 const APP_NAME: &str = "visub";
 const TABS_REFUSED: &str = "Exit the popup before switching tabs";
 
@@ -69,7 +74,8 @@ pub(crate) struct Window {
     grid: Grid,
     video: Video,
     audio: Audio,
-    pub(crate) footer: Footer,
+    footer: Footer,
+    ime: Ime,
     text_list: TextListPopup,
     metadata: MetadataEditor,
     styles: StylesEditor,
@@ -77,8 +83,15 @@ pub(crate) struct Window {
     media_split: Splitter,
     /// The tabs' labels, one per open document; shown with two or more.
     tabs: Vec<String>,
+    /// The labels laid out, at `tab_ppp`; rebuilt after the labels or the
+    /// scale change, not per frame.
+    tab_galleys: Vec<Arc<Galley>>,
+    tab_ppp: f32,
     active_tab: Option<usize>,
     title: String,
+    /// Where the next title is written, swapped with `title` when it
+    /// differs, so neither allocates on a steady title.
+    next_title: String,
     title_sent: bool,
 }
 
@@ -92,14 +105,18 @@ impl Window {
             video: Video::new(setup),
             audio: Audio::new(setup),
             footer: Footer::default(),
+            ime: Ime::default(),
             text_list: TextListPopup::new(setup),
             metadata: MetadataEditor::new(setup),
             styles: StylesEditor::new(setup),
             main_split,
             media_split,
             tabs: Vec::new(),
+            tab_galleys: Vec::new(),
+            tab_ppp: 0.0,
             active_tab: None,
             title: String::new(),
+            next_title: String::new(),
             title_sent: false,
         }
     }
@@ -128,15 +145,18 @@ impl Window {
                 write_tab_label(label, path, open.history.is_modified());
             }
             self.active_tab = core.documents.active_index();
+            self.tab_galleys.clear();
         }
         if topics.intersects(Topic::DOCUMENT | Topic::PLAYBACK | Topic::MEDIA) {
             let dirty = core
                 .documents
                 .active()
                 .is_some_and(|open| open.history.is_modified());
-            let old = std::mem::take(&mut self.title);
-            write_title(&mut self.title, dirty, core.editor.media.position_ms());
-            self.title_sent &= old == self.title;
+            write_title(&mut self.next_title, dirty, core.editor.media.position_ms());
+            if self.next_title != self.title {
+                std::mem::swap(&mut self.title, &mut self.next_title);
+                self.title_sent = false;
+            }
         }
     }
 
@@ -160,6 +180,8 @@ impl Window {
                 .send_viewport_cmd(ViewportCommand::Title(self.title.clone()));
             self.title_sent = true;
         }
+        self.ime
+            .take_events(ui, cx, &mut self.footer, self.grid.field_editor());
         let colors = cx.colors;
         let full = ui.max_rect();
         ui.painter().rect_filled(full, 0.0, colors.window_bg);
@@ -203,11 +225,12 @@ impl Window {
         bordered(ui, cx, &mut self.audio, audio, 1.0, colors.window_fg);
         bordered(ui, cx, &mut self.grid, body, 1.0, colors.grid_sep);
         child(ui, cx, &mut self.footer, footer_rect);
-        let extra =
-            |popup: &dyn Popup| popup.extra_height(layout::POPUP_WIDTH - 2.0 * POPUP_BORDER);
         let core = &cx.session.core;
         if let Some(popup) = self.open_popup(core) {
-            let rect = layout::popup_rect(middle, extra(popup));
+            let width = layout::popup_rect(middle, 0.0).width() - 2.0 * POPUP_BORDER;
+            let rect = layout::popup_rect(middle, popup.extra_height(width));
+            // the popup is modal: the panes under it get no clicks
+            ui.interact(rect, ui.scope_id().with("popup"), Sense::click_and_drag());
             ui.painter().rect(
                 rect,
                 0.0,
@@ -217,16 +240,23 @@ impl Window {
             );
             child(ui, cx, popup, rect.shrink(POPUP_BORDER));
         }
+        self.ime.place(ui, &self.footer, self.grid.field_editor());
     }
 
-    fn tab_bar(&self, ui: &Ui, cx: &mut PaneCx<'_>, rect: Rect) {
+    fn tab_bar(&mut self, ui: &Ui, cx: &mut PaneCx<'_>, rect: Rect) {
         let colors = cx.colors;
-        let font = FontId::proportional(13.0);
+        let ppp = ui.ctx().pixels_per_point();
+        if self.tab_galleys.len() != self.tabs.len() || (self.tab_ppp - ppp).abs() > f32::EPSILON {
+            let font = FontId::proportional(TAB_FONT_SIZE);
+            self.tab_galleys.clear();
+            self.tab_galleys.extend(self.tabs.iter().map(|label| {
+                ui.painter()
+                    .layout_no_wrap(label.clone(), font.clone(), colors.window_fg)
+            }));
+            self.tab_ppp = ppp;
+        }
         let mut left = rect.left();
-        for (index, label) in self.tabs.iter().enumerate() {
-            let galley = ui
-                .painter()
-                .layout_no_wrap(label.clone(), font.clone(), colors.window_fg);
+        for (index, galley) in self.tab_galleys.iter().enumerate() {
             let tab = Rect::from_min_size(
                 pos2(left, rect.top()),
                 vec2(galley.size().x + 2.0 * TAB_PADDING, rect.height()),
@@ -242,7 +272,8 @@ impl Window {
             let pos = Align2::CENTER_CENTER
                 .anchor_size(tab.center(), galley.size())
                 .min;
-            ui.painter().galley(pos, galley, colors.window_fg);
+            ui.painter()
+                .galley(pos, Arc::clone(galley), colors.window_fg);
             if response.clicked() && !active {
                 switch_tab(cx, index);
             }

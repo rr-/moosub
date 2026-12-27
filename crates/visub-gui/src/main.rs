@@ -17,6 +17,8 @@ mod footer;
 mod grid;
 mod keys;
 mod layout;
+#[cfg(test)]
+mod memory_gui_shell;
 mod palette;
 mod pane;
 mod styles;
