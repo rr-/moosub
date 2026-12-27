@@ -160,13 +160,60 @@ mod tests {
     use crate::cmd::builtin;
     use crate::debounce::ManualClock;
     use crate::jobs::run_posted;
-    use crate::keymap::{Binding, Mode};
+    use crate::keymap::{Binding, Mode, check_target};
     use crate::test_support::TempDir;
 
     fn registry() -> Registry {
         let mut registry = Registry::new();
         builtin::register(&mut registry).unwrap();
         registry
+    }
+
+    /// Commands the bundled bindings name that are not ported yet; each
+    /// such key does nothing when pressed. Shrinks to empty.
+    const NOT_PORTED: &[&str] = &[
+        "delete_line_or_sub",
+        "flow",
+        "focus_field",
+        "join_lines",
+        "merge_next",
+        "move",
+        "search_word",
+        "smart_paste",
+        "sub_paste",
+        "sub_paste_text",
+        "sub_yank",
+        "switch_field",
+        "timing_once",
+        "unglue_next",
+        "visual_apply",
+    ];
+
+    #[test]
+    fn every_bundled_binding_runs_a_command() {
+        let registry = registry();
+        let mut dead = Vec::new();
+        for line in BUNDLED_BINDINGS.lines() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let [_, _, rest @ ..] = words.as_slice() else {
+                continue;
+            };
+            for step in rest.split(|word| *word == "|") {
+                let [target, args @ ..] = step else {
+                    continue;
+                };
+                let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+                if let Err(error) = check_target(&registry, target, &args)
+                    && !NOT_PORTED.contains(target)
+                {
+                    dead.push(format!("{line}: {error}"));
+                }
+            }
+        }
+        assert_eq!(dead, Vec::<String>::new());
     }
 
     #[test]
