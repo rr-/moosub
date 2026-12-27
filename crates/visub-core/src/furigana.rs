@@ -127,7 +127,9 @@ impl<M> std::fmt::Debug for Furigana<M> {
     }
 }
 
-fn read(morphology: &impl Morphology, text: &str) -> Vec<Ruby> {
+/// The readings of `text`, as [`Furigana::readings`] works them out
+/// (for a caller that keeps its own cache or none).
+pub fn read(morphology: &impl Morphology, text: &str) -> Vec<Ruby> {
     let mut words = Vec::new();
     morphology.analyze(text, &mut words);
     let mut rubies = Vec::new();

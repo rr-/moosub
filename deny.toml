@@ -31,6 +31,9 @@ confidence-threshold = 0.9
 # font licences, allowed for those fonts only.
 exceptions = [
   { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },
+  # Permissive data licence of the CA list (through ureq, for the furigana
+  # dictionary download).
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]

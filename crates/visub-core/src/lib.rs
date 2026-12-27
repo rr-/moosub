@@ -22,6 +22,7 @@ pub mod export;
 pub mod field_edit;
 pub mod file_watch;
 pub mod furigana;
+pub mod furigana_dict;
 pub mod headless;
 pub mod history_persistence;
 pub mod include_snap;
