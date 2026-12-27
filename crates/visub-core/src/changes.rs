@@ -17,9 +17,15 @@
 //! `bitflags` crate: nine flags and four operators don't earn a
 //! dependency.
 
-use std::ops::{BitAnd, BitOr, BitOrAssign};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::ops::{BitAnd, BitOr, BitOrAssign, Not};
 
 use std::sync::mpsc::Receiver;
+
+use crate::document::{LineId, SubsNamespace};
+use crate::session::Core;
+use crate::state::{ViewportState, VimMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Topic(u16);
@@ -47,7 +53,8 @@ impl Topic {
 
     /// Every topic.
     pub const ALL: Self = Self((1 << 9) - 1);
-    /// What one key press or command may touch.
+    /// The topics a pane that was edited directly refreshes by hand;
+    /// nothing in the core announces this.
     pub const INPUT: Self =
         Self(Self::DOCUMENT.0 | Self::CURSOR.0 | Self::MODE.0 | Self::VIEWPORT.0 | Self::FLASH.0);
 
@@ -80,6 +87,13 @@ impl BitAnd for Topic {
     }
 }
 
+impl Not for Topic {
+    type Output = Self;
+    fn not(self) -> Self {
+        Self(!self.0 & Self::ALL.0)
+    }
+}
+
 impl BitOrAssign for Topic {
     fn bitor_assign(&mut self, rhs: Self) {
         self.0 |= rhs.0;
@@ -109,6 +123,101 @@ impl ChangeBus {
     }
 }
 
+/// What [`Snapshot::announce`] compares: a few copyable facts of the
+/// core that a key press or a command can change, taken before it runs
+/// and again after. Comparing them is what makes a topic mean something:
+/// a motion that only moves the cursor announces [`Topic::CURSOR`] and
+/// the viewport it scrolled, not a changed document.
+///
+/// What the editor announces itself as it happens (the flash, a
+/// viewport top, the mode) is left to it; this catches the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Snapshot {
+    /// The active document and its edit count ([`Core::content_version`]).
+    content: u64,
+    document: Option<usize>,
+    /// Every open document's path and unsaved mark, folded: what the tabs
+    /// and the title show, which a save or a save-as changes without
+    /// touching the content.
+    files: u64,
+    current: Option<usize>,
+    /// The selection's anchor, active end and size.
+    selection: Option<(usize, usize, usize)>,
+    karaoke_boundary: Option<(LineId, usize)>,
+    viewport: ViewportState,
+    /// Whether the keys, a count or an operator are half typed, or the
+    /// mode is not plain normal mode: then the line being typed, the
+    /// field or the popup may have changed in ways the editor does not
+    /// compare, so a mode change is announced whatever else is seen.
+    modal: bool,
+}
+
+/// A hash of each open document's source path and unsaved mark.
+fn files_fingerprint(core: &Core) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for open in core.documents.iter() {
+        open.document.source_path.hash(&mut hasher);
+        open.history.is_modified().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+impl Snapshot {
+    pub fn take(core: &Core) -> Self {
+        let editor = &core.editor;
+        let input = &editor.input;
+        let open = core.documents.active();
+        let subs = open.map(|open| &open.document.subs);
+        Self {
+            content: core.content_version(),
+            document: core.documents.active_index(),
+            files: files_fingerprint(core),
+            current: subs.and_then(SubsNamespace::current_sub),
+            selection: subs
+                .and_then(|subs| subs.selection.as_ref())
+                .map(|selection| (selection.anchor, selection.active, selection.len())),
+            karaoke_boundary: editor.karaoke_boundary,
+            viewport: editor.viewport,
+            modal: editor.mode != VimMode::Normal
+                || !input.keys.is_empty()
+                || input.count.is_some()
+                || input.mid_count.is_some()
+                || input.operator.command.is_some(),
+        }
+    }
+
+    /// The topics in which `self` and `after` differ.
+    pub fn topics_to(&self, after: &Self) -> Topic {
+        let mut topics = Topic::NONE;
+        if self.content != after.content
+            || self.document != after.document
+            || self.files != after.files
+        {
+            topics |= Topic::DOCUMENT;
+        }
+        if self.document != after.document
+            || self.current != after.current
+            || self.selection != after.selection
+            || self.karaoke_boundary != after.karaoke_boundary
+        {
+            topics |= Topic::CURSOR;
+        }
+        if self.viewport != after.viewport {
+            topics |= Topic::VIEWPORT;
+        }
+        if self.modal || after.modal {
+            topics |= Topic::MODE;
+        }
+        topics
+    }
+
+    /// Notes on the editor's bus what changed since `self`.
+    pub fn announce(&self, core: &mut Core) {
+        let topics = self.topics_to(&Self::take(core));
+        core.editor.changes.notify(topics);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn all_holds_every_topic_and_input_a_subset() {
+    fn all_holds_every_topic() {
         let each = [
             Topic::DOCUMENT,
             Topic::CURSOR,
@@ -140,9 +249,6 @@ mod tests {
         ];
         let folded = each.iter().fold(Topic::NONE, |acc, topic| acc | *topic);
         assert_eq!(folded, Topic::ALL);
-        assert!(Topic::ALL.contains(Topic::INPUT));
-        assert!(!Topic::INPUT.contains(Topic::MEDIA));
-        assert!(!Topic::INPUT.contains(Topic::SETTINGS));
     }
 
     #[test]
@@ -167,5 +273,30 @@ mod tests {
         let mut bus = ChangeBus::default();
         bus.receive(&receiver);
         assert_eq!(bus.take(), Topic::JOBS | Topic::MEDIA);
+    }
+
+    /// What `line` announces, run in a fresh 5-line document.
+    fn topics_of(line: &str) -> Topic {
+        let (mut core, registry) = crate::cmd::testing::setup(5);
+        core.editor.changes.take();
+        crate::cmd::testing::ex(&mut core, &registry, line);
+        core.editor.changes.take()
+    }
+
+    #[test]
+    fn a_motion_announces_the_cursor_not_the_document() {
+        let topics = topics_of("goto_absolute");
+        assert!(topics.contains(Topic::CURSOR));
+        assert!((topics & !(Topic::CURSOR | Topic::VIEWPORT)).is_empty());
+    }
+
+    #[test]
+    fn an_edit_announces_the_document() {
+        assert!(topics_of("sub_delete").contains(Topic::DOCUMENT));
+    }
+
+    #[test]
+    fn a_command_that_changes_nothing_announces_nothing() {
+        assert!(topics_of("goto_first").is_empty());
     }
 }

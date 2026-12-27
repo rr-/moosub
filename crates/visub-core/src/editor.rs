@@ -432,7 +432,7 @@ impl Editor {
         } else if let Some(edit) = self.field_edit.as_mut() {
             edit.insert_text(text);
         }
-        self.changes.notify(Topic::INPUT);
+        self.changes.notify(Topic::MODE);
     }
 
     pub fn enter_command_line(&mut self) {

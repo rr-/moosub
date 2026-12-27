@@ -37,7 +37,7 @@
 
 use std::rc::Rc;
 
-use crate::changes::Topic;
+use crate::changes::{Snapshot, Topic};
 use crate::cmd::field_base::replace_pending;
 use crate::cmd::{self, Argv, CommandError, CommandId, CommandResult, Registry, Span};
 use crate::document::subs_query::ensure_visual_selection;
@@ -52,12 +52,15 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     // a second handle, not a borrow of the editor: the command a key runs
     // may change the keymap (`:bind`)
     let keymap = Rc::clone(&core.editor.keymap);
+    let before = Snapshot::take(core);
     let mut input = Input {
         core,
         registry,
         keymap: &keymap,
     };
-    input.key(key)
+    let result = input.key(key);
+    before.announce(input.core);
+    result
 }
 
 mod popup;
@@ -249,7 +252,7 @@ impl Input<'_> {
         } else {
             return self.global(key).unwrap_or(Ok(()));
         }
-        editor.changes.notify(Topic::INPUT);
+        editor.changes.notify(Topic::MODE);
         Ok(())
     }
 
@@ -259,7 +262,7 @@ impl Input<'_> {
     /// `guu`).
     fn text_normal(&mut self, key: &str) -> CommandResult {
         let editor = &mut self.core.editor;
-        editor.changes.notify(Topic::INPUT);
+        editor.changes.notify(Topic::MODE);
         let Some(edit) = editor.field_edit.as_mut() else {
             return Ok(());
         };

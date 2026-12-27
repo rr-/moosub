@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use crate::changes::Topic;
+use crate::changes::Snapshot;
 use crate::cmd::CommandResult;
 use crate::progress::ProgressList;
 use crate::session::Core;
@@ -106,10 +106,11 @@ impl Jobs {
 }
 
 fn run_one(core: &mut Core, work: Posted) {
+    let before = Snapshot::take(core);
     if let Err(error) = work(core) {
         core.editor.flash(error.to_string());
     }
-    core.editor.changes.notify(Topic::INPUT);
+    before.announce(core);
 }
 
 /// Runs what was posted, on the loop's thread; whether anything ran.

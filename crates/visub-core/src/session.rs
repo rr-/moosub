@@ -74,7 +74,7 @@ impl SessionEvent {
             Self::ActiveDocumentChanged(_) => {
                 Topic::CURSOR | Topic::DOCUMENT | Topic::MODE | Topic::MEDIA | Topic::VIEWPORT
             }
-            Self::PathChanged(_) => Topic::CURSOR,
+            Self::PathChanged(_) => Topic::CURSOR | Topic::DOCUMENT,
             Self::DocumentEvicted(_) => Topic::ALL,
             Self::MediaChanged => Topic::MEDIA,
         }
@@ -282,13 +282,18 @@ impl Core {
     /// Tells the editor the active document's content version, for the
     /// problem checkers' caches (see [`Editor::content_version`]).
     pub fn sync_content_version(&mut self) {
+        self.editor.content_version = self.content_version();
+    }
+
+    /// The active document's identity and edit count in one number.
+    pub fn content_version(&self) -> u64 {
         // the document's key too: two documents (or a file closed and
         // opened again) can have the same count of edits
-        self.editor.content_version = self.documents.active().map_or(0, |open| {
+        self.documents.active().map_or(0, |open| {
             let mut hasher = DefaultHasher::new();
             (open.key, open.history.content_version()).hash(&mut hasher);
             hasher.finish()
-        });
+        })
     }
 
     /// Opens `document` with the configured undo levels.

@@ -753,7 +753,7 @@ impl CommandCatalog for Registry {
 /// dispatch on the active document (or with no document when none is
 /// open; an operator runs doubled), a motion moving the cursor, a
 /// top-level command with the whole core. Marks
-/// [`Topic::INPUT`](crate::changes::Topic::INPUT).
+/// what changed (see [`Snapshot`](crate::changes::Snapshot)).
 pub fn run(
     core: &mut Core,
     registry: &Registry,
@@ -860,7 +860,7 @@ pub fn navigate(
     argv: Argv<'_>,
 ) -> Result<bool, CommandError> {
     let entry = registry.entry(id);
-    core.editor.changes.notify(Topic::INPUT);
+    core.editor.changes.notify(Topic::MODE);
     let count = entry.spec.count(count);
     entry
         .handler

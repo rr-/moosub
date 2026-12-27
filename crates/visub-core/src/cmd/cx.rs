@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
 
-use crate::changes::Topic;
+use crate::changes::Snapshot;
 use crate::cmd::{
     Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, MAX_DEPTH,
     Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_target, parsed,
@@ -191,10 +191,23 @@ pub(super) fn dispatch(
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> CommandResult {
+    let before = Snapshot::take(core);
+    let result = dispatch_unannounced(core, registry, id, target, count, argv);
+    before.announce(core);
+    result
+}
+
+fn dispatch_unannounced(
+    core: &mut Core,
+    registry: &Registry,
+    id: CommandId,
+    target: &Target,
+    count: Option<u32>,
+    argv: Argv<'_>,
+) -> CommandResult {
     let entry = registry.entry(id);
     let name = &*entry.spec.name;
     let count = entry.spec.count(count);
-    core.editor.changes.notify(Topic::INPUT);
     core.sync_content_version();
     match (&entry.handler.erased, target) {
         (Erased::TopLevel(command), _) => {

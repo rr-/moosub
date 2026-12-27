@@ -505,6 +505,7 @@ mod tests {
 
     use super::*;
     use crate::autobreak::{SOFT_BREAK, TextMeasurer};
+    use crate::changes::Topic;
     use crate::cmd::testing::{ex, setup};
     use crate::document::AssStyle;
     use crate::test_support::TempDir;
@@ -587,6 +588,26 @@ mod tests {
         ex(&mut core, &registry, "w");
         assert!(!modified(&core, 0));
         assert_eq!(count_in(&path), 2);
+    }
+
+    #[test]
+    fn saving_announces_the_document_for_the_tab_label() {
+        let dir = TempDir::new();
+        let (mut core, registry, _) = saved(&dir);
+        ex(&mut core, &registry, "1,1d");
+        core.editor.changes.take();
+        ex(&mut core, &registry, "w");
+        assert!(core.editor.changes.take().contains(Topic::DOCUMENT));
+    }
+
+    #[test]
+    fn saving_under_a_new_name_announces_the_document() {
+        let dir = TempDir::new();
+        let (mut core, registry, _) = saved(&dir);
+        core.editor.changes.take();
+        let second = dir.path().join("renamed.ass");
+        ex(&mut core, &registry, &format!("sav {}", second.display()));
+        assert!(core.editor.changes.take().contains(Topic::DOCUMENT));
     }
 
     #[test]
