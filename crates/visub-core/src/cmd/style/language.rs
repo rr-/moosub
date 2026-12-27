@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::ass::DumpOptions;
 use crate::bsub_format::{export_ass, valid_language};
 use crate::cmd::util::failed;
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Document;
 use crate::document::languages::{ALL_COLUMNS, NOTE, apply_view, arrange, column_keys, first_side};
 use crate::document::subtitle::SharedView;
@@ -30,29 +30,10 @@ const LANGUAGE_USAGE: &str = "Usage: language [-l | <code> | -d <code>]";
 const REF_USAGE: &str = "Usage: ref <language|notes|all|en,pl,ja>";
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("language").describe(
-                "show the languages (-l), edit another one (a new code adds it; the video and \
-                 CPS follow), or remove one without text (-d CODE)",
-            ),
-            Handler::edit(Language),
-        ),
-        (
-            Spec::new("ref").describe(
-                "show another language or the notes in the side column; or all the languages \
-                 (all), or those listed (en,pl,ja), side by side",
-            ),
-            Handler::edit(Ref),
-        ),
-        (
-            Spec::new("export").describe(
-                "write one language as ASS (the one edited, unless given), next to the file as \
-                 NAME.LANG.ass unless a path is given",
-            ),
-            Handler::edit(Export),
-        ),
-    ])
+    registry.add::<Language>()?;
+    registry.add::<Ref>()?;
+    registry.add::<Export>()?;
+    Ok(())
 }
 
 fn candidates(words: &[&'static str]) -> Vec<Cow<'static, str>> {
@@ -170,7 +151,16 @@ struct LanguageArgs<'a> {
     parts: Vec<&'a str>,
 }
 
+#[derive(Default)]
 struct Language;
+
+command!(
+    Language,
+    AsEdit,
+    "language",
+    "show the languages (-l), edit another one (a new code adds it; the video and \
+     CPS follow), or remove one without text (-d CODE)"
+);
 
 impl ParseArgs for Language {
     type Args<'a> = LanguageArgs<'a>;
@@ -260,7 +250,16 @@ fn show_columns(document: &mut Document, asked: &str) -> CommandResult {
     Ok(())
 }
 
+#[derive(Default)]
 struct Ref;
+
+command!(
+    Ref,
+    AsEdit,
+    "ref",
+    "show another language or the notes in the side column; or all the languages \
+     (all), or those listed (en,pl,ja), side by side"
+);
 
 impl ParseArgs for Ref {
     type Args<'a> = Argv<'a>;
@@ -310,7 +309,16 @@ impl Edit for Ref {
     }
 }
 
+#[derive(Default)]
 struct Export;
+
+command!(
+    Export,
+    AsEdit,
+    "export",
+    "write one language as ASS (the one edited, unless given), next to the file as \
+     NAME.LANG.ass unless a path is given"
+);
 
 impl ParseArgs for Export {
     type Args<'a> = Argv<'a>;
