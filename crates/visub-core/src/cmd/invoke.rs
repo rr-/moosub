@@ -114,6 +114,25 @@ mod tests {
     use crate::cmd::testing::setup;
     use crate::cmd::{Argv, Registry};
 
+    /// Each variant's place in [`VARIANTS`]; adding a variant stops this
+    /// match from compiling until it is given a place and a sample.
+    const fn slot(invoke: &Invoke) -> usize {
+        match invoke {
+            Invoke::SelectSubtitleNumber { .. } => 0,
+            Invoke::ScrollGrid { .. } => 1,
+            Invoke::NewSubAtPts { .. } => 2,
+            Invoke::ResizeSub { .. } => 3,
+            Invoke::SplitSub { .. } => 4,
+            Invoke::KaraokeSetBoundary { .. } => 5,
+            Invoke::KaraokePlaySyllable { .. } => 6,
+            Invoke::ScrollWaveform { .. } => 7,
+            Invoke::ZoomWaveform { .. } => 8,
+        }
+    }
+
+    /// How many variants [`slot`] numbers.
+    const VARIANTS: usize = 9;
+
     #[test]
     fn every_invocation_parses_as_its_command_does() {
         let invocations = [
@@ -142,7 +161,16 @@ mod tests {
                 boundary: Boundary::End,
                 pts: 100,
             },
+            Invoke::NewSubAtPts {
+                pts: -500,
+                by_end: false,
+            },
+            Invoke::ResizeSub {
+                boundary: Boundary::Start,
+                pts: -100,
+            },
             Invoke::SplitSub { pts: 700 },
+            Invoke::SplitSub { pts: -700 },
             Invoke::KaraokeSetBoundary {
                 boundary: 2,
                 pts: 900,
@@ -151,6 +179,11 @@ mod tests {
             Invoke::ScrollWaveform { fraction: -0.1 },
             Invoke::ZoomWaveform { step: 25 },
         ];
+        let mut sampled = [false; VARIANTS];
+        for invoke in &invocations {
+            sampled[slot(invoke)] = true;
+        }
+        assert_eq!(sampled, [true; VARIANTS], "a variant has no sample");
         let (_, registry): (_, Registry) = setup(3);
         for invoke in invocations {
             let words = invoke.words();
