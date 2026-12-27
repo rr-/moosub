@@ -636,7 +636,7 @@ fn numbers_and_words(text: &str) -> (Vec<f64>, String) {
     (numbers, words)
 }
 
-/// What `--bench-postprocess` makes of `scripts/parity/outlines/`'s two
+/// What `--bench-postprocess` makes of `scripts/parity/outlines/`'s three
 /// made-up warps with `warp.lua` (the outline natives), against what
 /// bubblesub2 made with `warp.py` (Python loops; `expected.jsonl`, by
 /// `py_run.py`), compared as `compare.py` compares drawings: the same
@@ -670,7 +670,7 @@ fn the_bench_s_outline_warps_draw_what_python_drew() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let expected = fs::read_to_string(probe.join("expected.jsonl")).unwrap();
     let found = text(&output.stdout);
-    assert_eq!(found.lines().count(), 2);
+    assert_eq!(found.lines().count(), 3);
     for (found, expected) in found.lines().zip(expected.lines()) {
         let found: serde_json::Value = serde_json::from_str(found).unwrap();
         let expected: serde_json::Value = serde_json::from_str(expected).unwrap();

@@ -17,3 +17,7 @@ Style: Sign,Noto Sans,30.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,9
 0:00:02.000 0:00:02.300 Sign | Sign
   pl: {\an9\pos(600,40)}Poczta\Nna rogu
   postprocess: swell(grow=1.5)
+
+0:00:03.000 0:00:03.300 Sign | Sign
+  pl: {\pos(320,300)}Żurawie nad wodą
+  postprocess: rim(grow=-0.6)

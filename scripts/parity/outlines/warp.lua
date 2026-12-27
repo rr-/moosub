@@ -1,9 +1,9 @@
--- warp.py's two made-up warps, with the outline natives: the fields
+-- warp.py's three made-up warps, with the outline natives: the fields
 -- outline:warped takes stand for warp.py's loops.
 
 local FRAME = 1000 / 24
 
-local function placed(line)
+local function placed(line, coarse)
   local tags, text = visub.split_tags(line.text)
   local pos = visub.tag_args(tags, "pos")
   local x, y = tonumber(pos[1]), tonumber(pos[2])
@@ -13,7 +13,9 @@ local function placed(line)
     scale_x = style.scale_x,
     spacing = style.spacing,
     align = an == 9 and "right" or "center",
-    step = 1.5,
+    step = coarse and 3.0 or 1.5,
+    tolerance = coarse and 0.4 or 0.0,
+    keep_specks = not coarse,
   })
   local squeeze = (line.play_res.x / line.play_res.y) / (4 / 3)
   local width = outline.width * squeeze
@@ -81,6 +83,40 @@ function swell(line, args)
         .. "{\\p0}|" .. first:drawing{dx = left, dy = top},
       start_time = line.start_time + t,
       end_time = ends(line, i),
+    }
+  end
+  return events
+end
+
+function rim(line, args)
+  local grow = args.grow or -0.6
+  local outline, left, top = placed(line, true)
+  local l, t, r, b = outline:bounds()
+  local k, w = 2 * math.pi / 40, 2 * math.pi / 450
+  local head = ("{\\an7\\pos(%.2f,%.2f)"):format(left, top)
+  local events = {}
+  for _, frame in ipairs(frames(line)) do
+    local i, at = frame[1], frame[2]
+    local moved = outline:warped({
+      origin = {(l + r) / 2, (t + b) / 2},
+      normal = grow * (i + 1),
+      waves = {
+        {axis = "x", amp = 1, kx = 0.8 * k, ky = 0.6 * k, w = w},
+        {axis = "y", amp = 1, kx = -0.6 * k, ky = 0.8 * k, w = 1.3 * w, phase = 1.0},
+      },
+    }, at)
+    local here = moved:drawing()
+    events[#events + 1] = {
+      text = head .. "\\p1}" .. here,
+      start_time = line.start_time + at,
+      end_time = ends(line, i),
+      layer = line.layer,
+    }
+    events[#events + 1] = {
+      text = head .. "\\clip(1," .. moved:drawing{dx = left, dy = top} .. ")\\p1}" .. here,
+      start_time = line.start_time + at,
+      end_time = ends(line, i),
+      layer = line.layer + 1,
     }
   end
   return events
