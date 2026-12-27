@@ -1,6 +1,7 @@
 //! visub's editor core: documents, formats, commands and the headless
 //! session, with no UI and no media backend of its own.
 
+pub mod app_setup;
 pub mod ass;
 pub mod autobreak;
 pub mod bsub_format;
