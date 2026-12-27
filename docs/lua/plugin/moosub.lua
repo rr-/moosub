@@ -224,7 +224,7 @@ function moosub.outline_from(contours, width, height) end
 ---
 ---*For plugins only.*
 ---
----Errors: When `spec.name` or `spec.run` is missing or of the wrong type.
+---Errors: When `spec.name` or `spec.run` is missing or of the wrong type, or `spec.args` doesn't declare arguments.
 ---
 ---Example:
 ---```lua
@@ -561,7 +561,29 @@ function Outline:warped(field, t) end
 ---@field aliases? string[] Other names the command answers to.
 ---@field description? string One line for the command list and completion.
 ---@field range? boolean Whether it takes a range (`:3,7name`): the lines in it are selected while it runs, so `cx:selection()` is the range. Without it a range is an error. Default false.
----@field complete? string[] The words the command line offers after the name, such as the fields `sort_subs` sorts by.
+---@field complete? string[] The words the command line offers after the name, besides the options and choices `args` declares.
+---@field args? (string|moosub.Arg|moosub.ArgGroup)[] The arguments the command takes, declared as Python's argparse does (without abbreviations or `-h`): the words typed are read by them, a bad one refused with argparse's message and the usage line (`sort_subs: argument field: invalid choice: 'x' (choose from actor, end) (usage: sort_subs [--reverse] {actor,end})`), and `run`'s `args` holds each one's value by its `dest`. Without it, `run` gets the words as they are.
+---@field positional_only? boolean With `args`: every word is a positional, even one starting with `-` (`:shift -1.2s`), as after argparse's `--`. Default false.
+
+---One argument in `moosub.CommandSpec.args`: its names first, (`args[1]` onwards: one for a positional, the spellings of an option), then argparse's `add_argument` keywords. A name starting with `-` makes an option (`--name value` or `--name=value`), else a positional. A bare string stands for `{name}`, but an option given so is a flag (`action = "store_true"`). Its value in `args` is under its `dest`: the first long name without its dashes, `-` read as `_`; nil when not given and without a default.
+---
+---*For plugins only.*
+---@class moosub.Arg
+---@field action? "store_true" `\"store_true\"` for a flag: true when given, else false.
+---@field type string|fun(word: string): (string|number|boolean|nil) What its words are read as: `\"string\"` (the default), `\"int\"`, `\"float\"`, `\"time\"` (a `moosub.Time`, as `moosub.time` reads it), or a function of the word giving its value (a string, number or boolean), or nil and the message to refuse it with (`unknown color 'x'`), as argparse's `type=` function does.
+---@field nargs? string A positional's word count: `\"?\"` (one if there is one), `\"*\"` (any), `\"+\"` (at least one) or `\"...\"` (every word left, options too). Those but `\"?\"` give a list.
+---@field choices? (string|integer|number)[] The only values it takes, of its type.
+---@field default any Its value when not given.
+---@field required? boolean Whether an option must be given. Default false.
+---@field metavar? string What stands for its value in the usage line.
+---@field dest? string The key of its value in `args`.
+
+---Options of which at most one may be given (argparse's mutually exclusive group), in `moosub.CommandSpec.args`.
+---
+---*For plugins only.*
+---@class moosub.ArgGroup
+---@field one_of (string|moosub.Arg)[] The options, each as in a command's `args`.
+---@field required? boolean Whether one must be given. Default false.
 
 ---What a command's `run` gets after `cx`: the words typed after its name, `args[1]` onwards, split as a shell would (quotes keep spaces). `:upper a 'b c'` gives `{"a", "b c"}`.
 ---

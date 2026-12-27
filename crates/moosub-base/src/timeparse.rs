@@ -11,6 +11,7 @@
 //! `FromStr`: [`TimeArg`] is `time_arg_type`, [`AbsoluteTime`] is
 //! `absolute_time_type`.
 
+use crate::pytext::repr;
 use std::fmt;
 use std::str::FromStr;
 
@@ -167,7 +168,7 @@ fn magnitude_ms(text: &str) -> Option<i64> {
 
 /// Parse a time, absolute or (with a leading `+`/`-`) relative.
 pub fn parse_time_arg(text: &str) -> Result<TimeArg, TimeParseError> {
-    let invalid = || TimeParseError(format!("invalid time {text:?}"));
+    let invalid = || TimeParseError(format!("invalid time {}", repr(text)));
     let stripped = text.trim();
     let (sign, body) = match stripped.chars().next() {
         Some(sign @ ('+' | '-')) => (Some(sign), &stripped[1..]),
@@ -284,7 +285,7 @@ mod tests {
         assert!("-1".parse::<AbsoluteTime>().is_err());
         assert_eq!(
             "x".parse::<TimeArg>().unwrap_err().to_string(),
-            "invalid time \"x\""
+            "invalid time 'x'"
         );
     }
 

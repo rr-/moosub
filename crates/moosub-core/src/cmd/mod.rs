@@ -125,6 +125,7 @@ macro_rules! no_args {
     };
 }
 
+pub mod argparse;
 pub mod builtin;
 mod cx;
 mod document;
@@ -275,6 +276,11 @@ pub enum ArgError {
     /// What the command needs and was not given.
     Missing(String),
     Invalid(String),
+    /// What a command's [`argparse::Parser`] refused, and its usage line.
+    Usage {
+        message: String,
+        usage: String,
+    },
 }
 
 impl fmt::Display for ArgError {
@@ -287,6 +293,7 @@ impl fmt::Display for ArgError {
             Self::NotANumber(word) => write!(f, "not a number: {word}"),
             Self::Missing(what) => write!(f, "needs {what}"),
             Self::Invalid(message) => f.write_str(message),
+            Self::Usage { message, usage } => write!(f, "{message} (usage: {usage})"),
         }
     }
 }

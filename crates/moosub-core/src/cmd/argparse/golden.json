@@ -1,0 +1,1483 @@
+{
+ "parsers": {
+  "sub_shift_time": [
+   {
+    "names": [
+     "delta"
+    ],
+    "type": "int"
+   },
+   {
+    "group": [
+     {
+      "names": [
+       "--frames"
+      ],
+      "action": "store_true"
+     },
+     {
+      "names": [
+       "--ms"
+      ],
+      "action": "store_true"
+     }
+    ],
+    "required": true
+   },
+   {
+    "group": [
+     {
+      "names": [
+       "--start"
+      ],
+      "action": "store_true"
+     },
+     {
+      "names": [
+       "--end"
+      ],
+      "action": "store_true"
+     }
+    ],
+    "required": true
+   }
+  ],
+  "snap": [
+   {
+    "group": [
+     {
+      "names": [
+       "--start"
+      ],
+      "action": "store_true"
+     },
+     {
+      "names": [
+       "--end"
+      ],
+      "action": "store_true"
+     }
+    ],
+    "required": true
+   },
+   {
+    "group": [
+     {
+      "names": [
+       "--prev"
+      ],
+      "action": "store_true"
+     },
+     {
+      "names": [
+       "--next"
+      ],
+      "action": "store_true"
+     }
+    ],
+    "required": true
+   }
+  ],
+  "sub_set_time": [
+   {
+    "group": [
+     {
+      "names": [
+       "--start"
+      ],
+      "action": "store_true"
+     },
+     {
+      "names": [
+       "--end"
+      ],
+      "action": "store_true"
+     }
+    ],
+    "required": true
+   },
+   {
+    "names": [
+     "--chain"
+    ],
+    "action": "store_true"
+   }
+  ],
+  "sort_subs": [
+   {
+    "names": [
+     "field"
+    ],
+    "choices": [
+     "actor",
+     "end",
+     "layer",
+     "start",
+     "style"
+    ]
+   },
+   {
+    "names": [
+     "--reverse"
+    ],
+    "action": "store_true"
+   }
+  ],
+  "move": [
+   {
+    "names": [
+     "delta"
+    ],
+    "type": "int",
+    "choices": [
+     -1,
+     1
+    ]
+   }
+  ],
+  "valued": [
+   {
+    "names": [
+     "--text"
+    ]
+   },
+   {
+    "names": [
+     "--times"
+    ],
+    "type": "int",
+    "default": 1
+   },
+   {
+    "names": [
+     "--ratio"
+    ],
+    "type": "float"
+   },
+   {
+    "names": [
+     "--when"
+    ],
+    "type": "time"
+   },
+   {
+    "names": [
+     "--side"
+    ],
+    "choices": [
+     "in",
+     "out",
+     "both"
+    ],
+    "required": true
+   }
+  ],
+  "nargs": [
+   {
+    "names": [
+     "first"
+    ]
+   },
+   {
+    "names": [
+     "maybe"
+    ],
+    "nargs": "?",
+    "default": "dflt"
+   },
+   {
+    "names": [
+     "rest"
+    ],
+    "nargs": "*"
+   }
+  ],
+  "plus": [
+   {
+    "names": [
+     "words"
+    ],
+    "nargs": "+"
+   },
+   {
+    "names": [
+     "--all"
+    ],
+    "action": "store_true"
+   }
+  ],
+  "remainder": [
+   {
+    "names": [
+     "motion_name"
+    ]
+   },
+   {
+    "names": [
+     "motion_args"
+    ],
+    "nargs": "..."
+   }
+  ],
+  "optional": [
+   {
+    "names": [
+     "count"
+    ],
+    "type": "int",
+    "nargs": "?",
+    "choices": [
+     0,
+     1
+    ]
+   }
+  ],
+  "fade": [
+   {
+    "names": [
+     "mode"
+    ],
+    "choices": [
+     "in",
+     "out",
+     "both"
+    ]
+   },
+   {
+    "names": [
+     "duration"
+    ],
+    "type": "int"
+   },
+   {
+    "names": [
+     "-c",
+     "--color"
+    ],
+    "type": "color",
+    "default": "101010"
+   }
+  ],
+  "mute": [
+   {
+    "group": [
+     {
+      "names": [
+       "value"
+      ],
+      "type": "int",
+      "choices": [
+       0,
+       1
+      ],
+      "nargs": "?"
+     },
+     {
+      "names": [
+       "--toggle"
+      ],
+      "action": "store_true"
+     }
+    ],
+    "required": false
+   }
+  ],
+  "speed": [
+   {
+    "names": [
+     "value"
+    ],
+    "type": "float",
+    "nargs": "?"
+   }
+  ],
+  "short": [
+   {
+    "names": [
+     "-a"
+    ],
+    "action": "store_true"
+   },
+   {
+    "names": [
+     "-b",
+     "--bee"
+    ],
+    "action": "store_true"
+   },
+   {
+    "names": [
+     "-n"
+    ],
+    "type": "int"
+   }
+  ],
+  "metavar": [
+   {
+    "names": [
+     "--to"
+    ],
+    "metavar": "PTS",
+    "type": "int"
+   },
+   {
+    "names": [
+     "name"
+    ],
+    "metavar": "NAME"
+   },
+   {
+    "names": [
+     "--dest-name"
+    ],
+    "dest": "other"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "100",
+    "--ms",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "ok": {
+    "delta": 100,
+    "frames": false,
+    "ms": true,
+    "start": true,
+    "end": false
+   }
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "-100",
+    "--frames",
+    "--end"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "ok": {
+    "delta": -100,
+    "frames": true,
+    "ms": false,
+    "start": false,
+    "end": true
+   }
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "--start",
+    "--ms",
+    "5"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "ok": {
+    "delta": 5,
+    "frames": false,
+    "ms": true,
+    "start": true,
+    "end": false
+   }
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "--ms",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "the following arguments are required: delta"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "x",
+    "--ms",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "argument delta: invalid int value: 'x'"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "2",
+    "--ms",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "unrecognized arguments: 2"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "--ms",
+    "--frames",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "argument --frames: not allowed with argument --ms"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "one of the arguments --frames --ms is required"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "--ms"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "one of the arguments --start --end is required"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "--ms",
+    "--start",
+    "--bogus"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "unrecognized arguments: --bogus"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "--ms",
+    "--start=3"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "argument --start: ignored explicit argument '3'"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "--ms",
+    "-x",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "unrecognized arguments: -x"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "error": "the following arguments are required: delta"
+  },
+  {
+   "parser": "sub_shift_time",
+   "argv": [
+    "1",
+    "--ms",
+    "--start",
+    "--start"
+   ],
+   "usage": "sub_shift_time (--frames | --ms) (--start | --end) delta",
+   "ok": {
+    "delta": 1,
+    "frames": false,
+    "ms": true,
+    "start": true,
+    "end": false
+   }
+  },
+  {
+   "parser": "snap",
+   "argv": [
+    "--end",
+    "--prev"
+   ],
+   "usage": "snap (--start | --end) (--prev | --next)",
+   "ok": {
+    "start": false,
+    "end": true,
+    "prev": true,
+    "next": false
+   }
+  },
+  {
+   "parser": "snap",
+   "argv": [
+    "--end"
+   ],
+   "usage": "snap (--start | --end) (--prev | --next)",
+   "error": "one of the arguments --prev --next is required"
+  },
+  {
+   "parser": "snap",
+   "argv": [
+    "--prev",
+    "--start",
+    "--next"
+   ],
+   "usage": "snap (--start | --end) (--prev | --next)",
+   "error": "argument --next: not allowed with argument --prev"
+  },
+  {
+   "parser": "snap",
+   "argv": [],
+   "usage": "snap (--start | --end) (--prev | --next)",
+   "error": "one of the arguments --start --end is required"
+  },
+  {
+   "parser": "sub_set_time",
+   "argv": [
+    "--start"
+   ],
+   "usage": "sub_set_time (--start | --end) [--chain]",
+   "ok": {
+    "start": true,
+    "end": false,
+    "chain": false
+   }
+  },
+  {
+   "parser": "sub_set_time",
+   "argv": [
+    "--end",
+    "--chain"
+   ],
+   "usage": "sub_set_time (--start | --end) [--chain]",
+   "ok": {
+    "start": false,
+    "end": true,
+    "chain": true
+   }
+  },
+  {
+   "parser": "sub_set_time",
+   "argv": [
+    "--chain"
+   ],
+   "usage": "sub_set_time (--start | --end) [--chain]",
+   "error": "one of the arguments --start --end is required"
+  },
+  {
+   "parser": "sub_set_time",
+   "argv": [
+    "extra",
+    "--start"
+   ],
+   "usage": "sub_set_time (--start | --end) [--chain]",
+   "error": "unrecognized arguments: extra"
+  },
+  {
+   "parser": "sort_subs",
+   "argv": [
+    "start"
+   ],
+   "usage": "sort_subs [--reverse] {actor,end,layer,start,style}",
+   "ok": {
+    "field": "start",
+    "reverse": false
+   }
+  },
+  {
+   "parser": "sort_subs",
+   "argv": [
+    "end",
+    "--reverse"
+   ],
+   "usage": "sort_subs [--reverse] {actor,end,layer,start,style}",
+   "ok": {
+    "field": "end",
+    "reverse": true
+   }
+  },
+  {
+   "parser": "sort_subs",
+   "argv": [
+    "bogus"
+   ],
+   "usage": "sort_subs [--reverse] {actor,end,layer,start,style}",
+   "error": "argument field: invalid choice: 'bogus' (choose from actor, end, layer, start, style)"
+  },
+  {
+   "parser": "sort_subs",
+   "argv": [],
+   "usage": "sort_subs [--reverse] {actor,end,layer,start,style}",
+   "error": "the following arguments are required: field"
+  },
+  {
+   "parser": "sort_subs",
+   "argv": [
+    "start",
+    "end"
+   ],
+   "usage": "sort_subs [--reverse] {actor,end,layer,start,style}",
+   "error": "unrecognized arguments: end"
+  },
+  {
+   "parser": "move",
+   "argv": [
+    "1"
+   ],
+   "usage": "move {-1,1}",
+   "ok": {
+    "delta": 1
+   }
+  },
+  {
+   "parser": "move",
+   "argv": [
+    "-1"
+   ],
+   "usage": "move {-1,1}",
+   "ok": {
+    "delta": -1
+   }
+  },
+  {
+   "parser": "move",
+   "argv": [
+    "2"
+   ],
+   "usage": "move {-1,1}",
+   "error": "argument delta: invalid choice: '2' (choose from -1, 1)"
+  },
+  {
+   "parser": "move",
+   "argv": [
+    "x"
+   ],
+   "usage": "move {-1,1}",
+   "error": "argument delta: invalid int value: 'x'"
+  },
+  {
+   "parser": "move",
+   "argv": [],
+   "usage": "move {-1,1}",
+   "error": "the following arguments are required: delta"
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--side",
+    "in"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "ok": {
+    "text": null,
+    "times": 1,
+    "ratio": null,
+    "when": null,
+    "side": "in"
+   }
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--side=out",
+    "--text",
+    "hi",
+    "--times",
+    "3",
+    "--ratio",
+    "1.5",
+    "--when",
+    "3s"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "ok": {
+    "text": "hi",
+    "times": 3,
+    "ratio": 1.5,
+    "when": "3s",
+    "side": "out"
+   }
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--side",
+    "up"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "error": "argument --side: invalid choice: 'up' (choose from in, out, both)"
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--text"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "error": "argument --text: expected one argument"
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--text",
+    "--side",
+    "in"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "error": "argument --text: expected one argument"
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--times",
+    "x",
+    "--side",
+    "in"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "error": "argument --times: invalid int value: 'x'"
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--ratio",
+    "y",
+    "--side",
+    "in"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "error": "argument --ratio: invalid float value: 'y'"
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--when",
+    "1x",
+    "--side",
+    "in"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "error": "argument --when: invalid time '1x'"
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--side",
+    "in",
+    "--times=-2"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "ok": {
+    "text": null,
+    "times": -2,
+    "ratio": null,
+    "when": null,
+    "side": "in"
+   }
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--side",
+    "in",
+    "--text="
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "ok": {
+    "text": "",
+    "times": 1,
+    "ratio": null,
+    "when": null,
+    "side": "in"
+   }
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--side",
+    "in",
+    "--text",
+    "-5"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "ok": {
+    "text": "-5",
+    "times": 1,
+    "ratio": null,
+    "when": null,
+    "side": "in"
+   }
+  },
+  {
+   "parser": "valued",
+   "argv": [
+    "--side",
+    "in",
+    "--times",
+    "2",
+    "--times",
+    "4"
+   ],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "ok": {
+    "text": null,
+    "times": 4,
+    "ratio": null,
+    "when": null,
+    "side": "in"
+   }
+  },
+  {
+   "parser": "valued",
+   "argv": [],
+   "usage": "valued [--text TEXT] [--times TIMES] [--ratio RATIO] [--when WHEN] --side {in,out,both}",
+   "error": "the following arguments are required: --side"
+  },
+  {
+   "parser": "nargs",
+   "argv": [
+    "a"
+   ],
+   "usage": "nargs first [maybe] [rest ...]",
+   "ok": {
+    "first": "a",
+    "maybe": "dflt",
+    "rest": []
+   }
+  },
+  {
+   "parser": "nargs",
+   "argv": [
+    "a",
+    "b"
+   ],
+   "usage": "nargs first [maybe] [rest ...]",
+   "ok": {
+    "first": "a",
+    "maybe": "b",
+    "rest": []
+   }
+  },
+  {
+   "parser": "nargs",
+   "argv": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "usage": "nargs first [maybe] [rest ...]",
+   "ok": {
+    "first": "a",
+    "maybe": "b",
+    "rest": [
+     "c",
+     "d"
+    ]
+   }
+  },
+  {
+   "parser": "nargs",
+   "argv": [],
+   "usage": "nargs first [maybe] [rest ...]",
+   "error": "the following arguments are required: first"
+  },
+  {
+   "parser": "nargs",
+   "argv": [
+    "--",
+    "-a",
+    "-b"
+   ],
+   "usage": "nargs first [maybe] [rest ...]",
+   "ok": {
+    "first": "-a",
+    "maybe": "-b",
+    "rest": []
+   }
+  },
+  {
+   "parser": "plus",
+   "argv": [
+    "a"
+   ],
+   "usage": "plus [--all] words [words ...]",
+   "ok": {
+    "words": [
+     "a"
+    ],
+    "all": false
+   }
+  },
+  {
+   "parser": "plus",
+   "argv": [
+    "a",
+    "b",
+    "--all"
+   ],
+   "usage": "plus [--all] words [words ...]",
+   "ok": {
+    "words": [
+     "a",
+     "b"
+    ],
+    "all": true
+   }
+  },
+  {
+   "parser": "plus",
+   "argv": [
+    "--all"
+   ],
+   "usage": "plus [--all] words [words ...]",
+   "error": "the following arguments are required: words"
+  },
+  {
+   "parser": "plus",
+   "argv": [],
+   "usage": "plus [--all] words [words ...]",
+   "error": "the following arguments are required: words"
+  },
+  {
+   "parser": "plus",
+   "argv": [
+    "--all",
+    "a"
+   ],
+   "usage": "plus [--all] words [words ...]",
+   "ok": {
+    "words": [
+     "a"
+    ],
+    "all": true
+   }
+  },
+  {
+   "parser": "remainder",
+   "argv": [
+    "first"
+   ],
+   "usage": "remainder motion_name ...",
+   "ok": {
+    "motion_name": "first",
+    "motion_args": []
+   }
+  },
+  {
+   "parser": "remainder",
+   "argv": [
+    "first",
+    "--x",
+    "1",
+    "-y"
+   ],
+   "usage": "remainder motion_name ...",
+   "ok": {
+    "motion_name": "first",
+    "motion_args": [
+     "--x",
+     "1",
+     "-y"
+    ]
+   }
+  },
+  {
+   "parser": "remainder",
+   "argv": [],
+   "usage": "remainder motion_name ...",
+   "error": "the following arguments are required: motion_name"
+  },
+  {
+   "parser": "remainder",
+   "argv": [
+    "first",
+    "--",
+    "a"
+   ],
+   "usage": "remainder motion_name ...",
+   "ok": {
+    "motion_name": "first",
+    "motion_args": [
+     "a"
+    ]
+   }
+  },
+  {
+   "parser": "optional",
+   "argv": [],
+   "usage": "optional [{0,1}]",
+   "ok": {
+    "count": null
+   }
+  },
+  {
+   "parser": "optional",
+   "argv": [
+    "1"
+   ],
+   "usage": "optional [{0,1}]",
+   "ok": {
+    "count": 1
+   }
+  },
+  {
+   "parser": "optional",
+   "argv": [
+    "2"
+   ],
+   "usage": "optional [{0,1}]",
+   "error": "argument count: invalid choice: '2' (choose from 0, 1)"
+  },
+  {
+   "parser": "optional",
+   "argv": [
+    "x"
+   ],
+   "usage": "optional [{0,1}]",
+   "error": "argument count: invalid int value: 'x'"
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in",
+    "300"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "ok": {
+    "mode": "in",
+    "duration": 300,
+    "color": "101010"
+   }
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "out",
+    "300",
+    "-c",
+    "white"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "ok": {
+    "mode": "out",
+    "duration": 300,
+    "color": "FFFFFF"
+   }
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "both",
+    "300",
+    "--color=#a0b0c0"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "ok": {
+    "mode": "both",
+    "duration": 300,
+    "color": "A0B0C0"
+   }
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in",
+    "300",
+    "--color",
+    "abc"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "error": "argument -c/--color: unknown color 'abc'"
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in",
+    "300",
+    "-c"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "error": "argument -c/--color: expected one argument"
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "up",
+    "300"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "error": "argument mode: invalid choice: 'up' (choose from in, out, both)"
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in",
+    "x"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "error": "argument duration: invalid int value: 'x'"
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "error": "the following arguments are required: duration"
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in",
+    "300",
+    "-cwhite"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "ok": {
+    "mode": "in",
+    "duration": 300,
+    "color": "FFFFFF"
+   }
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in",
+    "-300"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "ok": {
+    "mode": "in",
+    "duration": -300,
+    "color": "101010"
+   }
+  },
+  {
+   "parser": "fade",
+   "argv": [
+    "in",
+    "300",
+    "-c=white"
+   ],
+   "usage": "fade [-c COLOR] {in,out,both} duration",
+   "ok": {
+    "mode": "in",
+    "duration": 300,
+    "color": "FFFFFF"
+   }
+  },
+  {
+   "parser": "mute",
+   "argv": [],
+   "usage": "mute [--toggle] [{0,1}]",
+   "ok": {
+    "value": null,
+    "toggle": false
+   }
+  },
+  {
+   "parser": "mute",
+   "argv": [
+    "1"
+   ],
+   "usage": "mute [--toggle] [{0,1}]",
+   "ok": {
+    "value": 1,
+    "toggle": false
+   }
+  },
+  {
+   "parser": "mute",
+   "argv": [
+    "--toggle"
+   ],
+   "usage": "mute [--toggle] [{0,1}]",
+   "ok": {
+    "value": null,
+    "toggle": true
+   }
+  },
+  {
+   "parser": "mute",
+   "argv": [
+    "1",
+    "--toggle"
+   ],
+   "usage": "mute [--toggle] [{0,1}]",
+   "error": "argument --toggle: not allowed with argument value"
+  },
+  {
+   "parser": "mute",
+   "argv": [
+    "--toggle",
+    "1"
+   ],
+   "usage": "mute [--toggle] [{0,1}]",
+   "error": "argument value: not allowed with argument --toggle"
+  },
+  {
+   "parser": "mute",
+   "argv": [
+    "2"
+   ],
+   "usage": "mute [--toggle] [{0,1}]",
+   "error": "argument value: invalid choice: '2' (choose from 0, 1)"
+  },
+  {
+   "parser": "mute",
+   "argv": [
+    "0",
+    "1"
+   ],
+   "usage": "mute [--toggle] [{0,1}]",
+   "error": "unrecognized arguments: 1"
+  },
+  {
+   "parser": "speed",
+   "argv": [],
+   "usage": "speed [value]",
+   "ok": {
+    "value": null
+   }
+  },
+  {
+   "parser": "speed",
+   "argv": [
+    "1.5"
+   ],
+   "usage": "speed [value]",
+   "ok": {
+    "value": 1.5
+   }
+  },
+  {
+   "parser": "speed",
+   "argv": [
+    "-2"
+   ],
+   "usage": "speed [value]",
+   "ok": {
+    "value": -2.0
+   }
+  },
+  {
+   "parser": "speed",
+   "argv": [
+    "x"
+   ],
+   "usage": "speed [value]",
+   "error": "argument value: invalid float value: 'x'"
+  },
+  {
+   "parser": "speed",
+   "argv": [
+    "1_0"
+   ],
+   "usage": "speed [value]",
+   "ok": {
+    "value": 10.0
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-ab"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": true,
+    "bee": true,
+    "n": null
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-bab"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": true,
+    "bee": true,
+    "n": null
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-an3"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": true,
+    "bee": false,
+    "n": 3
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-a3"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "error": "unrecognized arguments: -3"
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-n3"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": false,
+    "bee": false,
+    "n": 3
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-n=3"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": false,
+    "bee": false,
+    "n": 3
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-a=1"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "error": "argument -a: ignored explicit argument '1'"
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-abn"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "error": "argument -n: expected one argument"
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-abn",
+    "4"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": true,
+    "bee": true,
+    "n": 4
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-n",
+    "-3"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": false,
+    "bee": false,
+    "n": -3
+   }
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "--bee=1"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "error": "argument -b/--bee: ignored explicit argument '1'"
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-ax"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "error": "unrecognized arguments: -x"
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-n"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "error": "argument -n: expected one argument"
+  },
+  {
+   "parser": "short",
+   "argv": [
+    "-bb"
+   ],
+   "usage": "short [-a] [-b] [-n N]",
+   "ok": {
+    "a": false,
+    "bee": true,
+    "n": null
+   }
+  },
+  {
+   "parser": "metavar",
+   "argv": [
+    "n"
+   ],
+   "usage": "metavar [--to PTS] [--dest-name OTHER] NAME",
+   "ok": {
+    "to": null,
+    "name": "n",
+    "other": null
+   }
+  },
+  {
+   "parser": "metavar",
+   "argv": [],
+   "usage": "metavar [--to PTS] [--dest-name OTHER] NAME",
+   "error": "the following arguments are required: NAME"
+  },
+  {
+   "parser": "metavar",
+   "argv": [
+    "n",
+    "--to",
+    "x"
+   ],
+   "usage": "metavar [--to PTS] [--dest-name OTHER] NAME",
+   "error": "argument --to: invalid int value: 'x'"
+  },
+  {
+   "parser": "metavar",
+   "argv": [
+    "n",
+    "--dest-name",
+    "v"
+   ],
+   "usage": "metavar [--to PTS] [--dest-name OTHER] NAME",
+   "ok": {
+    "to": null,
+    "name": "n",
+    "other": "v"
+   }
+  },
+  {
+   "parser": "metavar",
+   "argv": [
+    "n",
+    "--to"
+   ],
+   "usage": "metavar [--to PTS] [--dest-name OTHER] NAME",
+   "error": "argument --to: expected one argument"
+  }
+ ]
+}

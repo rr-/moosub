@@ -142,7 +142,8 @@ fn is_type(ty: &str) -> bool {
         match c {
             '(' | '<' => depth += 1,
             ')' | '>' => depth -= 1,
-            c if c.is_alphanumeric() || "_.?[]|,: ".contains(c) => {}
+            // `"store_true"`: a string literal type
+            c if c.is_alphanumeric() || "_.?[]|,: \"".contains(c) => {}
             _ => return false,
         }
         if depth < 0 {

@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
+use moosub_core::cmd::argparse::{ArgType, ArgValue, Argument, Namespace, Nargs, Parser};
 use moosub_core::cmd::{
     ArgError, Argv, CommandError, CommandResult, Cx, Edge, Edit, Handler, ParseArgs, Registry,
     Spec, marks, nearest_frame, no_video, preview_around, set_boundary, step_frames,
@@ -37,6 +38,7 @@ use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document};
 use moosub_core::editor::Editor;
 use moosub_core::includes::IncludeCache;
+use moosub_core::pytext::repr;
 use moosub_core::settings::Value as SettingValue;
 use moosub_core::state::VimMode;
 use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
@@ -96,7 +98,7 @@ pub(crate) const REGISTRATION: Group = Group {
             /// The command's name, aliases, description and `run`.
             spec: "moosub.CommandSpec",
         )
-        errors "When `spec.name` or `spec.run` is missing or of the wrong type."
+        errors "When `spec.name` or `spec.run` is missing or of the wrong type, or `spec.args` doesn't declare arguments."
         example r#"moosub.command{
   name = "upper",
   description = "upper-case the selected lines",
@@ -125,12 +127,27 @@ pub(crate) const REGISTRATION: Group = Group {
                     command = command.takes_range();
                 }
                 let complete = spec.get::<Option<Vec<String>>>("complete")?;
+                let parser = match spec.get::<Option<Table>>("args")? {
+                    Some(args) => {
+                        let parser = arg_parser(&name, &args);
+                        let parser = parser
+                            .map_err(|e| mlua::Error::runtime(format!("{name}: args: {e}")))?;
+                        let positional = spec.get::<Option<bool>>("positional_only")?;
+                        Some(if positional.unwrap_or(false) {
+                            parser.positional_only()
+                        } else {
+                            parser
+                        })
+                    }
+                    None => None,
+                };
                 let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
                 gathered.commands.push(Gathering {
                     spec: command,
                     name,
                     run,
                     complete: complete.unwrap_or_default(),
+                    parser,
                 });
                 Ok(())
             })?;
@@ -321,9 +338,76 @@ end)"#
                 /// Without it a range is an error. Default false.
                 range: "boolean?";
                 scope Plugin since 6;
-                /// The words the command line offers after the name, such as
-                /// the fields `sort_subs` sorts by.
+                /// The words the command line offers after the name, besides
+                /// the options and choices `args` declares.
                 complete: "string[]?",
+                /// The arguments the command takes, declared as Python's
+                /// argparse does (without abbreviations or `-h`): the words
+                /// typed are read by them, a bad one refused with argparse's
+                /// message and the usage line (`sort_subs: argument field:
+                /// invalid choice: 'x' (choose from actor, end) (usage:
+                /// sort_subs [--reverse] {actor,end})`), and `run`'s `args`
+                /// holds each one's value by its `dest`. Without it, `run`
+                /// gets the words as they are.
+                args: "(string|moosub.Arg|moosub.ArgGroup)[]?",
+                /// With `args`: every word is a positional, even one starting
+                /// with `-` (`:shift -1.2s`), as after argparse's `--`.
+                /// Default false.
+                positional_only: "boolean?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.Arg",
+            scope: Scope::Plugin,
+            since: 6,
+            doc: "One argument in `moosub.CommandSpec.args`: its names first, \
+                  (`args[1]` onwards: one for a positional, the spellings of an \
+                  option), then argparse's `add_argument` keywords. A name starting \
+                  with `-` makes an option (`--name value` or \
+                  `--name=value`), else a positional. A bare string stands \
+                  for `{name}`, but an option given so is a flag \
+                  (`action = \"store_true\"`). Its value in `args` is under \
+                  its `dest`: the first long name without its dashes, `-` \
+                  read as `_`; nil when not given and without a default.",
+            fields: lua_fields![scope Plugin since 6;
+                /// `\"store_true\"` for a flag: true when given, else false.
+                action: "\"store_true\"?",
+                /// What its words are read as: `\"string\"` (the default),
+                /// `\"int\"`, `\"float\"`, `\"time\"` (a `moosub.Time`,
+                /// as `moosub.time` reads it), or a function of the word
+                /// giving its value (a string, number or boolean), or nil
+                /// and the message to refuse it with (`unknown color 'x'`),
+                /// as argparse's `type=` function does.
+                type: "string|fun(word: string): (string|number|boolean|nil)",
+                /// A positional's word count: `\"?\"` (one if there is one),
+                /// `\"*\"` (any), `\"+\"` (at least one) or `\"...\"` (every
+                /// word left, options too). Those but `\"?\"` give a list.
+                nargs: "string?",
+                /// The only values it takes, of its type.
+                choices: "(string|integer|number)[]?",
+                /// Its value when not given.
+                default: "any",
+                /// Whether an option must be given. Default false.
+                required: "boolean?",
+                /// What stands for its value in the usage line.
+                metavar: "string?",
+                /// The key of its value in `args`.
+                dest: "string?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.ArgGroup",
+            scope: Scope::Plugin,
+            since: 6,
+            doc: "Options of which at most one may be given (argparse's \
+                  mutually exclusive group), in `moosub.CommandSpec.args`.",
+            fields: lua_fields![scope Plugin since 6;
+                /// The options, each as in a command's `args`.
+                one_of: "(string|moosub.Arg)[]",
+                /// Whether one must be given. Default false.
+                required: "boolean?",
             ],
             methods: &[],
         },
@@ -787,6 +871,7 @@ struct Gathering {
     name: String,
     run: Function,
     complete: Vec<String>,
+    parser: Option<Parser>,
 }
 
 /// What `moosub.command` and `moosub.lint` gathered while a plugin loaded.
@@ -955,6 +1040,7 @@ impl Plugins {
             name,
             run,
             complete,
+            parser,
         } in gathered.commands
         {
             let command = LuaCommand {
@@ -962,6 +1048,7 @@ impl Plugins {
                 name: name.clone(),
                 run,
                 complete,
+                parser,
             };
             registry
                 .register(spec, Handler::edit(command))
@@ -996,13 +1083,182 @@ fn entries(dir: &Path) -> Vec<(String, PathBuf)> {
     found
 }
 
-/// `time` as Lua sees it: a `moosub.Time`.
-fn time_table(lua: &Lua, time: TimeArg) -> mlua::Result<Table> {
-    let table = lua.create_table()?;
-    table.set("ms", time.ms)?;
-    table.set("relative", time.relative)?;
-    table.set("frames", time.frames)?;
-    Ok(table)
+/// The parser `args`, a `moosub.CommandSpec`'s, declares for the command
+/// `name`.
+fn arg_parser(name: &str, args: &Table) -> Result<Parser, String> {
+    let mut parser = Parser::new(name);
+    for entry in args.sequence_values::<Value>() {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let group = match &entry {
+            Value::Table(table) => table
+                .get::<Option<Table>>("one_of")
+                .map_err(|e| e.to_string())?,
+            _ => None,
+        };
+        if let (Some(members), Value::Table(table)) = (group, &entry) {
+            let required = table
+                .get::<Option<bool>>("required")
+                .map_err(|e| e.to_string())?;
+            let members = members
+                .sequence_values::<Value>()
+                .map(|member| member.map_err(|e| e.to_string()).and_then(|m| argument(&m)))
+                .collect::<Result<Vec<_>, _>>()?;
+            parser.add_group(members, required.unwrap_or(false))?;
+        } else {
+            let argument = argument(&entry)?;
+            parser.add(argument)?;
+        }
+    }
+    Ok(parser)
+}
+
+/// One `moosub.Arg`, or the bare string standing for one.
+fn argument(entry: &Value) -> Result<Argument, String> {
+    let table = match entry {
+        Value::String(name) => {
+            let name = name.to_str().map_err(|e| e.to_string())?;
+            let argument = Argument::new(&[&name])?;
+            return Ok(if name.starts_with('-') {
+                argument.store_true()
+            } else {
+                argument
+            });
+        }
+        Value::Table(table) => table,
+        other => {
+            return Err(format!(
+                "an argument is a string or a table, not {}",
+                other.type_name()
+            ));
+        }
+    };
+    let get = |key: &str| table.get::<Value>(key).map_err(|e| e.to_string());
+    let text = |key: &str| -> Result<Option<String>, String> {
+        match get(key)? {
+            Value::Nil => Ok(None),
+            Value::String(text) => Ok(Some(text.to_str().map_err(|e| e.to_string())?.to_owned())),
+            other => Err(format!("{key} is a string, not {}", other.type_name())),
+        }
+    };
+    let names: Vec<String> = table
+        .sequence_values::<String>()
+        .collect::<mlua::Result<_>>()
+        .map_err(|e| e.to_string())?;
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut argument = Argument::new(&names)?;
+    let ty = if let Value::Function(convert) = get("type")? {
+        argument = argument.convert_with(move |word| lua_convert(&convert, word));
+        ArgType::Str
+    } else {
+        match text("type")?.as_deref() {
+            None | Some("string") => ArgType::Str,
+            Some("int") => ArgType::Int,
+            Some("float") => ArgType::Float,
+            Some("time") => ArgType::Time,
+            Some(other) => {
+                return Err(format!(
+                    "no type {other:?}: string, int, float, time or a function"
+                ));
+            }
+        }
+    };
+    argument = argument.ty(ty);
+    match text("action")?.as_deref() {
+        None => {}
+        Some("store_true") => argument = argument.store_true(),
+        Some(other) => return Err(format!("no action {other:?}: only store_true")),
+    }
+    argument = argument.nargs(match text("nargs")?.as_deref() {
+        None => Nargs::One,
+        Some("?") => Nargs::Optional,
+        Some("*") => Nargs::ZeroOrMore,
+        Some("+") => Nargs::OneOrMore,
+        Some("...") => Nargs::Remainder,
+        Some(other) => return Err(format!("no nargs {other:?}: ?, *, + or ...")),
+    });
+    if let Value::Table(choices) = get("choices")? {
+        let choices = choices
+            .sequence_values::<Value>()
+            .map(|choice| {
+                choice
+                    .map_err(|e| e.to_string())
+                    .and_then(|c| lua_arg_value(&c, ty))
+            })
+            .collect::<Result<_, _>>()?;
+        argument = argument.choices(choices);
+    }
+    match get("default")? {
+        Value::Nil => {}
+        default => argument = argument.default(lua_arg_value(&default, ty)?),
+    }
+    if get("required")?.as_boolean() == Some(true) {
+        argument = argument.required();
+    }
+    if let Some(metavar) = text("metavar")? {
+        argument = argument.metavar(&metavar);
+    }
+    if let Some(dest) = text("dest")? {
+        argument = argument.dest(&dest);
+    }
+    Ok(argument)
+}
+
+/// A choice or default given in Lua, as an argument of type `ty` holds it.
+/// `word` as an argument's `type` function reads it.
+fn lua_convert(convert: &Function, word: &str) -> Result<ArgValue, String> {
+    let (value, message): (Value, Option<String>) =
+        convert.call(word).map_err(|e| e.to_string())?;
+    match value {
+        Value::Nil => Err(message.unwrap_or_else(|| format!("invalid value: {}", repr(word)))),
+        value => lua_arg_value(&value, ArgType::Str),
+    }
+}
+
+fn lua_arg_value(value: &Value, ty: ArgType) -> Result<ArgValue, String> {
+    Ok(match (value, ty) {
+        (Value::Boolean(on), _) => ArgValue::Bool(*on),
+        (Value::Integer(n), ArgType::Float) => {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "as Lua reads an integer as a float"
+            )]
+            let x = *n as f64;
+            ArgValue::Float(x)
+        }
+        (Value::Integer(n), _) => ArgValue::Int(*n),
+        (Value::Number(x), _) => ArgValue::Float(*x),
+        (Value::String(text), ArgType::Time) => {
+            let text = text.to_str().map_err(|e| e.to_string())?;
+            ArgValue::Time(parse_time_arg(&text).map_err(|e| e.to_string())?)
+        }
+        (Value::String(text), _) => {
+            ArgValue::Str(text.to_str().map_err(|e| e.to_string())?.to_owned())
+        }
+        (other, _) => {
+            return Err(format!(
+                "a value is a string or a number, not {}",
+                other.type_name()
+            ));
+        }
+    })
+}
+
+/// A parsed argument's value as Lua sees it.
+fn arg_value(lua: &Lua, value: &ArgValue) -> mlua::Result<Value> {
+    Ok(match value {
+        ArgValue::Bool(on) => Value::Boolean(*on),
+        ArgValue::Int(n) => Value::Integer(*n),
+        ArgValue::Float(x) => Value::Number(*x),
+        ArgValue::Str(text) => Value::String(lua.create_string(text)?),
+        ArgValue::Time(time) => Value::Table(time_table(lua, *time)?),
+        ArgValue::List(items) => {
+            let list = lua.create_table_with_capacity(items.len(), 0)?;
+            for item in items {
+                list.raw_push(arg_value(lua, item)?)?;
+            }
+            Value::Table(list)
+        }
+    })
 }
 
 /// A setting's `value` as Lua sees it.
@@ -1018,6 +1274,15 @@ fn setting_value(lua: &Lua, value: SettingValue) -> mlua::Result<Value> {
     })
 }
 
+/// `time` as Lua sees it: a `moosub.Time`.
+fn time_table(lua: &Lua, time: TimeArg) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    table.set("ms", time.ms)?;
+    table.set("relative", time.relative)?;
+    table.set("frames", time.frames)?;
+    Ok(table)
+}
+
 /// A plugin's command: an edit, so whatever it does is one undo step.
 struct LuaCommand {
     lua: Lua,
@@ -1026,27 +1291,42 @@ struct LuaCommand {
     run: Function,
     /// Its spec's `complete`.
     complete: Vec<String>,
+    /// What its spec's `args` declares.
+    parser: Option<Parser>,
 }
 
 impl ParseArgs for LuaCommand {
-    type Args<'a> = Argv<'a>;
+    type Args<'a> = (Argv<'a>, Option<Namespace>);
 
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
-        Ok(argv)
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, ArgError> {
+        let parsed = self.parser.as_ref().map(|parser| parser.parse(argv.iter()));
+        Ok((argv, parsed.transpose()?))
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        self.complete.iter().cloned().map(Cow::Owned).collect()
+        let declared = self.parser.iter().flat_map(Parser::candidates);
+        let words = declared.chain(self.complete.iter().cloned());
+        words.map(Cow::Owned).collect()
     }
 }
 
 impl Edit for LuaCommand {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, argv: Argv<'_>) -> CommandResult {
+    fn run(
+        &self,
+        cx: &mut Cx<'_>,
+        count: Option<u32>,
+        (argv, parsed): (Argv<'_>, Option<Namespace>),
+    ) -> CommandResult {
         let lua = &self.lua;
         let ran = lua.scope(|scope| {
             let arguments = lua.create_sequence_from(argv.iter())?;
             if let Some(count) = count {
                 arguments.set("count", count)?;
+            }
+            for (dest, value) in parsed.iter().flat_map(Namespace::iter) {
+                if let Some(value) = value {
+                    arguments.set(dest, arg_value(lua, value)?)?;
+                }
             }
             let handle = scope.create_userdata(LuaCx { cx, styles: None })?;
             self.run.call::<()>((handle, arguments))

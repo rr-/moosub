@@ -3,22 +3,8 @@
 -- timing_ex_commands.py. All act on the selection's span, an ex range
 -- or the current line, and are one undo step each.
 --
--- A word starting with `-` is a time, not an option: these commands take
--- no options.
-
--- Exactly n times from args.
-local function times(args, n)
-  if #args ~= n then
-    moosub.usage(("expected %d time(s), got %d"):format(n, #args))
-  end
-  local parsed = {}
-  for i = 1, n do
-    local time, err = moosub.time(args[i])
-    if not time then moosub.usage(err) end
-    parsed[i] = time
-  end
-  return table.unpack(parsed)
-end
+-- A word starting with `-` is a time, not an option (positional_only):
+-- these commands take no options.
 
 -- `time` from `from`, or the command fails as `name: <why>`.
 local function resolve(cx, name, time, from)
@@ -39,8 +25,10 @@ moosub.command {
   name = "shift",
   description = "move the lines' start and end together (:shift +300ms)",
   range = true,
+  args = { { "delta", type = "time" } },
+  positional_only = true,
   run = function(cx, args)
-    local delta = times(args, 1)
+    local delta = args.delta
     local first, last = cx:range()
     if not first then return end
     if not delta.relative then
@@ -73,8 +61,10 @@ moosub.command {
   description = "rescale the lines' times so they span T1 to T2; relative edges move "
     .. "the first start and last end (:stretch 1:00 2:00, :stretch -1f +4f)",
   range = true,
+  args = { { "first", type = "time" }, { "last", type = "time" } },
+  positional_only = true,
   run = function(cx, args)
-    local first_arg, last_arg = times(args, 2)
+    local first_arg, last_arg = args.first, args.last
     local first, last = cx:range()
     if not first then return end
     local old_first, old_last = math.maxinteger, math.mininteger
@@ -127,8 +117,10 @@ local function set_time(name, description)
     name = name,
     description = description,
     range = true,
+    args = { { "time", type = "time" } },
+    positional_only = true,
     run = function(cx, args)
-      local time = times(args, 1)
+      local time = args.time
       local first, last = cx:range()
       if not first then return end
       local plan = {}

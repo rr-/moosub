@@ -160,19 +160,25 @@ mod fade {
     fn bad_arguments_change_nothing_and_say_why() {
         let cases = [
             ("fade in 0", "fade duration must be positive"),
-            ("fade in 100 -c nope", "fade: unknown color 'nope'"),
+            (
+                "fade in 100 -c nope",
+                "fade: argument -c/--color: unknown color 'nope' (usage: fade [-c COLOR] {in,out,both} duration)",
+            ),
             (
                 "fade up 5",
-                "fade: invalid mode 'up' (choose from in, out, both)",
+                "fade: argument mode: invalid choice: 'up' (choose from in, out, both) (usage: fade [-c COLOR] {in,out,both} duration)",
             ),
-            ("fade in 1.5", "fade: invalid duration '1.5'"),
+            (
+                "fade in 1.5",
+                "fade: argument duration: invalid int value: '1.5' (usage: fade [-c COLOR] {in,out,both} duration)",
+            ),
             (
                 "fade in",
-                "fade: expected a mode (in, out or both) and a duration in ms",
+                "fade: the following arguments are required: duration (usage: fade [-c COLOR] {in,out,both} duration)",
             ),
             (
                 "fade in 5 -c",
-                "fade: argument --color: expected one argument",
+                "fade: argument -c/--color: expected one argument (usage: fade [-c COLOR] {in,out,both} duration)",
             ),
         ];
         for (command, message) in cases {
@@ -209,7 +215,7 @@ fn toggle_comment_flips_the_current_line_or_the_selected_ones() {
     run(&mut core, &registry, "toggle_comment now");
     assert_eq!(
         core.editor.flash.as_deref(),
-        Some("toggle_comment: unexpected argument: now")
+        Some("toggle_comment: unrecognized arguments: now (usage: toggle_comment)")
     );
 }
 
@@ -270,9 +276,12 @@ mod actor_rename {
             ("actor_rename Guy Akira", "No lines by \"Guy\""),
             (
                 "actor_rename Mako",
-                "actor_rename: needs the old and the new name",
+                "actor_rename: the following arguments are required: new_name (usage: actor_rename old_name new_name)",
             ),
-            ("actor_rename a b c", "actor_rename: unexpected argument: c"),
+            (
+                "actor_rename a b c",
+                "actor_rename: unrecognized arguments: c (usage: actor_rename old_name new_name)",
+            ),
         ];
         for (line, flash) in cases {
             let (mut core, registry, _plugins) = cast(&["Mako"]);
@@ -320,16 +329,28 @@ mod playback {
         let cases = [
             (
                 "adjust_playback_speed fast",
-                "adjust_playback_speed: not a number: fast",
+                "adjust_playback_speed: argument delta: invalid float value: 'fast' (usage: adjust_playback_speed delta)",
             ),
             (
                 "adjust_playback_speed 0x10",
-                "adjust_playback_speed: not a number: 0x10",
+                "adjust_playback_speed: argument delta: invalid float value: '0x10' (usage: adjust_playback_speed delta)",
             ),
-            ("adjust_volume", "adjust_volume: expected a delta"),
-            ("adjust_volume 1.5", "adjust_volume: not a number: 1.5"),
-            ("toggle_mute now", "toggle_mute: unexpected argument: now"),
-            ("volume 1 2", "volume: unexpected argument: 2"),
+            (
+                "adjust_volume",
+                "adjust_volume: the following arguments are required: delta (usage: adjust_volume delta)",
+            ),
+            (
+                "adjust_volume 1.5",
+                "adjust_volume: argument delta: invalid int value: '1.5' (usage: adjust_volume delta)",
+            ),
+            (
+                "toggle_mute now",
+                "toggle_mute: unrecognized arguments: now (usage: toggle_mute)",
+            ),
+            (
+                "volume 1 2",
+                "volume: unrecognized arguments: 2 (usage: volume [value])",
+            ),
         ];
         for (line, flash) in cases {
             let (mut core, registry, _plugins) = setup(&["a"]);
@@ -349,13 +370,19 @@ mod playback {
             ("speed", "speed=1.50"),
             ("speed nan", "speed=4.00"),
             ("speed 1.5", "speed=1.50"),
-            ("speed -inf", "speed=0.10"),
+            (
+                "speed -inf",
+                "speed: unrecognized arguments: -inf (usage: speed [value])",
+            ),
             ("mute", "muted=False"),
             ("mute 1", "muted=True"),
             ("mute --toggle", "muted=False"),
             ("mute --toggle", "muted=True"),
             ("unmute", "muted=False"),
-            ("mute 2", "mute: expected 0, 1 or --toggle, got 2"),
+            (
+                "mute 2",
+                "mute: argument value: invalid choice: '2' (choose from 0, 1) (usage: mute [--toggle] [{0,1}])",
+            ),
         ];
         for (line, flash) in cases {
             run(&mut core, &registry, line);
@@ -514,9 +541,18 @@ mod timing {
             ("dur -6s", "dur: line 1 would end before it starts"),
             ("%stretch -1f +4f", "stretch: times in frames need a video"),
             ("shift +1f", "shift: times in frames need a video"),
-            ("shift", "shift: expected 1 time(s), got 0"),
-            ("stretch 1", "stretch: expected 2 time(s), got 1"),
-            ("start x", "start: invalid time \"x\""),
+            (
+                "shift",
+                "shift: the following arguments are required: delta (usage: shift delta)",
+            ),
+            (
+                "stretch 1",
+                "stretch: the following arguments are required: last (usage: stretch first last)",
+            ),
+            (
+                "start x",
+                "start: argument time: invalid time 'x' (usage: start time)",
+            ),
         ];
         for (command, message) in cases {
             let (mut core, registry, _plugins) = machine();
@@ -639,17 +675,38 @@ mod lines {
     #[test]
     fn sub_move_refuses_bad_words() {
         let cases = [
-            ("sub_move", "sub_move: one of --above, --below is required"),
+            (
+                "sub_move",
+                "sub_move: one of the arguments --above --below is required (usage: sub_move (--above | --below))",
+            ),
             (
                 "sub_move --above --below",
-                "sub_move: --above and --below cannot go together",
+                "sub_move: argument --below: not allowed with argument --above (usage: sub_move (--above | --below))",
             ),
-            ("sub_move --up", "sub_move: unknown option: --up"),
-            ("sub_move --above x", "sub_move: unexpected argument: x"),
-            ("sub_glue_prev x", "sub_glue_prev: unexpected argument: x"),
-            ("sort_subs", "sort_subs: expected a field"),
-            ("sort_subs colour", "sort_subs: unknown field: colour"),
-            ("sort_subs start end", "sort_subs: unexpected argument: end"),
+            (
+                "sub_move --up",
+                "sub_move: one of the arguments --above --below is required (usage: sub_move (--above | --below))",
+            ),
+            (
+                "sub_move --above x",
+                "sub_move: unrecognized arguments: x (usage: sub_move (--above | --below))",
+            ),
+            (
+                "sub_glue_prev x",
+                "sub_glue_prev: unrecognized arguments: x (usage: sub_glue_prev)",
+            ),
+            (
+                "sort_subs",
+                "sort_subs: the following arguments are required: field (usage: sort_subs [--reverse] {actor,end,layer,start,style})",
+            ),
+            (
+                "sort_subs colour",
+                "sort_subs: argument field: invalid choice: 'colour' (choose from actor, end, layer, start, style) (usage: sort_subs [--reverse] {actor,end,layer,start,style})",
+            ),
+            (
+                "sort_subs start end",
+                "sort_subs: unrecognized arguments: end (usage: sort_subs [--reverse] {actor,end,layer,start,style})",
+            ),
         ];
         for (command, message) in cases {
             let (mut core, registry, _plugins) = numbered(3);
@@ -753,7 +810,10 @@ mod lines {
         let (core, registry, _plugins) = numbered(0);
         let command = registry.get("sort_subs").unwrap();
         let fields = command.handler.arg_candidates(&core.editor);
-        assert_eq!(fields, ["actor", "end", "layer", "start", "style"]);
+        assert_eq!(
+            fields,
+            ["actor", "end", "layer", "start", "style", "--reverse"]
+        );
     }
 
     fn times(core: &mut Core) -> Vec<(i64, i64)> {

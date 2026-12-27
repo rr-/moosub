@@ -123,9 +123,108 @@ pub fn parse_float_or_zero(text: &str) -> f64 {
     text.trim().parse().unwrap_or(0.0)
 }
 
+/// Python's `repr()` of a string: in single quotes, or double ones when
+/// it holds a single quote and no double one, with backslashes, that quote
+/// and unprintable characters escaped.
+pub fn repr(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push(quote);
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if u32::from(c) < 0x20 || u32::from(c) == 0x7f => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// Python's `int(text)`: surrounding whitespace, a sign, and digits that
+/// single underscores may group; None when it isn't one (or is too big).
+pub fn parse_int(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if !underscored_digits(digits) {
+        return None;
+    }
+    text.replace('_', "").parse().ok()
+}
+
+/// Python's `float(text)`: as Rust reads it, with surrounding whitespace
+/// and underscores between digits allowed.
+pub fn parse_float(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let bytes = text.as_bytes();
+    let between_digits = bytes.iter().enumerate().all(|(at, &byte)| {
+        byte != b'_'
+            || (at > 0
+                && bytes[at - 1].is_ascii_digit()
+                && bytes.get(at + 1).is_some_and(u8::is_ascii_digit))
+    });
+    if !between_digits {
+        return None;
+    }
+    text.replace('_', "").parse().ok()
+}
+
+/// Digits, with single underscores only between them.
+fn underscored_digits(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with('_')
+        && !text.ends_with('_')
+        && !text.contains("__")
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'_')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repr_quotes_as_python() {
+        let cases = [
+            ("x", "'x'"),
+            ("it's", "\"it's\""),
+            ("'\"", "'\\'\"'"),
+            ("a\\b\n", "'a\\\\b\\n'"),
+            ("\x01", "'\\x01'"),
+            ("ł", "'ł'"),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(repr(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn numbers_parse_as_python() {
+        assert_eq!(parse_int(" +1_000 "), Some(1000));
+        assert_eq!(parse_int("-5"), Some(-5));
+        for bad in ["", "1__0", "_1", "1_", "1.0", "- 1", "x"] {
+            assert_eq!(parse_int(bad), None, "{bad:?}");
+        }
+        assert_eq!(parse_float(" 1_0.5 "), Some(10.5));
+        assert_eq!(parse_float("-inf"), Some(f64::NEG_INFINITY));
+        for bad in ["", "1__0", "_1", "x", "1_.0"] {
+            assert_eq!(parse_float(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn splitlines_matches_python() {
