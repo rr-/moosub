@@ -9,9 +9,8 @@ use std::sync::Arc;
 use eframe::egui::{FontId, Galley, Painter, Rect, pos2, vec2};
 
 use crate::colors::ThemedColors;
+use crate::fonts::FONT_SIZE;
 
-/// The popups' font size (Python inherited the system's monospace).
-const FONT_SIZE: f32 = 13.0;
 /// The title's, the list's and the hint's padding (Python's `padding: 4px`).
 pub(crate) const PADDING: f32 = 4.0;
 /// The list's top and bottom border (Python's `2px solid window_fg`).

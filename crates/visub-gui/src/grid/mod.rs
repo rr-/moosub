@@ -36,6 +36,7 @@ use visub_core::viewport_sync::notify_resize;
 
 use crate::colors::ThemedColors;
 use crate::editors::field::FieldEditor;
+use crate::fonts::FONT_SIZE;
 use crate::grid::model::{
     COLUMN_NUMBER, COLUMN_TEXT, GridModel, Row, WIDEST_CPS, WIDEST_TIME, column_align,
 };
@@ -44,7 +45,6 @@ use crate::pane::{Pane, PaneCx, PaneSetup, refresh_if_stale};
 
 /// A plain row's height, at least (Python's `ROW_HEIGHT`).
 const ROW_HEIGHT: f32 = 18.0;
-const FONT_SIZE: f32 = 13.0;
 /// Room left and right of a cell's text.
 const CELL_PADDING: f32 = 4.0;
 /// Room above and below a header title.

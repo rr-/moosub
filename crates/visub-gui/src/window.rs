@@ -23,6 +23,7 @@ use crate::audio::Audio;
 use crate::editors::ime::Ime;
 use crate::editors::metadata::MetadataEditor;
 use crate::editors::text_list::TextListPopup;
+use crate::fonts::FONT_SIZE;
 use crate::footer::{Footer, write_time_counter};
 use crate::grid::Grid;
 use crate::layout::{self, Axis, Splitter};
@@ -35,7 +36,6 @@ const TAB_HEIGHT: f32 = 24.0;
 const TAB_PADDING: f32 = 10.0;
 /// Python's `STYLES_EDITOR_BORDER_WIDTH`, which every popup's frame used.
 const POPUP_BORDER: f32 = 2.0;
-const TAB_FONT_SIZE: f32 = 13.0;
 const APP_NAME: &str = "visub";
 const TABS_REFUSED: &str = "Exit the popup before switching tabs";
 
@@ -247,7 +247,7 @@ impl Window {
         let colors = cx.colors;
         let ppp = ui.ctx().pixels_per_point();
         if self.tab_galleys.len() != self.tabs.len() || (self.tab_ppp - ppp).abs() > f32::EPSILON {
-            let font = FontId::proportional(TAB_FONT_SIZE);
+            let font = FontId::proportional(FONT_SIZE);
             self.tab_galleys.clear();
             self.tab_galleys.extend(self.tabs.iter().map(|label| {
                 ui.painter()

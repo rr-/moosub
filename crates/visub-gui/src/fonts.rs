@@ -47,6 +47,11 @@ fn fontconfig_font() -> Option<String> {
     pick(best.first().map(String::as_str), &covering)
 }
 
+/// The size of the text in the grid, the editors, the footer and the
+/// tabs; the grid lays its cells out in the same size as the editor, so
+/// the edited text lines up with the cell's.
+pub(crate) const FONT_SIZE: f32 = 13.0;
+
 /// Adds the first CJK font found to both families, as a fallback.
 pub(crate) fn install(ctx: &Context) {
     let from_fontconfig = fontconfig_font().and_then(|path| std::fs::read(path).ok());

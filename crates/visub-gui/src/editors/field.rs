@@ -41,11 +41,8 @@ use visub_core::state::VimMode;
 
 use crate::colors::ThemedColors;
 use crate::editors::ime::ImeSeat;
+use crate::fonts::FONT_SIZE;
 use crate::pane::{Pane, PaneCx, PaneSetup};
-
-/// The editor's font size; the grid lays its cells out in the same
-/// [`font`], so the edited text lines up with the cell's.
-pub(crate) const FONT_SIZE: f32 = 13.0;
 
 /// The editor's font: monospace, as Python's.
 pub(crate) fn font() -> FontId {

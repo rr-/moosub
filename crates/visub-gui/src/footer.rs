@@ -21,13 +21,13 @@ use visub_core::session::Core;
 use visub_core::state::VimMode;
 
 use crate::editors::ime::ImeSeat;
+use crate::fonts::FONT_SIZE;
 use crate::pane::{Pane, PaneCx};
 
 const CARET: char = '▏';
 const SEPARATOR: &str = " │ ";
 const PADDING_H: f32 = 6.0;
 const PADDING_V: f32 = 2.0;
-const FONT_SIZE: f32 = 13.0;
 /// The height of each running job's progress stripe.
 pub(crate) const PROGRESS_STRIPE: f32 = 2.0;
 /// The widest mode sign, which sets the sign's width.
