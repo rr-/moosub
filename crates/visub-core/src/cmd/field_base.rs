@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use crate::cmd::{CommandError, CommandResult, Cx, Spec};
 use crate::document::SubsNamespace;
-use crate::field_edit::FieldEdit;
+use crate::field_edit::{FieldEdit, FieldName};
 use crate::session::{Core, OpenDocument};
 use crate::state::VimMode;
 
@@ -86,6 +86,42 @@ pub(super) fn commit(cx: &mut Cx<'_>) -> CommandResult {
     Ok(())
 }
 
+/// Makes `index` the current line and opens the edit on its `field`, for a
+/// command that jumps to a text on another line (Python's
+/// `Editor.sync_merged_edit` after `subs.set_current`). What was typed
+/// into the old line is written back first, in the running command's undo
+/// step. Only normal mode follows the current line, as in Python: in any
+/// other mode the line changes and the edit stays where it was.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the problems module's text jump is its user")
+)]
+pub(super) fn open_on_line(cx: &mut Cx<'_>, index: usize, field: FieldName) -> CommandResult {
+    let following = matches!(cx.editor().mode, VimMode::Normal | VimMode::TextNormal);
+    if following {
+        commit(cx)?;
+    }
+    let (document, editor, _) = cx.parts();
+    let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+    subs.set_current(Some(index));
+    if following && !subs.is_empty() {
+        let at = subs.current_sub().unwrap_or(0);
+        match &mut editor.field_edit {
+            Some(edit) => edit.reopen(subs, field, at),
+            None => {
+                editor.field_edit = Some(FieldEdit::new(
+                    field,
+                    at,
+                    field.get(subs.line(at)).to_owned(),
+                    0,
+                ));
+            }
+        }
+        editor.set_mode(VimMode::TextNormal);
+    }
+    Ok(())
+}
+
 /// Fills a pending `r` (or visual `r`) with `character` and writes it
 /// back in one undo step, then leaves for text normal mode: Python's
 /// `FieldEditController.handle_replace`. `false` when nothing was
@@ -118,7 +154,37 @@ pub(crate) fn replace_pending(core: &mut Core, character: char) -> bool {
 mod tests {
     use super::*;
     use crate::cmd::testing;
-    use crate::field_edit::{CursorAt, FieldName};
+    use crate::cmd::{Argv, Edit, Handler, ParseArgs, Spec, run};
+    use crate::field_edit::CursorAt;
+
+    /// `open <line> <field>`, to run `open_on_line` inside a command.
+    struct Open;
+
+    impl ParseArgs for Open {
+        type Args<'a> = (usize, FieldName);
+
+        fn parse<'a>(&self, argv: Argv<'a>) -> Result<Self::Args<'a>, String> {
+            let line = argv.get(0).and_then(|word| word.parse().ok());
+            let field = argv.get(1).and_then(|word| word.parse().ok());
+            line.zip(field).ok_or_else(|| "open LINE FIELD".to_owned())
+        }
+    }
+
+    impl Edit for Open {
+        fn run(
+            &self,
+            cx: &mut Cx<'_>,
+            _: Option<u32>,
+            (line, field): Self::Args<'_>,
+        ) -> CommandResult {
+            open_on_line(cx, line, field)
+        }
+    }
+
+    fn open(core: &mut Core, registry: &crate::cmd::Registry, words: &[&str]) {
+        let id = registry.resolve("open").unwrap();
+        run(core, registry, id, None, Argv::Strs(words)).unwrap();
+    }
 
     fn edit_line(core: &mut Core, text: &str, cursor: usize) {
         let subs = &mut core.documents.active_mut().unwrap().document.subs;
@@ -150,6 +216,45 @@ mod tests {
         ));
         assert_eq!(edit.cursor(), 2);
         assert!(!navigate_text_object(&mut edit, VimMode::TextNormal, None));
+    }
+
+    #[test]
+    fn opening_on_another_line_writes_back_and_follows_it() {
+        let (mut core, mut registry) = testing::setup(3);
+        registry
+            .register(Spec::new("open").hidden(), Handler::edit(Open))
+            .unwrap();
+        edit_line(&mut core, "typed", 2);
+        core.editor.mode = VimMode::TextNormal;
+        open(&mut core, &registry, &["2", "note"]);
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(
+            (subs.current_sub(), subs.line(0).text.as_str()),
+            (Some(2), "typed")
+        );
+        let edit = core.editor.field_edit.as_ref().unwrap();
+        assert_eq!(
+            (edit.field, edit.subtitle_index, edit.buffer()),
+            (FieldName::Note, 2, "")
+        );
+        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        testing::ex(&mut core, &registry, "undo");
+        assert_eq!(testing::texts(&core), ["0", "1", "2"]);
+    }
+
+    #[test]
+    fn opening_outside_the_normal_modes_only_moves_the_line() {
+        let (mut core, mut registry) = testing::setup(3);
+        registry
+            .register(Spec::new("open").hidden(), Handler::edit(Open))
+            .unwrap();
+        edit_line(&mut core, "typed", 2);
+        core.editor.mode = VimMode::TextInsert;
+        open(&mut core, &registry, &["1", "text"]);
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(1));
+        let edit = core.editor.field_edit.as_ref().unwrap();
+        assert_eq!((edit.subtitle_index, edit.buffer()), (0, "typed"));
     }
 
     #[test]

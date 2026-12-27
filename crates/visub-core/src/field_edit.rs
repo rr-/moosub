@@ -536,6 +536,30 @@ impl FieldEdit {
         self.show(self.field.get(subs.line(self.subtitle_index)));
     }
 
+    /// Points the edit at `field` of line `index` (Python's
+    /// `Editor.reopen_merged_edit`, which builds a fresh state): nothing
+    /// typed, nothing pending, the cursor kept where it can stay in normal
+    /// mode. The buffers' storage is reused, so moving through the lines
+    /// allocates nothing once they have grown.
+    pub fn reopen(&mut self, subs: &SubsNamespace, field: FieldName, index: usize) {
+        if subs.is_empty() {
+            return;
+        }
+        let index = subs.clamp_index(index);
+        self.field = field;
+        self.subtitle_index = index;
+        self.target_indices.clear();
+        self.target_indices.push(index);
+        self.show(field.get(subs.line(index)));
+        self.clamp_cursor_for_normal_mode();
+        self.preferred_col = None;
+        self.pending_find = None;
+        self.last_find = None;
+        self.pending_replace_count = None;
+        self.visual_anchor = None;
+        self.pending_replace_visual = false;
+    }
+
     // Pending finds and replaces.
 
     pub const fn has_pending_find(&self) -> bool {
@@ -802,6 +826,30 @@ mod tests {
             (edit.buffer(), edit.original_buffer(), edit.cursor()),
             ("1", "1", 1)
         );
+    }
+
+    #[test]
+    fn reopen_moves_the_edit_to_another_line_and_field() {
+        let mut subs = subs(3);
+        subs.line_mut(2).note = "other".into();
+        let mut edit = FieldEdit::new(FieldName::Text, 0, "typed long".into(), 10);
+        edit.set_visual_anchor(Some(2));
+        edit.pending_replace_visual = true;
+        edit.reopen(&subs, FieldName::Note, 2);
+        assert_eq!(
+            (edit.field, edit.subtitle_index, &edit.target_indices[..]),
+            (FieldName::Note, 2, &[2][..])
+        );
+        assert_eq!(
+            (edit.buffer(), edit.original_buffer(), edit.cursor()),
+            ("other", "other", 4)
+        );
+        assert_eq!(
+            (edit.visual_anchor(), edit.pending_replace_visual),
+            (None, false)
+        );
+        edit.reopen(&subs, FieldName::Text, 9);
+        assert_eq!((edit.subtitle_index, edit.buffer()), (2, "2"));
     }
 
     #[test]
