@@ -30,6 +30,7 @@ use crate::layout::{self, Axis, Splitter};
 use crate::pane::{Pane, PaneCx, PaneSetup, Popup, refresh_if_stale};
 use crate::styles::StylesEditor;
 use crate::video::Video;
+use moosub_core::timing::timed;
 
 const MARGIN: f32 = 6.0;
 const TAB_HEIGHT: f32 = 24.0;
@@ -101,14 +102,14 @@ impl Window {
         let main_split = Splitter::new("main_split", Axis::Vertical, &ui.main_splitter_sizes);
         let media_split = Splitter::new("media_split", Axis::Horizontal, &ui.media_splitter_sizes);
         Self {
-            grid: Grid::new(setup),
-            video: Video::new(setup),
-            audio: Audio::new(setup),
+            grid: timed("making the grid", || Grid::new(setup)),
+            video: timed("making the video pane", || Video::new(setup)),
+            audio: timed("making the audio pane", || Audio::new(setup)),
             footer: Footer::default(),
             ime: Ime::default(),
-            text_list: TextListPopup::new(setup),
-            metadata: MetadataEditor::new(setup),
-            styles: StylesEditor::new(setup),
+            text_list: timed("making the text list", || TextListPopup::new(setup)),
+            metadata: timed("making the metadata editor", || MetadataEditor::new(setup)),
+            styles: timed("making the styles editor", || StylesEditor::new(setup)),
             main_split,
             media_split,
             tabs: Vec::new(),

@@ -7,6 +7,7 @@
 use std::process::Command;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
+use moosub_core::timing::timed;
 
 const CJK_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
@@ -64,14 +65,24 @@ fn fontconfig_font() -> Option<String> {
 /// the edited text lines up with the cell's.
 pub(crate) const FONT_SIZE: f32 = 13.0;
 
-/// Adds the first CJK font found to both families, as a fallback.
-pub(crate) fn install(ctx: &Context) {
-    let from_fontconfig = fontconfig_font().and_then(|path| std::fs::read(path).ok());
-    let Some(bytes) = from_fontconfig.or_else(|| {
+/// The first CJK font found: fontconfig's, else one of the usual paths.
+/// Slow enough (fontconfig, a file of megabytes) to run on a thread
+/// while the editor opens.
+pub(crate) fn find_cjk() -> Option<Vec<u8>> {
+    let path = timed("asking fontconfig for a CJK font", fontconfig_font);
+    let from_fontconfig =
+        path.and_then(|path| timed(&format!("reading {path}"), || std::fs::read(&path).ok()));
+    from_fontconfig.or_else(|| {
         CJK_CANDIDATES
             .iter()
             .find_map(|path| std::fs::read(path).ok())
-    }) else {
+    })
+}
+
+/// Adds `cjk`, the font [`find_cjk`] found, to both families, as a
+/// fallback.
+pub(crate) fn install(ctx: &Context, cjk: Option<Vec<u8>>) {
+    let Some(bytes) = cjk else {
         log::warn!("no CJK font found; Japanese will render as boxes");
         return;
     };

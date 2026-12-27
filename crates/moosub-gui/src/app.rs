@@ -27,6 +27,7 @@ use moosub_core::changes::Topic;
 use moosub_core::file_watch::NotifyWatcher;
 use moosub_core::progress::ProgressList;
 use moosub_core::session::Session;
+use moosub_core::timing::{mark, timed};
 
 use crate::clipboard_sync::{ClipboardSync, SystemClipboard};
 use crate::colors::ThemedColors;
@@ -60,6 +61,8 @@ pub(crate) struct MoosubApp {
     /// hint at creation, so the first frame asks again, and the frames
     /// before the window manager obeys would otherwise save it restored.
     opening_maximized: Option<Instant>,
+    /// Whether a frame has been laid out: the first is logged.
+    shown: bool,
 }
 
 impl std::fmt::Debug for MoosubApp {
@@ -96,7 +99,7 @@ impl MoosubApp {
             repaint: repaint.clone(),
             render_state,
         });
-        window.refresh(Topic::ALL, core);
+        timed("filling the panes", || window.refresh(Topic::ALL, core));
         Self {
             app,
             colors,
@@ -108,6 +111,7 @@ impl MoosubApp {
             pending: Topic::NONE,
             held: Modifiers::NONE,
             opening_maximized: settings_maximized.then(|| Instant::now() + MAXIMIZE_GRACE),
+            shown: false,
         }
     }
 
@@ -271,6 +275,10 @@ impl eframe::App for MoosubApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if !self.shown {
+            self.shown = true;
+            mark("the first frame");
+        }
         let (session, registry) = self.app.session_and_registry();
         let mut cx = PaneCx {
             session,

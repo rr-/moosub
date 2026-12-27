@@ -33,6 +33,7 @@ use crate::jobs::run_posted_within;
 use crate::session::{Core, Session};
 use crate::settings::{Settings, SettingsStore};
 use crate::subtitle_files::parse_subtitles;
+use crate::timing::timed;
 
 /// How long [`Headless::wait`] sleeps at most between looks at the jobs.
 pub const POLL: Duration = Duration::from_millis(500);
@@ -150,24 +151,34 @@ impl Headless {
             checks,
         } = options;
         let settings = settings.unwrap_or_else(|| {
-            config.as_ref().map_or_else(Settings::default, |config| {
-                load_persisted_settings(config).value
+            timed("loading the settings", || {
+                config.as_ref().map_or_else(Settings::default, |config| {
+                    load_persisted_settings(config).value
+                })
             })
         });
         let mut core = Core::new(SettingsStore::new(settings));
         core.paths = config;
         for path in paths {
-            open_file(&mut core, path.as_ref())?;
+            let path = path.as_ref();
+            timed(&format!("opening {}", path.display()), || {
+                open_file(&mut core, path)
+            })?;
         }
         let mut registry = Registry::new();
         builtin::register(&mut registry).expect("the builtin commands have distinct names");
         let plugins_dir = core.paths.as_ref().map(Paths::plugins_dir);
         let plugin_errors = plugins.map_or_else(Vec::new, |host| {
-            host.load(plugins_dir.as_deref(), &mut core, &mut registry)
+            timed("loading the plugins", || {
+                host.load(plugins_dir.as_deref(), &mut core, &mut registry)
+            })
         });
         // Python's session opens the active document's media on every
         // run; `video` makes a video with no frames fatal.
-        let loaded = video_loader.map_or_else(|| Err("no video".to_owned()), |l| l.load(&mut core));
+        let loaded = video_loader.map_or_else(
+            || Err("no video".to_owned()),
+            |l| timed("opening the media", || l.load(&mut core)),
+        );
         if video {
             loaded.map_err(HeadlessError::Video)?;
         }

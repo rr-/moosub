@@ -66,3 +66,4 @@ pub use moosub_base::worker;
 mod test_support;
 #[doc(hidden)]
 pub mod testing;
+pub mod timing;

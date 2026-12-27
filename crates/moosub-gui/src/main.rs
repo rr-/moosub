@@ -39,6 +39,7 @@ use moosub_core::app_setup::{
     SettingsAutosave, load_bundled_keymap, load_persisted_keymap, wire_recovery,
 };
 use moosub_core::config::Paths;
+use moosub_core::timing::{mark, timed};
 use moosub_core::view_memory;
 
 use crate::app::MoosubApp;
@@ -88,49 +89,19 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<Args
     Some(parsed)
 }
 
-fn main() -> ExitCode {
-    let Some(args) = parse_args(std::env::args_os().skip(1)) else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
-    };
-    log::set_max_level(if args.verbose {
-        log::LevelFilter::Debug
-    } else {
-        log::LevelFilter::Warn
-    });
-    if log::set_logger(&StderrLogger).is_err() {
-        eprintln!("a logger is already set");
-    }
-    let paths = Paths::discover();
-    // the waker is made before the window: a wake before it exists is
-    // dropped, and the first frame drives the players anyway
-    let window: Arc<OnceLock<egui::Context>> = Arc::default();
-    let wake_window = Arc::clone(&window);
-    let options = Options {
-        paths: paths.clone(),
-        plugins: true,
-        require_video: false,
-        // the band finds them in the background, as Qt's did
-        scene_cuts: SceneCuts::Band,
-        player: Some(Arc::new(move || {
-            if let Some(ctx) = wake_window.get() {
-                ctx.request_repaint();
-            }
-        })),
-    };
-    let mut app = match App::open(&args.files, options) {
-        Ok(app) => app,
-        Err(error) => {
-            eprintln!("moosub-gui: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
+/// Wires the opened session: the keymaps (the bundled one after the
+/// plugins, whose commands its bindings may name, then the user's), the
+/// load's failures flashed, the views remembered and the recovery
+/// copies; the settings' autosave where there is a config directory.
+fn wire(app: &mut App, paths: Option<&Paths>) -> Option<SettingsAutosave> {
     let failures = app.take_failures();
     let plugin_errors = app.plugin_errors().to_vec();
     let (session, registry) = app.session_and_registry();
     let core = &mut session.core;
     // after the plugins: the user's bindings may name their commands
-    let (keymap, skipped) = load_bundled_keymap(registry);
+    let (keymap, skipped) = timed("loading the bundled keymap", || {
+        load_bundled_keymap(registry)
+    });
     core.editor.keymap = Arc::new(keymap);
     for line in skipped {
         log::debug!("bundled binding skipped: {line}");
@@ -148,7 +119,7 @@ fn main() -> ExitCode {
     if !flash.is_empty() {
         core.editor.flash(flash.join("; "));
     }
-    let autosave = paths.as_ref().map(|paths| {
+    paths.map(|paths| {
         for warning in load_persisted_keymap(&mut core.editor, paths, registry) {
             log::warn!("bindings: {warning}");
         }
@@ -159,7 +130,52 @@ fn main() -> ExitCode {
         }
         wire_recovery(core, paths);
         SettingsAutosave::new(paths)
+    })
+}
+
+fn main() -> ExitCode {
+    let Some(args) = parse_args(std::env::args_os().skip(1)) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    log::set_max_level(if args.verbose {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Warn
     });
+    if log::set_logger(&StderrLogger).is_err() {
+        eprintln!("a logger is already set");
+    }
+    mark("main");
+    let cjk = std::thread::spawn(fonts::find_cjk);
+    let paths = Paths::discover();
+    // the waker is made before the window: a wake before it exists is
+    // dropped, and the first frame drives the players anyway
+    let window: Arc<OnceLock<egui::Context>> = Arc::default();
+    let wake_window = Arc::clone(&window);
+    let options = Options {
+        paths: paths.clone(),
+        plugins: true,
+        require_video: false,
+        // the band finds them in the background, as Qt's did
+        scene_cuts: SceneCuts::Band,
+        player: Some(Arc::new(move || {
+            if let Some(ctx) = wake_window.get() {
+                ctx.request_repaint();
+            }
+        })),
+    };
+    let mut app = match timed("opening the documents, plugins and media", || {
+        App::open(&args.files, options)
+    }) {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("moosub-gui: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let autosave = wire(&mut app, paths.as_ref());
+    let core = &app.session().core;
     let exit_code = Rc::new(Cell::new(0));
     let ui = &core.editor.settings.ui;
     let size = layout::parse_sizes(&ui.window_size).unwrap_or([1400.0, 900.0]);
@@ -177,15 +193,19 @@ fn main() -> ExitCode {
         "moosub",
         native,
         Box::new(move |cc| {
-            fonts::install(&cc.egui_ctx);
+            mark("the window is made");
+            let cjk = timed("waiting for the CJK font", || cjk.join().ok().flatten());
+            fonts::install(&cc.egui_ctx, cjk);
             let _ = window.set(cc.egui_ctx.clone());
-            Ok(Box::new(MoosubApp::new(
-                &cc.egui_ctx,
-                cc.wgpu_render_state.clone(),
-                app,
-                autosave,
-                exit,
-            )))
+            Ok(Box::new(timed("making the panes", || {
+                MoosubApp::new(
+                    &cc.egui_ctx,
+                    cc.wgpu_render_state.clone(),
+                    app,
+                    autosave,
+                    exit,
+                )
+            })))
         }),
     );
     if let Err(error) = result {

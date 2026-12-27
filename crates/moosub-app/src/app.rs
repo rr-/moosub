@@ -39,6 +39,7 @@ use moosub_core::problems::DocumentLinter;
 use moosub_core::script_cache::{self, ScriptCache};
 use moosub_core::scripting::TrustStore;
 use moosub_core::session::{Core, Session};
+use moosub_core::timing::timed;
 use moosub_ffmpeg::{FfmpegSpans, Waker};
 use moosub_lua::{Background, Fonts, ScriptRunner};
 use moosub_render::fonts;
@@ -120,11 +121,12 @@ impl App {
         // with no player nothing shows the preview until a screenshot asks
         let lazy = player.is_none();
         // always: the built-in commands are Lua; `plugins` adds the user's
-        let mut plugins = Some(LuaPlugins::new(
-            paths.as_ref().map(Paths::config_dir),
-            plugins,
-        ));
-        let linter = Rc::new(script_linter(paths.as_ref()));
+        let mut plugins = Some(timed("starting Lua", || {
+            LuaPlugins::new(paths.as_ref().map(Paths::config_dir), plugins)
+        }));
+        let linter = Rc::new(timed("starting the script linter", || {
+            script_linter(paths.as_ref())
+        }));
         let mut video_loader = FfmpegVideoLoader {
             scene_cuts,
             cache_dir: paths.as_ref().map(|paths| paths.cache_dir().to_path_buf()),
@@ -152,7 +154,9 @@ impl App {
         // live one doesn't wait on them (Python's `previewing()`)
         // the fonts directory as the session starts; changing the setting
         // later reaches scripts with the next session
-        let fonts = Fonts::new(fonts::resolve(&core.editor.settings.fonts_dir));
+        let fonts = timed("finding the fonts", || {
+            Fonts::new(fonts::resolve(&core.editor.settings.fonts_dir))
+        });
         linter.set_fonts(&fonts);
         // one decode of a span for the export's runner and the preview's
         let frames = SpanFrames::new(
@@ -175,7 +179,9 @@ impl App {
             .preview
             .set_scripts(Some(Box::new(scripts)));
         core.editor.services.preview.set_lazy(lazy);
-        let measurer = VideoMeasurer::new(&bsub.core().editor.settings.fonts_dir);
+        let measurer = timed("loading the measurer's fonts", || {
+            VideoMeasurer::new(&bsub.core().editor.settings.fonts_dir)
+        });
         bsub.core()
             .editor
             .services
