@@ -32,6 +32,7 @@ use crate::clipboard_sync::{ClipboardSync, SystemClipboard};
 use crate::colors::ThemedColors;
 use crate::dpi;
 use crate::keys::{press, take_keys};
+use crate::layout;
 use crate::palette;
 use crate::pane::{PaneCx, PaneSetup, Repaint};
 use crate::window::Window;
@@ -160,6 +161,34 @@ fn wire_wakers(session: &mut Session, repaint: &Repaint) {
     session.set_thread_topics(from_jobs);
 }
 
+impl MoosubApp {
+    /// Saves the window's maximized state and unmaximized size when
+    /// they change, so the next start opens the window the same way.
+    fn remember_window(&mut self, ctx: &egui::Context) {
+        let (maximized, size) = ctx.input(|input| {
+            let viewport = input.viewport();
+            (
+                viewport.maximized,
+                viewport.inner_rect.map(|rect| rect.size()),
+            )
+        });
+        let settings = &mut self.app.session_mut().core.editor.settings;
+        if let Some(maximized) = maximized
+            && maximized != settings.ui.window_maximized
+        {
+            settings.edit(|s| s.ui.window_maximized = maximized);
+        }
+        if maximized == Some(false)
+            && let Some(size) = size
+        {
+            let size = layout::format_sizes([size.x, size.y]);
+            if size != settings.ui.window_size {
+                settings.edit(|s| s.ui.window_size = size);
+            }
+        }
+    }
+}
+
 impl eframe::App for MoosubApp {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut RawInput) {
         let focused = raw_input
@@ -178,6 +207,7 @@ impl eframe::App for MoosubApp {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.guard_close(ctx);
+        self.remember_window(ctx);
         // the player first: what it reported reaches the panes this turn
         let media = self.session().core.editor.services.media.drive();
         let topics = pump(self.session()) | media | std::mem::take(&mut self.pending);

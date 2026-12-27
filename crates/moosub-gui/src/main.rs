@@ -159,10 +159,13 @@ fn main() -> ExitCode {
         SettingsAutosave::new(paths)
     });
     let exit_code = Rc::new(Cell::new(0));
+    let ui = &core.editor.settings.ui;
+    let size = layout::parse_sizes(&ui.window_size).unwrap_or([1400.0, 900.0]);
     let native = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("moosub")
-            .with_inner_size([1400.0, 900.0]),
+            .with_inner_size(size)
+            .with_maximized(ui.window_maximized),
         // Ctrl+C, X and V are the editor's keys, not egui's
         clipboard_shortcuts: false,
         ..eframe::NativeOptions::default()

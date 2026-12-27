@@ -683,6 +683,11 @@ settings_group! {
     body_splitter_sizes: String = String::new();
     /// The video beside the spectrogram; empty: fit the video to 16:9.
     media_splitter_sizes: String = String::new();
+    /// The window was maximized when it last closed; it opens so again.
+    window_maximized: bool = false;
+    /// The window's last unmaximized size, `"width,height"` in points;
+    /// empty: the built-in default.
+    window_size: String = String::new();
     video_border_width: i64 = 1, Meta::min(0.0);
     /// Everything in the window this many times bigger (text, rows,
     /// bands); read at startup (as Qt's `QT_SCALE_FACTOR`, which wins if
@@ -1220,7 +1225,7 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 58 + 5 + 21);
+        assert_eq!(names.len(), 25 + 58 + 7 + 21);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
