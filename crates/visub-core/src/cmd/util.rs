@@ -77,22 +77,23 @@ fn same_frame(frames: &[i64], a_ms: i64, b_ms: i64) -> bool {
 }
 
 /// `ms` moved `delta` frames (later when positive), stopping at the first
-/// or last frame; `ms` itself when `delta` is 0. Python's
-/// `_shift_by_frames`.
+/// or last frame; `ms` itself when `delta` is 0 or there are no frames.
+/// Python's `_shift_by_frames` over `next_frame_ms`/`previous_frame_ms`:
+/// a step with no frame that way lands on the last (first) frame, so from
+/// past either end of the video it jumps onto it.
 pub(crate) fn step_frames(frames: &[i64], ms: i64, delta: i64) -> i64 {
+    let (Some(&first), Some(&last)) = (frames.first(), frames.last()) else {
+        return ms;
+    };
     let mut pos = ms;
     for _ in 0..delta.unsigned_abs() {
-        let next = if delta > 0 {
+        pos = if delta > 0 {
             let at = frames.partition_point(|&frame| frame < pos + 1);
-            frames.get(at)
+            frames.get(at).copied().unwrap_or(last)
         } else {
             let at = frames.partition_point(|&frame| frame < pos);
-            at.checked_sub(1).and_then(|at| frames.get(at))
+            at.checked_sub(1).map_or(first, |at| frames[at])
         };
-        match next {
-            Some(&frame) => pos = frame,
-            None => break,
-        }
     }
     pos
 }
@@ -208,7 +209,10 @@ mod tests {
             (40, -1, 0),
             (40, 9, 120),
             (40, -9, 0),
-            (-5, -1, -5),
+            (-5, -1, 0),
+            (-5, 2, 40),
+            (200, 1, 120),
+            (200, -1, 120),
         ];
         for (ms, delta, expected) in cases {
             assert_eq!(step_frames(&frames, ms, delta), expected, "{ms} {delta}");
