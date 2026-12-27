@@ -6,9 +6,9 @@
 //! Differences from Python: there is no field editor to commit before
 //! switching nor to reopen after, and the view is not remembered for the
 //! next time the file opens (`view_memory::remember` needs the session's
-//! paths, which a command has no way to). `:export` writes without
-//! autobreak and without running the document's scripts: neither has
-//! reached the command layer yet.
+//! paths, which a command has no way to). `:export` autobreaks as the
+//! setting says, with the editor's measurer, but doesn't run the
+//! document's scripts: they haven't reached the command layer yet.
 
 use std::borrow::Cow;
 use std::fs;
@@ -326,7 +326,9 @@ impl ParseArgs for Export {
 
 impl Edit for Export {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, argv: Argv<'_>) -> CommandResult {
-        let document = multilingual(cx)?;
+        multilingual(cx)?;
+        let (document, editor, _) = cx.parts();
+        let document = document.ok_or(CommandError::NoDocument)?;
         let view = view_of(document);
         let language = argv.get(0).unwrap_or(&view.0);
         if !document.languages.iter().any(|code| code == language) {
@@ -343,19 +345,23 @@ impl Edit for Export {
         } else {
             return Err(failed("No file name"));
         };
-        let written = export_ass(
-            document,
-            language,
-            &mut IncludeCache::new(),
-            DumpOptions::default(),
-        )
-        .map_err(|error| error.to_string())
-        .and_then(|text| fs::write(&path, text).map_err(|error| error.to_string()));
+        let enabled = editor.settings.autobreak;
+        let written = editor
+            .measurer
+            .with_breaker(enabled, |autobreak| {
+                let options = DumpOptions {
+                    autobreak,
+                    ..DumpOptions::default()
+                };
+                export_ass(document, language, &mut IncludeCache::new(), options)
+            })
+            .map_err(|error| error.to_string())
+            .and_then(|text| fs::write(&path, text).map_err(|error| error.to_string()));
         if let Err(error) = written {
             return Err(failed(format!("Cannot export {}: {error}", path.display())));
         }
         let message = format!("Exported {language} to {}", path.display());
-        cx.editor_mut().flash(message);
+        editor.flash(message);
         Ok(())
     }
 }
@@ -363,8 +369,10 @@ impl Edit for Export {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::autobreak::TextMeasurer;
     use crate::bsub_format::{dump_bsub, parse_bsub};
     use crate::cmd::testing::{ex, setup};
+    use crate::document::AssStyle;
     use crate::session::Core;
     use crate::test_support::TempDir;
 
@@ -654,5 +662,33 @@ mod tests {
         let words = format!("export en {}/my file.ass", dir.path().display());
         ex(&mut core, &registry, &words);
         assert!(elsewhere.exists(), "{}", flash(&core));
+    }
+
+    /// Ten pixels a character.
+    struct Tenfold;
+
+    impl TextMeasurer for Tenfold {
+        fn width(&mut self, _: &Document, _: &[AssStyle], _: &str, text: &str) -> i64 {
+            10 * i64::try_from(text.chars().count()).unwrap()
+        }
+    }
+
+    #[test]
+    fn export_breaks_long_lines_as_the_autobreak_setting_says() {
+        let dir = TempDir::new();
+        let (mut core, registry) = multilingual(&["ja", "en"], ("en", "ja"));
+        let doc = document(&mut core);
+        doc.source_path = Some(dir.path().join("01.bsub"));
+        doc.styles.push(AssStyle::default());
+        let long = "a line far longer than the screen is wide, broken in two";
+        long.clone_into(&mut doc.subs.line_mut(0).text);
+        core.editor.measurer.set(Some(Box::new(Tenfold)));
+        let english = dir.path().join("01.en.ass");
+        ex(&mut core, &registry, "export");
+        // an export's breaks are hard ones, for players
+        assert!(fs::read_to_string(&english).unwrap().contains("\\N"));
+        ex(&mut core, &registry, "set autobreak=off");
+        ex(&mut core, &registry, "export");
+        assert!(!fs::read_to_string(&english).unwrap().contains("\\N"));
     }
 }

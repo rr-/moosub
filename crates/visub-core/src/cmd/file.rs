@@ -194,11 +194,13 @@ fn quit_active(core: &mut Core) {
     }
 }
 
-/// Calls `write` with how documents are written: autobreak with the
-/// editor's measurer, when a frontend set one. The scripts' postprocess
-/// is not run, as Python's `:w` doesn't.
+/// Calls `write` with how documents are written: autobreak, as the
+/// `autobreak` setting says, with the editor's measurer when a frontend
+/// set one. The scripts' postprocess is not run, as Python's `:w`
+/// doesn't.
 pub fn dump_options<R>(core: &Core, write: impl FnOnce(DumpOptions<'_>) -> R) -> R {
-    core.editor.measurer.with_breaker(true, |autobreak| {
+    let enabled = core.editor.settings.autobreak;
+    core.editor.measurer.with_breaker(enabled, |autobreak| {
         write(DumpOptions {
             autobreak,
             ..DumpOptions::default()
@@ -546,7 +548,7 @@ mod tests {
     const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
 
     #[test]
-    fn write_breaks_long_lines_with_the_editors_measurer() {
+    fn write_breaks_long_lines_as_the_autobreak_setting_says() {
         let dir = TempDir::new();
         let path = dir.path().join("doc.ass");
         fs::write(
@@ -568,6 +570,9 @@ mod tests {
         ex(&mut core, &registry, "w");
         assert!(fs::read_to_string(&path).unwrap().contains(SOFT_BREAK));
         assert_eq!(load_subtitles(&path).unwrap().subs.line(0).text, LONG);
+        ex(&mut core, &registry, "set autobreak=off");
+        ex(&mut core, &registry, "w");
+        assert!(!fs::read_to_string(&path).unwrap().contains(SOFT_BREAK));
     }
 
     #[test]

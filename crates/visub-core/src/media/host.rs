@@ -111,6 +111,10 @@ pub trait MediaHost {
 
     /// The audio streams of the file at `path`; none when unreadable.
     fn audio_tracks(&mut self, path: &Path) -> Vec<AudioTrackInfo>;
+
+    /// Whether the videos show autobreak's breaks (the `autobreak`
+    /// setting).
+    fn set_autobreak(&mut self, enabled: bool);
 }
 
 /// The editor's media services: playback, and the backend if any.
@@ -119,6 +123,8 @@ pub struct Media {
     pub playback: Playback,
     host: Option<Box<dyn MediaHost>>,
     follow_suspended: u32,
+    /// The `autobreak` setting, for the next backend installed.
+    autobreak: bool,
     /// Announces [`SessionEvent::MediaChanged`] to the session's
     /// subscribers (the frontend's bin managers among them).
     pub outbox: Outbox<SessionEvent>,
@@ -130,6 +136,7 @@ impl fmt::Debug for Media {
             .field("playback", &self.playback)
             .field("host", &self.host.is_some())
             .field("follow_suspended", &self.follow_suspended)
+            .field("autobreak", &self.autobreak)
             .finish_non_exhaustive()
     }
 }
@@ -137,8 +144,18 @@ impl fmt::Debug for Media {
 impl Media {
     /// Makes `host` the backend (replacing any); the active document is
     /// handed to it by the next session event.
-    pub fn install(&mut self, host: Box<dyn MediaHost>) {
+    pub fn install(&mut self, mut host: Box<dyn MediaHost>) {
+        host.set_autobreak(self.autobreak);
         self.host = Some(host);
+    }
+
+    /// Whether the videos show autobreak's breaks (the `autobreak`
+    /// setting), now and in any backend installed later.
+    pub fn set_autobreak(&mut self, enabled: bool) {
+        self.autobreak = enabled;
+        if let Some(host) = self.host_mut() {
+            host.set_autobreak(enabled);
+        }
     }
 
     pub fn host(&self) -> Option<&dyn MediaHost> {
@@ -383,6 +400,10 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
     fn audio_tracks(&mut self, path: &Path) -> Vec<AudioTrackInfo> {
         (self.probe)(path)
     }
+
+    fn set_autobreak(&mut self, enabled: bool) {
+        self.video.set_autobreak(enabled);
+    }
 }
 
 /// A [`Hub`] over the fake backend, for the tests of this module and of
@@ -410,6 +431,8 @@ pub(crate) mod fakes {
         pub(crate) audios_opened: Vec<PathBuf>,
         pub(crate) paused: usize,
         pub(crate) stopped: usize,
+        /// What the videos were told of the `autobreak` setting.
+        pub(crate) autobreak: Vec<bool>,
     }
 
     impl Log {
@@ -448,7 +471,9 @@ pub(crate) mod fakes {
 
         fn reload_subtitles(&mut self) {}
 
-        fn set_autobreak(&mut self, _enabled: bool) {}
+        fn set_autobreak(&mut self, enabled: bool) {
+            self.log.borrow_mut().autobreak.push(enabled);
+        }
     }
 
     impl PlaybackTarget for FakeVideo {

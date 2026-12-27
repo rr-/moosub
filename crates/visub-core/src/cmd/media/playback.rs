@@ -128,6 +128,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_autobreak_setting_reaches_the_video() {
+        let m = Machine::new(1);
+        let mut session = Session::new(m.core);
+        testing::ex(&mut session.core, &m.registry, "set autobreak=off");
+        session.pump().unwrap();
+        testing::ex(&mut session.core, &m.registry, "set autobreak=on");
+        session.pump().unwrap();
+        assert_eq!(m.log.borrow().autobreak, [false, true]);
+    }
+
     fn with_count(m: &mut Machine, name: &str, count: u32, words: &[&str]) {
         let id = m.registry.resolve(name).unwrap();
         cmd::run(&mut m.core, &m.registry, id, Some(count), Argv::Strs(words)).unwrap();

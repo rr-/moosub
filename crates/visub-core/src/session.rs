@@ -43,6 +43,7 @@ use crate::{playback_follow, viewport_sync};
 
 const UNDOLEVELS: &str = "undolevels";
 const AUDIO_DELAY: &str = "audio_delay";
+const AUTOBREAK: &str = "autobreak";
 
 /// A document and what keeps it company while it is open.
 #[derive(Debug)]
@@ -267,6 +268,7 @@ impl Core {
     pub fn new(settings: SettingsStore) -> Self {
         let mut editor = Editor::new(settings);
         editor.media.set_audio_delay_ms(editor.settings.audio_delay);
+        editor.media.set_autobreak(editor.settings.autobreak);
         Self {
             editor,
             ..Self::default()
@@ -375,6 +377,10 @@ impl Buses {
             if event.name == AUDIO_DELAY {
                 let delay_ms = core.editor.settings.audio_delay;
                 core.editor.media.set_audio_delay_ms(delay_ms);
+            }
+            if event.name == AUTOBREAK {
+                let enabled = core.editor.settings.autobreak;
+                core.editor.media.set_autobreak(enabled);
             }
             // as Python drops its problems memo on any setting
             core.editor.problems.borrow_mut().invalidate();
