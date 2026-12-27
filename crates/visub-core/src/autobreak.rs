@@ -148,9 +148,10 @@ static MODEL: LazyLock<Model> = LazyLock::new(|| {
 
 /// What a measurer of text needs to be for autobreak: libass in Python.
 pub trait TextMeasurer {
-    /// How wide `text` draws in the style named `style` of `document`
-    /// (its styles in effect and its `PlayRes`), in `PlayRes` pixels.
-    fn width(&mut self, document: &Document, style: &str, text: &str) -> i64;
+    /// How wide `text` draws in the style named `style` of `styles`
+    /// (`document`'s styles in effect, its includes' among them) at
+    /// `document`'s `PlayRes`, in `PlayRes` pixels.
+    fn width(&mut self, document: &Document, styles: &[AssStyle], style: &str, text: &str) -> i64;
 }
 
 // ---- words --------------------------------------------------------------
@@ -533,7 +534,9 @@ impl Plan {
                 Category::Dash => continue,
             };
             let one_line = join(&Words::new(&line.text).collect::<Vec<_>>());
-            ratios.push(measurer.width(document, &style.name, &one_line) as f64 / avail as f64);
+            ratios.push(
+                measurer.width(document, &styles, &style.name, &one_line) as f64 / avail as f64,
+            );
         }
         let mut thresholds = Thresholds {
             sentence: calibrated(sentence, MODEL.thresholds.sentence),
@@ -589,10 +592,10 @@ impl Plan {
         let joined_len: usize = Words::new(&line.text).map(str::len).sum::<usize>()
             + Words::new(&line.text).count().saturating_sub(1);
         let width = if joined_len == line.text.len() {
-            measurer.width(document, &style.name, &line.text)
+            measurer.width(document, styles, &style.name, &line.text)
         } else {
             let words: Vec<&str> = Words::new(&line.text).collect();
-            measurer.width(document, &style.name, &join(&words))
+            measurer.width(document, styles, &style.name, &join(&words))
         };
         let threshold = if category == Category::Sentence {
             thresholds.sentence
@@ -603,7 +606,7 @@ impl Plan {
             return None;
         }
         let words: Vec<&str> = Words::new(&line.text).collect();
-        let mut width_of = |text: &str| measurer.width(document, &style.name, text);
+        let mut width_of = |text: &str| measurer.width(document, styles, &style.name, text);
         let rows = best_rows(&words, avail, &mut width_of, language, scratch, 0);
         (rows.len() > 1).then(|| soft_joined(&rows))
     }
@@ -675,7 +678,13 @@ mod tests {
     struct Tenfold;
 
     impl TextMeasurer for Tenfold {
-        fn width(&mut self, _document: &Document, _style: &str, text: &str) -> i64 {
+        fn width(
+            &mut self,
+            _document: &Document,
+            _styles: &[AssStyle],
+            _style: &str,
+            text: &str,
+        ) -> i64 {
             10 * i64::try_from(text.chars().count()).unwrap()
         }
     }

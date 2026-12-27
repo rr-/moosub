@@ -7,8 +7,8 @@ use std::fmt::Write;
 use visub_core::ass::{DumpOptions, parse_ass, write_ass};
 use visub_core::autobreak::{Plan, TextMeasurer};
 use visub_core::bsub_format::{parse_bsub, write_bsub};
-use visub_core::document::Document;
 use visub_core::document::subtitle::LineExtras;
+use visub_core::document::{AssStyle, Document};
 use visub_core::includes::IncludeCache;
 
 mod common;
@@ -103,7 +103,13 @@ fn writing_allocates_only_the_output_buffer() {
 struct Tenfold;
 
 impl TextMeasurer for Tenfold {
-    fn width(&mut self, _document: &Document, _style: &str, text: &str) -> i64 {
+    fn width(
+        &mut self,
+        _document: &Document,
+        _styles: &[AssStyle],
+        _style: &str,
+        text: &str,
+    ) -> i64 {
         10 * i64::try_from(text.chars().count()).unwrap()
     }
 }

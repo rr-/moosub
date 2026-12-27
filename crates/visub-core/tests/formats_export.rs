@@ -5,7 +5,7 @@ use visub_core::ass::{DumpOptions, parse_ass};
 use visub_core::autobreak::{AutoBreak, TextMeasurer};
 use visub_core::bsub_format::{dump_bsub, export_ass, parse_bsub};
 use visub_core::burned::is_burned_in;
-use visub_core::document::Document;
+use visub_core::document::{AssStyle, Document};
 use visub_core::includes::IncludeCache;
 
 const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
@@ -13,7 +13,13 @@ const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. W
 struct Tenfold;
 
 impl TextMeasurer for Tenfold {
-    fn width(&mut self, _document: &Document, _style: &str, text: &str) -> i64 {
+    fn width(
+        &mut self,
+        _document: &Document,
+        _styles: &[AssStyle],
+        _style: &str,
+        text: &str,
+    ) -> i64 {
         10 * i64::try_from(text.chars().count()).unwrap()
     }
 }

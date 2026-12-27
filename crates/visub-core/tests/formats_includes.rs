@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use visub_core::ass::{DumpOptions, dump_ass};
 use visub_core::autobreak::{AutoBreak, TextMeasurer};
 use visub_core::bsub_format::{dump_bsub, export_ass};
-use visub_core::document::Document;
 use visub_core::document::subtitle::SubtitleLine;
+use visub_core::document::{AssStyle, Document};
 use visub_core::includes::{IncludeCache, format_snap, parse_snap};
 use visub_core::scripting::{ScriptHost, scripts_source};
 use visub_core::subtitle_files::load_subtitles;
@@ -188,7 +188,13 @@ fn an_export_shows_included_lines_with_their_own_scripts() {
 struct Tenfold;
 
 impl TextMeasurer for Tenfold {
-    fn width(&mut self, _document: &Document, _style: &str, text: &str) -> i64 {
+    fn width(
+        &mut self,
+        _document: &Document,
+        _styles: &[AssStyle],
+        _style: &str,
+        text: &str,
+    ) -> i64 {
         10 * i64::try_from(text.chars().count()).unwrap()
     }
 }
@@ -197,7 +203,13 @@ impl TextMeasurer for Tenfold {
 struct Hundredfold;
 
 impl TextMeasurer for Hundredfold {
-    fn width(&mut self, _document: &Document, _style: &str, text: &str) -> i64 {
+    fn width(
+        &mut self,
+        _document: &Document,
+        _styles: &[AssStyle],
+        _style: &str,
+        text: &str,
+    ) -> i64 {
         100 * i64::try_from(text.chars().count()).unwrap()
     }
 }
