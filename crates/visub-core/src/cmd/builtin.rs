@@ -2,7 +2,8 @@
 //! bubblesub2 command files (see [the mapping](crate::cmd)).
 
 use crate::cmd::{
-    CommandError, Registry, document, field, field_motion, file, grid, grid_motion, style, timing,
+    CommandError, Registry, document, field, field_motion, file, grid, grid_motion, media, style,
+    timing,
 };
 
 /// Adds the built-in commands to `registry`.
@@ -14,5 +15,6 @@ pub fn register(registry: &mut Registry) -> Result<(), CommandError> {
     file::register(registry)?;
     timing::register(registry)?;
     style::register(registry)?;
+    media::register(registry)?;
     document::register(registry)
 }

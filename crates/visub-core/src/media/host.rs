@@ -175,6 +175,12 @@ impl Media {
         self.host().map_or(&[], MediaHost::frame_times)
     }
 
+    /// Delays the audio by `ms` (the `audio_delay` setting).
+    pub fn set_audio_delay_ms(&mut self, ms: i64) {
+        let (playback, target) = self.playback_with_target();
+        playback.set_audio_delay_ms(target, ms);
+    }
+
     /// The playhead of the active video.
     pub fn position_ms(&self) -> Option<i64> {
         self.host().and_then(MediaHost::position_ms)

@@ -39,6 +39,7 @@ use crate::undo::UndoHistory;
 use crate::{playback_follow, viewport_sync};
 
 const UNDOLEVELS: &str = "undolevels";
+const AUDIO_DELAY: &str = "audio_delay";
 
 /// A document and what keeps it company while it is open.
 #[derive(Debug)]
@@ -253,8 +254,10 @@ pub struct Core {
 
 impl Core {
     pub fn new(settings: SettingsStore) -> Self {
+        let mut editor = Editor::new(settings);
+        editor.media.set_audio_delay_ms(editor.settings.audio_delay);
         Self {
-            editor: Editor::new(settings),
+            editor,
             ..Self::default()
         }
     }
@@ -341,6 +344,10 @@ impl Buses {
                 && let Some(open) = core.documents.active()
             {
                 viewport_sync::sync(&mut core.editor, &open.document);
+            }
+            if event.name == AUDIO_DELAY {
+                let delay_ms = core.editor.settings.audio_delay;
+                core.editor.media.set_audio_delay_ms(delay_ms);
             }
             if event.name == UNDOLEVELS {
                 let levels = core.undolevels();

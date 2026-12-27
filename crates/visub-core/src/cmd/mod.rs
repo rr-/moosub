@@ -104,6 +104,7 @@ mod field_motion;
 pub mod file;
 mod grid;
 mod grid_motion;
+mod media;
 mod style;
 #[cfg(test)]
 mod testing;
