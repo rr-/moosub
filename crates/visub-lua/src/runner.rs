@@ -1,0 +1,499 @@
+//! Port of `ScriptRunner` in bubblesub2/scripting.py: runs the functions
+//! lines name in their `postprocess`, once per what goes into them.
+//!
+//! A line's events are looked up by [`script_cache::key`] first in
+//! memory, then on disk; only a line whose inputs changed runs its
+//! script. Untrusted scripts don't run (the line shows as written) and
+//! say so once per version of them; a failure says so once per message.
+//! What happened waits in [`ScriptRunner::take_events`] for the frontend:
+//! a flash, or [`visub_core::scripting::ask_to_trust`].
+//!
+//! Differences from Python: a script returning no events shows none
+//! (Python showed the line the first time and nothing once cached), and
+//! the background preview worker isn't ported: expanding always waits.
+//! A cached result is copied out for each dump, because the dump keeps
+//! the lines it writes.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use mlua::{Function, Table, UserData, UserDataMethods, Value};
+use visub_core::document::subtitle::SubtitleLine;
+use visub_core::document::{AssStyle, Document};
+use visub_core::includes::IncludeCache;
+use visub_core::script_cache::{self, KeyParts, ScriptCache};
+use visub_core::scripting::{
+    ScriptHost, TrustStore, call_name, is_postprocessed, parse_call, runnable_source, source_digest,
+};
+
+use crate::engine::{self, Engine};
+use crate::line::{self, Lines, ScriptLine};
+use crate::reach::reach_digest;
+
+/// The name of the scripts' function that lints their document.
+pub const DOCUMENT_CHECKER: &str = "lint";
+/// The code a script's result depends on besides the scripts: the
+/// engine, the line views, the tag helpers and the call parser. Python
+/// hashes its own module the same way, so a fix there keys new results.
+const HELPERS: &str = concat!(
+    include_str!("engine.rs"),
+    include_str!("line.rs"),
+    include_str!("runner.rs"),
+    include_str!("../../visub-core/src/scripting.rs"),
+    include_str!("../../visub-core/src/scripting/call.rs"),
+    include_str!("../../visub-core/src/scripting/tags.rs"),
+);
+/// What names the engine in the cache's keys: its helpers and Lua.
+static CODE: LazyLock<String> =
+    LazyLock::new(|| format!("visub-lua {} lua54", source_digest(HELPERS)));
+/// Results kept in memory.
+const RESULTS_KEPT: usize = 4096;
+/// Messages remembered as told, before they're forgotten all at once.
+const REPORTS_KEPT: usize = 256;
+
+/// What a run of the scripts has to tell the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptEvent {
+    /// A script failed, or didn't load: the message to show.
+    Failed(String),
+    /// Lines name scripts that aren't trusted (once per version of them).
+    Untrusted,
+}
+
+/// A problem a document's `lint` found in a line: `text[start..end]`
+/// (bytes) is wrong because of `message`; `fix` is what that span should
+/// be, when it's safe to apply unseen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LintProblem {
+    pub start: usize,
+    pub end: usize,
+    pub message: String,
+    pub fix: Option<String>,
+}
+
+/// What a line checker gets besides the document.
+#[derive(Debug, Clone, Copy)]
+pub struct LintInput<'a> {
+    pub index: usize,
+    pub language: &'a str,
+    pub scene_changes_ms: &'a [i64],
+    pub frame_times_ms: &'a [i64],
+}
+
+#[derive(Debug, Default)]
+pub struct ScriptRunner {
+    engine: Engine,
+    cache: Option<ScriptCache>,
+    includes: IncludeCache,
+    /// By the scripts' digest, then by the function's name.
+    reaches: HashMap<String, HashMap<String, String>>,
+    results: HashMap<String, Arc<[SubtitleLine]>>,
+    order: VecDeque<String>,
+    reported: HashSet<String>,
+    untrusted_reported: HashSet<String>,
+    events: Vec<ScriptEvent>,
+}
+
+impl ScriptRunner {
+    /// A runner keeping results in `cache` (`None`: in memory only).
+    pub fn new(cache: Option<ScriptCache>) -> Self {
+        Self {
+            cache,
+            ..Self::default()
+        }
+    }
+
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    pub fn set_time_limit(&mut self, limit: Duration) {
+        self.engine.set_time_limit(limit);
+    }
+
+    /// What happened since the last call, oldest first.
+    pub fn take_events(&mut self) -> Vec<ScriptEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// A host for one dump, trusting what `trust` does (or everything).
+    pub fn host<'a>(&'a mut self, trust: &'a TrustStore, trust_all: bool) -> RunnerHost<'a> {
+        RunnerHost {
+            runner: self,
+            trust,
+            trust_all,
+            sources: Vec::new(),
+        }
+    }
+
+    /// Reports `message` unless it was already.
+    pub fn report(&mut self, message: &str) {
+        if self.reported.contains(message) {
+            return;
+        }
+        if self.reported.len() >= REPORTS_KEPT {
+            self.reported.clear();
+        }
+        self.reported.insert(message.to_owned());
+        self.events.push(ScriptEvent::Failed(message.to_owned()));
+    }
+
+    /// The problems `document`'s own `lint` finds in a line, when its
+    /// scripts are trusted and have one; one that fails finds none.
+    pub fn lint(
+        &mut self,
+        document: &Document,
+        input: LintInput<'_>,
+        trust: &TrustStore,
+        trust_all: bool,
+    ) -> Vec<LintProblem> {
+        self.lint_lines(document, [input], trust, trust_all)
+            .pop()
+            .unwrap_or_default()
+    }
+
+    /// [`Self::lint`] for each of `inputs`, in their order: the scripts
+    /// are found, and the context shared, once for all of them.
+    pub fn lint_lines<'i>(
+        &mut self,
+        document: &Document,
+        inputs: impl IntoIterator<Item = LintInput<'i>>,
+        trust: &TrustStore,
+        trust_all: bool,
+    ) -> Vec<Vec<LintProblem>> {
+        let inputs: Vec<LintInput<'i>> = inputs.into_iter().collect();
+        let none = || vec![Vec::new(); inputs.len()];
+        let source = runnable_source(document, &mut self.includes);
+        if source.trim().is_empty() {
+            return none();
+        }
+        let digest = source_digest(&source);
+        if !(trust_all || trust.is_trusted(&digest)) {
+            return none();
+        }
+        let Ok(checker) = self.function(&source, &digest, DOCUMENT_CHECKER) else {
+            return none();
+        };
+        let engine = &self.engine;
+        let lua = engine.lua();
+        let found = lua.scope(|scope| {
+            let context = LintContext::new(lua, scope, document)?;
+            let mut found = Vec::new();
+            for &input in &inputs {
+                let problems = match document.subs.get(input.index) {
+                    Some(line) => context
+                        .at(scope, document, input)
+                        .and_then(|context| engine.call(&checker, context))
+                        .map_err(|e| engine::message(&e))
+                        .and_then(|v| problems(&line.text, v))
+                        .unwrap_or_default(),
+                    None => Vec::new(),
+                };
+                found.push(problems);
+            }
+            Ok(found)
+        });
+        found.unwrap_or_default()
+    }
+
+    fn function(&mut self, source: &str, digest: &str, name: &str) -> Result<Function, String> {
+        let namespace = self.engine.namespace(digest, source)?;
+        match namespace.get::<Value>(name) {
+            Ok(Value::Function(function)) => Ok(function),
+            _ => Err(format!("no function {name} in the scripts")),
+        }
+    }
+
+    /// What calling `name` reaches, worked out once per version of the
+    /// scripts; the versions are forgotten as the engine's namespaces are.
+    fn reach(&mut self, source: &str, digest: &str, name: &str) -> &str {
+        if !self.reaches.contains_key(digest) {
+            if self.reaches.len() >= engine::KEPT {
+                self.reaches.clear();
+            }
+            self.reaches.insert(digest.to_owned(), HashMap::new());
+        }
+        let names = self.reaches.get_mut(digest).expect("inserted above");
+        if !names.contains_key(name) {
+            names.insert(name.to_owned(), reach_digest(source, name));
+        }
+        &names[name]
+    }
+
+    fn remember(&mut self, key: String, lines: Arc<[SubtitleLine]>) {
+        if self.results.len() >= RESULTS_KEPT
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.results.remove(&oldest);
+        }
+        self.order.push_back(key.clone());
+        self.results.insert(key, lines);
+    }
+
+    /// Runs `postprocess` on `line`: its events, or why it failed.
+    fn run(
+        &mut self,
+        source: &str,
+        digest: &str,
+        owner: &Document,
+        line: &SubtitleLine,
+        language: &str,
+        style: Option<&AssStyle>,
+    ) -> Result<Vec<SubtitleLine>, String> {
+        let postprocess = &line.extras().postprocess;
+        let name = call_name(postprocess);
+        let call = parse_call(postprocess).map_err(|e| format!("Script {name} failed: {e}"))?;
+        let function = self
+            .function(source, digest, &call.name)
+            .map_err(|e| format!("Script {name}: {e}"))?;
+        let engine = &self.engine;
+        let lua = engine.lua();
+        let returned = lua
+            .scope(|scope| {
+                let target = scope.create_userdata(ScriptLine {
+                    line,
+                    owner,
+                    language,
+                    style,
+                })?;
+                engine.call(&function, (target, engine::arguments(lua, &call)?))
+            })
+            .map_err(|e| format!("Script {name} failed: {}", engine::message(&e)))?;
+        line::events(line, returned).map_err(|e| format!("Script {name}: {e}"))
+    }
+}
+
+/// [`ScriptRunner`] as a dump's [`ScriptHost`].
+#[derive(Debug)]
+pub struct RunnerHost<'a> {
+    runner: &'a mut ScriptRunner,
+    trust: &'a TrustStore,
+    trust_all: bool,
+    /// Each owner's scripts and their digest, by the owner's address:
+    /// owners don't move while a dump runs.
+    sources: Vec<(usize, String, String)>,
+}
+
+impl RunnerHost<'_> {
+    fn source_of(&mut self, owner: &Document) -> usize {
+        let address = std::ptr::from_ref(owner) as usize;
+        if let Some(at) = self.sources.iter().position(|(a, _, _)| *a == address) {
+            return at;
+        }
+        let source = runnable_source(owner, &mut self.runner.includes);
+        let digest = source_digest(&source);
+        self.sources.push((address, source, digest));
+        self.sources.len() - 1
+    }
+}
+
+impl ScriptHost for RunnerHost<'_> {
+    fn expand(
+        &mut self,
+        owner: &Document,
+        line: &SubtitleLine,
+        language: &str,
+    ) -> Vec<SubtitleLine> {
+        if !is_postprocessed(line) {
+            return vec![line.clone()];
+        }
+        let at = self.source_of(owner);
+        let (_, source, digest) = &self.sources[at];
+        let runner = &mut *self.runner;
+        if !(self.trust_all || self.trust.is_trusted(digest)) {
+            if !runner.untrusted_reported.contains(digest) {
+                if runner.untrusted_reported.len() >= REPORTS_KEPT {
+                    runner.untrusted_reported.clear();
+                }
+                runner.untrusted_reported.insert(digest.clone());
+                runner.events.push(ScriptEvent::Untrusted);
+            }
+            return vec![line.clone()];
+        }
+        let postprocess = &line.extras().postprocess;
+        let style = style_of(owner, &line.style, &mut runner.includes);
+        let reach = runner.reach(source, digest, call_name(postprocess));
+        let key = script_cache::key(
+            KeyParts {
+                code: &CODE,
+                reach,
+                postprocess,
+                language,
+                script_info: &owner.script_info,
+                style: style.as_deref(),
+            },
+            line,
+        );
+        if let Some(known) = runner.results.get(&key) {
+            return known.to_vec();
+        }
+        if let Some(known) = runner.cache.as_mut().and_then(|cache| cache.get(&key)) {
+            runner.remember(key, Arc::from(known.as_slice()));
+            return known;
+        }
+        match runner.run(source, digest, owner, line, language, style.as_deref()) {
+            Ok(events) => {
+                if let Some(cache) = runner.cache.as_mut() {
+                    cache.put(&key, &events);
+                }
+                runner.remember(key, Arc::from(events.as_slice()));
+                events
+            }
+            Err(message) => {
+                runner.report(&message);
+                vec![line.clone()]
+            }
+        }
+    }
+
+    fn report(&mut self, message: &str) {
+        self.runner.report(message);
+    }
+}
+
+/// The style a line is in: the owner's own, or one its includes bring.
+fn style_of<'d>(
+    owner: &'d Document,
+    name: &str,
+    includes: &mut IncludeCache,
+) -> Option<std::borrow::Cow<'d, AssStyle>> {
+    if let Some(style) = owner.styles.iter().find(|s| s.name == name) {
+        return Some(std::borrow::Cow::Borrowed(style));
+    }
+    includes
+        .styles_in_effect(owner)
+        .into_iter()
+        .find(|s| s.name == name)
+        .map(std::borrow::Cow::Owned)
+}
+
+/// What a `lint` gets: `context.line`, `context.lines` (a view),
+/// `context.index` (from 1), `context.language`, `context.script_info`,
+/// `context.styles` (by name), `context.scene_changes_ms` and
+/// `context.frame_times_ms` (views too). One table serves every line of
+/// a pass over a document: the document's parts are set once, the line's
+/// for each line.
+pub(crate) struct LintContext(Table);
+
+impl LintContext {
+    pub(crate) fn new<'s, 'a: 's>(
+        lua: &mlua::Lua,
+        scope: &'s mlua::Scope<'s, 'a>,
+        document: &'a Document,
+    ) -> mlua::Result<Self> {
+        let context = lua.create_table()?;
+        context.set(
+            "lines",
+            scope.create_userdata(Lines(document.subs.lines()))?,
+        )?;
+        context.set(
+            "script_info",
+            lua.create_table_from(document.script_info.iter().map(|(k, v)| (k, v.as_str())))?,
+        )?;
+        let styles = lua.create_table()?;
+        for style in &document.styles {
+            styles.set(style.name.as_str(), line::style_table(lua, style)?)?;
+        }
+        context.set("styles", styles)?;
+        Ok(Self(context))
+    }
+
+    /// The context for `input`'s line.
+    pub(crate) fn at<'s, 'a: 's>(
+        &self,
+        scope: &'s mlua::Scope<'s, 'a>,
+        document: &'a Document,
+        input: LintInput<'a>,
+    ) -> mlua::Result<&Table> {
+        let context = &self.0;
+        let line = document.subs.lines().get(input.index);
+        context.set("line", line.map(|line| line::LineView(Arc::clone(line))))?;
+        context.set("index", input.index + 1)?;
+        context.set("language", input.language)?;
+        context.set(
+            "scene_changes_ms",
+            scope.create_userdata(Times(input.scene_changes_ms))?,
+        )?;
+        context.set(
+            "frame_times_ms",
+            scope.create_userdata(Times(input.frame_times_ms))?,
+        )?;
+        Ok(context)
+    }
+}
+
+/// A sorted list of times, read in place.
+struct Times<'a>(&'a [i64]);
+
+impl UserData for Times<'_> {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(mlua::MetaMethod::Index, |_, this, at: i64| {
+            Ok(usize::try_from(at - 1)
+                .ok()
+                .and_then(|at| this.0.get(at))
+                .copied())
+        });
+        methods.add_meta_method(mlua::MetaMethod::Len, |_, this, ()| Ok(this.0.len()));
+    }
+}
+
+/// A `lint`'s problems, clamped to `text`. The reads are raw: the time
+/// limit is off by now, and an `__index` could loop.
+pub(crate) fn problems(text: &str, value: Value) -> Result<Vec<LintProblem>, String> {
+    let Value::Table(list) = value else {
+        return Err(format!("returned {}, not problems", value.type_name()));
+    };
+    let mut found = Vec::new();
+    for item in list.sequence_values::<Table>() {
+        let item = item.map_err(|e| e.to_string())?;
+        let clamp = |at: i64| {
+            let mut at = usize::try_from(at.max(0)).unwrap_or(0).min(text.len());
+            while !text.is_char_boundary(at) {
+                at -= 1;
+            }
+            at
+        };
+        let from: i64 = item.raw_get("first").map_err(|e| e.to_string())?;
+        let to: i64 = item.raw_get("last").map_err(|e| e.to_string())?;
+        let start = clamp(from - 1);
+        found.push(LintProblem {
+            start,
+            end: clamp(to).max(start),
+            message: item.raw_get("message").map_err(|e| e.to_string())?,
+            fix: item.raw_get("fix").map_err(|e| e.to_string())?,
+        });
+    }
+    found.sort_by_key(|p| (p.start, p.end));
+    Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_names_the_helpers_code() {
+        for part in ["const GUARDS", "fn keyed_copy", "pub fn split_tags"] {
+            assert!(HELPERS.contains(part), "{part}");
+        }
+        assert_eq!(*CODE, format!("visub-lua {} lua54", source_digest(HELPERS)));
+    }
+
+    #[test]
+    fn what_was_reported_and_reached_is_forgotten_in_time() {
+        let mut runner = ScriptRunner::default();
+        for at in 0..REPORTS_KEPT * 2 {
+            runner.report(&format!("failed {at}"));
+        }
+        assert!(runner.reported.len() <= REPORTS_KEPT);
+        assert_eq!(runner.take_events().len(), REPORTS_KEPT * 2);
+        // forgotten, so told again
+        runner.report("failed 0");
+        assert_eq!(runner.take_events().len(), 1);
+        for at in 0..engine::KEPT * 2 {
+            runner.reach("function f() end", &format!("digest {at}"), "f");
+        }
+        assert!(runner.reaches.len() <= engine::KEPT);
+    }
+}
