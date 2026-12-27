@@ -855,7 +855,7 @@ mod tests {
         let dir = TempDir::new();
         let log = Rc::default();
         let mut media = media(&log);
-        media.install_video_band(BinManager::new(video_entry, |_: &Path| {
+        media.install_video_band(BinManager::new(video_entry, |_: &Path, _: &Document| {
             let cache = BinCache::spawn(None, || Ok((store(48), OneCut)));
             cache.map(VideoBand::new).map_err(|error| error.to_string())
         }));

@@ -116,7 +116,7 @@ impl VideoLoader for FfmpegVideoLoader {
 /// The video band of each document's video, opened and filled on its
 /// worker and saved in `cache_dir`.
 fn video_band(cache_dir: Option<PathBuf>) -> BinManager<VideoBand> {
-    BinManager::new(video_entry, move |path: &Path| {
+    BinManager::new(video_entry, move |path: &Path, _: &Document| {
         let file = cache_dir
             .as_deref()
             .and_then(|dir| cache_path(dir, path, CACHE_SUFFIX).ok());

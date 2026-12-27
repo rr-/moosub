@@ -22,12 +22,13 @@ mod gpu;
 mod paint;
 mod view;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
 
 use eframe::egui::{Event, Modifiers, MouseWheelUnit, PointerButton, Rect, Sense, Ui, pos2, vec2};
 use visub_core::changes::Topic;
+use visub_core::document::Document;
 use visub_core::media::bin_cache::{BinCache, BinStore, cache_path};
 use visub_core::media::managers::{BinManager, audio_entry, follow};
 use visub_core::media::spectrogram::{
@@ -51,8 +52,6 @@ type RunsKey = (u64, Option<(i64, i64)>, i64, u32);
 
 /// The snapshot strip's height.
 const SNAPSHOT_H: f32 = 24.0;
-/// How often to look for new bins while the spectrogram fills.
-const FILL_REFRESH: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DragKind {
@@ -108,19 +107,26 @@ impl std::fmt::Debug for Audio {
     }
 }
 
-/// The spectrogram of each document's `Audio File`, filled on its worker
-/// and saved in `cache_dir`.
-fn spectrogram_bins(cache_dir: Option<std::path::PathBuf>) -> BinManager<BinCache> {
-    BinManager::new(audio_entry, move |path: &Path| {
+/// The spectrogram of each document's `Audio File` on its audio track,
+/// filled on its worker, which calls `wake` after each bin, and saved in
+/// `cache_dir`.
+fn spectrogram_bins(
+    cache_dir: Option<PathBuf>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) -> BinManager<BinCache> {
+    BinManager::new(audio_entry, move |path: &Path, document: &Document| {
+        let track = document.audio_track();
         let file = cache_dir
             .as_deref()
-            .and_then(|dir| cache_path(dir, path, &cache_suffix(1)).ok());
+            .and_then(|dir| cache_path(dir, path, &cache_suffix(track)).ok());
         let path = path.to_path_buf();
+        let wake = Arc::clone(&wake);
         SpectrogramBins::spawn(
             move || FfmpegSource::open(&path),
-            1,
+            track,
             Geometry::default(),
             file,
+            Some(Box::new(move || wake())),
         )
         .map_err(|error| error.to_string())
     })
@@ -142,7 +148,7 @@ impl Audio {
             .paths
             .as_ref()
             .map(|paths| paths.cache_dir().to_path_buf());
-        let mut bins = spectrogram_bins(cache_dir);
+        let mut bins = spectrogram_bins(cache_dir, Arc::new(setup.repaint.waker()));
         let active = setup
             .core
             .documents
@@ -188,16 +194,6 @@ impl Audio {
             self.requested = Some(wanted);
             cache.request_range(first, last);
         }
-    }
-
-    /// Whether the spectrogram is still filling, so worth looking again.
-    fn filling(&self) -> bool {
-        self.bins.current_path().is_some()
-            && self.bins.error().is_none()
-            && self
-                .bins
-                .active_cache()
-                .is_none_or(|cache| !cache.complete())
     }
 
     fn ruler_h(&self) -> f32 {
@@ -709,9 +705,6 @@ impl Pane for Audio {
         if changed {
             self.requested = None;
             self.refresh(Topic::ALL, cx.core());
-        }
-        if self.filling() {
-            cx.repaint.after(FILL_REFRESH);
         }
         let rect = ui.max_rect();
         let snapshot = Rect::from_min_size(

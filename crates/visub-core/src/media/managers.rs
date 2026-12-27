@@ -124,7 +124,7 @@ struct BinEntry<T> {
 }
 
 type Find = fn(&Document) -> Result<&MediaEntry, &'static str>;
-type Build<T> = Box<dyn FnMut(&Path) -> Result<T, String>>;
+type Build<T> = Box<dyn FnMut(&Path, &Document) -> Result<T, String>>;
 type Open<S> = Box<dyn FnMut(&Path, &Document) -> S>;
 
 /// Python's `BinManager`: the active document's spectrogram or video band
@@ -150,8 +150,12 @@ impl<T> std::fmt::Debug for BinManager<T> {
 impl<T: ManagedBins> BinManager<T> {
     /// `find` picks the document's file ([`audio_entry`] for the
     /// spectrogram, [`video_entry`] for the band); `build` spawns the
-    /// cache for it, and must return at once.
-    pub fn new(find: Find, build: impl FnMut(&Path) -> Result<T, String> + 'static) -> Self {
+    /// cache for it (the document gives the rest, such as the audio
+    /// track), and must return at once.
+    pub fn new(
+        find: Find,
+        build: impl FnMut(&Path, &Document) -> Result<T, String> + 'static,
+    ) -> Self {
         Self {
             find,
             build: Box::new(build),
@@ -202,7 +206,7 @@ impl<T: ManagedBins> BinManager<T> {
                     });
                 }
             };
-            match (self.build)(Path::new(&path)) {
+            match (self.build)(Path::new(&path), document) {
                 Ok(bins) => {
                     let ready = bins.bin_cache().n_bins().is_some();
                     let entry = BinEntry {
@@ -653,7 +657,7 @@ mod tests {
         let opened = Rc::new(RefCell::new(Some(opened)));
         let builds = Rc::new(RefCell::new(0));
         let counted = Rc::clone(&builds);
-        let mut manager = BinManager::new(audio_entry, move |_path: &Path| {
+        let mut manager = BinManager::new(audio_entry, move |_path: &Path, _: &Document| {
             *counted.borrow_mut() += 1;
             let gate = opened.borrow_mut().take().unwrap();
             BinCache::spawn(None, move || {
@@ -682,16 +686,17 @@ mod tests {
     fn a_cache_that_fails_to_open_shows_why() {
         let dir = TempDir::new();
         let doc = document(&dir, &[], &["ep.flac"], &["ep.flac"]);
-        let mut manager = BinManager::new(audio_entry, |_path: &Path| {
+        let mut manager = BinManager::new(audio_entry, |_path: &Path, _: &Document| {
             BinCache::spawn::<Zero>(None, || Err(MediaError::NotFound("ep.flac".to_owned())))
                 .map_err(|error| error.to_string())
         });
         manager.set_active_document(Some((1, &doc)));
         poll_until(&mut manager, |manager| manager.error().is_some());
         assert!(!manager.is_ready());
-        let mut missing = BinManager::new(audio_entry, |_path: &Path| -> Result<BinCache, _> {
-            unreachable!()
-        });
+        let mut missing = BinManager::new(
+            audio_entry,
+            |_path: &Path, _: &Document| -> Result<BinCache, _> { unreachable!() },
+        );
         missing.set_active_document(Some((2, &Document::new())));
         assert_eq!(missing.error(), Some("No remembered audio"));
     }

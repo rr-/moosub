@@ -414,11 +414,16 @@ fn scratch(store: &BinStore) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// Called on the worker after each report, to wake whoever reads the
+/// cache (a frontend's repaint) instead of having it poll.
+pub type Notify = Box<dyn Fn() + Send>;
+
 struct Worker {
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     events: Sender<FillEvent>,
     file: Option<PathBuf>,
+    notify: Option<Notify>,
 }
 
 impl Worker {
@@ -431,6 +436,7 @@ impl Worker {
             Ok(parts) => parts,
             Err(error) => {
                 let _ = self.events.send(FillEvent::Failed(error));
+                self.notify();
                 return None;
             }
         };
@@ -448,8 +454,15 @@ impl Worker {
         Some((filled, compute))
     }
 
+    fn notify(&self) {
+        if let Some(notify) = &self.notify {
+            notify();
+        }
+    }
+
     fn report(&self, filled: &Filled) {
         let _ = self.events.send(FillEvent::Progress(filled.progress()));
+        self.notify();
     }
 
     fn save(&self, filled: &Filled) {
@@ -519,6 +532,16 @@ impl BinCache {
         file: Option<PathBuf>,
         make: impl FnOnce() -> Result<(BinStore, C), MediaError> + Send + 'static,
     ) -> io::Result<Self> {
+        Self::spawn_notifying(file, make, None)
+    }
+
+    /// [`Self::spawn`], calling `notify` on the worker after each of its
+    /// reports.
+    pub fn spawn_notifying<C: ComputeBin + 'static>(
+        file: Option<PathBuf>,
+        make: impl FnOnce() -> Result<(BinStore, C), MediaError> + Send + 'static,
+        notify: Option<Notify>,
+    ) -> io::Result<Self> {
         let shared = Arc::new(Shared::default());
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, events) = mpsc::channel();
@@ -527,6 +550,7 @@ impl BinCache {
             stop: Arc::clone(&stop),
             events: sender,
             file,
+            notify,
         };
         let worker = thread::Builder::new()
             .name("bin-cache".to_owned())

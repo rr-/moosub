@@ -16,7 +16,7 @@ use rustfft::num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 
 use crate::media::backend::{AudioFormat, MediaError, MediaSource};
-use crate::media::bin_cache::{BinCache, BinStore, ComputeBin};
+use crate::media::bin_cache::{BinCache, BinStore, ComputeBin, Notify};
 
 pub const BIN_DURATION_MS: i64 = 5000;
 pub const BIN_OVERLAP_MS: i64 = 250;
@@ -288,15 +288,20 @@ impl<S: MediaSource> SpectrogramBins<S> {
         track: u32,
         geometry: Geometry,
         file: Option<PathBuf>,
+        notify: Option<Notify>,
     ) -> io::Result<BinCache>
     where
         S: 'static,
     {
-        BinCache::spawn(file, move || {
-            let bins = Self::new(open()?, track, geometry)?;
-            let store = BinStore::new(bins.n_bins(), &[(LAYER, &geometry.bin_shape())], None);
-            Ok((store, bins))
-        })
+        BinCache::spawn_notifying(
+            file,
+            move || {
+                let bins = Self::new(open()?, track, geometry)?;
+                let store = BinStore::new(bins.n_bins(), &[(LAYER, &geometry.bin_shape())], None);
+                Ok((store, bins))
+            },
+            notify,
+        )
     }
 
     pub fn n_bins(&self) -> usize {
@@ -380,6 +385,7 @@ impl<S: MediaSource> ComputeBin for SpectrogramBins<S> {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use crate::media::backend::MediaBackend;
@@ -525,6 +531,8 @@ mod tests {
             ..FakeBackend::default()
         };
         let worker = std::thread::current().id();
+        let notifications = Arc::new(AtomicUsize::new(0));
+        let notified = Arc::clone(&notifications);
         let mut cache = SpectrogramBins::spawn(
             move || {
                 assert_ne!(std::thread::current().id(), worker);
@@ -533,11 +541,18 @@ mod tests {
             1,
             SMALL,
             Some(file.clone()),
+            Some(Box::new(move || {
+                notified.fetch_add(1, Ordering::Relaxed);
+            })),
         )
         .unwrap();
         cache.wait();
         assert_eq!(cache.n_bins(), Some(3));
         assert!(cache.complete());
+        assert!(
+            notifications.load(Ordering::Relaxed) > 0,
+            "the worker woke us"
+        );
         assert!(file.exists());
     }
 }
