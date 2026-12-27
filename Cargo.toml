@@ -37,3 +37,27 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 # assert_eq!(x, [] as [T; 0]) reads worse than assert!(x.is_empty()).
 assert_is_empty = "allow"
+
+# The editor is installed as a release build. Workspace crates rebuild
+# incrementally in many codegen units, so an edit reinstalls in seconds,
+# not minutes; dependencies are built once and keep release's settings.
+[profile.release]
+incremental = true
+
+[profile.release.package.visub-core]
+codegen-units = 256
+
+[profile.release.package.visub-render]
+codegen-units = 256
+
+[profile.release.package.visub-lua]
+codegen-units = 256
+
+[profile.release.package.visub-ffmpeg]
+codegen-units = 256
+
+[profile.release.package.visub-app]
+codegen-units = 256
+
+[profile.release.package.visub-gui]
+codegen-units = 256
