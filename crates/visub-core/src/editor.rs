@@ -335,6 +335,17 @@ impl Editor {
         }
     }
 
+    /// The grid's normal mode, dropping the field edit (unwritten), the
+    /// prompt, any popup and what was half typed: Python's
+    /// `enter_normal_mode`, whose normal mode here is the grid.
+    pub fn enter_normal_mode(&mut self) {
+        self.modal.field_edit = None;
+        self.modal.command_line = None;
+        self.modal.overlay = None;
+        self.modal.input.clear();
+        self.set_mode(VimMode::Normal);
+    }
+
     /// Leaves for the field editor's insert mode as Python's
     /// `enter_text_insert_mode` does: closing the prompt and any popup and
     /// dropping half-typed keys.

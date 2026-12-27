@@ -182,9 +182,7 @@ mod tests {
         "move",
         "search_word",
         "smart_paste",
-        "sub_paste",
         "sub_paste_text",
-        "sub_yank",
         "switch_field",
         "visual_apply",
     ];

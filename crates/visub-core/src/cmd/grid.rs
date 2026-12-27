@@ -7,7 +7,6 @@
 //!
 //! - `move`, `move_visual`, `start_operator`, `apply_operator`: the key
 //!   loop (`input.rs`) does them itself, as calls;
-//! - `sub_paste`: there is no clipboard yet.
 //!
 //! What plays the video or moves its playhead ([`playhead`]) and what
 //! times lines from it ([`boundaries`], [`lines`]) goes through the
@@ -20,6 +19,7 @@ mod field;
 mod lines;
 mod navigation;
 mod once;
+pub(crate) mod paste;
 mod playhead;
 mod view;
 
@@ -39,6 +39,7 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     boundaries::register(registry)?;
     navigation::register(registry)?;
     once::register(registry)?;
+    paste::register(registry)?;
     playhead::register(registry)?;
     view::register(registry)?;
     registry.register_all(cycle::commands())?;

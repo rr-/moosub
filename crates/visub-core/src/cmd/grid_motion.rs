@@ -1,8 +1,7 @@
 //! Grid motions and the operators that act on what they cover: ports of
 //! `bubblesub2/commands/grid_motions.py` and `grid_operators.py`.
 //!
-//! Not ported yet: `search_word` (it needs the field editor) and
-//! `sub_yank` (there is no clipboard yet). `spellcheck_next` and
+//! `spellcheck_next` and
 //! `spellcheck_previous` are in `problems`, with the other spelling
 //! commands. `search_next` and
 //! `search_previous` step through the grid only (see [`search`]).
@@ -88,6 +87,7 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SearchStep<true>>()?;
     registry.add::<GotoSilence>()?;
     registry.add::<SubDelete>()?;
+    registry.add::<SubYank>()?;
     registry.add::<SubMerge>()?;
     Ok(())
 }
@@ -332,6 +332,62 @@ impl Operator for SubDelete {
                 subs.delete_range(current, end);
             }
             Span::To(target) => subs.delete_range(current, target),
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct SubYank;
+
+command!(
+    SubYank,
+    AsOperator,
+    "sub_yank",
+    "yank the subtitle lines covered by a motion or selection",
+    aliases(&["y"])
+);
+
+impl ParseArgs for SubYank {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
+        no_args(argv)
+    }
+}
+
+impl Operator for SubYank {
+    fn run(&self, cx: &mut Cx<'_>, span: Span, count: Option<u32>, (): ()) -> CommandResult {
+        let (document, editor, _) = cx.parts();
+        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+        let lines = subs.lines();
+        let yanked = match (span, subs.current_sub()) {
+            (Span::Doubled, _) if subs.selection.is_some() => {
+                let indices = subs.target_indices();
+                editor
+                    .clipboard
+                    .set_lines(indices.iter().map(|&index| &lines[index]));
+                indices.len()
+            }
+            (_, None) => return Ok(()),
+            (Span::Doubled, Some(current)) => {
+                let count = count.unwrap_or(1).max(1) as usize;
+                let high = subs.clamp_index(current.saturating_add(count - 1));
+                editor.clipboard.set_lines(&lines[current..=high]);
+                high - current + 1
+            }
+            (Span::To(target), Some(current)) => {
+                let (low, high) = (current.min(target), current.max(target));
+                editor.clipboard.set_lines(&lines[low..=high]);
+                high - low + 1
+            }
+        };
+        editor.flash(format!(
+            "yanked {yanked} sub{}",
+            if yanked == 1 { "" } else { "s" }
+        ));
+        if editor.modal.mode == VimMode::Visual {
+            editor.set_mode(VimMode::Normal);
         }
         Ok(())
     }
