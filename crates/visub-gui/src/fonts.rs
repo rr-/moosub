@@ -1,6 +1,9 @@
 //! The fonts: egui's own, with a CJK font from the system after them so
-//! Japanese renders (egui ships none). Qt found one through fontconfig;
-//! here a few usual paths are tried, as `spikes/ime` does.
+//! Japanese renders (egui ships none). Qt found one through fontconfig,
+//! so fontconfig is asked first; a few usual paths are the fallback
+//! where it is missing (Windows, a bare container).
+
+use std::process::Command;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
 
@@ -13,12 +16,45 @@ const CJK_CANDIDATES: &[&str] = &[
     "C:\\Windows\\Fonts\\msgothic.ttc",
 ];
 
+/// Hiragana "a" and the fullwidth asterisk of `TAG_GLYPH`: a font that
+/// lacks either is fontconfig's stand-in, not a CJK font.
+const PROBE_CHARSET: &str = "3042 ff0a";
+
+fn fontconfig(program: &str, args: &[&str]) -> Vec<String> {
+    let Ok(out) = Command::new(program).args(args).output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The best match when it really covers the probe characters, else the
+/// first font that does.
+fn pick(best: Option<&str>, covering: &[String]) -> Option<String> {
+    best.filter(|file| covering.iter().any(|c| c == file))
+        .map(str::to_owned)
+        .or_else(|| covering.first().cloned())
+}
+
+/// A Japanese-capable font file according to fontconfig.
+fn fontconfig_font() -> Option<String> {
+    let pattern = format!(":lang=ja:charset={PROBE_CHARSET}");
+    let covering = fontconfig("fc-list", &["-f", "%{file}\n", &pattern]);
+    let best = fontconfig("fc-match", &["-f", "%{file}", ":lang=ja"]);
+    pick(best.first().map(String::as_str), &covering)
+}
+
 /// Adds the first CJK font found to both families, as a fallback.
 pub(crate) fn install(ctx: &Context) {
-    let Some(bytes) = CJK_CANDIDATES
-        .iter()
-        .find_map(|path| std::fs::read(path).ok())
-    else {
+    let from_fontconfig = fontconfig_font().and_then(|path| std::fs::read(path).ok());
+    let Some(bytes) = from_fontconfig.or_else(|| {
+        CJK_CANDIDATES
+            .iter()
+            .find_map(|path| std::fs::read(path).ok())
+    }) else {
         log::warn!("no CJK font found; Japanese will render as boxes");
         return;
     };
@@ -30,4 +66,23 @@ pub(crate) fn install(ctx: &Context) {
         fonts.families.entry(family).or_default().push("cjk".into());
     }
     ctx.set_fonts(fonts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick;
+
+    #[test]
+    fn pick_rejects_a_stand_in_font() {
+        let covering = vec!["/f/han.ttc".to_owned(), "/f/ipa.ttf".to_owned()];
+        assert_eq!(
+            pick(Some("/f/ipa.ttf"), &covering).as_deref(),
+            Some("/f/ipa.ttf")
+        );
+        assert_eq!(
+            pick(Some("/f/dejavu.ttf"), &covering).as_deref(),
+            Some("/f/han.ttc")
+        );
+        assert_eq!(pick(Some("/f/dejavu.ttf"), &[]), None);
+    }
 }
