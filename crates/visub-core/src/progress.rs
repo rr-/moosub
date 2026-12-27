@@ -53,7 +53,12 @@ struct Jobs {
 struct Shared {
     jobs: Mutex<Jobs>,
     changed: Option<Sender<Topic>>,
+    /// Called after each message, from the thread that changed the list.
+    wake: Option<Waker>,
 }
+
+/// What wakes the owner's loop from any thread.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Jobs> {
@@ -66,6 +71,9 @@ impl Shared {
         if let Some(changed) = &self.changed {
             // the owner is gone: nobody to tell
             let _ = changed.send(Topic::JOBS);
+            if let Some(wake) = &self.wake {
+                wake();
+            }
         }
     }
 }
@@ -95,10 +103,17 @@ impl ProgressList {
     /// A list that sends [`Topic::JOBS`] to `changed` whenever a job
     /// starts, moves on or finishes.
     pub fn new(changed: Option<Sender<Topic>>) -> Self {
+        Self::waking(changed, None)
+    }
+
+    /// As [`new`](Self::new), and calls `wake` after each message, so
+    /// the owner's loop notices without a relay thread.
+    pub fn waking(changed: Option<Sender<Topic>>, wake: Option<Waker>) -> Self {
         Self {
             shared: Arc::new(Shared {
                 jobs: Mutex::default(),
                 changed,
+                wake,
             }),
         }
     }

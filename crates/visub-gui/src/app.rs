@@ -15,8 +15,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
 use eframe::egui::{self, Event, Modifiers, RawInput, Ui, ViewportCommand};
@@ -152,26 +152,12 @@ fn wire_wakers(session: &mut Session, repaint: &Repaint) {
         Ok(watcher) => session.set_watcher(Box::new(watcher)),
         Err(error) => log::warn!("cannot watch files for changes: {error}"),
     }
-    // the progress list's topics go through a relay that wakes the loop,
-    // as a channel cannot
-    let (to_relay, from_jobs) = mpsc::channel::<Topic>();
-    let (to_session, from_relay) = mpsc::channel();
-    let wake = repaint.waker();
-    let relay = thread::Builder::new().name("topics".into()).spawn(move || {
-        for topics in from_jobs {
-            if to_session.send(topics).is_err() {
-                break;
-            }
-            wake();
-        }
-    });
-    match relay {
-        Ok(_) => {
-            session.core.editor.services.jobs.progress = ProgressList::new(Some(to_relay));
-            session.set_thread_topics(from_relay);
-        }
-        Err(error) => log::warn!("cannot follow job progress: {error}"),
-    }
+    // the progress list tells the session its topics and wakes the loop
+    // itself, from the thread that moved a job on
+    let (to_session, from_jobs) = mpsc::channel::<Topic>();
+    session.core.editor.services.jobs.progress =
+        ProgressList::waking(Some(to_session), Some(Arc::new(repaint.waker())));
+    session.set_thread_topics(from_jobs);
 }
 
 impl eframe::App for VisubApp {
