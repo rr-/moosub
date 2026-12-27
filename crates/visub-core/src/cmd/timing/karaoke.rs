@@ -4,11 +4,9 @@
 //!
 //! Differences from Python: the picked boundary
 //! ([`Editor::karaoke_boundary`]) names its line by id, not by document
-//! and index. With no playback in the core, picking a boundary does not
-//! seek to it, a nudge does not preview it, and `karaoke_play_boundary`
-//! is not ported (`karaoke_play_syllable` is, for the spectrogram's
-//! syllable clicks); the others read the playhead from a [`Media`] (none yet, see
-//! [`super`]).
+//! and index. The commands read the playhead from a [`Media`] view of a
+//! snapshot of the media services, and seek, play and preview through
+//! the services themselves.
 
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
@@ -17,7 +15,7 @@ use regex::Regex;
 
 use crate::cmd::ArgError;
 use crate::cmd::timing::Media;
-use crate::cmd::util::failed;
+use crate::cmd::util::{failed, play_range, preview_around};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, no_args};
 use crate::document::languages::{arrange_keeping_text, merged_contents, tail_fields};
 use crate::document::{SubsNamespace, SubtitleLine};
@@ -35,6 +33,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SetBoundary>()?;
     registry.add::<ShiftBoundary>()?;
     registry.add::<PlaySyllable>()?;
+    registry.add::<PlayBoundary>()?;
     registry.add::<SplitSyllable>()?;
     registry.add::<JoinSyllable>()?;
     Ok(())
@@ -392,7 +391,10 @@ impl<const BACK: bool> Edit for PickBoundary<BACK> {
         };
         current.pick(editor, subs, boundary);
         editor.clear_flash();
-        // Python seeks, paused, to the boundary here
+        editor
+            .services
+            .media
+            .seek(current.boundary_ms(boundary), true);
         Ok(())
     }
 }
@@ -583,7 +585,8 @@ fn shift_boundary(
         }
     };
     current.move_to(editor, subs, boundary, target_ms);
-    // Python previews around the moved boundary here
+    let moved = parse_syllables(&current.line(subs).text);
+    preview_around(editor, current.start_ms + boundaries_ms(&moved)[boundary]);
     Ok(())
 }
 
@@ -700,17 +703,37 @@ impl Edit for PlaySyllable {
             current.start_ms + syllable.start_ms,
             current.start_ms + syllable.end_ms,
         );
-        let (playback, target) = editor.services.media.playback_with_target();
-        if !playback.play_range(target, start_ms, Some(end_ms), None) {
-            let error = editor
-                .services
-                .media
-                .host()
-                .and_then(|host| host.video_error());
-            return Err(failed(error.unwrap_or("No active video")));
-        }
-        editor.clear_flash();
-        Ok(())
+        play_range(editor, start_ms, Some(end_ms), None)
+    }
+}
+
+/// `karaoke_play_boundary`: plays half a second either side of the
+/// picked boundary, or the one nearest the playhead.
+#[derive(Default)]
+struct PlayBoundary;
+
+command!(
+    PlayBoundary,
+    AsEdit,
+    "karaoke_play_boundary",
+    "play half a second either side of the picked karaoke boundary, or the one \
+     nearest the playhead"
+);
+no_args!(PlayBoundary);
+
+impl Edit for PlayBoundary {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let (subs, editor) = subs_and_editor(cx)?;
+        let current = Current::boundaries(subs)?;
+        let snapshot = editor.services.media.snapshot();
+        let boundary = current.picked_or_nearest(editor, subs, snapshot.view())?;
+        let boundary_ms = current.boundary_ms(boundary);
+        play_range(
+            editor,
+            (boundary_ms - 500).max(0),
+            Some(boundary_ms + 500),
+            None,
+        )
     }
 }
 
@@ -1170,5 +1193,60 @@ Editing: ja
         assert!(parse(&["10"]).is_err());
         assert!(parse(&["10", "--ms", "--frames"]).is_err());
         assert!(parse(&["x", "--ms"]).is_err());
+    }
+
+    /// The fake backend's video, with the song on line 0, paused at `pts`.
+    mod playback {
+        use super::SONG;
+        use crate::cmd::media::fixture::Machine;
+        use crate::document::SubtitleLine;
+
+        fn song(pts: i64) -> Machine {
+            let mut m = Machine::new(0);
+            let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+            subs.set_lines([SubtitleLine {
+                start_time_ms: 10000,
+                end_time_ms: 10750,
+                text: SONG.to_owned(),
+                ..SubtitleLine::default()
+            }]);
+            subs.set_current(Some(0));
+            assert!(m.core.editor.services.media.seek(pts, true));
+            m
+        }
+
+        fn picked(m: &Machine) -> Option<usize> {
+            m.core.editor.karaoke_boundary.map(|(_, boundary)| boundary)
+        }
+
+        #[test]
+        fn picking_a_boundary_seeks_to_it_paused() {
+            let mut m = song(0);
+            m.ex("karaoke_next_boundary");
+            m.ex("karaoke_next_boundary");
+            let media = &m.core.editor.services.media;
+            assert_eq!(media.position_ms(), Some(10350));
+            assert!(media.playback.paused());
+        }
+
+        #[test]
+        fn play_boundary_plays_around_the_nearest_boundary() {
+            let mut m = song(10500);
+            m.ex("karaoke_play_boundary");
+            assert_eq!(picked(&m), Some(2));
+            let playback = &m.core.editor.services.media.playback;
+            assert_eq!(playback.active_range_end_ms(), Some(11030));
+            assert!(!playback.paused());
+        }
+
+        #[test]
+        fn a_nudge_previews_the_moved_boundary() {
+            let mut m = song(0);
+            m.ex("karaoke_next_boundary");
+            m.ex("karaoke_shift_boundary 30 --ms");
+            let playback = &m.core.editor.services.media.playback;
+            assert_eq!(playback.active_range_end_ms(), Some(10730));
+            assert_eq!(playback.restore_ms(), Some(10200));
+        }
     }
 }

@@ -6,11 +6,10 @@
 //! times from [`Media`], a view of a snapshot of the editor's media services (the
 //! video the backend has open, if any); with none they act as Python's do
 //! with no video (`No karaoke boundary picked`, times in frames fail).
-//! The seeks, plays and previews are left out. Each command's logic takes
-//! a [`Media`], so the tests run it against a fake one.
+//! Each command's logic takes a [`Media`], so the tests run it against a
+//! fake one; the seeks, plays and previews go to the media services.
 //!
-//! Not ported yet: `sel_play`, `:seek` and `karaoke_play_boundary`
-//! (playback); `merge_next`
+//! Not ported yet: `merge_next`
 //! (`timing_selection_commands.py`, waits for the grid's `sub_merge` and
 //! the time selection); and all of `merged_commands.py`, whose commands
 //! need the clipboard, the field editor or the grid's operators.
