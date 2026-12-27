@@ -14,19 +14,19 @@ use crate::test_support::TempDir;
 
 /// An open document of `lines` lines in a temp directory whose
 /// `clip.mkv` is its video, driven by the fake backend.
-pub(super) struct Machine {
-    pub(super) core: Core,
-    pub(super) registry: Registry,
-    pub(super) log: Rc<RefCell<Log>>,
-    pub(super) dir: TempDir,
+pub(crate) struct Machine {
+    pub(crate) core: Core,
+    pub(crate) registry: Registry,
+    pub(crate) log: Rc<RefCell<Log>>,
+    pub(crate) dir: TempDir,
 }
 
 impl Machine {
-    pub(super) fn new(lines: usize) -> Self {
+    pub(crate) fn new(lines: usize) -> Self {
         Self::with_tracks(lines, Vec::new())
     }
 
-    pub(super) fn with_tracks(lines: usize, tracks: Vec<AudioTrackInfo>) -> Self {
+    pub(crate) fn with_tracks(lines: usize, tracks: Vec<AudioTrackInfo>) -> Self {
         let (mut core, registry) = setup(lines);
         let dir = TempDir::new();
         fs::write(dir.path().join("clip.mkv"), b"").unwrap();
@@ -52,11 +52,11 @@ impl Machine {
         }
     }
 
-    pub(super) fn ex(&mut self, line: &str) {
+    pub(crate) fn ex(&mut self, line: &str) {
         ex(&mut self.core, &self.registry, line);
     }
 
-    pub(super) fn flash(&self) -> &str {
+    pub(crate) fn flash(&self) -> &str {
         self.core.editor.flash.as_deref().unwrap_or_default()
     }
 }

@@ -14,7 +14,7 @@
 //! playback); a word starting with `-` is a time, not an option, with no
 //! `--` needed, since these commands take no options.
 
-use crate::cmd::timing::{Media, round_ms};
+use crate::cmd::timing::{Media, round_ms, with_media};
 use crate::cmd::util::failed;
 use crate::cmd::util::{Edge, set_boundary};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
@@ -93,7 +93,9 @@ impl Edit for Shift {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, delta: TimeArg) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        shift(&mut document.subs, editor, delta, Media::NONE)
+        with_media(editor, |editor, media| {
+            shift(&mut document.subs, editor, delta, media)
+        })
     }
 }
 
@@ -147,7 +149,9 @@ impl Edit for Stretch {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, edges: [TimeArg; 2]) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        stretch(&mut document.subs, editor, edges, Media::NONE)
+        with_media(editor, |editor, media| {
+            stretch(&mut document.subs, editor, edges, media)
+        })
     }
 }
 
@@ -248,7 +252,9 @@ impl Edit for SetTime {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, time: TimeArg) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        set_time(&mut document.subs, editor, self.0, time, Media::NONE)
+        with_media(editor, |editor, media| {
+            set_time(&mut document.subs, editor, self.0, time, media)
+        })
     }
 }
 
@@ -282,7 +288,7 @@ fn set_time(
         plan.push((start, end));
     }
     let autoglue = editor.settings.timing_autoglue;
-    let frames = editor.media.frame_times();
+    let frames = media.frame_times;
     for (index, (start, end)) in (first..).zip(plan) {
         if start != subs.line(index).start_time_ms {
             set_boundary(subs, index, Edge::Start, start, autoglue, frames);

@@ -16,7 +16,7 @@ mod playback;
 mod sources;
 
 #[cfg(test)]
-mod fixture;
+pub(super) mod fixture;
 
 use crate::cmd::{Argv, CommandError, Registry};
 

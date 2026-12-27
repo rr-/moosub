@@ -2,12 +2,12 @@
 //! ([`karaoke`]), `timing_ex_commands.py` ([`times`]) and
 //! `fade_commands.py` ([`fade`]).
 //!
-//! Differences from Python: the core has no video or playback yet, so
-//! [`Media::NONE`] stands in for them: no playhead and no frame times.
-//! Commands that read the playhead act as Python's do with no video
-//! (`No karaoke boundary picked`), times in frames fail as they do without
-//! one, and the seeks, plays and previews are left out. Each command's
-//! logic takes a [`Media`], so the tests run it against a fake one.
+//! Differences from Python: each command reads the playhead and the frame
+//! times through [`with_media`] from the editor's media services (the
+//! video the backend has open, if any); with none they act as Python's do
+//! with no video (`No karaoke boundary picked`, times in frames fail).
+//! The seeks, plays and previews are left out. Each command's logic takes
+//! a [`Media`], so the tests run it against a fake one.
 //!
 //! Not ported yet: `sel_play`, `:seek`, `karaoke_play_boundary` and
 //! `karaoke_play_syllable` (playback); `merge_next`
@@ -19,7 +19,10 @@ mod fade;
 mod karaoke;
 mod times;
 
+use std::mem;
+
 use crate::cmd::{CommandError, Registry};
+use crate::editor::Editor;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -37,8 +40,23 @@ struct Media<'a> {
     frame_times: &'a [i64],
 }
 
+/// Runs `run` with the editor and a view of its media services (the
+/// playhead and frame times), which `run` cannot reach through the
+/// editor meanwhile: they are set aside for the call.
+fn with_media<R>(editor: &mut Editor, run: impl FnOnce(&mut Editor, Media<'_>) -> R) -> R {
+    let services = mem::take(&mut editor.media);
+    let view = Media {
+        pts_ms: services.position_ms(),
+        frame_times: services.frame_times(),
+    };
+    let result = run(editor, view);
+    editor.media = services;
+    result
+}
+
 impl Media<'_> {
-    /// No video open: what every command gets until the core has one.
+    /// No video open.
+    #[cfg(test)]
     const NONE: Media<'static> = Media {
         pts_ms: None,
         frame_times: &[],
@@ -69,6 +87,8 @@ fn round_ms(value: f64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::media::fixture::Machine;
+    use crate::cmd::testing::{ex, setup};
 
     #[test]
     fn frames_step_to_the_nearest_frame_either_way() {
@@ -83,5 +103,79 @@ mod tests {
         assert_eq!(media.previous_frame_ms(79), Some(40));
         assert_eq!(media.previous_frame_ms(-1), None);
         assert_eq!(Media::NONE.next_frame_ms(0), None);
+    }
+
+    /// A document with a video loaded from the fake backend, whose frames
+    /// show every 250 ms, and `lines` lines of 5 s a line starting at 0.
+    fn with_video(lines: usize) -> Machine {
+        let mut m = Machine::new(lines);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        for index in 0..lines {
+            let line = subs.line_mut(index);
+            line.start_time_ms = i64::try_from(index).unwrap() * 5000;
+            line.end_time_ms = line.start_time_ms + 5000;
+        }
+        m
+    }
+
+    fn times_of(m: &Machine) -> Vec<(i64, i64)> {
+        let subs = &m.core.documents.active().unwrap().document.subs;
+        subs.iter()
+            .map(|line| (line.start_time_ms, line.end_time_ms))
+            .collect()
+    }
+
+    #[test]
+    fn frame_arguments_use_the_loaded_video() {
+        let mut m = with_video(2);
+        m.ex("shift +2f");
+        assert_eq!(times_of(&m), [(500, 5500), (5000, 10000)], "{}", m.flash());
+        m.ex("start 8f");
+        assert_eq!(times_of(&m)[0], (2000, 5500), "{}", m.flash());
+    }
+
+    #[test]
+    fn frame_arguments_say_no_video_without_one() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "shift +2f");
+        assert!(core.editor.flash.as_deref().unwrap().contains("video"));
+    }
+
+    #[test]
+    fn the_media_services_survive_a_command() {
+        let mut m = with_video(1);
+        assert!(m.core.editor.media.seek(1000, true));
+        m.ex("shift +1f");
+        assert_eq!(m.core.editor.media.position_ms(), Some(1000));
+        assert!(!m.core.editor.media.frame_times().is_empty());
+    }
+
+    #[test]
+    fn splitting_at_the_playhead_reads_the_players_position() {
+        let mut m = with_video(1);
+        let line = m
+            .core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .line_mut(0);
+        line.text = r"{\k100}ab".to_owned();
+        line.end_time_ms = 1000;
+        m.ex("karaoke_split_syllable");
+        assert!(m.flash().contains("playhead"), "{}", m.flash());
+        assert!(m.core.editor.media.seek(500, true));
+        m.ex("karaoke_split_syllable");
+        let text = &m
+            .core
+            .documents
+            .active()
+            .unwrap()
+            .document
+            .subs
+            .line(0)
+            .text;
+        assert_ne!(text, r"{\k100}ab", "{}", m.flash());
     }
 }

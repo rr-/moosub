@@ -15,7 +15,7 @@ use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 
-use crate::cmd::timing::Media;
+use crate::cmd::timing::{Media, with_media};
 use crate::cmd::util::failed;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
@@ -455,7 +455,9 @@ impl ParseArgs for SetBoundary {
 impl Edit for SetBoundary {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: SetBoundaryArgs) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
-        set_boundary(subs, editor, &args, Media::NONE)
+        with_media(editor, |editor, media| {
+            set_boundary(subs, editor, &args, media)
+        })
     }
 }
 
@@ -528,13 +530,10 @@ impl Edit for ShiftBoundary {
         (delta, unit): (i64, Unit),
     ) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
-        shift_boundary(
-            subs,
-            editor,
-            delta * i64::from(count.unwrap_or(1)),
-            unit,
-            Media::NONE,
-        )
+        let delta = delta * i64::from(count.unwrap_or(1));
+        with_media(editor, |editor, media| {
+            shift_boundary(subs, editor, delta, unit, media)
+        })
     }
 }
 
@@ -584,7 +583,9 @@ struct SplitSyllable;
 impl Edit for SplitSyllable {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
-        split_at_playhead(subs, editor, Media::NONE)
+        with_media(editor, |editor, media| {
+            split_at_playhead(subs, editor, media)
+        })
     }
 }
 
@@ -610,7 +611,7 @@ struct JoinSyllable;
 impl Edit for JoinSyllable {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
-        join_next(subs, editor, Media::NONE)
+        with_media(editor, |editor, media| join_next(subs, editor, media))
     }
 }
 
