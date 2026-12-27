@@ -155,7 +155,8 @@ impl Window {
 
     pub(crate) fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
         if !self.title_sent {
-            ui.ctx()
+            cx.repaint
+                .ctx()
                 .send_viewport_cmd(ViewportCommand::Title(self.title.clone()));
             self.title_sent = true;
         }

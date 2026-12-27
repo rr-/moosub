@@ -24,6 +24,7 @@ use std::fmt;
 use std::time::Duration;
 
 use eframe::egui::{Context, Ui};
+use eframe::egui_wgpu::RenderState;
 use visub_core::changes::Topic;
 use visub_core::cmd::Registry;
 use visub_core::session::{Buses, Core, Session};
@@ -64,8 +65,8 @@ impl Repaint {
     }
 
     /// The egui context, for what this API does not cover (fonts,
-    /// textures, a wgpu paint callback's render state).
-    #[expect(dead_code, reason = "API for the panes still to port")]
+    /// textures, viewport commands). It has no wgpu render state: that is
+    /// [`PaneSetup::render_state`].
     pub(crate) const fn ctx(&self) -> &Context {
         &self.ctx
     }
@@ -78,10 +79,16 @@ pub(crate) struct PaneSetup<'a> {
     /// The session's event buses, to subscribe to (`buses.subs`,
     /// `buses.session`, `buses.settings`...); the subscription lasts as
     /// long as the session, which outlives every pane.
-    #[expect(dead_code, reason = "API for the panes still to port")]
     pub(crate) buses: &'a mut Buses,
-    #[expect(dead_code, reason = "API for the panes still to port")]
+    /// Kept (it is `Clone`) for wake-ups from other threads.
     pub(crate) repaint: Repaint,
+    /// wgpu's device, queue, target format and renderer: a pane that
+    /// paints with wgpu builds its pipeline here, in `new`, and keeps it
+    /// in `render_state.renderer.write().callback_resources`, where its
+    /// paint callback's `prepare` and `paint` find it (as `spikes/video`
+    /// and `spikes/spectro` do). A clone shares it. `None` only if eframe
+    /// runs without wgpu.
+    pub(crate) render_state: Option<RenderState>,
 }
 
 impl fmt::Debug for PaneSetup<'_> {
@@ -94,12 +101,10 @@ impl fmt::Debug for PaneSetup<'_> {
 pub(crate) struct PaneCx<'a> {
     pub(crate) session: &'a mut Session,
     /// The commands, for running one ([`PaneCx::run`]).
-    #[expect(dead_code, reason = "API for the panes still to port")]
     pub(crate) registry: &'a Registry,
     /// The theme's colours; the app's single instance, rebuilt when the
     /// theme changes. Never build another or derive one while painting.
     pub(crate) colors: &'a ThemedColors,
-    #[expect(dead_code, reason = "API for the panes still to port")]
     pub(crate) repaint: &'a Repaint,
 }
 
@@ -127,7 +132,6 @@ impl PaneCx<'_> {
 
     /// Runs `command` as typed after `:`; a failure is flashed in the
     /// footer, as a key's would be.
-    #[expect(dead_code, reason = "API for the panes still to port")]
     pub(crate) fn run(&mut self, command: &str) {
         let core = &mut self.session.core;
         if let Err(error) = visub_core::cmd::ex::execute(core, self.registry, command) {

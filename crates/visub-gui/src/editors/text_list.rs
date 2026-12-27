@@ -2,7 +2,7 @@
 //! a filtered list of rows. To port from
 //! `bubblesub2_qt/text_list_popup.py`; a placeholder until then.
 
-use eframe::egui::Ui;
+use eframe::egui::{Sense, Ui};
 use visub_core::changes::Topic;
 use visub_core::session::Core;
 
@@ -31,6 +31,14 @@ impl Pane for TextListPopup {
             .as_ref()
             .map_or("", |o| o.title.as_str());
         placeholder(ui, cx, title);
+        // until the list is ported, a click closes it, as Escape does
+        let rect = ui.max_rect();
+        if ui
+            .interact(rect, ui.scope_id().with("close"), Sense::click())
+            .clicked()
+        {
+            cx.run("close_overlay");
+        }
     }
 }
 

@@ -20,6 +20,7 @@ use std::thread;
 use std::time::Duration;
 
 use eframe::egui::{self, Event, Modifiers, RawInput, Ui, ViewportCommand};
+use eframe::egui_wgpu::RenderState;
 use visub_cli::setup::Opened;
 use visub_core::app_setup::SettingsAutosave;
 use visub_core::changes::Topic;
@@ -66,6 +67,7 @@ impl VisubApp {
     /// worker threads' topics, the colours and the panes.
     pub(crate) fn new(
         ctx: &egui::Context,
+        render_state: Option<RenderState>,
         mut opened: Opened,
         autosave: Option<SettingsAutosave>,
         exit_code: Rc<Cell<i32>>,
@@ -82,6 +84,7 @@ impl VisubApp {
             core,
             buses,
             repaint: repaint.clone(),
+            render_state,
         });
         window.refresh(Topic::ALL, core);
         Self {
@@ -94,6 +97,17 @@ impl VisubApp {
             exit_code,
             pending: Topic::NONE,
             held: Modifiers::NONE,
+        }
+    }
+
+    /// Flashes what failed in the plugins' and the document's checks
+    /// since the last turn.
+    fn flash_failures(&mut self) {
+        let failures = self.opened.take_failures();
+        if !failures.is_empty() {
+            let core = &mut self.session().core;
+            core.editor
+                .flash(format!("check failed: {}", failures.join("; ")));
         }
     }
 
@@ -178,7 +192,10 @@ impl eframe::App for VisubApp {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.guard_close(ctx);
-        let topics = pump(self.session()) | std::mem::take(&mut self.pending);
+        // the player first: what it reported reaches the panes this turn
+        let media = self.session().core.editor.media.drive();
+        let topics = pump(self.session()) | media | std::mem::take(&mut self.pending);
+        self.flash_failures();
         let core = &self.opened.headless.session.core;
         if core.editor.quit_requested {
             self.exit_code.set(core.editor.exit_code);

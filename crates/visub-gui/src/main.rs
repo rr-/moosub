@@ -27,8 +27,9 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
-use eframe::egui::ViewportBuilder;
+use eframe::egui::{self, ViewportBuilder};
 use visub_cli::setup;
 use visub_core::app_setup::{
     SettingsAutosave, load_bundled_keymap, load_persisted_keymap, wire_recovery,
@@ -97,12 +98,19 @@ fn main() -> ExitCode {
         eprintln!("a logger is already set");
     }
     let paths = Paths::discover();
+    // the players start before the window: they wake it once it exists
+    let window: Arc<OnceLock<egui::Context>> = Arc::default();
+    let wake_window = Arc::clone(&window);
     let options = setup::Options {
         paths: paths.clone(),
         plugins: true,
         require_video: false,
         scene_cuts: false,
-        player: None,
+        player: Some(Arc::new(move || {
+            if let Some(ctx) = wake_window.get() {
+                ctx.request_repaint();
+            }
+        })),
     };
     let mut opened = match setup::open(&args.files, options) {
         Ok(opened) => opened,
@@ -120,9 +128,18 @@ fn main() -> ExitCode {
     for line in skipped {
         log::debug!("bundled binding skipped: {line}");
     }
-    if !failures.is_empty() {
-        core.editor
-            .flash(format!("plugin failed: {}", failures.join("; ")));
+    // Python's run printed them; the window flashes them
+    let errors = [
+        ("plugin failed to load", &headless.plugin_errors),
+        ("check failed", &failures),
+    ];
+    let flash: Vec<String> = errors
+        .iter()
+        .filter(|(_, list)| !list.is_empty())
+        .map(|(label, list)| format!("{label}: {}", list.join("; ")))
+        .collect();
+    if !flash.is_empty() {
+        core.editor.flash(flash.join("; "));
     }
     let autosave = paths.as_ref().map(|paths| {
         for warning in load_persisted_keymap(&mut core.editor, paths, &headless.registry) {
@@ -151,8 +168,10 @@ fn main() -> ExitCode {
         native,
         Box::new(move |cc| {
             fonts::install(&cc.egui_ctx);
+            let _ = window.set(cc.egui_ctx.clone());
             Ok(Box::new(VisubApp::new(
                 &cc.egui_ctx,
+                cc.wgpu_render_state.clone(),
                 opened,
                 autosave,
                 exit,

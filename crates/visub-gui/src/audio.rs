@@ -4,18 +4,35 @@
 //! what `spikes/spectro` learnt; a placeholder until then. The column
 //! lays out its three parts itself (the spectrogram stretches).
 
+use std::sync::mpsc::{self, Receiver};
+
 use eframe::egui::Ui;
 use visub_core::changes::Topic;
+use visub_core::session::SessionEvent;
 
 use crate::pane::{Pane, PaneCx, PaneSetup, placeholder};
 
 /// The spectrogram, video band and snapshot strip column.
 #[derive(Debug)]
-pub(crate) struct Audio {}
+pub(crate) struct Audio {
+    /// The session's events, which its spectrogram and video band
+    /// managers follow (the active document, its media, an evicted
+    /// document): an inbox, as a bus callback cannot borrow the pane.
+    session_events: Receiver<SessionEvent>,
+}
 
 impl Audio {
-    pub(crate) const fn new(_setup: &mut PaneSetup<'_>) -> Self {
-        Self {}
+    pub(crate) fn new(setup: &mut PaneSetup<'_>) -> Self {
+        let (to_pane, session_events) = mpsc::channel();
+        // an eviction has no topic, so nothing else asks for the frame
+        // that drains it
+        let wake = setup.repaint.waker();
+        setup.buses.session.subscribe(move |_, event| {
+            if to_pane.send(*event).is_ok() {
+                wake();
+            }
+        });
+        Self { session_events }
     }
 }
 
@@ -25,6 +42,9 @@ impl Pane for Audio {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
+        // the bin managers will follow these; the stub drops them.
+        // Drained here, not in refresh: an eviction has no topic.
+        for _ in self.session_events.try_iter() {}
         placeholder(ui, cx, "spectrogram");
     }
 }
