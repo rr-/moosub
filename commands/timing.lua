@@ -1,0 +1,154 @@
+-- The timing ex commands that take times (frames too): :shift, :stretch,
+-- :start, :end_time and :dur. Port of bubblesub2's
+-- timing_ex_commands.py. All act on the selection's span, an ex range
+-- or the current line, and are one undo step each.
+--
+-- A word starting with `-` is a time, not an option: these commands take
+-- no options.
+
+-- Exactly n times from args.
+local function times(args, n)
+  if #args ~= n then
+    moosub.usage(("expected %d time(s), got %d"):format(n, #args))
+  end
+  local parsed = {}
+  for i = 1, n do
+    local time, err = moosub.time(args[i])
+    if not time then moosub.usage(err) end
+    parsed[i] = time
+  end
+  return table.unpack(parsed)
+end
+
+-- `time` from `from`, or the command fails as `name: <why>`.
+local function resolve(cx, name, time, from)
+  local ms, err = cx:resolve_time(time, from)
+  if not ms then moosub.fail(name .. ": " .. err) end
+  return ms
+end
+
+-- Rust's f64::round_ties_even, as Python's round: halves go to even.
+local function round_ms(value)
+  local floor = math.floor(value)
+  local rest = value - floor
+  if rest > 0.5 or (rest == 0.5 and floor % 2 == 1) then floor = floor + 1 end
+  return math.tointeger(floor)
+end
+
+moosub.command {
+  name = "shift",
+  description = "move the lines' start and end together (:shift +300ms)",
+  range = true,
+  run = function(cx, args)
+    local delta = times(args, 1)
+    local first, last = cx:range()
+    if not first then return end
+    if not delta.relative then
+      moosub.fail("shift needs a signed time, e.g. +300ms")
+    end
+    if not delta.frames then
+      for i = first, last do
+        if cx:line(i).start_time + delta.ms < 0 then
+          moosub.fail("shift would move a line before 0:00")
+        end
+      end
+    end
+    local moved = {}
+    for i = first, last do
+      local line = cx:line(i)
+      moved[i] = {
+        start_time = resolve(cx, "shift", delta, line.start_time),
+        end_time = resolve(cx, "shift", delta, line.end_time),
+      }
+    end
+    for i = first, last do cx:edit(i, moved[i]) end
+    local amount = delta.frames and ("%d frames"):format(delta.frames)
+      or ("%d ms"):format(delta.ms)
+    cx:flash(("shifted %d lines by %s"):format(last - first + 1, amount))
+  end,
+}
+
+moosub.command {
+  name = "stretch",
+  description = "rescale the lines' times so they span T1 to T2; relative edges move "
+    .. "the first start and last end (:stretch 1:00 2:00, :stretch -1f +4f)",
+  range = true,
+  run = function(cx, args)
+    local first_arg, last_arg = times(args, 2)
+    local first, last = cx:range()
+    if not first then return end
+    local old_first, old_last = math.maxinteger, math.mininteger
+    for i = first, last do
+      local line = cx:line(i)
+      old_first = math.min(old_first, line.start_time)
+      old_last = math.max(old_last, line.end_time)
+    end
+    local new_first = resolve(cx, "stretch", first_arg, old_first)
+    local new_last = resolve(cx, "stretch", last_arg, old_last)
+    if new_last <= new_first then
+      moosub.fail("stretch: the end must be after the start")
+    end
+    if old_last <= old_first then moosub.fail("stretch: the lines span no time") end
+    local scale = (new_last - new_first) / (old_last - old_first)
+    local function scaled(ms) return round_ms(new_first + (ms - old_first) * scale) end
+    for i = first, last do
+      local line = cx:line(i)
+      cx:edit(i, { start_time = scaled(line.start_time), end_time = scaled(line.end_time) })
+    end
+    cx:flash(("stretched %d lines to %s - %s"):format(
+      last - first + 1, moosub.format_time(new_first), moosub.format_time(new_last)))
+  end,
+}
+
+-- A line's new start and end, for :start, :end_time and :dur.
+local new_times = {
+  start = function(cx, line, time)
+    return resolve(cx, "start", time, line.start_time), line.end_time
+  end,
+  end_time = function(cx, line, time)
+    return line.start_time, resolve(cx, "end_time", time, line.end_time)
+  end,
+  -- `+2f` moves the end by frames, `12f` makes it 12 frames long; a
+  -- relative duration in ms isn't clamped: below 0 is refused
+  dur = function(cx, line, time)
+    if time.frames then
+      local from = time.relative and line.end_time or line.start_time
+      local by = { ms = 0, relative = true, frames = time.frames }
+      return line.start_time, resolve(cx, "dur", by, from)
+    elseif time.relative then
+      return line.start_time, line.end_time + time.ms
+    end
+    return line.start_time, line.start_time + time.ms
+  end,
+}
+
+local function set_time(name, description)
+  moosub.command {
+    name = name,
+    description = description,
+    range = true,
+    run = function(cx, args)
+      local time = times(args, 1)
+      local first, last = cx:range()
+      if not first then return end
+      local plan = {}
+      for i = first, last do
+        local start, finish = new_times[name](cx, cx:line(i), time)
+        if start < 0 or finish < start then
+          moosub.fail(("%s: line %d would end before it starts"):format(name, i))
+        end
+        plan[i] = { start, finish }
+      end
+      for i = first, last do
+        local start, finish = plan[i][1], plan[i][2]
+        if start ~= cx:line(i).start_time then cx:set_boundary(i, "start", start) end
+        if finish ~= cx:line(i).end_time then cx:set_boundary(i, "end", finish) end
+      end
+      cx:flash(("%s set on %d lines"):format(name, last - first + 1))
+    end,
+  }
+end
+
+set_time("start", "set the lines' start time, absolute or relative (:start +100ms)")
+set_time("end_time", "set the lines' end time, absolute or relative (:end +100ms)")
+set_time("dur", "set the lines' duration, moving the end (:dur 2.5s)")

@@ -29,12 +29,14 @@ use std::sync::Arc;
 
 use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
 use moosub_core::cmd::{
-    ArgError, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec,
+    ArgError, Argv, CommandError, CommandResult, Cx, Edge, Edit, Handler, ParseArgs, Registry,
+    Spec, set_boundary,
 };
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document};
 use moosub_core::includes::IncludeCache;
 use moosub_core::state::VimMode;
+use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
 
 use crate::api::{self, Class, Field, Group, InstallCx, Scope, lua_api, lua_fields};
 use crate::engine;
@@ -166,6 +168,45 @@ pub(crate) const REGISTRATION: Group = Group {
             Ok(Value::Function(usage))
         };
 
+        /// Reads a time argument as the timing commands take it: `1:02.5`,
+        /// `300ms`, `2.5s`, `12f` (frames), any of them signed (`+300ms`)
+        /// to be relative.
+        fn "moosub.time"(
+            /// The word.
+            word: "string",
+        ) -> (
+            /// The time; nil when `word` isn't one.
+            time: "moosub.Time?",
+            /// Why not, when it isn't (`invalid time "x"`).
+            error: "string?",
+        )
+        example r"local time, err = moosub.time(args[1])
+    if not time then moosub.usage(err) end"
+        scope Plugin since 6
+        = |lua, _| {
+            let time = lua.create_function(|lua, word: String| {
+                Ok(match parse_time_arg(&word) {
+                    Ok(time) => (Some(time_table(lua, time)?), None),
+                    Err(error) => (None, Some(error.to_string())),
+                })
+            })?;
+            Ok(Value::Function(time))
+        };
+
+        /// Writes `ms` as the editor shows times: `0:01:02.500`.
+        fn "moosub.format_time"(
+            /// The time in ms.
+            ms: "integer",
+        ) -> (
+            /// The text.
+            text: "string",
+        )
+        scope Plugin since 6
+        = |lua, _| {
+            let format = lua.create_function(|_, ms: i64| Ok(format_time(ms)))?;
+            Ok(Value::Function(format))
+        };
+
         /// Adds a line checker, which runs on every line of every document
         /// the editor checks.
         ///
@@ -205,6 +246,22 @@ end)"#
         },
     ],
     classes: &[
+        Class {
+            name: "moosub.Time",
+            scope: Scope::Plugin,
+            since: 6,
+            doc: "A time argument, as `moosub.time` reads it; \
+                  `cx:resolve_time` turns it into ms.",
+            fields: lua_fields![scope Plugin since 6;
+                /// The time in ms; 0 for one in frames.
+                ms: "integer",
+                /// Whether it was signed: a move from a time, not a time.
+                relative: "boolean",
+                /// The frames, for one in frames (`12f`, `-1f`).
+                frames: "integer?",
+            ],
+            methods: &[],
+        },
         Class {
             name: "moosub.Playback",
             scope: Scope::Plugin,
@@ -368,6 +425,47 @@ end"#
                 lines: "integer[]",
             )
             scope Plugin since 1;
+
+            /// The span of lines the command works on: from the selection's
+            /// first line to its last, the range of `:A,Bname`, or the
+            /// current line when nothing is selected.
+            fn "range"() -> (
+                /// Its first line, from 1; nil when there are no lines.
+                first: "integer?",
+                /// Its last line.
+                last: "integer?",
+            )
+            scope Plugin since 6;
+
+            /// The time `time` names, from `from_ms` when it's relative:
+            /// frames count on the video's frame times.
+            fn "resolve_time"(
+                /// The time.
+                time: "moosub.Time",
+                /// What a relative time moves from, in ms.
+                from_ms: "integer",
+            ) -> (
+                /// The time in ms (a relative one in ms stops at 0); nil
+                /// when it's in frames and no video is open.
+                ms: "integer?",
+                /// Why not (`times in frames need a video`).
+                error: "string?",
+            )
+            scope Plugin since 6;
+
+            /// Moves line `i`'s start or end to `ms`, as the timing
+            /// commands do: with the `timing_autoglue` setting, the
+            /// neighbour ending (or starting) on the same frame goes along.
+            fn "set_boundary"(
+                /// The line's number, from 1.
+                i: "integer",
+                /// `"start"` or `"end"`.
+                edge: "string",
+                /// The new time in ms.
+                ms: "integer",
+            )
+            errors "When there's no line `i`, or `edge` is neither."
+            scope Plugin since 6;
 
             /// Changes some of line `i`'s fields.
             fn "edit"(
@@ -570,6 +668,16 @@ impl Plugins {
         &self.lua
     }
 
+    /// Frees what finished commands and checkers left for Lua's garbage
+    /// collector, which otherwise runs when the heap has grown enough.
+    ///
+    /// # Errors
+    ///
+    /// When a finalizer raises an error.
+    pub fn collect_garbage(&self) -> mlua::Result<()> {
+        self.lua.gc_collect()
+    }
+
     /// `name: error` for each plugin that didn't load.
     pub fn errors(&self) -> &[String] {
         &self.errors
@@ -713,6 +821,15 @@ fn entries(dir: &Path) -> Vec<(String, PathBuf)> {
     found
 }
 
+/// `time` as Lua sees it: a `moosub.Time`.
+fn time_table(lua: &Lua, time: TimeArg) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    table.set("ms", time.ms)?;
+    table.set("relative", time.relative)?;
+    table.set("frames", time.frames)?;
+    Ok(table)
+}
+
 /// A plugin's command: an edit, so whatever it does is one undo step.
 struct LuaCommand {
     lua: Lua,
@@ -819,12 +936,56 @@ impl LuaCx<'_, '_> {
 impl UserData for LuaCx<'_, '_> {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         Self::add_document_methods(methods);
+        Self::add_timing_methods(methods);
         Self::add_editor_methods(methods);
     }
 }
 
 impl LuaCx<'_, '_> {
     /// The methods that read or change the active document.
+    /// The range and the times in it.
+    fn add_timing_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method_mut("range", |_, this, ()| {
+            let range = this.document()?.subs.effective_range();
+            Ok(range.map_or((None, None), |(first, last)| {
+                (Some(first + 1), Some(last + 1))
+            }))
+        });
+        methods.add_method_mut(
+            "set_boundary",
+            |_, this, (at, edge, ms): (i64, String, i64)| {
+                let edge = match edge.as_str() {
+                    "start" => Edge::Start,
+                    "end" => Edge::End,
+                    other => {
+                        let message = format!("edge must be \"start\" or \"end\", not {other:?}");
+                        return Err(mlua::Error::runtime(message));
+                    }
+                };
+                let (document, editor, _) = this.cx.parts();
+                let document = document
+                    .ok_or_else(|| mlua::Error::runtime(CommandError::NoDocument.to_string()))?;
+                let subs = &mut document.subs;
+                let at = Self::index(at, subs.count())?;
+                let frames = editor.services.media.frame_times();
+                set_boundary(subs, at, edge, ms, editor.autoglue(), frames);
+                Ok(())
+            },
+        );
+        methods.add_method_mut("resolve_time", |_, this, (time, from): (Table, i64)| {
+            let time = TimeArg {
+                ms: time.get("ms")?,
+                relative: time.get("relative")?,
+                frames: time.get("frames")?,
+            };
+            let frames = this.cx.editor_mut().services.media.frame_times();
+            Ok(match time.resolve(from, frames) {
+                Ok(ms) => (Some(ms), None),
+                Err(error) => (None, Some(error.to_string())),
+            })
+        });
+    }
+
     fn add_document_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method_mut("count", |_, this, ()| Ok(this.document()?.subs.count()));
         methods.add_method_mut("line", |_, this, at: i64| {

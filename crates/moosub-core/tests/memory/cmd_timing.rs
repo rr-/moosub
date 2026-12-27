@@ -2,9 +2,8 @@
 //!
 //! Picking a karaoke boundary changes no line: once warm it allocates a
 //! small constant for the line's syllables and the undo step it turns out
-//! not to need, whatever the document's size, and keeps nothing. A shift
-//! over a range copies the lines it changes and nothing else, and its undo
-//! step keeps about those lines. Each budget sits at or a little above the
+//! not to need, whatever the document's size, and keeps nothing (`:shift`
+//! is Lua: moosub-lua's `memory_lua.rs`). Each budget sits at or a little above the
 //! number measured when it was written (noted beside it).
 
 use crate::common;
@@ -12,7 +11,7 @@ use crate::fixtures;
 
 use std::sync::Arc;
 
-use moosub_core::cmd::{Registry, builtin, ex};
+use moosub_core::cmd::{Registry, builtin};
 use moosub_core::document::SubtitleLine;
 use moosub_core::input::dispatch_key;
 use moosub_core::keymap::{Keymap, load_keymap};
@@ -61,35 +60,4 @@ fn picking_a_karaoke_boundary_allocates_a_small_constant() {
     assert!(usage.allocations <= 32, "{usage:?}"); // measured 30
     assert!(usage.peak <= 1024, "{usage:?}"); // measured 992 B
     assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
-}
-
-/// What shifting the first `count` lines allocates and keeps.
-fn shift(count: usize) -> common::Usage {
-    let mut session = big_session();
-    let (registry, _) = commands();
-    ex::execute(&mut session.core, &registry, "1,2shift +1ms").unwrap();
-    session.pump().unwrap();
-    let line = format!("1,{count}shift +300ms");
-    let ((), usage) = common::measure(|| ex::execute(&mut session.core, &registry, &line).unwrap());
-    let subs = &session.core.documents.active().unwrap().document.subs;
-    assert_eq!(subs.line(0).start_time_ms, 301);
-    assert_eq!(
-        subs.line(count).start_time_ms,
-        i64::try_from(count).unwrap() * 3000
-    );
-    usage
-}
-
-#[test]
-fn a_shift_costs_the_lines_it_moves() {
-    let ten = shift(10);
-    let hundred = shift(100);
-    // each moved line is copied once, with its text; the undo step keeps
-    // the old copies
-    let per_line = (hundred.allocations - ten.allocations) / 90;
-    assert!(per_line <= 2, "{ten:?} {hundred:?}"); // measured 2
-    assert!(ten.allocations <= 36, "{ten:?}"); // measured 33
-    let retained_per_line = (hundred.retained - ten.retained) / 90;
-    assert!(retained_per_line <= 288, "{ten:?} {hundred:?}"); // measured 267 B
-    assert!(ten.retained <= 3072, "{ten:?}"); // measured 2830 B
 }

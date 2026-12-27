@@ -7,7 +7,7 @@ use crate::media::host::{Media, MediaHost};
 
 /// Which end of a line's timing a command moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Edge {
+pub enum Edge {
     Start,
     End,
 }
@@ -21,7 +21,7 @@ pub(crate) enum Edge {
 /// `frames` are the video's frame times (the editor's
 /// `media.frame_times()`; empty with no video, where "the same frame"
 /// is the same millisecond).
-pub(crate) fn set_boundary(
+pub fn set_boundary(
     subs: &mut SubsNamespace,
     index: usize,
     edge: Edge,

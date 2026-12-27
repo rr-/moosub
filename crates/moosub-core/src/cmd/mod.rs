@@ -147,6 +147,7 @@ mod util;
 
 pub use crate::cmd::cx::{Cx, Handler};
 pub use crate::cmd::scripts::{finish_edit, scripts_to_edit};
+pub use crate::cmd::util::{Edge, set_boundary};
 
 use std::borrow::Cow;
 use std::collections::HashMap;

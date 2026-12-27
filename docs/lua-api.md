@@ -1395,6 +1395,52 @@ changed so far, and never returns.
 if not args[1] then moosub.usage("needs a name") end
 ```
 
+### `moosub.time`
+
+*For plugins.*
+
+```lua
+function moosub.time(word: string): moosub.Time?, string?
+```
+
+Reads a time argument as the timing commands take it: `1:02.5`,
+`300ms`, `2.5s`, `12f` (frames), any of them signed (`+300ms`)
+to be relative.
+
+**Parameters**
+
+- `word` (`string`): The word.
+
+**Returns**
+
+- `time` (`moosub.Time?`): The time; nil when `word` isn't one.
+- `error` (`string?`): Why not, when it isn't (`invalid time "x"`).
+
+**Example**
+
+```lua
+local time, err = moosub.time(args[1])
+if not time then moosub.usage(err) end
+```
+
+### `moosub.format_time`
+
+*For plugins.*
+
+```lua
+function moosub.format_time(ms: integer): string
+```
+
+Writes `ms` as the editor shows times: `0:01:02.500`.
+
+**Parameters**
+
+- `ms` (`integer`): The time in ms.
+
+**Returns**
+
+- `text` (`string`): The text.
+
 ### `moosub.lint`
 
 *For plugins.*
@@ -1438,6 +1484,18 @@ moosub.config_dir: string
 
 The editor's configuration directory, where `plugins/` is: the
 place for a plugin's own settings files.
+
+### `moosub.Time`
+
+*For plugins.*
+
+A time argument, as `moosub.time` reads it; `cx:resolve_time` turns it into ms.
+
+| field | type | |
+|---|---|---|
+| `ms` | `integer` | The time in ms; 0 for one in frames. |
+| `relative` | `boolean` | Whether it was signed: a move from a time, not a time. |
+| `frames` | `integer?` | The frames, for one in frames (`12f`, `-1f`). |
 
 ### `moosub.Playback`
 
@@ -1615,6 +1673,64 @@ The lines the command works on: the selection, the range of
 **Returns**
 
 - `lines` (`integer[]`): Their numbers, from 1, in order; empty when there are none.
+
+#### `moosub.Cx:range`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:range(): integer?, integer?
+```
+
+The span of lines the command works on: from the selection's
+first line to its last, the range of `:A,Bname`, or the
+current line when nothing is selected.
+
+**Returns**
+
+- `first` (`integer?`): Its first line, from 1; nil when there are no lines.
+- `last` (`integer?`): Its last line.
+
+#### `moosub.Cx:resolve_time`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:resolve_time(time: moosub.Time, from_ms: integer): integer?, string?
+```
+
+The time `time` names, from `from_ms` when it's relative:
+frames count on the video's frame times.
+
+**Parameters**
+
+- `time` (`moosub.Time`): The time.
+- `from_ms` (`integer`): What a relative time moves from, in ms.
+
+**Returns**
+
+- `ms` (`integer?`): The time in ms (a relative one in ms stops at 0); nil when it's in frames and no video is open.
+- `error` (`string?`): Why not (`times in frames need a video`).
+
+#### `moosub.Cx:set_boundary`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:set_boundary(i: integer, edge: string, ms: integer)
+```
+
+Moves line `i`'s start or end to `ms`, as the timing
+commands do: with the `timing_autoglue` setting, the
+neighbour ending (or starting) on the same frame goes along.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+- `edge` (`string`): `"start"` or `"end"`.
+- `ms` (`integer`): The new time in ms.
+
+**Errors**: When there's no line `i`, or `edge` is neither.
 
 #### `moosub.Cx:edit`
 

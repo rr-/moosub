@@ -370,3 +370,216 @@ mod playback {
         assert_eq!(core.documents.active().unwrap().history.undo_len(), 0);
     }
 }
+
+mod timing {
+    use std::path::Path;
+
+    use moosub_core::changes::Topic;
+    use moosub_core::media::backend::AudioTrackInfo;
+    use moosub_core::media::host::{AudioClip, MediaHost, Screenshot, Shown};
+    use moosub_core::media::playback::{Playback, Target};
+    use moosub_core::session::{Documents, SessionEvent};
+    use moosub_core::timeparse::format_time;
+
+    use super::*;
+
+    /// A video that is only its frame times: every 40 ms for a minute.
+    struct Frames(Vec<i64>);
+
+    impl MediaHost for Frames {
+        fn playback_target(&mut self) -> Target<'_> {
+            None
+        }
+        fn follow(&mut self, _: &mut Playback, _: SessionEvent, _: &Documents) -> Topic {
+            Topic::NONE
+        }
+        fn reload(&mut self, _: &mut Playback, _: &Document) -> Topic {
+            Topic::NONE
+        }
+        fn set_audio_track(&mut self, _: &mut Playback, _: &Document) -> Topic {
+            Topic::NONE
+        }
+        fn video_path(&self) -> Option<&str> {
+            None
+        }
+        fn video_error(&self) -> Option<&str> {
+            None
+        }
+        fn audio_path(&self) -> Option<&str> {
+            None
+        }
+        fn frame_times(&self) -> &[i64] {
+            &self.0
+        }
+        fn keyframes(&self) -> &[i64] {
+            &[]
+        }
+        fn position_ms(&self) -> Option<i64> {
+            None
+        }
+        fn audio_clip(
+            &mut self,
+            _: &Document,
+            _: i64,
+            _: i64,
+            _: &mut Vec<f32>,
+        ) -> Result<AudioClip, String> {
+            Err("no audio".to_owned())
+        }
+        fn screenshot(&mut self, _: bool) -> Result<Screenshot, String> {
+            Err("no video".to_owned())
+        }
+        fn audio_tracks(&mut self, _: &Path) -> Vec<AudioTrackInfo> {
+            Vec::new()
+        }
+        fn set_autobreak(&mut self, _: bool) {}
+        fn drive(&mut self, _: &mut Playback) -> Topic {
+            Topic::NONE
+        }
+        fn shown(&self) -> Option<Shown<'_>> {
+            None
+        }
+    }
+
+    const BEFORE: [(i64, i64); 3] = [(0, 5000), (10000, 15000), (20000, 25000)];
+
+    /// Lines running 0-5000, 10000-15000 and 20000-25000 ms, the first
+    /// current.
+    fn machine() -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = setup(&["a", "b", "c"]);
+        let subs = &mut document(&mut core).subs;
+        for (index, (start, end)) in BEFORE.into_iter().enumerate() {
+            let line = subs.line_mut(index);
+            line.start_time_ms = start;
+            line.end_time_ms = end;
+        }
+        subs.set_current(Some(0));
+        (core, registry, plugins)
+    }
+
+    /// [`machine`] with a video of frames every 40 ms.
+    fn with_frames() -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = machine();
+        let frames = Frames((0..60_000).step_by(40).collect());
+        core.editor.services.media.install(Box::new(frames));
+        (core, registry, plugins)
+    }
+
+    fn times(core: &Core) -> Vec<(i64, i64)> {
+        let subs = &core.documents.active().unwrap().document.subs;
+        subs.iter()
+            .map(|line| (line.start_time_ms, line.end_time_ms))
+            .collect()
+    }
+
+    #[test]
+    fn commands_set_the_times() {
+        let cases: [(&str, [(i64, i64); 3]); 10] = [
+            (
+                "shift +300ms",
+                [(300, 5300), (10000, 15000), (20000, 25000)],
+            ),
+            ("%shift -1s", BEFORE),
+            (
+                "2,3shift +1:00",
+                [(0, 5000), (70000, 75000), (80000, 85000)],
+            ),
+            ("%shift +0.5", [(500, 5500), (10500, 15500), (20500, 25500)]),
+            ("start 1", [(1000, 5000), (10000, 15000), (20000, 25000)]),
+            (
+                "%start +100ms",
+                [(100, 5000), (10100, 15000), (20100, 25000)],
+            ),
+            ("%end_time -1s", [(0, 4000), (10000, 14000), (20000, 24000)]),
+            ("end -1s", [(0, 4000), (10000, 15000), (20000, 25000)]),
+            ("dur 2.5s", [(0, 2500), (10000, 15000), (20000, 25000)]),
+            ("%dur +1s", [(0, 6000), (10000, 16000), (20000, 26000)]),
+        ];
+        for (command, expected) in cases {
+            let (mut core, registry, _plugins) = machine();
+            run(&mut core, &registry, command);
+            assert_eq!(times(&core), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn bad_times_change_nothing_and_say_why() {
+        let cases = [
+            ("shift 3", "shift needs a signed time, e.g. +300ms"),
+            ("%shift -1s", "shift would move a line before 0:00"),
+            ("%stretch 10 5", "stretch: the end must be after the start"),
+            ("start 6", "start: line 1 would end before it starts"),
+            ("%end_time 5", "end_time: line 2 would end before it starts"),
+            ("dur -6s", "dur: line 1 would end before it starts"),
+            ("%stretch -1f +4f", "stretch: times in frames need a video"),
+            ("shift +1f", "shift: times in frames need a video"),
+            ("shift", "shift: expected 1 time(s), got 0"),
+            ("stretch 1", "stretch: expected 2 time(s), got 1"),
+            ("start x", "start: invalid time \"x\""),
+        ];
+        for (command, message) in cases {
+            let (mut core, registry, _plugins) = machine();
+            run(&mut core, &registry, command);
+            assert_eq!(times(&core), BEFORE, "{command}");
+            assert_eq!(core.editor.flash.as_deref(), Some(message), "{command}");
+        }
+    }
+
+    #[test]
+    fn stretch_rescales_the_range() {
+        let (mut core, registry, _plugins) = machine();
+        run(&mut core, &registry, "%stretch 0 50");
+        assert_eq!(times(&core), [(0, 10000), (20000, 30000), (40000, 50000)]);
+        let message = format!(
+            "stretched 3 lines to {} - {}",
+            format_time(0),
+            format_time(50_000)
+        );
+        assert_eq!(core.editor.flash, Some(message));
+        let (mut core, registry, _plugins) = machine();
+        run(&mut core, &registry, "2,2stretch 1:00 1:02.5");
+        assert_eq!(times(&core)[1], (60000, 62500));
+    }
+
+    #[test]
+    fn one_undo_step_per_command() {
+        let (mut core, registry, _plugins) = machine();
+        run(&mut core, &registry, "%shift +1s");
+        run(&mut core, &registry, "undo");
+        assert_eq!(times(&core), BEFORE);
+    }
+
+    #[test]
+    fn stretch_by_frames_moves_the_edges_and_scales_the_rest() {
+        let (mut core, registry, _plugins) = with_frames();
+        run(&mut core, &registry, "2,3stretch -1f +4f");
+        // 10000..25000 becomes 9960..25160: times scale by 15200/15000
+        assert_eq!(times(&core), [(0, 5000), (9960, 15027), (20093, 25160)]);
+    }
+
+    #[test]
+    fn frame_units() {
+        let cases = [
+            ("shift +2f", (80, 5080)),
+            ("end_time +3f", (0, 5120)),
+            ("start -0f", (0, 5000)),
+            ("dur 10f", (0, 400)),
+        ];
+        for (command, expected) in cases {
+            let (mut core, registry, _plugins) = with_frames();
+            run(&mut core, &registry, command);
+            assert_eq!(times(&core)[0], expected, "{command}");
+            assert_eq!(times(&core)[1..], BEFORE[1..], "{command}");
+        }
+    }
+
+    #[test]
+    fn a_start_drags_the_glued_end_before_it() {
+        let (mut core, registry, _plugins) = machine();
+        let subs = &mut document(&mut core).subs;
+        subs.line_mut(0).end_time_ms = 10000;
+        subs.set_current(Some(1));
+        run(&mut core, &registry, "start +500ms");
+        assert_eq!(times(&core)[..2], [(0, 10500), (10500, 15000)]);
+    }
+}

@@ -278,6 +278,29 @@ function moosub.fail(message) end
 ---@param message string What's wrong with the arguments.
 function moosub.usage(message) end
 
+---Reads a time argument as the timing commands take it: `1:02.5`,
+---`300ms`, `2.5s`, `12f` (frames), any of them signed (`+300ms`)
+---to be relative.
+---
+---*For plugins only.*
+---
+---Example:
+---```lua
+---local time, err = moosub.time(args[1])
+---if not time then moosub.usage(err) end
+---```
+---@param word string The word.
+---@return moosub.Time? time The time; nil when `word` isn't one.
+---@return string? error Why not, when it isn't (`invalid time "x"`).
+function moosub.time(word) end
+
+---Writes `ms` as the editor shows times: `0:01:02.500`.
+---
+---*For plugins only.*
+---@param ms integer The time in ms.
+---@return string text The text.
+function moosub.format_time(ms) end
+
 ---Adds a line checker, which runs on every line of every document
 ---the editor checks.
 ---
@@ -505,6 +528,14 @@ function Outline:drawing(opts) end
 ---@return moosub.Outline outline The moved outline.
 function Outline:warped(field, t) end
 
+---A time argument, as `moosub.time` reads it; `cx:resolve_time` turns it into ms.
+---
+---*For plugins only.*
+---@class moosub.Time
+---@field ms integer The time in ms; 0 for one in frames.
+---@field relative boolean Whether it was signed: a move from a time, not a time.
+---@field frames? integer The frames, for one in frames (`12f`, `-1f`).
+
 ---The player's state, as `cx:playback` gives it.
 ---
 ---*For plugins only.*
@@ -605,6 +636,37 @@ function Cx:current() end
 ---*For plugins only.*
 ---@return integer[] lines Their numbers, from 1, in order; empty when there are none.
 function Cx:selection() end
+
+---The span of lines the command works on: from the selection's
+---first line to its last, the range of `:A,Bname`, or the
+---current line when nothing is selected.
+---
+---*For plugins only.*
+---@return integer? first Its first line, from 1; nil when there are no lines.
+---@return integer? last Its last line.
+function Cx:range() end
+
+---The time `time` names, from `from_ms` when it's relative:
+---frames count on the video's frame times.
+---
+---*For plugins only.*
+---@param time moosub.Time The time.
+---@param from_ms integer What a relative time moves from, in ms.
+---@return integer? ms The time in ms (a relative one in ms stops at 0); nil when it's in frames and no video is open.
+---@return string? error Why not (`times in frames need a video`).
+function Cx:resolve_time(time, from_ms) end
+
+---Moves line `i`'s start or end to `ms`, as the timing
+---commands do: with the `timing_autoglue` setting, the
+---neighbour ending (or starting) on the same frame goes along.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`, or `edge` is neither.
+---@param i integer The line's number, from 1.
+---@param edge string `"start"` or `"end"`.
+---@param ms integer The new time in ms.
+function Cx:set_boundary(i, edge, ms) end
 
 ---Changes some of line `i`'s fields.
 ---

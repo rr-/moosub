@@ -10,7 +10,8 @@
 //! Each command's logic takes a [`Media`], so the tests run it against a
 //! fake one; the seeks, plays and previews go to the media services.
 //!
-//! `:fade` is Lua now: the repo's `commands/fade.lua`.
+//! `:fade`, `:shift`, `:stretch`, `:start`, `:end_time` and `:dur` are
+//! Lua now: the repo's `commands/fade.lua` and `commands/timing.lua`.
 
 mod karaoke;
 mod merge_next;
@@ -68,15 +69,6 @@ impl Media<'_> {
     }
 }
 
-/// Python's `round(value)` of a float: ties to even.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "times in ms are far below 2^52"
-)]
-fn round_ms(value: f64) -> i64 {
-    value.round_ties_even() as i64
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,16 +113,17 @@ mod tests {
     #[test]
     fn frame_arguments_use_the_loaded_video() {
         let mut m = with_video(2);
-        m.ex("shift +2f");
-        assert_eq!(times_of(&m), [(500, 5500), (5000, 10000)], "{}", m.flash());
-        m.ex("start 8f");
-        assert_eq!(times_of(&m)[0], (2000, 5500), "{}", m.flash());
+        m.ex("seek 8f");
+        assert_eq!(m.core.editor.services.media.position_ms(), Some(2000));
+        m.ex("seek +2f");
+        assert_eq!(m.core.editor.services.media.position_ms(), Some(2500));
+        assert_eq!(times_of(&m), [(0, 5000), (5000, 10000)]);
     }
 
     #[test]
     fn frame_arguments_say_no_video_without_one() {
         let (mut core, registry) = setup(1);
-        ex(&mut core, &registry, "shift +2f");
+        ex(&mut core, &registry, "seek 2f");
         assert!(core.editor.flash.as_deref().unwrap().contains("video"));
     }
 
@@ -138,7 +131,7 @@ mod tests {
     fn the_media_services_survive_a_command() {
         let mut m = with_video(1);
         assert!(m.core.editor.services.media.seek(1000, true));
-        m.ex("shift +1f");
+        m.ex("karaoke_split_syllable");
         assert_eq!(m.core.editor.services.media.position_ms(), Some(1000));
         assert!(!m.core.editor.services.media.frame_times().is_empty());
     }

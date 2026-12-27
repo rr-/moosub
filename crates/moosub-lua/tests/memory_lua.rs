@@ -135,32 +135,41 @@ fn commands() -> (Core, Registry, Plugins) {
     (core, registry, plugins)
 }
 
-/// What any Lua command costs, whatever it does: the call's scope, its
-/// arguments and context, and the garbage Lua hasn't collected yet.
-const CALL_ALLOCATIONS: usize = 300; // measured 239-253
-const CALL_RETAINED: usize = 6144; // measured 4963-5551 B
+/// What any Lua command allocates, whatever it does: the call's scope,
+/// its arguments and context. Once Lua's garbage is collected it keeps
+/// none of them.
+const CALL_ALLOCATIONS: usize = 300; // measured 272-287
 
 fn run(core: &mut Core, registry: &Registry, line: &str) {
     ex::execute(core, registry, line).unwrap();
 }
 
+/// [`run`], then Lua's garbage collected: what's retained is what the
+/// command keeps, not what the collector hasn't reached yet.
+fn run_collected(core: &mut Core, registry: &Registry, plugins: &Plugins, line: &str) {
+    run(core, registry, line);
+    plugins.collect_garbage().unwrap();
+}
+
 #[test]
 fn toggling_one_comment_costs_one_line() {
-    let (mut core, registry, _plugins) = commands();
+    let (mut core, registry, plugins) = commands();
     run(&mut core, &registry, "toggle_comment");
-    let ((), usage) = common::measure(|| run(&mut core, &registry, "toggle_comment"));
+    let ((), usage) =
+        common::measure(|| run_collected(&mut core, &registry, &plugins, "toggle_comment"));
     eprintln!("toggle_comment: {usage:?}");
     // the call, the line's copy and the undo step holding the old one
-    assert!(usage.allocations <= CALL_ALLOCATIONS, "{usage:?}"); // measured 253
-    assert!(usage.retained <= CALL_RETAINED, "{usage:?}"); // measured 5551 B
+    assert!(usage.allocations <= CALL_ALLOCATIONS, "{usage:?}"); // measured 287
+    assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
 }
 
 #[test]
 fn renaming_an_actor_allocates_for_the_changed_lines_only() {
-    let (mut core, registry, _plugins) = commands();
+    let (mut core, registry, plugins) = commands();
     // warm: the first edit builds the undo mirror, a pointer a line
     run(&mut core, &registry, "toggle_comment");
-    let ((), usage) = common::measure(|| run(&mut core, &registry, "actor_rename Bob Carol"));
+    let ((), usage) =
+        common::measure(|| run_collected(&mut core, &registry, &plugins, "actor_rename Bob Carol"));
     eprintln!("rename 100 of 10k lines: {usage:?}");
     // finding the lines walks the document without copying it; each
     // changed line is copied once (its old version stays in the undo
@@ -168,8 +177,8 @@ fn renaming_an_actor_allocates_for_the_changed_lines_only() {
     assert!(
         usage.allocations <= 100 * 12 + CALL_ALLOCATIONS,
         "{usage:?}"
-    ); // measured 1366
-    assert!(usage.retained <= 100 * 352, "{usage:?}"); // measured 28162 B
+    ); // measured 1400
+    assert!(usage.retained <= 100 * 200, "{usage:?}"); // measured 19462 B
     let ((), undo) = common::measure(|| run(&mut core, &registry, "undo"));
     eprintln!("undo of it: {undo:?}");
     // the step swaps the lines back by pointer, none is copied again
@@ -181,7 +190,7 @@ fn renaming_an_actor_allocates_for_the_changed_lines_only() {
 
 #[test]
 fn the_playback_commands_allocate_nothing_per_line() {
-    let (mut core, registry, _plugins) = commands();
+    let (mut core, registry, plugins) = commands();
     for line in [
         "adjust_playback_speed 0.1",
         "adjust_volume -5",
@@ -189,9 +198,35 @@ fn the_playback_commands_allocate_nothing_per_line() {
         "reset_playback_speed",
     ] {
         run(&mut core, &registry, line);
-        let ((), usage) = common::measure(|| run(&mut core, &registry, line));
+        let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
         eprintln!("{line}: {usage:?}");
         assert!(usage.allocations <= CALL_ALLOCATIONS, "{line}: {usage:?}");
-        assert!(usage.retained <= CALL_RETAINED, "{line}: {usage:?}");
+        assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
+}
+
+/// What shifting the first `count` lines allocates and keeps.
+fn shift(count: usize) -> common::Usage {
+    let (mut core, registry, plugins) = commands();
+    run(&mut core, &registry, "1,2shift +1ms");
+    let line = format!("1,{count}shift +300ms");
+    let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, &line));
+    let subs = &core.documents.active().unwrap().document.subs;
+    assert_eq!(subs.line(0).start_time_ms, 301);
+    assert_eq!(subs.line(count).start_time_ms, 0);
+    usage
+}
+
+#[test]
+fn a_shift_costs_the_lines_it_moves() {
+    let ten = shift(10);
+    let hundred = shift(100);
+    // each moved line is read into Lua and copied once, with its text;
+    // the undo step keeps the old copies
+    let per_line = (hundred.allocations - ten.allocations) / 90;
+    assert!(per_line <= 24, "{ten:?} {hundred:?}"); // measured 21
+    assert!(ten.allocations <= CALL_ALLOCATIONS + 10 * 24, "{ten:?}"); // measured 502
+    let retained_per_line = (hundred.retained - ten.retained) / 90;
+    assert!(retained_per_line <= 384, "{ten:?} {hundred:?}"); // measured 341 B
+    assert!(ten.retained <= 10 * 384, "{ten:?}"); // measured 0
 }
