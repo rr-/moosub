@@ -64,3 +64,5 @@ pub use moosub_base::worker;
 
 #[cfg(test)]
 mod test_support;
+#[doc(hidden)]
+pub mod testing;

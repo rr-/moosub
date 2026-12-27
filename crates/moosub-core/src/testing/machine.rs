@@ -1,32 +1,36 @@
-//! A core over the fake media backend, for this module's tests.
+//! A core over the fake media backend.
 
 use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
 
 use crate::cmd::Registry;
-use crate::cmd::testing::{ex, setup};
 use crate::media::backend::AudioTrackInfo;
-use crate::media::host::fakes::{Log, hub_with_tracks};
 use crate::session::Core;
 use crate::session::SessionEvent;
-use crate::test_support::TempDir;
+use crate::testing::hub::{Log, hub_with_tracks};
+use crate::testing::{ex, setup};
+use moosub_base::temp_dir::TempDir;
 
 /// An open document of `lines` lines in a temp directory whose
 /// `clip.mkv` is its video, driven by the fake backend.
-pub(crate) struct Machine {
-    pub(crate) core: Core,
-    pub(crate) registry: Registry,
-    pub(crate) log: Rc<RefCell<Log>>,
-    pub(crate) dir: TempDir,
+#[expect(
+    missing_debug_implementations,
+    reason = "a test fake: its parts don't print"
+)]
+pub struct Machine {
+    pub core: Core,
+    pub registry: Registry,
+    pub log: Rc<RefCell<Log>>,
+    pub dir: TempDir,
 }
 
 impl Machine {
-    pub(crate) fn new(lines: usize) -> Self {
+    pub fn new(lines: usize) -> Self {
         Self::with_tracks(lines, Vec::new())
     }
 
-    pub(crate) fn with_tracks(lines: usize, tracks: Vec<AudioTrackInfo>) -> Self {
+    pub fn with_tracks(lines: usize, tracks: Vec<AudioTrackInfo>) -> Self {
         let (mut core, registry) = setup(lines);
         let dir = TempDir::new();
         fs::write(dir.path().join("clip.mkv"), b"").unwrap();
@@ -53,11 +57,11 @@ impl Machine {
         }
     }
 
-    pub(crate) fn ex(&mut self, line: &str) {
+    pub fn ex(&mut self, line: &str) {
         ex(&mut self.core, &self.registry, line);
     }
 
-    pub(crate) fn flash(&self) -> &str {
+    pub fn flash(&self) -> &str {
         self.core.editor.flash.as_deref().unwrap_or_default()
     }
 }

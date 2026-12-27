@@ -16,7 +16,7 @@ mod overlay;
 mod sources;
 
 #[cfg(test)]
-pub(super) mod fixture;
+pub(super) use crate::testing::machine as fixture;
 
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, Registry};
