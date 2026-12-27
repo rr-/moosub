@@ -81,7 +81,8 @@ pub fn project_words_path(source_path: Option<&Path>, lang: &str) -> Option<Path
 }
 
 /// Where hunspell dictionaries live, in the order they are tried:
-/// `$DICPATH`, the user's, the system's.
+/// `$DICPATH`, the user's (on Windows enchant's `%LOCALAPPDATA%\enchant\
+/// hunspell` and a `dictionaries` folder beside the exe), the system's.
 pub fn dictionary_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = env::var_os("DICPATH")
         .into_iter()
@@ -89,6 +90,19 @@ pub fn dictionary_dirs() -> Vec<PathBuf> {
         .collect();
     if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
         dirs.push(home.join(".local/share/hunspell"));
+    }
+    #[cfg(windows)]
+    {
+        // where enchant's hunspell provider looks (Python's only source
+        // there), then a folder beside the exe for a bundled set
+        if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            dirs.push(local.join("enchant").join("hunspell"));
+        }
+        dirs.extend(
+            env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(|dir| dir.join("dictionaries"))),
+        );
     }
     dirs.extend(
         [
