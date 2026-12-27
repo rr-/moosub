@@ -1342,6 +1342,7 @@ dependencies = [
 name = "visub-render"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "skrifa",
  "visub-core",
 ]
