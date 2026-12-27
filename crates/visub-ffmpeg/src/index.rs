@@ -1,0 +1,221 @@
+//! The packet index ffms2 builds before it decodes anything: each video
+//! frame's presentation time and which frames are keyframes, and how
+//! far each audio stream runs. One demux pass, no decoding.
+//!
+//! Frame `n` is the `n`th frame in presentation order, as in ffms2, so
+//! the times are sorted; they are the packets' own timestamps (the
+//! decode timestamp where a container has no presentation one), not
+//! shifted to start at 0.
+
+use std::sync::Arc;
+
+use ff::Rational;
+use ff::format::context::Input;
+use ff::media::Type;
+use ffmpeg_next as ff;
+
+/// Video frame times, in the stream's time base and in ms.
+#[derive(Debug, Clone)]
+pub(crate) struct VideoIndex {
+    pub(crate) stream: usize,
+    pub(crate) time_base: Rational,
+    /// Each frame's timestamp, ascending.
+    pub(crate) pts: Vec<i64>,
+    /// The keyframes' timestamps, ascending.
+    pub(crate) keyframe_pts: Vec<i64>,
+    pub(crate) timecodes_ms: Arc<[i64]>,
+    pub(crate) keyframes_ms: Arc<[i64]>,
+}
+
+impl VideoIndex {
+    /// The latest keyframe at or before `pts`, skipping `back` more; the
+    /// first keyframe when there is none that early.
+    pub(crate) fn keyframe_at_or_before(&self, pts: i64, back: usize) -> Option<i64> {
+        let at = self.keyframe_pts.partition_point(|&key| key <= pts);
+        let at = at.saturating_sub(1 + back);
+        self.keyframe_pts.get(at).copied()
+    }
+}
+
+/// How far an audio stream's packets run, in its time base.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AudioSpan {
+    pub(crate) stream: usize,
+    pub(crate) time_base: Rational,
+    pub(crate) first_pts: i64,
+    pub(crate) end_pts: i64,
+}
+
+/// What one pass over a file's packets found.
+#[derive(Debug, Clone)]
+pub(crate) struct Index {
+    pub(crate) video: Option<VideoIndex>,
+    /// One per audio stream, in stream order.
+    pub(crate) audio: Vec<AudioSpan>,
+}
+
+/// `pts` in the time base `tb`, in ms as ffms2 gives them: the exact
+/// quotient, rounded half to even as Python's `round()`.
+pub(crate) fn pts_to_ms(pts: i64, tb: Rational) -> i64 {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "timestamps are far below 2^52, as in ffms2's double"
+    )]
+    let ms = pts as f64 * f64::from(tb.numerator()) * 1000.0 / f64::from(tb.denominator());
+    #[expect(clippy::cast_possible_truncation, reason = "rounded ms fit in i64")]
+    let rounded = ms.round_ties_even() as i64;
+    rounded
+}
+
+/// `ms` in the time base `tb`, rounded down.
+pub(crate) fn ms_to_pts(ms: i64, tb: Rational) -> i64 {
+    let num = i128::from(tb.numerator()).max(1);
+    let den = i128::from(tb.denominator());
+    let pts = (i128::from(ms) * den).div_euclid(num * 1000);
+    i64::try_from(pts).unwrap_or(if ms < 0 { i64::MIN } else { i64::MAX })
+}
+
+/// `pts` in the time base `tb` as `AV_TIME_BASE` (µs) units, rounded
+/// up, which is what `Input::seek` takes.
+pub(crate) fn pts_to_us(pts: i64, tb: Rational) -> i64 {
+    let num = i128::from(pts) * i128::from(tb.numerator()) * 1_000_000;
+    let den = i128::from(tb.denominator()).max(1);
+    let us = num.div_euclid(den) + i128::from(num.rem_euclid(den) != 0);
+    i64::try_from(us).unwrap_or(if pts < 0 { i64::MIN } else { i64::MAX })
+}
+
+/// Consecutive unreadable packets taken for the end of the file (by a
+/// decoder) or for a broken file (by the index).
+pub(crate) const READ_ERRORS: usize = 64;
+
+/// Index `input`'s best video stream and every audio stream, reading it
+/// to the end; an error if reads keep failing before the end, or once
+/// `cancelled` says so (checked at every packet).
+pub(crate) fn build(input: &mut Input, cancelled: impl Fn() -> bool) -> Result<Index, ff::Error> {
+    let video_stream = input.streams().best(Type::Video).map(|s| s.index());
+    let mut audio: Vec<(AudioSpan, bool)> = input
+        .streams()
+        .filter(|s| s.parameters().medium() == Type::Audio)
+        .map(|s| {
+            let span = AudioSpan {
+                stream: s.index(),
+                time_base: s.time_base(),
+                first_pts: 0,
+                end_pts: 0,
+            };
+            (span, false)
+        })
+        .collect();
+    let mut video = video_stream.map(|stream| VideoIndex {
+        stream,
+        time_base: input
+            .stream(stream)
+            .map_or(Rational(1, 1), |s| s.time_base()),
+        pts: Vec::new(),
+        keyframe_pts: Vec::new(),
+        timecodes_ms: Arc::from([]),
+        keyframes_ms: Arc::from([]),
+    });
+    let mut packet = ff::Packet::empty();
+    let mut errors = 0;
+    loop {
+        if cancelled() {
+            return Err(ff::Error::Exit);
+        }
+        match packet.read(input) {
+            Ok(()) => errors = 0,
+            Err(ff::Error::Eof) => break,
+            // a demuxer can fail a read and go on, but one that never
+            // reaches the end would hold the open forever
+            Err(_) if errors < READ_ERRORS => {
+                errors += 1;
+                continue;
+            }
+            Err(error) => return Err(error),
+        }
+        let Some(pts) = packet.pts().or(packet.dts()) else {
+            continue;
+        };
+        if let Some(video) = video.as_mut().filter(|v| v.stream == packet.stream()) {
+            video.pts.push(pts);
+            if packet.is_key() {
+                video.keyframe_pts.push(pts);
+            }
+        } else if let Some((span, seen)) = audio
+            .iter_mut()
+            .find(|(span, _)| span.stream == packet.stream())
+        {
+            let end = pts.saturating_add(packet.duration().max(0));
+            if *seen {
+                span.first_pts = span.first_pts.min(pts);
+                span.end_pts = span.end_pts.max(end);
+            } else {
+                (span.first_pts, span.end_pts, *seen) = (pts, end, true);
+            }
+        }
+    }
+    if let Some(video) = video.as_mut() {
+        video.pts.sort_unstable();
+        video.keyframe_pts.sort_unstable();
+        let tb = video.time_base;
+        video.timecodes_ms = video.pts.iter().map(|&pts| pts_to_ms(pts, tb)).collect();
+        video.keyframes_ms = video
+            .keyframe_pts
+            .iter()
+            .map(|&pts| pts_to_ms(pts, tb))
+            .collect();
+    }
+    let audio = audio
+        .into_iter()
+        .map(|(mut span, _)| {
+            // a codec's priming packets (AAC's 1024 samples before 0) are
+            // decoded and dropped: the first sample heard is at the
+            // stream's start time, as ffms2 counts it
+            if let Some(start) = input
+                .stream(span.stream)
+                .map(|s| s.start_time())
+                .filter(|&start| start != ff::ffi::AV_NOPTS_VALUE)
+            {
+                span.first_pts = span.first_pts.max(start).min(span.end_pts);
+            }
+            span
+        })
+        .collect();
+    Ok(Index { video, audio })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_convert_between_time_bases() {
+        let ntsc = Rational(1001, 24_000);
+        assert_eq!(pts_to_ms(1, ntsc), 42); // 41.708
+        assert_eq!(pts_to_ms(0, ntsc), 0);
+        // 1/1000 * 2.5 ms is a tie: Python rounds it to even
+        assert_eq!(pts_to_ms(5, Rational(1, 2000)), 2);
+        assert_eq!(pts_to_ms(7, Rational(1, 2000)), 4);
+        assert_eq!(ms_to_pts(1000, Rational(1, 48_000)), 48_000);
+        assert_eq!(ms_to_pts(-1, Rational(1, 1000)), -1);
+        assert_eq!(pts_to_us(1, ntsc), 41_709);
+        assert_eq!(pts_to_us(3, Rational(1, 1000)), 3000);
+    }
+
+    #[test]
+    fn a_keyframe_is_found_at_or_before_a_time() {
+        let index = VideoIndex {
+            stream: 0,
+            time_base: Rational(1, 1000),
+            pts: Vec::new(),
+            keyframe_pts: vec![0, 500, 1000],
+            timecodes_ms: Arc::from([]),
+            keyframes_ms: Arc::from([]),
+        };
+        assert_eq!(index.keyframe_at_or_before(499, 0), Some(0));
+        assert_eq!(index.keyframe_at_or_before(500, 0), Some(500));
+        assert_eq!(index.keyframe_at_or_before(1200, 1), Some(500));
+        assert_eq!(index.keyframe_at_or_before(1200, 9), Some(0));
+        assert_eq!(index.keyframe_at_or_before(-5, 0), Some(0));
+    }
+}

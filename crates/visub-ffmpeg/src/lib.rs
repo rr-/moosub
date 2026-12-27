@@ -7,4 +7,10 @@
 //! matches their behaviour (frame times, seek accuracy, the mono `f32`
 //! downmix), not their libraries.
 
+mod audio;
+mod index;
 pub mod probe;
+mod source;
+mod video;
+
+pub use source::{FfmpegBackend, FfmpegSource};

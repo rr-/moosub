@@ -23,6 +23,8 @@ allow = [
   "MPL-2.0",
   # Boost, permissive (xxhash-rust, through notify).
   "BSL-1.0",
+  # Do What The F*ck You Want, permissive (ffmpeg-next, ffmpeg-sys-next).
+  "WTFPL",
 ]
 confidence-threshold = 0.9
 
