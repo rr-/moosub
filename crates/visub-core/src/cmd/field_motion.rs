@@ -31,12 +31,9 @@ use crate::cmd::{Argv, CommandError, Registry};
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all(
-        moves::commands()
-            .into_iter()
-            .chain(objects::commands())
-            .chain(find::commands()),
-    )
+    moves::register(registry)?;
+    objects::register(registry)?;
+    find::register(registry)
 }
 
 /// The count as a number of repeats; field commands always get one.
@@ -63,6 +60,15 @@ fn one_char(word: &str) -> Result<char, String> {
 
 /// [`ParseArgs`](crate::cmd::ParseArgs) for motions that take no words.
 macro_rules! no_words {
+    ($motion:ident<$($param:ident),+>) => {
+        impl<$(const $param: bool),+> $crate::cmd::ParseArgs for $motion<$($param),+> {
+            type Args<'a> = ();
+
+            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), String> {
+                $crate::cmd::no_args(argv)
+            }
+        }
+    };
     ($($motion:ty),+ $(,)?) => {$(
         impl $crate::cmd::ParseArgs for $motion {
             type Args<'a> = ();

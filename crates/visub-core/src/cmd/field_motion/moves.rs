@@ -4,63 +4,25 @@
 use std::ops::Range;
 
 use crate::cmd::field_motion::{direction, no_words, scan, times};
-use crate::cmd::{Argv, FieldMotion, Handler, ParseArgs, Spec, field_base};
+use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry};
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
 /// The operator `cw` and `cW` span differently under.
 const CHANGE: &str = "field_change";
 
-pub(super) fn commands() -> [(Spec, Handler); 10] {
-    let spec = field_base::spec;
-    [
-        (
-            spec("char", "move the cursor left or right by a character"),
-            Handler::field_motion(Char),
-        ),
-        (
-            spec("home", "move the cursor to the start of the line"),
-            Handler::field_motion(Home),
-        ),
-        (
-            spec("end", "move the cursor to the end of the line"),
-            Handler::field_motion(End),
-        ),
-        (
-            spec("word", "move the cursor to the previous or next word"),
-            Handler::field_motion(Word { big: false }),
-        ),
-        (
-            spec("big_word", "move the cursor to the previous or next WORD"),
-            Handler::field_motion(Word { big: true }),
-        ),
-        (
-            spec(
-                "word_end",
-                "move the cursor to the end of the previous or next word",
-            ),
-            Handler::field_motion(WordEnd { big: false }),
-        ),
-        (
-            spec(
-                "big_word_end",
-                "move the cursor to the end of the previous or next WORD",
-            ),
-            Handler::field_motion(WordEnd { big: true }),
-        ),
-        (
-            spec("down", "move the cursor down a line"),
-            Handler::field_motion(Vertical { down: true }),
-        ),
-        (
-            spec("up", "move the cursor up a line"),
-            Handler::field_motion(Vertical { down: false }),
-        ),
-        (
-            spec("line", "select the current line"),
-            Handler::field_motion(Line),
-        ),
-    ]
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<Char>()?;
+    registry.add::<Home>()?;
+    registry.add::<End>()?;
+    registry.add::<Word<false>>()?;
+    registry.add::<Word<true>>()?;
+    registry.add::<WordEnd<false>>()?;
+    registry.add::<WordEnd<true>>()?;
+    registry.add::<Vertical<true>>()?;
+    registry.add::<Vertical<false>>()?;
+    registry.add::<Line>()?;
+    Ok(())
 }
 
 /// `step` applied `count` times from `from`, stopping once it stays put.
@@ -103,7 +65,17 @@ fn rows(edit: &FieldEdit, a: usize, b: usize) -> Range<usize> {
 }
 
 /// `h`, `l` and the arrows: `char -1` and `char 1`.
+#[derive(Default)]
 struct Char;
+
+command!(
+    Char,
+    AsFieldMotion,
+    "char",
+    "move the cursor left or right by a character",
+    hidden,
+    requires_count
+);
 
 impl ParseArgs for Char {
     type Args<'a> = bool;
@@ -158,20 +130,68 @@ impl FieldMotion for Char {
 }
 
 /// `0`: the start of the cursor's line.
+#[derive(Default)]
 struct Home;
 
+command!(
+    Home,
+    AsFieldMotion,
+    "home",
+    "move the cursor to the start of the line",
+    hidden,
+    requires_count
+);
+
 /// `$`: the end of the cursor's line.
+#[derive(Default)]
 struct End;
 
+command!(
+    End,
+    AsFieldMotion,
+    "end",
+    "move the cursor to the end of the line",
+    hidden,
+    requires_count
+);
+
 /// `up` and `down`: rows above or below, linewise for an operator.
-struct Vertical {
-    down: bool,
-}
+#[derive(Default)]
+struct Vertical<const DOWN: bool>;
+
+command!(
+    Vertical<false>,
+    AsFieldMotion,
+    "up",
+    "move the cursor up a line",
+    hidden,
+    requires_count
+);
+
+command!(
+    Vertical<true>,
+    AsFieldMotion,
+    "down",
+    "move the cursor down a line",
+    hidden,
+    requires_count
+);
 
 /// The cursor's row, linewise.
+#[derive(Default)]
 struct Line;
 
-no_words!(Home, End, Vertical, Line);
+command!(
+    Line,
+    AsFieldMotion,
+    "line",
+    "select the current line",
+    hidden,
+    requires_count
+);
+
+no_words!(Home, End, Line);
+no_words!(Vertical<DOWN>);
 
 impl FieldMotion for Home {
     fn range(
@@ -215,11 +235,11 @@ impl FieldMotion for End {
     }
 }
 
-impl Vertical {
+impl<const DOWN: bool> Vertical<DOWN> {
     /// The row `count` rows away, clamped to the buffer.
-    fn target_row(&self, edit: &FieldEdit, count: Option<u32>) -> usize {
+    fn target_row(edit: &FieldEdit, count: Option<u32>) -> usize {
         let row = edit.row_col(edit.cursor()).0;
-        if self.down {
+        if DOWN {
             row.saturating_add(times(count)).min(edit.line_count() - 1)
         } else {
             row.saturating_sub(times(count))
@@ -227,7 +247,7 @@ impl Vertical {
     }
 }
 
-impl FieldMotion for Vertical {
+impl<const DOWN: bool> FieldMotion for Vertical<DOWN> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -236,7 +256,7 @@ impl FieldMotion for Vertical {
         (): (),
     ) -> Option<Range<usize>> {
         let row = edit.row_col(edit.cursor()).0;
-        Some(rows(edit, row, self.target_row(edit, count)))
+        Some(rows(edit, row, Self::target_row(edit, count)))
     }
 
     /// Keeps the column it started from across short rows
@@ -245,7 +265,7 @@ impl FieldMotion for Vertical {
         let column = edit
             .preferred_col
             .unwrap_or_else(|| edit.row_col(edit.cursor()).1);
-        let target = edit.offset_for_row_col(self.target_row(edit, count), column);
+        let target = edit.offset_for_row_col(Self::target_row(edit, count), column);
         edit.place_cursor(target);
         edit.preferred_col = Some(column);
         true
@@ -271,11 +291,28 @@ impl FieldMotion for Line {
 }
 
 /// `w`, `b` and their WORD forms.
-struct Word {
-    big: bool,
-}
+#[derive(Default)]
+struct Word<const BIG: bool>;
 
-impl ParseArgs for Word {
+command!(
+    Word<true>,
+    AsFieldMotion,
+    "big_word",
+    "move the cursor to the previous or next WORD",
+    hidden,
+    requires_count
+);
+
+command!(
+    Word<false>,
+    AsFieldMotion,
+    "word",
+    "move the cursor to the previous or next word",
+    hidden,
+    requires_count
+);
+
+impl<const BIG: bool> ParseArgs for Word<BIG> {
     type Args<'a> = bool;
 
     fn parse(&self, argv: Argv<'_>) -> Result<bool, String> {
@@ -283,7 +320,7 @@ impl ParseArgs for Word {
     }
 }
 
-impl FieldMotion for Word {
+impl<const BIG: bool> FieldMotion for Word<BIG> {
     /// `cw` stops at the end of the word rather than the next one.
     fn range(
         &self,
@@ -292,7 +329,7 @@ impl FieldMotion for Word {
         count: Option<u32>,
         backward: bool,
     ) -> Option<Range<usize>> {
-        let (text, big) = (edit.buffer(), self.big);
+        let (text, big) = (edit.buffer(), BIG);
         let target = if backward {
             repeat(edit.cursor(), count, |at| scan::word_left(text, at, big))
         } else if operator == Some(CHANGE) {
@@ -314,7 +351,7 @@ impl FieldMotion for Word {
         count: Option<u32>,
         backward: bool,
     ) -> bool {
-        let (text, big) = (edit.buffer(), self.big);
+        let (text, big) = (edit.buffer(), BIG);
         let blank = mode == VimMode::TextInsert && !big;
         let target = repeat(edit.cursor(), count, |at| match (backward, blank) {
             (true, true) => scan::blank_word_left(text, at),
@@ -328,11 +365,28 @@ impl FieldMotion for Word {
 }
 
 /// `e`, `ge` and their WORD forms.
-struct WordEnd {
-    big: bool,
-}
+#[derive(Default)]
+struct WordEnd<const BIG: bool>;
 
-impl ParseArgs for WordEnd {
+command!(
+    WordEnd<true>,
+    AsFieldMotion,
+    "big_word_end",
+    "move the cursor to the end of the previous or next WORD",
+    hidden,
+    requires_count
+);
+
+command!(
+    WordEnd<false>,
+    AsFieldMotion,
+    "word_end",
+    "move the cursor to the end of the previous or next word",
+    hidden,
+    requires_count
+);
+
+impl<const BIG: bool> ParseArgs for WordEnd<BIG> {
     type Args<'a> = bool;
 
     fn parse(&self, argv: Argv<'_>) -> Result<bool, String> {
@@ -340,9 +394,9 @@ impl ParseArgs for WordEnd {
     }
 }
 
-impl WordEnd {
-    fn target(&self, edit: &FieldEdit, count: Option<u32>, backward: bool) -> usize {
-        let (text, big) = (edit.buffer(), self.big);
+impl<const BIG: bool> WordEnd<BIG> {
+    fn target(edit: &FieldEdit, count: Option<u32>, backward: bool) -> usize {
+        let (text, big) = (edit.buffer(), BIG);
         if backward {
             repeat(edit.cursor(), count, |at| scan::word_end_left(text, at))
         } else {
@@ -353,7 +407,7 @@ impl WordEnd {
     }
 }
 
-impl FieldMotion for WordEnd {
+impl<const BIG: bool> FieldMotion for WordEnd<BIG> {
     /// Forward, the last character is in the range (`de`).
     fn range(
         &self,
@@ -362,7 +416,7 @@ impl FieldMotion for WordEnd {
         count: Option<u32>,
         backward: bool,
     ) -> Option<Range<usize>> {
-        let target = self.target(edit, count, backward);
+        let target = Self::target(edit, count, backward);
         if backward || target == edit.cursor() {
             to_target(edit, target)
         } else {
@@ -377,7 +431,7 @@ impl FieldMotion for WordEnd {
         count: Option<u32>,
         backward: bool,
     ) -> bool {
-        edit.set_cursor(self.target(edit, count, backward));
+        edit.set_cursor(Self::target(edit, count, backward));
         true
     }
 }

@@ -4,46 +4,17 @@
 use std::ops::Range;
 
 use crate::cmd::field_motion::{no_words, one_char};
-use crate::cmd::{Argv, FieldMotion, Handler, ParseArgs, Spec, field_base};
+use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry, field_base};
 use crate::field_edit::{FieldEdit, FindKind, LastFind, PendingFind};
 use crate::state::VimMode;
 
-pub(super) fn commands() -> [(Spec, Handler); 5] {
-    let spec = field_base::spec;
-    [
-        (
-            spec(
-                "find",
-                "move the cursor to the next occurrence of a character on the line",
-            ),
-            Handler::field_motion(Find { till: false }),
-        ),
-        (
-            spec(
-                "till",
-                "move the cursor just before the next occurrence of a character",
-            ),
-            Handler::field_motion(Find { till: true }),
-        ),
-        (
-            spec("repeat_find", "repeat the last find/till motion"),
-            Handler::field_motion(RepeatFind { opposite: false }),
-        ),
-        (
-            spec(
-                "repeat_find_opposite",
-                "repeat the last find/till motion in the opposite direction",
-            ),
-            Handler::field_motion(RepeatFind { opposite: true }),
-        ),
-        (
-            spec(
-                "matching_delimiter",
-                "move the cursor to the matching bracket/quote",
-            ),
-            Handler::field_motion(MatchingDelimiter),
-        ),
-    ]
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<Find<false>>()?;
+    registry.add::<Find<true>>()?;
+    registry.add::<RepeatFind<false>>()?;
+    registry.add::<RepeatFind<true>>()?;
+    registry.add::<MatchingDelimiter>()?;
+    Ok(())
 }
 
 /// From the cursor to the `count`th `character` on its line, the found
@@ -67,9 +38,25 @@ fn find_range(
 
 /// `f`, `F`, `t` and `T`. On its own it waits for the character; an
 /// operator gets the character as its second word (`find 1 x`).
-struct Find {
-    till: bool,
-}
+#[derive(Default)]
+struct Find<const TILL: bool>;
+
+command!(
+    Find<false>,
+    AsFieldMotion,
+    "find",
+    "move the cursor to the next occurrence of a character on the line",
+    hidden,
+    requires_count
+);
+command!(
+    Find<true>,
+    AsFieldMotion,
+    "till",
+    "move the cursor just before the next occurrence of a character",
+    hidden,
+    requires_count
+);
 
 /// [`Find`]'s words: the direction and the character, if typed yet.
 #[derive(Debug, Clone, Copy)]
@@ -78,7 +65,7 @@ struct FindArgs {
     character: Option<char>,
 }
 
-impl ParseArgs for Find {
+impl<const TILL: bool> ParseArgs for Find<TILL> {
     type Args<'a> = FindArgs;
 
     fn parse(&self, argv: Argv<'_>) -> Result<FindArgs, String> {
@@ -98,7 +85,7 @@ impl ParseArgs for Find {
     }
 }
 
-impl FieldMotion for Find {
+impl<const TILL: bool> FieldMotion for Find<TILL> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -106,7 +93,7 @@ impl FieldMotion for Find {
         count: Option<u32>,
         args: FindArgs,
     ) -> Option<Range<usize>> {
-        find_range(edit, args.character?, args.backward, self.till, count)
+        find_range(edit, args.character?, args.backward, TILL, count)
     }
 
     /// `dfx` makes `x` the last find, for `;` and `,`.
@@ -115,7 +102,7 @@ impl FieldMotion for Find {
             edit.last_find = Some(LastFind {
                 character,
                 backward: args.backward,
-                till: self.till,
+                till: TILL,
             });
         }
     }
@@ -129,7 +116,7 @@ impl FieldMotion for Find {
         count: Option<u32>,
         args: FindArgs,
     ) -> bool {
-        let kind = match (self.till, args.backward) {
+        let kind = match (TILL, args.backward) {
             (false, false) => FindKind::Find,
             (false, true) => FindKind::FindBackward,
             (true, false) => FindKind::Till,
@@ -144,24 +131,51 @@ impl FieldMotion for Find {
 }
 
 /// `;` and `,`: the last find again, the same way or the other.
-struct RepeatFind {
-    opposite: bool,
-}
+#[derive(Default)]
+struct RepeatFind<const OPPOSITE: bool>;
+
+command!(
+    RepeatFind<false>,
+    AsFieldMotion,
+    "repeat_find",
+    "repeat the last find/till motion",
+    hidden,
+    requires_count
+);
+command!(
+    RepeatFind<true>,
+    AsFieldMotion,
+    "repeat_find_opposite",
+    "repeat the last find/till motion in the opposite direction",
+    hidden,
+    requires_count
+);
 
 /// `%`: the bracket matching the one under the cursor.
+#[derive(Default)]
 struct MatchingDelimiter;
 
-no_words!(RepeatFind, MatchingDelimiter);
+command!(
+    MatchingDelimiter,
+    AsFieldMotion,
+    "matching_delimiter",
+    "move the cursor to the matching bracket/quote",
+    hidden,
+    requires_count
+);
 
-impl RepeatFind {
+no_words!(MatchingDelimiter);
+no_words!(RepeatFind<OPPOSITE>);
+
+impl<const OPPOSITE: bool> RepeatFind<OPPOSITE> {
     /// The last find, and whether this one goes back.
-    fn last(&self, edit: &FieldEdit) -> Option<(LastFind, bool)> {
+    fn last(edit: &FieldEdit) -> Option<(LastFind, bool)> {
         let last = edit.last_find?;
-        Some((last, last.backward ^ self.opposite))
+        Some((last, last.backward ^ OPPOSITE))
     }
 }
 
-impl FieldMotion for RepeatFind {
+impl<const OPPOSITE: bool> FieldMotion for RepeatFind<OPPOSITE> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -169,14 +183,14 @@ impl FieldMotion for RepeatFind {
         count: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        let (last, backward) = self.last(edit)?;
+        let (last, backward) = Self::last(edit)?;
         find_range(edit, last.character, backward, last.till, count)
     }
 
     /// As Python's does, `,` turns the last find around, so a `;` after
     /// it goes the new way.
     fn navigate(&self, edit: &mut FieldEdit, _: VimMode, count: Option<u32>, (): ()) -> bool {
-        let Some((last, backward)) = self.last(edit) else {
+        let Some((last, backward)) = Self::last(edit) else {
             return false;
         };
         let Some(target) = edit.find_character(last.character, backward, count.unwrap_or(1)) else {

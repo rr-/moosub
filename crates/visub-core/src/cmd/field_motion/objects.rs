@@ -6,93 +6,61 @@ use std::ops::Range;
 
 use crate::cmd::field_motion::scan::{self, Class};
 use crate::cmd::field_motion::{no_words, one_char};
-use crate::cmd::{Argv, FieldMotion, Handler, ParseArgs, Spec, field_base};
+use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry, field_base};
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
-pub(super) fn commands() -> [(Spec, Handler); 8] {
-    let spec = field_base::spec;
-    [
-        (
-            spec("inner_word", "select the word under the cursor"),
-            Handler::field_motion(WordObject::INNER),
-        ),
-        (
-            spec(
-                "around_word",
-                "select the word under the cursor and its trailing whitespace",
-            ),
-            Handler::field_motion(WordObject::AROUND),
-        ),
-        (
-            spec("inner_big_word", "select the WORD under the cursor"),
-            Handler::field_motion(WordObject::INNER_BIG),
-        ),
-        (
-            spec(
-                "around_big_word",
-                "select the WORD under the cursor and its trailing whitespace",
-            ),
-            Handler::field_motion(WordObject::AROUND_BIG),
-        ),
-        (
-            spec(
-                "inner_delimited",
-                "select the contents of the enclosing delimiter pair",
-            ),
-            Handler::field_motion(Delimited { around: false }),
-        ),
-        (
-            spec(
-                "around_delimited",
-                "select the enclosing delimiter pair and their contents",
-            ),
-            Handler::field_motion(Delimited { around: true }),
-        ),
-        (
-            spec(
-                "inner_quote",
-                "select the contents of the enclosing quote pair",
-            ),
-            Handler::field_motion(Quote { around: false }),
-        ),
-        (
-            spec(
-                "around_quote",
-                "select the enclosing quote pair and their contents",
-            ),
-            Handler::field_motion(Quote { around: true }),
-        ),
-    ]
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<WordObject<false, false>>()?;
+    registry.add::<WordObject<true, false>>()?;
+    registry.add::<WordObject<false, true>>()?;
+    registry.add::<WordObject<true, true>>()?;
+    registry.add::<Delimited<false>>()?;
+    registry.add::<Delimited<true>>()?;
+    registry.add::<Quote<false>>()?;
+    registry.add::<Quote<true>>()?;
+    Ok(())
 }
 
 /// The word (or WORD) under the cursor, and with `around` the blanks
 /// after it, or before it when none follow.
-struct WordObject {
-    around: bool,
-    big: bool,
-}
+#[derive(Default)]
+struct WordObject<const AROUND: bool, const BIG: bool>;
 
-impl WordObject {
-    const INNER: Self = Self {
-        around: false,
-        big: false,
-    };
-    const AROUND: Self = Self {
-        around: true,
-        big: false,
-    };
-    const INNER_BIG: Self = Self {
-        around: false,
-        big: true,
-    };
-    const AROUND_BIG: Self = Self {
-        around: true,
-        big: true,
-    };
-}
+command!(
+    WordObject<false, false>,
+    AsFieldMotion,
+    "inner_word",
+    "select the word under the cursor",
+    hidden,
+    requires_count
+);
+command!(
+    WordObject<true, false>,
+    AsFieldMotion,
+    "around_word",
+    "select the word under the cursor and its trailing whitespace",
+    hidden,
+    requires_count
+);
+command!(
+    WordObject<false, true>,
+    AsFieldMotion,
+    "inner_big_word",
+    "select the WORD under the cursor",
+    hidden,
+    requires_count
+);
+command!(
+    WordObject<true, true>,
+    AsFieldMotion,
+    "around_big_word",
+    "select the WORD under the cursor and its trailing whitespace",
+    hidden,
+    requires_count
+);
 
-no_words!(WordObject);
+no_words!(WordObject<AROUND, BIG>);
 
 /// The word under the cursor (`range_inner_word`). On a blank it is the
 /// word before the blanks, or the one after them at the start.
@@ -121,7 +89,7 @@ fn inner_word(edit: &FieldEdit, big: bool) -> Option<Range<usize>> {
     Some(scan::skip_back(text, index, same)..scan::skip_forward(text, index, same))
 }
 
-impl FieldMotion for WordObject {
+impl<const AROUND: bool, const BIG: bool> FieldMotion for WordObject<AROUND, BIG> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -129,8 +97,8 @@ impl FieldMotion for WordObject {
         _: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        let word = inner_word(edit, self.big)?;
-        if !self.around {
+        let word = inner_word(edit, BIG)?;
+        if !AROUND {
             return Some(word);
         }
         let text = edit.buffer();
@@ -149,9 +117,25 @@ impl FieldMotion for WordObject {
 
 /// The pair around the cursor of an opener (any character of the first
 /// word, so `„` and `“` can share `”`) and a closer.
-struct Delimited {
-    around: bool,
-}
+#[derive(Default)]
+struct Delimited<const AROUND: bool>;
+
+command!(
+    Delimited<false>,
+    AsFieldMotion,
+    "inner_delimited",
+    "select the contents of the enclosing delimiter pair",
+    hidden,
+    requires_count
+);
+command!(
+    Delimited<true>,
+    AsFieldMotion,
+    "around_delimited",
+    "select the enclosing delimiter pair and their contents",
+    hidden,
+    requires_count
+);
 
 /// [`Delimited`]'s words: the openers and the closer.
 #[derive(Debug, Clone, Copy)]
@@ -160,7 +144,7 @@ struct Pair<'a> {
     close: char,
 }
 
-impl ParseArgs for Delimited {
+impl<const AROUND: bool> ParseArgs for Delimited<AROUND> {
     type Args<'a> = Pair<'a>;
 
     fn parse<'a>(&self, argv: Argv<'a>) -> Result<Pair<'a>, String> {
@@ -225,7 +209,7 @@ fn enclosing_pair(edit: &FieldEdit, pair: Pair<'_>) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
-impl FieldMotion for Delimited {
+impl<const AROUND: bool> FieldMotion for Delimited<AROUND> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -234,7 +218,7 @@ impl FieldMotion for Delimited {
         pair: Pair<'_>,
     ) -> Option<Range<usize>> {
         let (start, end) = enclosing_pair(edit, pair)?;
-        Some(if self.around {
+        Some(if AROUND {
             start..edit.next_boundary(end)
         } else {
             edit.next_boundary(start)..end
@@ -254,11 +238,27 @@ impl FieldMotion for Delimited {
 
 /// The quote pair on the cursor's line around the cursor, or else the
 /// next one; with `around` the blanks after it too.
-struct Quote {
-    around: bool,
-}
+#[derive(Default)]
+struct Quote<const AROUND: bool>;
 
-impl ParseArgs for Quote {
+command!(
+    Quote<false>,
+    AsFieldMotion,
+    "inner_quote",
+    "select the contents of the enclosing quote pair",
+    hidden,
+    requires_count
+);
+command!(
+    Quote<true>,
+    AsFieldMotion,
+    "around_quote",
+    "select the enclosing quote pair and their contents",
+    hidden,
+    requires_count
+);
+
+impl<const AROUND: bool> ParseArgs for Quote<AROUND> {
     type Args<'a> = char;
 
     fn parse(&self, argv: Argv<'_>) -> Result<char, String> {
@@ -289,7 +289,7 @@ fn quote_pair(edit: &FieldEdit, quote: char) -> Option<(usize, usize)> {
     next
 }
 
-impl FieldMotion for Quote {
+impl<const AROUND: bool> FieldMotion for Quote<AROUND> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -298,7 +298,7 @@ impl FieldMotion for Quote {
         quote: char,
     ) -> Option<Range<usize>> {
         let (start, end) = quote_pair(edit, quote)?;
-        if !self.around {
+        if !AROUND {
             return Some(edit.next_boundary(start)..end);
         }
         let after = edit.next_boundary(end);
