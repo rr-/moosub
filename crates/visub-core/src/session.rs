@@ -165,6 +165,36 @@ impl Documents {
         Ok(())
     }
 
+    /// Puts `document` in place of the active one, with a fresh history,
+    /// or opens it if none is active (Python's `replace_active_document`).
+    /// Returns its index.
+    pub fn replace_active(&mut self, document: Document, undolevels: usize) -> usize {
+        let Some(index) = self.active else {
+            let index = self.add(document, undolevels);
+            self.set_active(Some(index)).expect("just added");
+            return index;
+        };
+        let mut history = UndoHistory::new();
+        history.set_levels(undolevels);
+        let sync = DiskSync::open(&document, &mut history);
+        self.next_key += 1;
+        let mut old = std::mem::replace(
+            &mut self.open[index],
+            OpenDocument {
+                document,
+                history,
+                sync,
+                key: self.next_key,
+            },
+        );
+        old.sync.forget(&mut old.history);
+        self.paths_changed = true;
+        self.outbox.push(SessionEvent::DocumentEvicted(old.key));
+        self.outbox
+            .push(SessionEvent::ActiveDocumentChanged(Some(index)));
+        index
+    }
+
     /// Records that the document at `index` now has `path` as its file.
     pub fn set_path(&mut self, index: usize, path: Option<PathBuf>) -> Result<(), SessionError> {
         let open = self
