@@ -52,6 +52,8 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::cmd::testing::ex;
+    use crate::cmd::{Registry, builtin};
     use crate::document::{SubsNamespace, SubtitleLine};
     use crate::media::host::fakes::{Log, hub};
     use crate::session::{Core, Session};
@@ -145,6 +147,32 @@ mod tests {
         assert!(rig.log.borrow().seeks().is_empty());
         go(&mut rig, 1);
         assert_eq!(rig.log.borrow().seeks(), [1000]);
+    }
+
+    #[test]
+    fn seek_and_a_chained_end_keep_the_playhead_where_they_put_it() {
+        let mut rig = rig();
+        let mut registry = Registry::new();
+        builtin::register(&mut registry).unwrap();
+        let core = &mut rig.session.core;
+        core.editor
+            .settings
+            .edit(|settings| settings.timing_autochain = true);
+        ex(core, &registry, "seek 0:01.5");
+        rig.session.pump().unwrap();
+        let core = &mut rig.session.core;
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(1));
+        assert_eq!(core.editor.services.media.position_ms(), Some(1500));
+        ex(core, &registry, "toggle_pause");
+        ex(core, &registry, "sub_set_time --end --chain");
+        rig.session.pump().unwrap();
+        let core = &rig.session.core;
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(2));
+        assert_eq!(subs.line(1).end_time_ms, 1500);
+        assert_eq!(core.editor.services.media.position_ms(), Some(1500));
+        assert_eq!(rig.log.borrow().seeks(), [1500]);
     }
 
     #[test]
