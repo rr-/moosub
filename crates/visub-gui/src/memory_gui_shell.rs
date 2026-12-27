@@ -18,9 +18,10 @@ use std::sync::Arc;
 use eframe::egui::{Context, Event, RawInput, Rect, pos2};
 use visub_core::app_setup::load_bundled_keymap;
 use visub_core::changes::Topic;
-use visub_core::cmd::{Registry, builtin};
+use visub_core::cmd::style_popup::PopupState;
+use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::subtitle::SubtitleLine;
-use visub_core::document::{Document, SubsNamespace};
+use visub_core::document::{AssStyle, Document, SubsNamespace};
 use visub_core::session::{Core, Session};
 use visub_core::settings::{Settings, SettingsStore};
 
@@ -29,6 +30,8 @@ use crate::footer::FooterText;
 use crate::grid::Grid;
 use crate::keys::press;
 use crate::pane::{Pane, PaneCx, PaneSetup, Repaint};
+use crate::styles::StylesEditor;
+use crate::styles::preview::Preview;
 use crate::window::Window;
 
 thread_local! {
@@ -233,3 +236,62 @@ fn a_steady_grid_frame_lays_nothing_out() {
 /// What hovering a marked `#` may allocate in a frame: the tooltip's
 /// text and egui's area for it, never a row's layout.
 const HOVERED_FRAME_BUDGET: usize = 8;
+
+#[test]
+fn an_unchanged_style_preview_request_does_not_allocate() {
+    let mut preview = Preview::new(Repaint::new(Context::default()));
+    let style = AssStyle::default();
+    preview.show(&style, "");
+    let used = allocations(|| preview.show(&style, ""));
+    assert_eq!(used, 0);
+}
+
+/// One frame of the styles pane on the edit page, with `fonts` installed
+/// fonts, and what it allocated.
+fn edit_page_frame_allocations(fonts: usize) -> usize {
+    let (mut session, registry) = session();
+    let ctx = Context::default();
+    let repaint = Repaint::new(ctx.clone());
+    let colors = ThemedColors::new(&Settings::default().palette.ui);
+    let mut styles = StylesEditor::new(&mut PaneSetup {
+        core: &mut session.core,
+        buses: &mut session.buses,
+        repaint: repaint.clone(),
+        render_state: None,
+    });
+    ex::execute(&mut session.core, &registry, "style_add").unwrap();
+    ex::execute(&mut session.core, &registry, "styles").unwrap();
+    press(&mut session.core, &registry, "<enter>");
+    let editor = &mut session.core.editor;
+    editor.installed_fonts = (0..fonts).map(|n| format!("Family {n}")).collect();
+    let Some(PopupState::StyleEdit(page)) = editor.overlay.as_mut().and_then(|o| o.popup.as_mut())
+    else {
+        panic!("the edit page did not open");
+    };
+    page.edit
+        .available_fonts
+        .clone_from(&editor.installed_fonts);
+    let mut frame = || {
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let mut cx = PaneCx {
+                session: &mut session,
+                registry: &registry,
+                colors: &colors,
+                repaint: &repaint,
+            };
+            styles.ui(ui, &mut cx);
+        });
+        output.textures_delta.clear();
+    };
+    frame();
+    frame();
+    allocations(frame)
+}
+
+#[test]
+fn a_steady_edit_page_frame_does_not_grow_with_the_font_list() {
+    let few = edit_page_frame_allocations(4);
+    let many = edit_page_frame_allocations(4000);
+    assert!(few < 2000, "{few} allocations in a steady frame");
+    assert!(many <= few + 8, "{few} with 4 fonts, {many} with 4000");
+}
