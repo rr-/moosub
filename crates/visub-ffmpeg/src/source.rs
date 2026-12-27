@@ -97,14 +97,15 @@ impl FfmpegSource {
             });
         }
         let duration_ms = (input.duration() > 0).then(|| input.duration() / 1000);
-        let index = index::build(&mut input, || false).map_err(decode_error)?;
+        let index =
+            index::shared(path, || index::build(&mut input, || false)).map_err(decode_error)?;
         drop(input);
         for (format, span) in formats.iter_mut().zip(&index.audio) {
             format.sample_count = sample_count(*span, format.sample_rate);
             format.min_time_ms = pts_to_ms(span.first_pts, span.time_base);
             format.max_time_ms = pts_to_ms(span.end_pts, span.time_base);
         }
-        let video_index = index.video.map(Arc::new);
+        let video_index = index.video;
         let mut video = None;
         let mut video_info = None;
         if let Some(video_index) = &video_index {

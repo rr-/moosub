@@ -7,7 +7,10 @@
 //! decode timestamp where a container has no presentation one), not
 //! shifted to start at 0.
 
-use std::sync::Arc;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use ff::Rational;
 use ff::format::context::Input;
@@ -52,6 +55,69 @@ pub(crate) struct Index {
     pub(crate) video: Option<VideoIndex>,
     /// One per audio stream, in stream order.
     pub(crate) audio: Vec<AudioSpan>,
+}
+
+/// An [`Index`] with its video part behind an `Arc`, which the decoders
+/// share, and which [`shared`] hands to every opener of the same file.
+#[derive(Debug, Clone)]
+pub(crate) struct SharedIndex {
+    pub(crate) video: Option<Arc<VideoIndex>>,
+    pub(crate) audio: Vec<AudioSpan>,
+}
+
+impl From<Index> for SharedIndex {
+    fn from(index: Index) -> Self {
+        Self {
+            video: index.video.map(Arc::new),
+            audio: index.audio,
+        }
+    }
+}
+
+/// A file as the cache tells it apart: path, modification time, size.
+type Key = (PathBuf, SystemTime, u64);
+
+/// How many files' indexes are kept; the band, the track list, the
+/// player and the scan open the same one, one at a time or in a burst.
+const KEPT: usize = 2;
+
+type Slot = Arc<Mutex<Option<SharedIndex>>>;
+
+static CACHE: Mutex<Vec<(Key, Slot)>> = Mutex::new(Vec::new());
+
+fn key_of(path: &Path) -> Option<Key> {
+    let meta = fs::metadata(path).ok()?;
+    Some((path.to_owned(), meta.modified().ok()?, meta.len()))
+}
+
+/// The index of `path`, from `build` the first time and shared after,
+/// as long as the file's modification time and size stay. An opener that
+/// arrives while another one builds waits and takes its result.
+pub(crate) fn shared(
+    path: &Path,
+    build: impl FnOnce() -> Result<Index, ff::Error>,
+) -> Result<SharedIndex, ff::Error> {
+    let Some(key) = key_of(path) else {
+        return build().map(SharedIndex::from);
+    };
+    let slot = {
+        let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = cache.iter().position(|(kept, _)| *kept == key) {
+            let entry = cache.remove(at);
+            cache.insert(0, entry);
+        } else {
+            cache.insert(0, (key, Slot::default()));
+            cache.truncate(KEPT);
+        }
+        Arc::clone(&cache[0].1)
+    };
+    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(index) = &*slot {
+        return Ok(index.clone());
+    }
+    let index = SharedIndex::from(build()?);
+    *slot = Some(index.clone());
+    Ok(index)
 }
 
 /// `pts` in the time base `tb`, in ms as ffms2 gives them: the exact
@@ -217,5 +283,36 @@ mod tests {
         assert_eq!(index.keyframe_at_or_before(1200, 1), Some(500));
         assert_eq!(index.keyframe_at_or_before(1200, 9), Some(0));
         assert_eq!(index.keyframe_at_or_before(-5, 0), Some(0));
+    }
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use std::cell::Cell;
+    use std::fs;
+    use std::process;
+
+    use super::{Index, shared};
+
+    #[test]
+    fn one_build_serves_every_opener_of_a_file() {
+        let path = std::env::temp_dir().join(format!("visub-index-{}.bin", process::id()));
+        fs::write(&path, b"one").unwrap();
+        let builds = Cell::new(0);
+        let build = || {
+            builds.set(builds.get() + 1);
+            Ok(Index {
+                video: None,
+                audio: Vec::new(),
+            })
+        };
+        shared(&path, build).unwrap();
+        shared(&path, build).unwrap();
+        assert_eq!(builds.get(), 1);
+        // a different size is a different file
+        fs::write(&path, b"three").unwrap();
+        shared(&path, build).unwrap();
+        assert_eq!(builds.get(), 2);
+        fs::remove_file(&path).unwrap();
     }
 }
