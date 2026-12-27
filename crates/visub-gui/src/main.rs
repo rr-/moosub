@@ -128,7 +128,7 @@ fn main() -> ExitCode {
     let core = &mut headless.session.core;
     // after the plugins: the user's bindings may name their commands
     let (keymap, skipped) = load_bundled_keymap(&headless.registry);
-    core.editor.keymap = Rc::new(keymap);
+    core.editor.keymap = Arc::new(keymap);
     for line in skipped {
         log::debug!("bundled binding skipped: {line}");
     }

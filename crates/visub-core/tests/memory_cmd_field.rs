@@ -9,7 +9,7 @@
 
 mod common;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use visub_core::cmd::{Registry, builtin};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
@@ -35,7 +35,7 @@ fn big_session() -> (Session, Registry) {
     builtin::register(&mut registry).unwrap();
     let keymap = load_keymap(BINDINGS, "bindings.txt", &registry).unwrap();
     let mut session = Session::new(Core::default());
-    session.core.editor.keymap = Rc::new(keymap);
+    session.core.editor.keymap = Arc::new(keymap);
     let mut document = Document::new();
     document.subs = SubsNamespace::new(
         (0..LINES)

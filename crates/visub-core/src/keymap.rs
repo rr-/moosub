@@ -25,7 +25,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::config::write_atomic;
 use crate::pytext::splitlines;
@@ -173,7 +173,7 @@ pub trait CommandCatalog {
 
 #[derive(Debug, Default, Clone)]
 struct Node {
-    binding: Option<Rc<Binding>>,
+    binding: Option<Arc<Binding>>,
     children: HashMap<Box<str>, Node>,
 }
 
@@ -190,7 +190,7 @@ impl Node {
         Some(node)
     }
 
-    fn remove(&mut self, keys: &[String]) -> Option<Rc<Binding>> {
+    fn remove(&mut self, keys: &[String]) -> Option<Arc<Binding>> {
         let Some((first, rest)) = keys.split_first() else {
             return self.binding.take();
         };
@@ -202,7 +202,7 @@ impl Node {
         removed
     }
 
-    fn collect<'a>(&'a self, out: &mut Vec<&'a Rc<Binding>>) {
+    fn collect<'a>(&'a self, out: &mut Vec<&'a Arc<Binding>>) {
         out.extend(self.binding.iter());
         for child in self.children.values() {
             child.collect(out);
@@ -210,7 +210,7 @@ impl Node {
     }
 }
 
-/// The key bindings of every mode. Cloning shares the bindings (`Rc`)
+/// The key bindings of every mode. Cloning shares the bindings (`Arc`)
 /// and copies only the trie.
 #[derive(Debug, Default, Clone)]
 pub struct Keymap {
@@ -224,11 +224,11 @@ impl Keymap {
 
     /// Binds `binding.keys()` in `binding.mode()`, replacing what was there.
     pub fn add(&mut self, binding: Binding) {
-        self.add_shared(Rc::new(binding));
+        self.add_shared(Arc::new(binding));
     }
 
     /// [`Keymap::add`] for a binding another keymap or list also holds.
-    pub fn add_shared(&mut self, binding: Rc<Binding>) {
+    pub fn add_shared(&mut self, binding: Arc<Binding>) {
         let mut node = &mut self.modes[binding.mode().index()];
         for key in binding.keys() {
             node = node.children.entry(key.as_str().into()).or_default();
@@ -242,7 +242,7 @@ impl Keymap {
     }
 
     /// Makes `bindings` the keymap's only ones.
-    pub fn replace_all(&mut self, bindings: impl IntoIterator<Item = Rc<Binding>>) {
+    pub fn replace_all(&mut self, bindings: impl IntoIterator<Item = Arc<Binding>>) {
         self.modes = Default::default();
         for binding in bindings {
             self.add_shared(binding);
@@ -255,7 +255,7 @@ impl Keymap {
     }
 
     /// Every binding as a shared handle, in no particular order.
-    pub fn shared(&self) -> Vec<&Rc<Binding>> {
+    pub fn shared(&self) -> Vec<&Arc<Binding>> {
         let mut all = Vec::new();
         for node in &self.modes {
             node.collect(&mut all);
@@ -535,13 +535,13 @@ fn line_target(line: &str) -> Option<(&str, Vec<String>)> {
 /// `:bind` and `:unbind` write to it, the way `:set` writes the settings
 /// file.
 ///
-/// `base` shares the keymap's bindings (`Rc`), and is a snapshot taken at
+/// `base` shares the keymap's bindings (`Arc`), and is a snapshot taken at
 /// [`UserBindings::apply`]: a binding a plugin adds later is lost on
 /// reload, as in Python.
 #[derive(Debug)]
 pub struct UserBindings {
     pub path: PathBuf,
-    pub base: Vec<Rc<Binding>>,
+    pub base: Vec<Arc<Binding>>,
 }
 
 impl UserBindings {
@@ -553,7 +553,7 @@ impl UserBindings {
     ) -> (Self, Vec<String>) {
         let user = Self {
             path: path.to_owned(),
-            base: keymap.shared().into_iter().map(Rc::clone).collect(),
+            base: keymap.shared().into_iter().map(Arc::clone).collect(),
         };
         let warnings = user.apply_file(keymap, catalog);
         (user, warnings)
@@ -561,7 +561,7 @@ impl UserBindings {
 
     /// Starts over from the base and applies the file as it is now.
     pub fn reload(&self, keymap: &mut Keymap, catalog: &dyn CommandCatalog) -> Vec<String> {
-        keymap.replace_all(self.base.iter().map(Rc::clone));
+        keymap.replace_all(self.base.iter().map(Arc::clone));
         self.apply_file(keymap, catalog)
     }
 
@@ -789,7 +789,7 @@ mod tests {
     fn replace_all_makes_the_given_bindings_the_only_ones() {
         let mut keymap = keymap_of(&[(Mode::Normal, CommandKind::Command, &["g", "g"], "top")]);
         let other = Binding::command(Mode::Timing, CommandKind::Command, &["u"], "undo");
-        keymap.replace_all([Rc::new(other.clone())]);
+        keymap.replace_all([Arc::new(other.clone())]);
         assert_eq!(keymap.iter().collect::<Vec<_>>(), [&other]);
         assert!(!keymap.is_prefix(Mode::Normal, &["g"]));
     }

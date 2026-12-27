@@ -1,6 +1,6 @@
 //! Tests of the grid widget: port of `tests/bubblesub2_qt/test_grid_widget.py`.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use eframe::egui::{
     Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, RawInput, Rect,
@@ -37,7 +37,7 @@ impl Fixture {
         let mut session = Session::new(Core::new(SettingsStore::new(Settings::default())));
         let mut registry = Registry::new();
         builtin::register(&mut registry).unwrap();
-        session.core.editor.keymap = Rc::new(load_bundled_keymap(&registry).0);
+        session.core.editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
         let lines = (0..50)
             .map(|n| {
                 let text = if n == 1 {

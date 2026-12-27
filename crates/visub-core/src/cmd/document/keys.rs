@@ -9,7 +9,7 @@
 //! command names (argument completion sees the editor, not the registry).
 //! Refusals are errors for the caller to flash.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{Editor, Overlay};
@@ -85,7 +85,7 @@ impl Edit for Bind {
         }
         let binding = parse_binding_fields(registry, mode, keys, rest)
             .map_err(|error| CommandError::Failed(error.to_string()))?;
-        Rc::make_mut(&mut editor.keymap).add(binding);
+        Arc::make_mut(&mut editor.keymap).add(binding);
         if let Some(user) = &editor.user_bindings
             && let Err(error) = user.persist_bind(mode, keys, rest)
         {
@@ -129,7 +129,7 @@ impl Edit for Unbind {
         let editor = cx.editor_mut();
         let tokens = tokenize_keys(keys).map_err(|error| CommandError::Failed(error.0))?;
         let removed = Mode::from_name(mode)
-            .is_some_and(|parsed| Rc::make_mut(&mut editor.keymap).remove(parsed, &tokens));
+            .is_some_and(|parsed| Arc::make_mut(&mut editor.keymap).remove(parsed, &tokens));
         if !removed {
             return Err(CommandError::Failed(format!(
                 "no binding for: {mode} {keys}"
@@ -167,7 +167,7 @@ impl Edit for ReloadBindings {
         let Some(user) = &editor.user_bindings else {
             return Err(CommandError::Failed("No user bindings file".to_owned()));
         };
-        let warnings = user.reload(Rc::make_mut(&mut editor.keymap), registry);
+        let warnings = user.reload(Arc::make_mut(&mut editor.keymap), registry);
         let message = match warnings.first() {
             None => format!("Reloaded {}", user.path.display()),
             Some(first) => format!("Reloaded {}: {first}", user.path.display()),
@@ -327,7 +327,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use crate::cmd::testing::{ex, setup};
     use crate::keymap::{Binding, Keymap, Mode, UserBindings};
@@ -411,7 +411,7 @@ mod tests {
         ex(&mut core, &registry, "unbind normal Y");
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(saved.contains('Z') && saved.contains("undo"), "{saved}");
-        core.editor.keymap = Rc::new(Keymap::new());
+        core.editor.keymap = Arc::new(Keymap::new());
         ex(&mut core, &registry, "reload_bindings");
         assert_eq!(
             core.editor.flash.as_deref(),

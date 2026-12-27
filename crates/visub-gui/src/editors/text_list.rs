@@ -281,7 +281,7 @@ impl Popup for TextListPopup {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use eframe::egui::{Context, RawInput};
     use visub_core::app_setup::load_bundled_keymap;
@@ -308,7 +308,7 @@ mod tests {
             let mut registry = Registry::new();
             builtin::register(&mut registry).unwrap();
             let editor = &mut session.core.editor;
-            editor.keymap = Rc::new(load_bundled_keymap(&registry).0);
+            editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
             let rows = rows.iter().map(|&row| row.to_owned()).collect();
             editor.enter_overlay_mode(Overlay::new("Title".to_owned(), rows));
             let colors = ThemedColors::new(&session.core.editor.settings.palette.ui);

@@ -9,7 +9,7 @@
 
 mod common;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use visub_core::cmd::{Registry, builtin};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
@@ -67,7 +67,7 @@ fn current(session: &Session) -> Option<usize> {
 fn motion_keys_allocate_nothing() {
     let mut session = big_session();
     let (registry, keymap) = commands();
-    session.core.editor.keymap = Rc::new(keymap);
+    session.core.editor.keymap = Arc::new(keymap);
     let motions: [&[&str]; 8] = [
         &["G"],
         &["g", "g"],
@@ -97,7 +97,7 @@ fn motion_keys_allocate_nothing() {
 fn measure_search(lines: usize) -> common::Usage {
     let mut session = session_of(lines);
     let (registry, keymap) = commands();
-    session.core.editor.keymap = Rc::new(keymap);
+    session.core.editor.keymap = Arc::new(keymap);
     let target = lines / 2 + 1;
     format!("{target:05} the").clone_into(&mut session.core.editor.search.query);
     press(&mut session, &registry, &["n"]);
@@ -126,7 +126,7 @@ fn a_search_allocates_for_its_matches_not_the_document() {
 fn a_merge_retains_about_the_lines_it_touched() {
     let mut session = big_session();
     let (registry, keymap) = commands();
-    session.core.editor.keymap = Rc::new(keymap);
+    session.core.editor.keymap = Arc::new(keymap);
     press(&mut session, &registry, &["_", "_"]);
     session.pump().unwrap();
     let ((), usage) = common::measure(|| press(&mut session, &registry, &["_", "2", "j"]));

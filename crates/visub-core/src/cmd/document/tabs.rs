@@ -209,7 +209,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use crate::cmd::Registry;
     use crate::cmd::testing::{ex, setup, texts};
@@ -312,7 +312,7 @@ mod tests {
         ];
         for (keys, expected) in cases {
             let (mut core, registry) = setup(1);
-            core.editor.keymap = Rc::new(bundled_keymap(&registry));
+            core.editor.keymap = Arc::new(bundled_keymap(&registry));
             ex(&mut core, &registry, "tabnew");
             ex(&mut core, &registry, "tabnew");
             for key in keys {

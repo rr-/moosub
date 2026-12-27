@@ -395,7 +395,7 @@ impl Operator for SubMerge {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use crate::ass::DumpOptions;
     use crate::changes::Topic;
@@ -423,7 +423,7 @@ mod tests {
             let (mut core, registry) = setup(lines);
             let mut keymap = Keymap::new();
             load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
-            core.editor.keymap = Rc::new(keymap);
+            core.editor.keymap = Arc::new(keymap);
             Self { core, registry }
         }
 

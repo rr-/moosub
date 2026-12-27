@@ -706,7 +706,7 @@ impl Edit for PlaySyllable {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use super::*;
     use crate::cmd::builtin;
@@ -748,7 +748,7 @@ mod tests {
             let mut document = Document::new();
             document.subs = SubsNamespace::new(lines);
             let mut core = Core::default();
-            core.editor.keymap = Rc::new(keymap);
+            core.editor.keymap = Arc::new(keymap);
             core.open(document);
             Self { core, registry }
         }

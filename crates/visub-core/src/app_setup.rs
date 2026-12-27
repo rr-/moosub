@@ -17,7 +17,7 @@
 
 use std::io;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::changes::Topic;
@@ -57,7 +57,7 @@ pub fn load_persisted_keymap(
     catalog: &dyn CommandCatalog,
 ) -> Vec<String> {
     let (user, warnings) = UserBindings::apply(
-        Rc::make_mut(&mut editor.keymap),
+        Arc::make_mut(&mut editor.keymap),
         &paths.bindings_path(),
         catalog,
     );
@@ -177,7 +177,7 @@ mod tests {
         fs::write(paths.bindings_path(), "unbind normal u\nnormal X redo\n").unwrap();
         let registry = registry();
         let mut editor = Editor {
-            keymap: Rc::new(load_bundled_keymap(&registry).0),
+            keymap: Arc::new(load_bundled_keymap(&registry).0),
             ..Editor::default()
         };
         assert!(editor.keymap.get(Mode::Normal, &["u"]).is_some());

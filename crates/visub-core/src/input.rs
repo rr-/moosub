@@ -35,7 +35,7 @@
 //! popups' own keys (an overlay only closes on `<esc>` or `q`) and the
 //! usage log.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::changes::{Snapshot, Topic};
 use crate::cmd::field_base::replace_pending;
@@ -51,7 +51,7 @@ use crate::state::VimMode;
 pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandResult {
     // a second handle, not a borrow of the editor: the command a key runs
     // may change the keymap (`:bind`)
-    let keymap = Rc::clone(&core.editor.keymap);
+    let keymap = Arc::clone(&core.editor.keymap);
     let before = Snapshot::take(core);
     let mut input = Input {
         core,
@@ -619,7 +619,7 @@ mod tests {
                     .collect(),
             );
             let mut core = Core::default();
-            core.editor.keymap = Rc::new(keymap);
+            core.editor.keymap = Arc::new(keymap);
             core.open(document);
             Self { core, registry }
         }
@@ -879,7 +879,7 @@ mod tests {
             m.registry
                 .register(Spec::new("step").hidden(), Handler::field_motion(Step))
                 .unwrap();
-            let keymap = Rc::get_mut(&mut m.core.editor.keymap).unwrap();
+            let keymap = Arc::get_mut(&mut m.core.editor.keymap).unwrap();
             for mode in ["text_normal", "text_visual"] {
                 let binding = parse_binding_fields(&m.registry, mode, "L", &["step"]).unwrap();
                 keymap.add(binding);

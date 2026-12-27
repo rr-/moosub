@@ -11,8 +11,6 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::rc::Rc;
-
 use std::sync::Arc;
 
 use eframe::egui::{Context, Event, RawInput, Rect, Ui, pos2};
@@ -90,7 +88,7 @@ fn session() -> (Session, Registry) {
     let mut session = Session::new(Core::new(SettingsStore::new(Settings::default())));
     let mut registry = Registry::new();
     builtin::register(&mut registry).unwrap();
-    session.core.editor.keymap = Rc::new(load_bundled_keymap(&registry).0);
+    session.core.editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
     for _ in 0..2 {
         session.core.open(Document {
             subs: SubsNamespace::new(["one", "two"].map(SubtitleLine::with_text).to_vec()),

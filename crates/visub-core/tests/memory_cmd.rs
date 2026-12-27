@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
@@ -57,7 +57,7 @@ fn commands() -> (Registry, Keymap) {
 fn a_key_press_that_moves_the_cursor_allocates_nothing() {
     let mut session = big_session();
     let (registry, keymap) = commands();
-    session.core.editor.keymap = Rc::new(keymap);
+    session.core.editor.keymap = Arc::new(keymap);
     let press = |session: &mut Session, key| {
         dispatch_key(&mut session.core, &registry, key).unwrap();
     };

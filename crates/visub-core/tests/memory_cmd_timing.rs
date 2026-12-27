@@ -9,7 +9,7 @@
 
 mod common;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
@@ -54,7 +54,7 @@ fn commands() -> (Registry, Keymap) {
 fn picking_a_karaoke_boundary_allocates_a_small_constant() {
     let mut session = big_session();
     let (registry, keymap) = commands();
-    session.core.editor.keymap = Rc::new(keymap);
+    session.core.editor.keymap = Arc::new(keymap);
     let press = |session: &mut Session, keys: &str| {
         for key in keys.split(' ') {
             dispatch_key(&mut session.core, &registry, key).unwrap();

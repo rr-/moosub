@@ -360,7 +360,7 @@ fn paint_stripes(
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use visub_core::app_setup::load_bundled_keymap;
     use visub_core::cmd::{Registry, builtin};
@@ -376,7 +376,7 @@ mod tests {
         let mut core = Core::new(SettingsStore::new(Settings::default()));
         let mut registry = Registry::new();
         builtin::register(&mut registry).unwrap();
-        core.editor.keymap = Rc::new(load_bundled_keymap(&registry).0);
+        core.editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
         let document = Document {
             subs: SubsNamespace::new(
                 ["one", "two", "three"]

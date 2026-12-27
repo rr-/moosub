@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
@@ -40,7 +40,8 @@ fn session() -> (Session, Registry) {
     builtin::register(&mut registry).unwrap();
     let bindings = "normal gt next_tab\nnormal gT prev_tab\nnormal u undo\n";
     let mut session = Session::new(Core::default());
-    session.core.editor.keymap = Rc::new(load_keymap(bindings, "bindings.txt", &registry).unwrap());
+    session.core.editor.keymap =
+        Arc::new(load_keymap(bindings, "bindings.txt", &registry).unwrap());
     session.core.open(big_document());
     session.core.open(big_document());
     session.pump().unwrap();

@@ -13,7 +13,7 @@
 //! operator holds its registry id. The flash is a field here and
 //! [`Editor::flash`] queues [`Topic::FLASH`], as Python's `flash` emits.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::changes::{ChangeBus, Topic};
 use crate::clipboard::Clipboard;
@@ -240,9 +240,9 @@ pub struct Editor {
     pub changes: ChangeBus,
     /// The key bindings [`dispatch_key`](crate::input::dispatch_key)
     /// reads. Shared with the dispatch running a key, so a command a key
-    /// runs (`:bind`) changes a copy ([`Rc::make_mut`]) and the dispatch
+    /// runs (`:bind`) changes a copy ([`Arc::make_mut`]) and the dispatch
     /// keeps reading the bindings it started with.
-    pub keymap: Rc<Keymap>,
+    pub keymap: Arc<Keymap>,
     /// The user's bindings file, which `:bind` and `:unbind` write to.
     pub user_bindings: Option<UserBindings>,
     /// What the process exits with once the frontend has quit (`:cquit`).

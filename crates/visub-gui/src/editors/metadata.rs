@@ -274,7 +274,7 @@ impl Popup for MetadataEditor {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use eframe::egui::{Context, RawInput};
     use visub_core::app_setup::load_bundled_keymap;
@@ -302,7 +302,7 @@ mod tests {
             let mut session = Session::new(Core::new(store));
             let mut registry = Registry::new();
             builtin::register(&mut registry).unwrap();
-            session.core.editor.keymap = Rc::new(load_bundled_keymap(&registry).0);
+            session.core.editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
             session.core.open(Document::default());
             let open = session.core.documents.active_mut().unwrap();
             for (key, value) in info {

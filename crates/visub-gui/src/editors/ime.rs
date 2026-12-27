@@ -157,7 +157,7 @@ impl Ime {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use eframe::egui::{Context, RawInput, pos2};
     use visub_core::app_setup::load_bundled_keymap;
@@ -201,7 +201,7 @@ mod tests {
             let mut session = Session::new(Core::new(SettingsStore::new(Settings::default())));
             let mut registry = Registry::new();
             builtin::register(&mut registry).unwrap();
-            session.core.editor.keymap = Rc::new(load_bundled_keymap(&registry).0);
+            session.core.editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
             let colors = ThemedColors::new(&session.core.editor.settings.palette.ui);
             Self {
                 session,
