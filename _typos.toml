@@ -14,6 +14,8 @@ secur = "secur"
 alo = "alo"
 # numpy's arange, in the npz fixture's recipe
 arange = "arange"
+# vim's :saveas abbreviation, in the file commands
+sav = "sav"
 
 [default]
 # ASS override tags inside regexes, such as `k[fo]?\d`

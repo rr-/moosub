@@ -83,6 +83,7 @@
 //! | `field_motion` | `field_motions`, `text_jump` |
 //! | `timing` | `karaoke`, `merged`, `timing_ex`, `timing_selection`, `fade` |
 //! | `style` | `style`, `metadata`, `actor`, `language` |
+//! | `file` | the file and quit half of `ex` |
 //! | `document` | `include`, `document`, `substitute`, `undo`, `set`, `theme`, `keybinding`, `bindings`, `help`, the rest of `command_line_edit` |
 //!
 //! (`*_commands` dropped from the names.) What more than one of them
@@ -100,6 +101,7 @@ pub mod ex;
 mod field;
 pub(crate) mod field_base;
 mod field_motion;
+pub mod file;
 mod grid;
 mod grid_motion;
 mod style;
