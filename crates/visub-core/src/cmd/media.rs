@@ -9,6 +9,8 @@
 //! one in the tests).
 
 mod burned;
+mod capture;
+mod encode;
 mod overlay;
 mod playback;
 mod sources;
@@ -22,6 +24,7 @@ use crate::cmd::{Argv, CommandError, Registry};
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     playback::register(registry)?;
     sources::register(registry)?;
+    capture::register(registry)?;
     burned::register(registry)?;
     overlay::register(registry)
 }
