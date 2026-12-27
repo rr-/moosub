@@ -67,12 +67,13 @@ fn switching_theme_allocates_a_few_times() {
     assert!(usage.retained <= 64, "{usage:?}");
 }
 
-/// Accepts every command, as the bundled bindings need.
+/// Accepts every command, as the bundled bindings need, as a motion
+/// so that `move` takes it too.
 struct Anything;
 
 impl CommandCatalog for Anything {
     fn kind(&self, _target: &str) -> Option<CommandKind> {
-        Some(CommandKind::Command)
+        Some(CommandKind::Motion)
     }
 
     fn check_args(&self, _target: &str, _args: &[String]) -> Result<(), String> {

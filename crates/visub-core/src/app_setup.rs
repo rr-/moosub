@@ -172,7 +172,7 @@ mod tests {
     /// Commands (with the start of their words) the bundled bindings name
     /// that are not ported yet; each such key does nothing when pressed.
     /// Shrinks to empty.
-    const NOT_PORTED: &[&str] = &["enter_mode search", "move", "search_word"];
+    const NOT_PORTED: &[&str] = &["enter_mode search", "search_word"];
 
     #[test]
     fn every_bundled_binding_runs_a_command() {

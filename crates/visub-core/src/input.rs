@@ -43,7 +43,7 @@ use crate::cmd::{self, Argv, CommandError, CommandId, CommandResult, Registry, S
 use crate::document::subs_query::ensure_visual_selection;
 use crate::editor::InputState;
 use crate::field_edit::FieldEdit;
-use crate::keymap::{Binding, CommandKind, Keymap, Mode};
+use crate::keymap::{Binding, CommandKind, Keymap, Mode, unwrap_move};
 use crate::session::Core;
 use crate::state::VimMode;
 
@@ -159,6 +159,8 @@ impl Input<'_> {
 
     /// Runs a binding's command as a plain command.
     fn run(&mut self, target: &str, count: Option<u32>, args: &[String]) -> CommandResult {
+        // `move <motion>`: a motion run as a command moves the cursor
+        let (target, args) = unwrap_move(target, args).unwrap_or((target, args));
         let id = self.resolve(target)?;
         cmd::run(self.core, self.registry, id, count, Argv::Words(args))
     }
@@ -1357,5 +1359,16 @@ mod tests {
         m.press("\\ <esc>");
         assert!(m.core.editor.autoglue());
         assert_eq!(m.mode(), VimMode::Timing);
+    }
+
+    #[test]
+    fn a_bound_move_step_runs_its_motion() {
+        let mut m = Machine::new(3);
+        m.press("e x <c-j>");
+        assert_eq!(m.texts(), ["line 0x", "line 1", "line 2"]);
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert_eq!(edit(&m).2, 1);
+        m.press("i <c-k>");
+        assert_eq!(edit(&m).2, 0);
     }
 }

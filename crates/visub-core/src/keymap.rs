@@ -370,13 +370,38 @@ pub fn tokenize_keys(raw: &str) -> Result<Vec<String>, KeymapError> {
     Ok(tokens)
 }
 
+/// The key loop's own action, not a command: a sequence step
+/// `move <motion> [args...]` moves the cursor by that motion, as a
+/// bound motion key does (bubblesub2's `MoveCommand`).
+pub const MOVE: &str = "move";
+
+/// The motion and its arguments a step names: `move`'s own words, or
+/// the step itself.
+pub fn unwrap_move<'a>(target: &'a str, args: &'a [String]) -> Option<(&'a str, &'a [String])> {
+    if target != MOVE {
+        return Some((target, args));
+    }
+    let (motion, args) = args.split_first()?;
+    Some((motion, args))
+}
+
 /// Refuses a binding that would fail on every keypress: a target no
 /// command is registered under, or arguments its parser rejects.
+/// `move` takes a motion and its arguments.
 pub fn check_target(
     catalog: &dyn CommandCatalog,
     target: &str,
     args: &[String],
 ) -> Result<(), KeymapError> {
+    if target == MOVE {
+        let Some((motion, motion_args)) = unwrap_move(target, args) else {
+            return Err(KeymapError(format!("{MOVE} needs a motion")));
+        };
+        if catalog.kind(motion) != Some(CommandKind::Motion) {
+            return Err(KeymapError(format!("{MOVE}: {motion} is no motion")));
+        }
+        return catalog.check_args(motion, motion_args).map_err(KeymapError);
+    }
     if catalog.kind(target).is_none() {
         return Err(KeymapError(format!("Unknown command: {target}")));
     }
@@ -963,11 +988,12 @@ mod tests {
     }
 
     /// Accepts any command, as a keymap test of the bundled file needs.
+    /// Takes every target, as a motion so that `move` takes it too.
     struct Anything;
 
     impl CommandCatalog for Anything {
         fn kind(&self, _target: &str) -> Option<CommandKind> {
-            Some(CommandKind::Command)
+            Some(CommandKind::Motion)
         }
 
         fn check_args(&self, _target: &str, _args: &[String]) -> Result<(), String> {
