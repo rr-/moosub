@@ -255,7 +255,7 @@ mod tests {
             .unwrap()
         {
             PopupState::StyleEdit(page) => page,
-            PopupState::StylesList { .. } => panic!("the list is open"),
+            _ => panic!("the edit page is not open"),
         }
     }
 

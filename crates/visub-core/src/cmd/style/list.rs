@@ -353,7 +353,7 @@ impl Edit for SetFields {
 fn popup_working_copy(editor: &Editor) -> Option<(usize, AssStyle)> {
     match editor.overlay.as_ref()?.popup.as_ref()? {
         PopupState::StyleEdit(page) => Some((page.index, page.edit.working_copy.clone())),
-        PopupState::StylesList { .. } => None,
+        _ => None,
     }
 }
 

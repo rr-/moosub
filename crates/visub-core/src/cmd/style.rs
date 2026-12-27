@@ -3,19 +3,20 @@
 //! `actor_commands.py` and `language_commands.py`, one submodule each
 //! (`list` and `edit` for the styles).
 //!
-//! Differences from Python: `:actors` and `:metadata` still show their
-//! rows in [`Editor::overlay`] as plain text, and the commands a popup
+//! Differences from Python: `:actors` still shows its rows in
+//! [`Editor::overlay`] as plain text, and the commands a popup
 //! runs on its selected row (`style_delete`, `style_move`...) take it as
 //! `--index` (the styles popups' keys pass it). The styles popups are
 //! ported: their state is [`PopupState`](crate::overlay::PopupState)
 //! (the edit page's is `popup`), the field logic `edit`, their keys are
-//! in `input::popup::styles`.
+//! in `input::popup::styles`. So is `:metadata`'s (`metadata`,
+//! `input::popup::metadata`).
 
 mod actor;
 pub mod edit;
 mod language;
 mod list;
-mod metadata;
+pub mod metadata;
 pub mod popup;
 
 use crate::cmd::{CommandError, Registry};

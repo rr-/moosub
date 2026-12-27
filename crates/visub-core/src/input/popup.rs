@@ -1,10 +1,12 @@
 //! The keys of the popups that keep state ([`PopupState`]): each
-//! variant's `handle_key` port is in its own submodule (`styles`). They
+//! variant's `handle_key` port is in its own submodule (`styles`,
+//! `metadata`). They
 //! take a key before the list's own filter and navigation, which they
 //! use for the rows (the filter is not offered, as in Python). What is
 //! shared here: the typed line's editing (`line_edit.handle_key`) and
 //! the dispatch.
 
+mod metadata;
 mod styles;
 
 use crate::command_line::CommandLineState;
@@ -53,12 +55,14 @@ impl Input<'_> {
             let end: fn(&mut Self, bool) -> CommandResult = match popup {
                 PopupState::StylesList { .. } => Self::end_rename,
                 PopupState::StyleEdit(_) => Self::end_style_field,
+                PopupState::MetadataEdit(_) => Self::end_metadata_line,
             };
             return Some(end(self, commit));
         }
         let handle: fn(&mut Self, &str) -> CommandResult = match popup {
             PopupState::StylesList { .. } => Self::styles_list_key,
             PopupState::StyleEdit(_) => Self::style_page_key,
+            PopupState::MetadataEdit(_) => Self::metadata_key,
         };
         Some(handle(self, key))
     }

@@ -4,13 +4,14 @@
 //! list of rows shares.
 //!
 //! Python's `OverlayKind` is [`PopupState`]'s variant here: the popups
-//! that hold state (the styles list, a style's edit page) are its
-//! variants, and an [`Overlay`](crate::editor::Overlay) without one is a
-//! plain list of rows (help, bindings, themes, actors, lint, conflicts),
-//! whose keys are the list's own. The popups' keys are in
+//! that hold state (the styles list, a style's edit page, the metadata
+//! editor) are its variants, and an [`Overlay`](crate::editor::Overlay)
+//! without one is a plain list of rows (help, bindings, themes, actors,
+//! lint, conflicts), whose keys are the list's own. The popups' keys are in
 //! `input::popup`, one handler per variant; closing a nested popup goes
 //! back to its parent (`Overlay::parent`).
 
+use crate::cmd::metadata::MetadataPage;
 use crate::cmd::style_popup::EditPage;
 use crate::command_line::CommandLineState;
 
@@ -23,6 +24,8 @@ pub enum PopupState {
     StylesList { rename: Option<CommandLineState> },
     /// `style_edit`, pushed from the list: the rows are the field labels.
     StyleEdit(Box<EditPage>),
+    /// `metadata_edit` (`:metadata`): the rows are the field names.
+    MetadataEdit(Box<MetadataPage>),
 }
 
 impl PopupState {
@@ -31,6 +34,7 @@ impl PopupState {
         match self {
             Self::StylesList { rename } => rename.as_ref(),
             Self::StyleEdit(page) => page.entry.as_ref().map(|(_, line)| line),
+            Self::MetadataEdit(page) => page.line(),
         }
     }
 
@@ -41,6 +45,7 @@ impl PopupState {
                 Some((_, line)) => Some(line),
                 None => None,
             },
+            Self::MetadataEdit(page) => page.line_mut(),
         }
     }
 }

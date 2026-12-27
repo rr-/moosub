@@ -28,6 +28,7 @@ use visub_core::settings::{Settings, SettingsStore};
 use crate::audio::Audio;
 use crate::colors::ThemedColors;
 use crate::editors::field::FieldEditor;
+use crate::editors::metadata::MetadataEditor;
 use crate::footer::FooterText;
 use crate::grid::Grid;
 use crate::keys::press;
@@ -437,6 +438,24 @@ fn the_text_list_paints_a_steady_frame_without_allocating() {
     });
     // the bars and their texts, two borders, three rows and the band
     let (painted, bare) = paint_cost(&mut session, &registry, 10, |ui, cx| {
+        popup.ui(ui, cx);
+        popup.refresh(Topic::INPUT, cx.core());
+    });
+    assert_eq!(painted, bare, "{painted} - {bare} allocations");
+}
+
+#[test]
+fn the_metadata_editor_paints_a_steady_frame_without_allocating() {
+    let (mut session, registry) = session();
+    ex::execute(&mut session.core, &registry, "metadata").unwrap();
+    let mut popup = MetadataEditor::new(&mut PaneSetup {
+        core: &mut session.core,
+        buses: &mut session.buses,
+        repaint: Repaint::new(Context::default()),
+        render_state: None,
+    });
+    // the bars and their texts, two borders, eight rows and the band
+    let (painted, bare) = paint_cost(&mut session, &registry, 15, |ui, cx| {
         popup.ui(ui, cx);
         popup.refresh(Topic::INPUT, cx.core());
     });
