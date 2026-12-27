@@ -1,6 +1,6 @@
 //! Allocation budgets for the window shell: PANES.md's "nothing
 //! allocates per frame" for what runs every frame while the video
-//! plays, the window's refresh and the footer's text, measured on a
+//! plays, the window's refresh, the audio pane's and the footer's text, measured on a
 //! steady core. (The core's tests keep their budgets in
 //! `visub-core/tests/memory_*.rs`; the window is this binary's.)
 
@@ -25,6 +25,7 @@ use visub_core::document::{AssStyle, Document, SubsNamespace};
 use visub_core::session::{Core, Session};
 use visub_core::settings::{Settings, SettingsStore};
 
+use crate::audio::Audio;
 use crate::colors::ThemedColors;
 use crate::footer::FooterText;
 use crate::grid::Grid;
@@ -294,4 +295,19 @@ fn a_steady_edit_page_frame_does_not_grow_with_the_font_list() {
     let many = edit_page_frame_allocations(4000);
     assert!(few < 2000, "{few} allocations in a steady frame");
     assert!(many <= few + 8, "{few} with 4 fonts, {many} with 4000");
+}
+
+#[test]
+fn the_audio_pane_refreshes_without_allocating() {
+    let (mut session, _registry) = session();
+    let mut audio = Audio::new(&mut PaneSetup {
+        core: &mut session.core,
+        buses: &mut session.buses,
+        repaint: Repaint::new(Context::default()),
+        render_state: None,
+    });
+    audio.refresh(Topic::ALL, &session.core);
+    audio.refresh(Topic::ALL, &session.core);
+    let used = allocations(|| audio.refresh(Topic::ALL, &session.core));
+    assert_eq!(used, 0);
 }
