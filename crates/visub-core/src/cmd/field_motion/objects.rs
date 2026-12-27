@@ -65,7 +65,7 @@ no_words!(WordObject<AROUND, BIG>);
 
 /// The word under the cursor (`range_inner_word`). On a blank it is the
 /// word before the blanks, or the one after them at the start.
-fn inner_word(edit: &FieldEdit, big: bool) -> Option<Range<usize>> {
+pub(in crate::cmd) fn inner_word(edit: &FieldEdit, big: bool) -> Option<Range<usize>> {
     let text = edit.buffer();
     let last = edit.prev_boundary(text.len());
     let index = edit.cursor().min(last);

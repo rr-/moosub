@@ -1405,4 +1405,42 @@ mod tests {
         assert!(m.core.editor.modal.field_edit.is_none());
         assert_eq!((m.current(), m.mode()), (Some(1), VimMode::Normal));
     }
+
+    // test_grid_motions.py: search_word
+    #[test]
+    fn star_and_hash_search_the_word_under_the_text_cursor() {
+        let mut m = Machine::new(4);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        for (index, text) in ["a cat", "category", "the cat", "cat."]
+            .into_iter()
+            .enumerate()
+        {
+            subs.line_mut(index).text = text.to_owned();
+        }
+        m.press("e <esc> 0 w *");
+        assert_eq!(m.core.editor.search.query, r"\bcat\b");
+        assert_eq!(m.current(), Some(2));
+        m.press("<esc> e <esc> 0 w #");
+        assert!(m.core.editor.search.backward);
+        assert_eq!(m.current(), Some(0));
+    }
+
+    #[test]
+    fn star_with_no_word_under_the_cursor_says_so() {
+        let mut m = Machine::new(1);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .line_mut(0)
+            .text = "  ".to_owned();
+        m.press("e <esc> *");
+        assert_eq!(
+            m.core.editor.flash.as_deref(),
+            Some("No word under the cursor")
+        );
+        assert!(m.core.editor.search.query.is_empty());
+    }
 }

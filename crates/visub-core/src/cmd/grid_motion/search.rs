@@ -1,11 +1,13 @@
 //! `search_next` and `search_previous`: port of `grid_motions.py`'s
-//! `_SearchMotion` and `_SearchStepMotion`.
+//! `_SearchMotion` and `_SearchStepMotion`, and `search_word`
+//! (`SearchWordCommand`), vim's `*` and `#`.
 //!
 //! Differences from Python: they step through the grid only. Stepping
 //! through the matches inside the text being edited, from the text
 //! cursor, waits for the field editor.
 
-use crate::cmd::ArgError;
+use crate::cmd::field_motion::objects::inner_word;
+use crate::cmd::{ArgError, CommandResult, Cx, Edit};
 use crate::cmd::{Argv, Motion, MotionCx, ParseArgs};
 use crate::document::Document;
 use crate::document::SearchField;
@@ -135,6 +137,71 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
             editor.flash("search hit BOTTOM, continuing at TOP");
         }
         Some(target.0)
+    }
+}
+
+/// `search_word`: searches for the word under the text cursor, as a
+/// whole word when it is made of word characters, down (`*`) or up
+/// (`--backward`, `#`).
+#[derive(Default)]
+pub(super) struct SearchWord;
+
+command!(
+    SearchWord,
+    AsEdit,
+    "search_word",
+    "search for the word under the text cursor, as vim's * and #"
+);
+
+impl ParseArgs for SearchWord {
+    /// `--backward`.
+    type Args<'a> = bool;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (_, 0) => Ok(false),
+            (Some("--backward"), 1) => Ok(true),
+            _ => Err(ArgError::Invalid(format!(
+                "unrecognized argument: {}",
+                argv.iter()
+                    .find(|&word| word != "--backward")
+                    .unwrap_or_default()
+            ))),
+        }
+    }
+}
+
+/// `word` as a search query: literal, and between word boundaries
+/// (vim's `\<word\>`) when it is all word characters.
+fn word_query(word: &str) -> String {
+    let escaped = regex::escape(word);
+    if word
+        .chars()
+        .all(|character| character.is_alphanumeric() || character == '_')
+    {
+        format!(r"\b{escaped}\b")
+    } else {
+        escaped
+    }
+}
+
+impl Edit for SearchWord {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, backward: bool) -> CommandResult {
+        let editor = cx.editor_mut();
+        let found = editor.modal.field_edit.as_mut().and_then(|edit| {
+            let range = inner_word(edit, false)?;
+            let query = word_query(&edit.buffer()[range.clone()]);
+            // from the word's start, so `#` doesn't land on the word itself
+            edit.set_cursor(range.start);
+            Some(query)
+        });
+        let Some(query) = found else {
+            editor.flash("No word under the cursor");
+            return Ok(());
+        };
+        editor.search.query = query;
+        editor.search.backward = backward;
+        cx.run("search_next", count, Argv::Strs(&["--all"]))
     }
 }
 

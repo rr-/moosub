@@ -23,7 +23,7 @@
 mod find;
 mod flow;
 mod moves;
-mod objects;
+pub(super) mod objects;
 mod scan;
 #[cfg(test)]
 mod tests;

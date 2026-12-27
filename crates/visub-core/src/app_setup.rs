@@ -169,11 +169,6 @@ mod tests {
         registry
     }
 
-    /// Commands (with the start of their words) the bundled bindings name
-    /// that are not ported yet; each such key does nothing when pressed.
-    /// Shrinks to empty.
-    const NOT_PORTED: &[&str] = &["search_word"];
-
     #[test]
     fn every_bundled_binding_runs_a_command() {
         let registry = registry();
@@ -191,10 +186,7 @@ mod tests {
                     continue;
                 };
                 let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
-                let words = step.join(" ");
-                if let Err(error) = check_target(&registry, target, &args)
-                    && !NOT_PORTED.iter().any(|name| words.starts_with(name))
-                {
+                if let Err(error) = check_target(&registry, target, &args) {
                     dead.push(format!("{line}: {error}"));
                 }
             }

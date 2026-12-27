@@ -10,7 +10,7 @@ mod search;
 use std::sync::Arc;
 
 use crate::cmd::ArgError;
-use crate::cmd::grid_motion::search::SearchStep;
+use crate::cmd::grid_motion::search::{SearchStep, SearchWord};
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Handler, Motion, MotionCx, Operator, ParseArgs,
     Registry, Span, Spec, no_args,
@@ -85,6 +85,7 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Relative>()?;
     registry.add::<SearchStep<false>>()?;
     registry.add::<SearchStep<true>>()?;
+    registry.add::<SearchWord>()?;
     registry.add::<GotoSilence>()?;
     registry.add::<SubDelete>()?;
     registry.add::<SubYank>()?;
