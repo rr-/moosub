@@ -137,15 +137,6 @@ pub(super) fn all() -> impl Iterator<Item = (Spec, Handler)> {
     .chain(plain)
 }
 
-/// Leaves for insert mode as Python's `enter_text_insert_mode` does:
-/// closing the prompt and any popup and dropping half-typed keys.
-fn enter_text_insert(editor: &mut Editor) {
-    editor.command_line = None;
-    editor.overlay = None;
-    editor.input.clear();
-    editor.set_mode(VimMode::TextInsert);
-}
-
 /// Where `enter_insert` puts the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InsertAt {
@@ -192,7 +183,7 @@ impl Edit for EnterInsert {
             InsertAt::OpenBelow => open_below(edit),
             InsertAt::OpenAbove => open_above(edit),
         }
-        enter_text_insert(editor);
+        editor.enter_text_insert_mode();
         Ok(())
     }
 }

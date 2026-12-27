@@ -9,7 +9,6 @@
 //!   loop (`input.rs`) does them itself, as calls;
 //! - `unglue_next`, `timing_once`: they arm state the key loop settles;
 //! - `sub_paste`: there is no clipboard yet;
-//! - `start_field_edit`: the field editor;
 //! - everything on the video or audio: `toggle_pause`,
 //!   `play_current_subtitle`, `play_region_around`, `sub_set_time`,
 //!   `sub_seek_to_boundary`, `sub_seek_to_other_boundary`,
@@ -22,6 +21,7 @@
 mod args;
 mod boundaries;
 mod cycle;
+mod field;
 mod lines;
 mod navigation;
 mod view;
@@ -44,7 +44,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all(boundaries::commands())?;
     registry.register_all(navigation::commands())?;
     registry.register_all(view::commands())?;
-    registry.register_all(cycle::commands())
+    registry.register_all(cycle::commands())?;
+    registry.register_all(field::commands())
 }
 
 struct EnterMode;

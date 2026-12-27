@@ -325,6 +325,16 @@ impl Editor {
         }
     }
 
+    /// Leaves for the field editor's insert mode as Python's
+    /// `enter_text_insert_mode` does: closing the prompt and any popup and
+    /// dropping half-typed keys.
+    pub fn enter_text_insert_mode(&mut self) {
+        self.command_line = None;
+        self.overlay = None;
+        self.input.clear();
+        self.set_mode(VimMode::TextInsert);
+    }
+
     /// Shows `overlay` over the grid, as its own mode.
     pub fn enter_overlay_mode(&mut self, overlay: Overlay) {
         self.input.clear();
