@@ -485,6 +485,37 @@ parallel with anything after it.
   not just the font lookup: the face borrows from the book, so letting go
   early means copying the font data per call. Not cheap, so left; two
   runners laying text out at once take turns.
+- Round 5's result: done. `water_in` (with `reverse`, `until`, `speed`
+  and the coarse outline) and `water_title` (normals, two layers,
+  `\clip`) in Lua need no new native: `outline:warped` with `origin`,
+  `stretch`, `push`, `normal` and two waves covers both. All 10 harness
+  cases (01 l. 37, 05 l. 1627/1633 `water_in(speed=1.5)`, op1 l. 54/60
+  `water_title()`) match. A note on the harness: the `pl` and `en` cases
+  of a line run the same text (the document's own), so the other
+  language and `reverse`, which Mako only calls with `colored=True`,
+  were checked on scratch copies of those lines: 12 more cases, all
+  matching. One fix came of it: `text_outline` split simplified
+  segments as `t = k / count` before multiplying, where Python
+  multiplies by `k` then divides, so a brush font's sliver came back on
+  points an ulp off its way out. Python's point between two equal
+  neighbours has no normal; visub's got a unit one, and `water_title`'s
+  grow moved it 0.4 px. The probe gained a third warp (`rim`: a coarse
+  outline, normals, two waves and a `\clip` layer).
+  Warm per call, Python against visub (ms, a loaded machine):
+
+  | line | Python | visub | in the script | of it, drawing |
+  |---|---|---|---|---|
+  | 01 l. 37 `water_in()` | 110 | 8 | | |
+  | 05 l. 1627 `water_in(speed=1.5)` | 127 | 9 | | |
+  | 05 l. 1633 `water_in(speed=1.5)` | 135 | 9 | | |
+  | op1 l. 54 `water_title()`, 魔法の line | 357 | 20-32 | 13 | 10 |
+  | op1 l. 60 `water_title()`, マコちゃん line | 105 | 6-7 | 4 | 2 |
+
+  `water_title` is 11-17x faster than Python. Of op1 l. 54's 20 ms, the
+  script is 13 (outlines 1, warps 1, drawing 10, the event text 1);
+  the rest is the runner around it (a Lua state, the events' 5 MB of
+  text copied out). Rechecked with the `\N` fix: `mesh_warp` still
+  matches on all 86 cases, 16-34x faster warm.
 - `scripts/parity/probe/` reruns a comparison anyone can: a made-up
   document (`probe.bsub`) and a made-up lint, in Python (`lint.py`) and
   Lua (`lint.lua`), each of whose rules finds something (10 problems,
@@ -509,7 +540,7 @@ measures (*X* is Python's per-call warm time).
 | 2 | Parity harness (above). Script-line additions: `line.video`, `line.video_crop`, `line.kind`, `line:with{}`, `visub.color.*`. Port Mako's `lint` to Lua | The harness runs Python and visub on a case list. Mako's `lint` in Lua finds the same problems as Python on all 48 episodes |
 | 3 | Outline natives: `text_outline`, `Outline` (bounds, centroid, scaled, translated, contours, `outline_from`), native `drawing`, `warped` with the field spec. Port `_placed_outline` and `mesh_warp` | All 43 `mesh_warp` cases (e.g. 06's "Tears of Reunion") give the same events, drawings within 0.01 px, each ≥ 5× faster than *X* and under 20 ms |
 | 4 | Every command from Lua: an argument schema on each built-in command (count, range, typed words: int, string, enum, style name, path), from which the command's word parser also comes. A generator walks the registry and adds `visub.cmd.<name>{...}` per command, with its docs entry and LuaCATS stub, through the round-1 registry. A command's result (a flash message, a selection it made) comes back to the caller | Every registered command, aliases included, has a generated `visub.cmd` function; a test fails when one is missing or its stub is stale. A typo in a name or a word of the wrong type fails when the plugin loads, not when it runs. `cx:run` stays as the string form |
-| 5 | `water_in` (with `reverse`, `until`, `speed`, the coarse outline) and `water_title` (normals, two layers, `\clip`) in Lua | 01 l. 33 `water_in()` and op1's two `water_title()` lines match. `water_title` ≥ 5× faster than *X*. The full per-line cost is reported |
+| 5 (done) | `water_in` (with `reverse`, `until`, `speed`, the coarse outline) and `water_title` (normals, two layers, `\clip`) in Lua | 01 l. 33 `water_in()` and op1's two `water_title()` lines match. `water_title` ≥ 5× faster than *X*. The full per-line cost is reported |
 | 6 | `video_frames` native: visub-ffmpeg span decode with crop, scale (swscale flags matching ffmpeg's `scale`) and rgb24 bt709; shared LRU with a byte budget; disk cache; deadline checks. `Frames` and `Mask`: `near_counts`, `mask`, `eroded`, `bbox`, `mean_colors`, `mean_color_at`, `brightness`. Port `_burned`, `sampled_color`, `dimmed`, `zoomed` | 03 l. 33 `sampled_color`, 02 l. 858/864, 02 l. 876 `dimmed(blur=4)`, 03 l. 1872 and 04 l. 33 `zoomed` all match within ±1 per channel. Warm-frame calls under 30 ms. Cold decode no slower than Python's ffmpeg subprocess. The preview and the export share one decode |
 | 7 | `distances`, `projection`, `shifts` (phase correlation with rustfft: Hann window, `_quick` sizes, sub-pixel fit). Port `sampled_fade`, `sampled_color_fade`, `follow_frame`, `faded_follow`, `water_in(colored=True)` | 02 l. 33 `sampled_color_fade(power=0.5)`, 01 l. 1262/1268 `follow_frame` (shifts within 0.05 px), 02 l. 1652/1658 and 03 l. 1815/1821 `faded_follow` match. `follow_frame` warm ≥ 3× faster than *X* |
 | 8 | The whole Mako `[scripts]` as one Lua file. Run the harness over every call site in all 48 episodes plus op1, ed1 and eyecatch1. Export all episodes to ASS through both and diff. Write a short migration note for switching common.bsub's `[scripts]` to Lua (the owner's call, not done by the worker) | 64 of 64 call sites match. A full-episode export takes ≤ Python's time cold and a fraction of it warm. A summary table goes into this doc |
