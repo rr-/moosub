@@ -8,7 +8,10 @@ use visub_core::config::Paths;
 use visub_core::settings::{Settings, iter_setting_names, load_settings, parse_settings};
 
 /// Settings visub added: a file Python wrote has none of them.
-const VISUB_ONLY: &[&str] = &["palette.ui.footer_progress_dim "];
+const VISUB_ONLY: &[&str] = &[
+    "palette.ui.footer_progress_dim ",
+    "palette.ui.grid_cps_bg_warm ",
+];
 
 #[test]
 fn a_real_settings_file_loads_without_a_warning() {

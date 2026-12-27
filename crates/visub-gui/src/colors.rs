@@ -75,6 +75,7 @@ themed_colors!(
     grid_cps_fg_ok,
     grid_cps_fg_medium,
     grid_cps_fg_hot,
+    grid_cps_bg_warm,
     grid_cps_bg_hot,
     ruler_bg,
     ruler_fg,

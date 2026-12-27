@@ -610,8 +610,10 @@ settings_group! {
     grid_cps_fg_ok: Color = color!("#969696");
     grid_cps_fg_medium: Color = color!("#ff8c00");
     grid_cps_fg_hot: Color = color!("#dc0000");
-    /// the CPS cell's background at the hot threshold; fainter down to the
-    /// ok one, none below it
+    /// the CPS cell's background just past the ok threshold; it blends
+    /// into `grid_cps_bg_hot` up to the hot one, and below ok there is none
+    grid_cps_bg_warm: Color = color!("#dc000020");
+    /// the CPS cell's background at the hot threshold and past it
     grid_cps_bg_hot: Color = color!("#dc0000a0");
     ruler_bg: Color = color!("#1e1e1e");
     ruler_fg: Color = color!("#dedede");
@@ -1153,13 +1155,13 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 56 + 5 + 21);
+        assert_eq!(names.len(), 25 + 57 + 5 + 21);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), names.len());
         assert_eq!(&names[..2], ["palette.term.bg", "palette.term.fg"]);
-        assert_eq!(names[25 + 56], "ui.main_splitter_sizes");
+        assert_eq!(names[25 + 57], "ui.main_splitter_sizes");
     }
 
     #[test]

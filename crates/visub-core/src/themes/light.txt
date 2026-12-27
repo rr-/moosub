@@ -56,6 +56,7 @@ palette.ui.grid_match_bg = #ffff0050
 palette.ui.grid_cps_fg_ok = #707070
 palette.ui.grid_cps_fg_medium = #cc7000
 palette.ui.grid_cps_fg_hot = #b00000
+palette.ui.grid_cps_bg_warm = #ff202020
 palette.ui.grid_cps_bg_hot = #ff2020a0
 palette.ui.ruler_bg = #fafafa
 palette.ui.ruler_fg = #202020
