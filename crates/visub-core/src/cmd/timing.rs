@@ -9,8 +9,8 @@
 //! The seeks, plays and previews are left out. Each command's logic takes
 //! a [`Media`], so the tests run it against a fake one.
 //!
-//! Not ported yet: `sel_play`, `:seek`, `karaoke_play_boundary` and
-//! `karaoke_play_syllable` (playback); `merge_next`
+//! Not ported yet: `sel_play`, `:seek` and `karaoke_play_boundary`
+//! (playback); `merge_next`
 //! (`timing_selection_commands.py`, waits for the grid's `sub_merge` and
 //! the time selection); and all of `merged_commands.py`, whose commands
 //! need the clipboard, the field editor or the grid's operators.

@@ -5,9 +5,9 @@
 //! Differences from Python: the picked boundary
 //! ([`Editor::karaoke_boundary`]) names its line by id, not by document
 //! and index. With no playback in the core, picking a boundary does not
-//! seek to it, a nudge does not preview it, and the commands that only
-//! play (`karaoke_play_boundary`, `karaoke_play_syllable`) are not ported;
-//! the others read the playhead from a [`Media`] (none yet, see
+//! seek to it, a nudge does not preview it, and `karaoke_play_boundary`
+//! is not ported (`karaoke_play_syllable` is, for the spectrogram's
+//! syllable clicks); the others read the playhead from a [`Media`] (none yet, see
 //! [`super`]).
 
 use std::fmt::Write as _;
@@ -62,6 +62,12 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             "move the picked karaoke syllable boundary, or the one nearest the playhead, \
              by frames or time",
             Handler::edit(ShiftBoundary),
+        ),
+        edit(
+            "karaoke_play_syllable",
+            "play one karaoke syllable of the current subtitle: the one after the picked \
+             boundary, or the first",
+            Handler::edit(PlaySyllable),
         ),
         edit(
             "karaoke_split_syllable",
@@ -628,6 +634,50 @@ fn join_next(subs: &mut SubsNamespace, editor: &mut Editor, media: Media<'_>) ->
     Ok(())
 }
 
+/// `karaoke_play_syllable [N]`: plays syllable N (1 being the first) of
+/// the current line, or the one after the picked boundary, or the first.
+struct PlaySyllable;
+
+impl ParseArgs for PlaySyllable {
+    type Args<'a> = Option<i64>;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+        if let Some(extra) = argv.get(1) {
+            return Err(format!("unexpected argument: {extra}"));
+        }
+        argv.get(0)
+            .map(|word| word.parse().map_err(|_| format!("not a number: {word}")))
+            .transpose()
+    }
+}
+
+impl Edit for PlaySyllable {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, number: Option<i64>) -> CommandResult {
+        let (subs, editor) = subs_and_editor(cx)?;
+        let current = Current::syllables(subs)?;
+        let index = match number {
+            None => selected_boundary(editor, subs).map_or(0, |boundary| boundary + 1),
+            Some(number) => usize::try_from(number)
+                .ok()
+                .filter(|&number| 1 <= number && number <= current.syllables.len())
+                .map(|number| number - 1)
+                .ok_or_else(|| failed(format!("No karaoke syllable {number}")))?,
+        };
+        let syllable = &current.syllables[index];
+        let (start_ms, end_ms) = (
+            current.start_ms + syllable.start_ms,
+            current.start_ms + syllable.end_ms,
+        );
+        let (playback, target) = editor.media.playback_with_target();
+        if !playback.play_range(target, start_ms, Some(end_ms), None) {
+            let error = editor.media.host().and_then(|host| host.video_error());
+            return Err(failed(error.unwrap_or("No active video")));
+        }
+        editor.clear_flash();
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
@@ -912,6 +962,15 @@ mod tests {
         let (subs, editor) = m.parts();
         set_boundary(subs, editor, &SetBoundaryArgs::default(), at(10400, &[])).unwrap();
         assert_eq!(m.text(0), r"{\k20}ど{\b1\k20}こ{\kf13}か{\K22}ら");
+    }
+
+    #[test]
+    fn playing_a_syllable_needs_one_and_a_video() {
+        let mut m = Machine::song();
+        m.ex("karaoke_play_syllable 5");
+        assert_eq!(m.flash(), Some("No karaoke syllable 5"));
+        m.ex("karaoke_play_syllable 2");
+        assert_eq!(m.flash(), Some("No active video"));
     }
 
     #[test]
