@@ -139,7 +139,17 @@ impl TopLevel for File {
 }
 
 /// `:cquit [CODE]`: quits with an error exit code.
+#[derive(Default)]
 struct Cquit;
+
+command!(
+    Cquit,
+    AsTopLevel,
+    "cquit",
+    "quit the app with an error exit code (1 unless given), discarding \
+     unsaved changes",
+    aliases(&["cq"])
+);
 
 impl ParseArgs for Cquit {
     type Args<'a> = i32;
@@ -383,7 +393,7 @@ fn recover(core: &mut Core) -> CommandResult {
     Ok(())
 }
 
-#[expect(clippy::too_many_lines, reason = "one table of the eighteen commands")]
+#[expect(clippy::too_many_lines, reason = "one table of the file commands")]
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     let file = |action| Handler::top_level(File(action));
     let commands = [
@@ -417,13 +427,6 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("qa!").describe("quit the app, discarding unsaved changes"),
             file(Action::QuitAll { force: true }),
-        ),
-        (
-            Spec::new("cquit").alias("cq").describe(
-                "quit the app with an error exit code (1 unless given), discarding \
-                 unsaved changes",
-            ),
-            Handler::top_level(Cquit),
         ),
         (
             Spec::new("w")
@@ -493,7 +496,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     for (spec, handler) in commands {
         registry.register(spec, handler)?;
     }
-    Ok(())
+    registry.add::<Cquit>().map(drop)
 }
 
 #[cfg(test)]
