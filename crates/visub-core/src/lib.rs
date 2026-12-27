@@ -26,6 +26,7 @@ pub mod keymap;
 pub mod media;
 pub mod media_entries;
 pub mod overlay;
+pub mod progress;
 pub mod pytext;
 pub mod recovery;
 pub mod scripting;
