@@ -12,6 +12,7 @@ pub mod cmd;
 pub mod command_line;
 pub mod config;
 pub mod debounce;
+pub mod demo;
 pub mod disk_merge;
 pub mod disk_sync;
 pub mod document;
