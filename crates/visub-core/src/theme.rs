@@ -187,6 +187,8 @@ pub fn react_to_theme_change(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::event_hook::EventBus;
     use crate::settings::Color;
@@ -202,6 +204,27 @@ mod tests {
 
     fn light() -> &'static str {
         bundled_theme("light").expect("bundled")
+    }
+
+    #[test]
+    fn each_bundled_theme_sets_exactly_the_ui_palette_fields() {
+        let fields: BTreeSet<&str> = crate::settings::entries()
+            .iter()
+            .map(|entry| entry.name)
+            .filter(|name| name.starts_with("palette.ui."))
+            .collect();
+        assert!(!fields.is_empty());
+        for name in theme_names() {
+            let text = bundled_theme(name).expect("bundled");
+            let mut set = BTreeSet::new();
+            for line in text.lines() {
+                let key = line.split('=').next().unwrap_or_default().trim();
+                if key.starts_with("palette.ui.") {
+                    assert!(set.insert(key), "{name} sets {key} twice");
+                }
+            }
+            assert_eq!(set, fields, "{name}'s palette.ui.* lines");
+        }
     }
 
     #[test]

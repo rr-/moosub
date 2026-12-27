@@ -564,85 +564,104 @@ settings_group! {
     cps_hot_fg: u8 = 196;
 }
 
-settings_group! {
-    /// Qt UI colors, as hex strings (`#rrggbb` or `#rrggbbaa`).
-    ///
-    /// Every distinct color a widget paints -- including translucent tints
-    /// and badge/text variants -- is its own explicit field here, so
-    /// nothing is derived at runtime (no `lighter()` or alpha at paint
-    /// time); `:theme` only ever assigns these fields verbatim.
-    ///
-    /// The defaults are the dark theme (`themes/dark.txt`), so a freshly
-    /// constructed `Settings` renders as what its `theme` claims.
-    #[derive(Copy)]
-    UiPaletteSettings, accessors (palette_ui, palette_ui_mut),
-    prefix "palette.ui.";
-    window_bg: Color = color!("#1e1e1e");
-    window_fg: Color = color!("#dcdcdc");
-    video_bg: Color = color!("#1e1e1e");
-    footer_bg: Color = color!("#323232");
-    footer_fg: Color = color!("#dcdcdc");
-    /// A job's progress stripe, before it knows how far along it is.
-    footer_progress_dim: Color = color!("#dcdcdc40");
-    mode_normal_bg: Color = color!("#323232");
-    mode_timing_bg: Color = color!("#1c3a5e");
-    mode_visual_bg: Color = color!("#4a1c5e");
-    mode_op_pending_bg: Color = color!("#5e4a1c");
-    mode_command_line_bg: Color = color!("#1c5e2e");
-    mode_text_normal_bg: Color = color!("#7a3350");
-    mode_text_insert_bg: Color = color!("#1c5e5e");
-    mode_text_visual_bg: Color = color!("#4a1c5e");
-    mode_overlay_bg: Color = color!("#2e2e50");
-    field_edit_selection_bg: Color = color!("#4a1c5e80");
-    alternate_bg: Color = color!("#282828");
-    placeholder_fg: Color = color!("#dcdcdc80");
-    lane_edge_normal: Color = color!("#8c8c8c");
-    lane_edge_current: Color = color!("#ff50a0");
-    lane_sep: Color = color!("#505050");
-    grid_sep: Color = color!("#3e3e3e");
-    sub_ghost_current_fill: Color = color!("#ff50a032");
-    ghost_fill_other: Color = color!("#dcdcdc0d");
-    grid_current_bg: Color = color!("#7a3350b0");
-    grid_selected_bg: Color = color!("#98e0b060");
-    grid_hover_bg: Color = color!("#ff8c0028");
-    grid_match_fg: Color = color!("#c05000");
-    grid_match_bg: Color = color!("#ffff0060");
-    grid_cps_fg_ok: Color = color!("#969696");
-    grid_cps_fg_medium: Color = color!("#ff8c00");
-    grid_cps_fg_hot: Color = color!("#dc0000");
-    /// the CPS cell's background just past the ok threshold; it blends
-    /// into `grid_cps_bg_hot` up to the hot one, and below ok there is none
-    grid_cps_bg_warm: Color = color!("#dc000020");
-    /// the CPS cell's background at the hot threshold and past it
-    grid_cps_bg_hot: Color = color!("#dc0000a0");
-    ruler_bg: Color = color!("#1e1e1e");
-    ruler_fg: Color = color!("#dedede");
-    video_band_loading_bg: Color = color!("#1e1e1e");
-    grid_comment_fg: Color = color!("#a0a0a0");
-    /// the text of the \[chapter\] and \[karaoke\] pseudo-actors' lines
-    grid_chapter_fg: Color = color!("#ff6eb4");
-    grid_karaoke_fg: Color = color!("#5ec8f0");
-    /// the karaoke boundaries of the lines next to the current one
-    grid_karaoke_fg_neighbour: Color = color!("#5ec8f059");
-    grid_chapter_bg: Color = color!("#ff6eb42e");
-    grid_karaoke_bg: Color = color!("#5ec8f026");
-    playhead: Color = color!("#50dc50c8");
-    keyframe: Color = color!("#dc3232");
-    scene_change: Color = color!("#a0a0a0b4");
-    spectrogram_selection_fill: Color = color!("#4aa0ff38");
-    spectrogram_selection_edge: Color = color!("#4aa0ffc8");
-    hover: Color = color!("#ff8c00dc");
-    field_edit_cursor_block: Color = color!("#ff50a0b4");
-    badge_fg_on_accent: Color = color!("#1e1e1e");
-    overlay_text_fg_inactive: Color = color!("#dcdcdc80");
-    snapshot_current_fill: Color = color!("#ff50a0a0");
-    snapshot_other_fill: Color = color!("#dcdcdc28");
-    spellcheck_underline: Color = color!("#dc3232");
-    problem_underline: Color = color!("#f0a020");
-    linebreak_marker_fg: Color = color!("#969696");
-    /// the glyph the grid shows for each {...} override block
-    grid_tag_fg: Color = color!("#c08cff");
+/// The one declaration of the UI palette's fields: calls
+/// `$callback! { fields }` with them, as `name: Color = default;` lines
+/// (doc comments kept). The settings group below and the GUI's
+/// `ThemedColors` are both made from it, so neither keeps a name list.
+#[macro_export]
+macro_rules! ui_palette_fields {
+    ($callback:ident) => {
+        $callback! {
+            window_bg: Color = color!("#1e1e1e");
+            window_fg: Color = color!("#dcdcdc");
+            video_bg: Color = color!("#1e1e1e");
+            footer_bg: Color = color!("#323232");
+            footer_fg: Color = color!("#dcdcdc");
+            /// A job's progress stripe, before it knows how far along it is.
+            footer_progress_dim: Color = color!("#dcdcdc40");
+            mode_normal_bg: Color = color!("#323232");
+            mode_timing_bg: Color = color!("#1c3a5e");
+            mode_visual_bg: Color = color!("#4a1c5e");
+            mode_op_pending_bg: Color = color!("#5e4a1c");
+            mode_command_line_bg: Color = color!("#1c5e2e");
+            mode_text_normal_bg: Color = color!("#7a3350");
+            mode_text_insert_bg: Color = color!("#1c5e5e");
+            mode_text_visual_bg: Color = color!("#4a1c5e");
+            mode_overlay_bg: Color = color!("#2e2e50");
+            field_edit_selection_bg: Color = color!("#4a1c5e80");
+            alternate_bg: Color = color!("#282828");
+            placeholder_fg: Color = color!("#dcdcdc80");
+            lane_edge_normal: Color = color!("#8c8c8c");
+            lane_edge_current: Color = color!("#ff50a0");
+            lane_sep: Color = color!("#505050");
+            grid_sep: Color = color!("#3e3e3e");
+            sub_ghost_current_fill: Color = color!("#ff50a032");
+            ghost_fill_other: Color = color!("#dcdcdc0d");
+            grid_current_bg: Color = color!("#7a3350b0");
+            grid_selected_bg: Color = color!("#98e0b060");
+            grid_hover_bg: Color = color!("#ff8c0028");
+            grid_match_fg: Color = color!("#c05000");
+            grid_match_bg: Color = color!("#ffff0060");
+            grid_cps_fg_ok: Color = color!("#969696");
+            grid_cps_fg_medium: Color = color!("#ff8c00");
+            grid_cps_fg_hot: Color = color!("#dc0000");
+            /// the CPS cell's background just past the ok threshold; it blends
+            /// into `grid_cps_bg_hot` up to the hot one, and below ok there is none
+            grid_cps_bg_warm: Color = color!("#dc000020");
+            /// the CPS cell's background at the hot threshold and past it
+            grid_cps_bg_hot: Color = color!("#dc0000a0");
+            ruler_bg: Color = color!("#1e1e1e");
+            ruler_fg: Color = color!("#dedede");
+            video_band_loading_bg: Color = color!("#1e1e1e");
+            grid_comment_fg: Color = color!("#a0a0a0");
+            /// the text of the \[chapter\] and \[karaoke\] pseudo-actors' lines
+            grid_chapter_fg: Color = color!("#ff6eb4");
+            grid_karaoke_fg: Color = color!("#5ec8f0");
+            /// the karaoke boundaries of the lines next to the current one
+            grid_karaoke_fg_neighbour: Color = color!("#5ec8f059");
+            grid_chapter_bg: Color = color!("#ff6eb42e");
+            grid_karaoke_bg: Color = color!("#5ec8f026");
+            playhead: Color = color!("#50dc50c8");
+            keyframe: Color = color!("#dc3232");
+            scene_change: Color = color!("#a0a0a0b4");
+            spectrogram_selection_fill: Color = color!("#4aa0ff38");
+            spectrogram_selection_edge: Color = color!("#4aa0ffc8");
+            hover: Color = color!("#ff8c00dc");
+            field_edit_cursor_block: Color = color!("#ff50a0b4");
+            badge_fg_on_accent: Color = color!("#1e1e1e");
+            overlay_text_fg_inactive: Color = color!("#dcdcdc80");
+            snapshot_current_fill: Color = color!("#ff50a0a0");
+            snapshot_other_fill: Color = color!("#dcdcdc28");
+            spellcheck_underline: Color = color!("#dc3232");
+            problem_underline: Color = color!("#f0a020");
+            linebreak_marker_fg: Color = color!("#969696");
+            /// the glyph the grid shows for each {...} override block
+            grid_tag_fg: Color = color!("#c08cff");
+        }
+    };
 }
+
+macro_rules! ui_palette_settings {
+    ($($fields:tt)*) => {
+        settings_group! {
+            /// Qt UI colors, as hex strings (`#rrggbb` or `#rrggbbaa`).
+            ///
+            /// Every distinct color a widget paints -- including translucent tints
+            /// and badge/text variants -- is its own explicit field here, so
+            /// nothing is derived at runtime (no `lighter()` or alpha at paint
+            /// time); `:theme` only ever assigns these fields verbatim.
+            ///
+            /// The defaults are the dark theme (`themes/dark.txt`), so a freshly
+            /// constructed `Settings` renders as what its `theme` claims.
+            #[derive(Copy)]
+            UiPaletteSettings, accessors (palette_ui, palette_ui_mut),
+            prefix "palette.ui.";
+            $($fields)*
+        }
+    };
+}
+
+ui_palette_fields!(ui_palette_settings);
 
 settings_group! {
     /// Groups the terminal and UI color palettes under `settings.palette`.

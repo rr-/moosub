@@ -11,7 +11,7 @@
 //!
 //! Differences from Python: Python parses lazily and caches until the
 //! next settings event; here every colour is converted at once on a
-//! change (56 conversions), and reading one is a field access.
+//! change (one conversion per field), and reading one is a field access.
 
 use eframe::egui::Color32;
 use visub_core::settings::{Color, UiPaletteSettings};
@@ -22,7 +22,7 @@ pub(crate) fn color32(color: Color) -> Color32 {
 }
 
 macro_rules! themed_colors {
-    ($($name:ident),* $(,)?) => {
+    ($($(#[$meta:meta])* $name:ident: Color = $default:expr;)*) => {
         /// The UI palette as egui colours: one field per
         /// [`UiPaletteSettings`] field.
         #[derive(Debug, Clone, PartialEq)]
@@ -42,66 +42,8 @@ macro_rules! themed_colors {
     };
 }
 
-themed_colors!(
-    window_bg,
-    window_fg,
-    video_bg,
-    footer_bg,
-    footer_fg,
-    footer_progress_dim,
-    mode_normal_bg,
-    mode_timing_bg,
-    mode_visual_bg,
-    mode_op_pending_bg,
-    mode_command_line_bg,
-    mode_text_normal_bg,
-    mode_text_insert_bg,
-    mode_text_visual_bg,
-    mode_overlay_bg,
-    field_edit_selection_bg,
-    alternate_bg,
-    placeholder_fg,
-    lane_edge_normal,
-    lane_edge_current,
-    lane_sep,
-    grid_sep,
-    sub_ghost_current_fill,
-    ghost_fill_other,
-    grid_current_bg,
-    grid_selected_bg,
-    grid_hover_bg,
-    grid_match_fg,
-    grid_match_bg,
-    grid_cps_fg_ok,
-    grid_cps_fg_medium,
-    grid_cps_fg_hot,
-    grid_cps_bg_warm,
-    grid_cps_bg_hot,
-    ruler_bg,
-    ruler_fg,
-    video_band_loading_bg,
-    grid_comment_fg,
-    grid_chapter_fg,
-    grid_karaoke_fg,
-    grid_karaoke_fg_neighbour,
-    grid_chapter_bg,
-    grid_karaoke_bg,
-    playhead,
-    keyframe,
-    scene_change,
-    spectrogram_selection_fill,
-    spectrogram_selection_edge,
-    hover,
-    field_edit_cursor_block,
-    badge_fg_on_accent,
-    overlay_text_fg_inactive,
-    snapshot_current_fill,
-    snapshot_other_fill,
-    spellcheck_underline,
-    problem_underline,
-    linebreak_marker_fg,
-    grid_tag_fg,
-);
+// the fields come from core's declaration of the palette
+visub_core::ui_palette_fields!(themed_colors);
 
 impl ThemedColors {
     /// Takes `palette`'s colours if they differ from the ones held;
