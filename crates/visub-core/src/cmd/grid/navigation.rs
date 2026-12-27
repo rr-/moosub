@@ -1,10 +1,12 @@
 //! The grid's commands that move the cursor or the selection by number,
 //! and `request_quit`.
 
+use crate::cmd::field_base::open_on_line;
 use crate::cmd::grid::args::{number, words};
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec, Top, TopLevel, no_args,
 };
+use crate::state::VimMode;
 
 pub(super) fn commands() -> [(Spec, Handler); 6] {
     [
@@ -79,8 +81,16 @@ impl ParseArgs for GotoNumber {
 
 impl Edit for GotoNumber {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (number, toggle): (i64, bool)) -> CommandResult {
-        if !go(cx, index_of(number))? || !self.select {
+        let index = index_of(number);
+        if !go(cx, index)? || !self.select {
             return Ok(());
+        }
+        // A click takes text normal mode's edit along (Python's
+        // `sync_merged_edit`).
+        if cx.editor().mode == VimMode::TextNormal
+            && let Some(field) = cx.editor().field_edit.as_ref().map(|edit| edit.field)
+        {
+            open_on_line(cx, index, field)?;
         }
         let subs = &mut cx.document()?.subs;
         if toggle {
@@ -176,7 +186,9 @@ mod tests {
     use crate::cmd::testing::setup;
     use crate::cmd::{self, Argv};
     use crate::document::{Selection, SubsNamespace};
+    use crate::field_edit::{CursorAt, FieldEdit, FieldName};
     use crate::session::Core;
+    use crate::state::VimMode;
 
     fn subs(core: &mut Core) -> &mut SubsNamespace {
         &mut core.documents.active_mut().unwrap().document.subs
@@ -198,6 +210,20 @@ mod tests {
         ex(&mut core, &registry, "select_subtitle_number 2");
         assert_eq!(subs(&mut core).current_sub(), Some(1));
         assert_eq!(selected(&mut core), None);
+    }
+
+    #[test]
+    fn select_subtitle_number_takes_a_text_normal_edit_along() {
+        let (mut core, registry) = setup(3);
+        let mut edit = FieldEdit::start(subs(&mut core), FieldName::Text, false, CursorAt::End);
+        edit.as_mut().unwrap().insert_text("typed");
+        core.editor.field_edit = edit;
+        core.editor.mode = VimMode::TextNormal;
+        ex(&mut core, &registry, "select_subtitle_number 3");
+        assert_eq!(subs(&mut core).line(0).text, "0typed");
+        let edit = core.editor.field_edit.as_ref().unwrap();
+        assert_eq!((edit.subtitle_index, edit.buffer()), (2, "2"));
+        assert_eq!(core.editor.mode, VimMode::TextNormal);
     }
 
     #[test]
