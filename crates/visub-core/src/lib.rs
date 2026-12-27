@@ -35,6 +35,7 @@ pub mod playback_follow;
 pub mod progress;
 pub mod pytext;
 pub mod recovery;
+pub mod script_cache;
 pub mod scripting;
 pub mod session;
 pub mod settings;
