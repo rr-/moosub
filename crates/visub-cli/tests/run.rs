@@ -140,3 +140,34 @@ fn a_command_s_bad_arguments_fail_the_run() {
         "visub run: invalid arguments: d foo\n"
     );
 }
+
+/// A line far wider than the script's 640 pixels at any font.
+const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
+
+/// `subs.ass` as one line of `text` in a 640 pixel wide script.
+fn write_one_line(fixture: &Fixture, text: &str) -> PathBuf {
+    let path = fixture.subtitles();
+    fs::write(
+        &path,
+        format!(
+            "[Script Info]\nPlayResX: 640\nPlayResY: 480\n\n[V4+ Styles]\n\
+             Format: Name, Fontname, Fontsize, Alignment, MarginL, MarginR, MarginV\n\
+             Style: Default,sans-serif,40,2,20,20,20\n\n[Events]\n\
+             Format: Layer, Start, End, Style, Text\n\
+             Dialogue: 0,0:00:00.00,0:00:01.00,Default,{text}\n"
+        ),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn writing_soft_breaks_a_line_too_wide_for_the_screen() {
+    let fixture = Fixture::new();
+    let path = write_one_line(&fixture, LONG);
+    let output = fixture.run(&[path.to_str().unwrap(), "-c", "w", "--no-plugins"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.contains("\\n"), "{written}");
+    assert_eq!(texts(&path), [LONG]);
+}

@@ -18,7 +18,8 @@
 //! Python prints its argparse usage; `-v` is accepted and does nothing
 //! until visub logs. Plugins, the checks and the video are the seams of
 //! [`Headless`]: until their rounds land, no plugin loads, `--problems`
-//! finds nothing and `--video` fails with "no video".
+//! finds nothing and `--video` fails with "no video". Documents are
+//! written with autobreak measuring as libass draws (see [`crate::measure`]).
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -26,8 +27,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use visub_core::app_setup::PluginHost;
+use visub_core::autobreak::TextMeasurer;
 use visub_core::config::Paths;
 use visub_core::headless::{Headless, HeadlessError, Options};
+
+use crate::measure::VideoMeasurer;
 
 const PROG: &str = "visub run";
 
@@ -178,6 +182,11 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
             ..Options::default()
         },
     )?;
+    let measurer = VideoMeasurer::new(&bsub.core().editor.settings.fonts_dir);
+    bsub.core()
+        .editor
+        .measurer
+        .set(measurer.map(|m| Box::new(m) as Box<dyn TextMeasurer>));
     for error in &bsub.plugin_errors {
         let _ = writeln!(err, "{PROG}: plugin failed: {error}");
     }

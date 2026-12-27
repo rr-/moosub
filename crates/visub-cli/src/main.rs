@@ -1,6 +1,7 @@
 //! `visub`: the command line. `visub run` runs ex commands on subtitle
 //! files with no UI (see [`run`]).
 
+mod measure;
 mod run;
 
 use std::env;
