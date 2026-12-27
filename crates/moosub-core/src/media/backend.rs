@@ -243,6 +243,9 @@ pub enum PlayerEvent {
     /// The player finished opening on its thread and needs the settings
     /// sent again.
     BackendCreated,
+    /// The video's file finished opening on a worker, or failed to: its
+    /// frames, times and error are what to show now.
+    Opened,
     /// The player could not open, or could not do what it was asked
     /// (subtitles that failed to parse, a device that went away).
     Error(MediaError),

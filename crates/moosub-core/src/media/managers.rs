@@ -494,6 +494,21 @@ impl<S: DocumentVideo> VideoManager<S> {
         }
     }
 
+    /// The active video's error, read again: a video opening on a
+    /// worker has none until it fails.
+    pub fn refresh_error(&mut self) -> Topic {
+        let Some(key) = self.shown.session else {
+            return Topic::NONE;
+        };
+        let (session, path) = &self.sessions[&key];
+        let shown = Shown {
+            session: Some(key),
+            error: session.error().map(str::to_owned),
+            path: Some(path.to_string_lossy().into_owned()),
+        };
+        self.shown.apply(shown)
+    }
+
     pub fn stop_all(&mut self) {
         for (session, _) in self.sessions.values_mut() {
             session.stop();
@@ -705,6 +720,8 @@ mod tests {
     struct FakeMedia {
         name: String,
         log: Rc<RefCell<Log>>,
+        /// Why it failed, once it did.
+        error: Option<String>,
     }
 
     impl DocumentAudio for FakeMedia {
@@ -719,7 +736,7 @@ mod tests {
 
     impl DocumentVideo for FakeMedia {
         fn error(&self) -> Option<&str> {
-            None
+            self.error.as_deref()
         }
 
         fn pause(&mut self) {
@@ -753,8 +770,23 @@ mod tests {
             FakeMedia {
                 name,
                 log: Rc::clone(&log),
+                error: None,
             }
         }
+    }
+
+    #[test]
+    fn a_video_that_fails_after_opening_shows_its_error_once_refreshed() {
+        let dir = TempDir::new();
+        let log = Rc::new(RefCell::new(Log::default()));
+        let mut manager = VideoManager::new(opener(&log));
+        let doc = document(&dir, &["one.mkv"], &[], &["one.mkv"]);
+        manager.set_active_document(Some((1, &doc)));
+        assert_eq!(manager.error(), None, "still opening");
+        manager.active_session_mut().unwrap().error = Some("broken".to_owned());
+        assert_eq!(manager.refresh_error(), Topic::MEDIA);
+        assert_eq!(manager.error(), Some("broken"));
+        assert_eq!(manager.refresh_error(), Topic::NONE, "nothing new");
     }
 
     #[test]

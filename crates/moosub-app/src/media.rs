@@ -33,7 +33,8 @@ use std::cell::{OnceCell, RefCell};
 use std::fmt;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::thread;
 
 use moosub_core::document::Document;
 use moosub_core::event_hook::Outbox;
@@ -53,7 +54,10 @@ use moosub_core::media::subtitle_render::{RenderSize, SubtitleRenderer};
 use moosub_core::media::video_band::{CACHE_SUFFIX, VideoBand, VideoBandBins};
 use moosub_core::media::video_crop::Crop;
 use moosub_core::session::{Core, SessionEvent};
-use moosub_ffmpeg::{FfmpegBackend, FfmpegPlayer, FfmpegSource, PlayerOptions, Waker};
+use moosub_core::timing::timed;
+use moosub_ffmpeg::{
+    FfmpegBackend, FfmpegPlayer, FfmpegSource, OpenedSource, PlayerOptions, Waker,
+};
 use moosub_render::blend::{RgbaTarget, blend_rgba};
 use moosub_render::libass::FontSetup;
 use moosub_render::renderer::AssRenderer;
@@ -154,9 +158,29 @@ fn hub<V: VideoView + 'static>(
     })
 }
 
+/// `opened` as a video: one with a video stream, or why not, in Python's
+/// `VideoSession`'s messages.
+fn checked(path: &Path, opened: Result<FfmpegSource, MediaError>) -> Result<FfmpegSource, String> {
+    let source = opened.and_then(|source| {
+        if source.info().video.is_some() {
+            Ok(source)
+        } else {
+            Err(MediaError::Decode("no video stream".to_owned()))
+        }
+    });
+    source.map_err(|error| match error {
+        MediaError::NotFound(_) => format!("Video not found: {}", path.display()),
+        MediaError::Unavailable(why) => why,
+        MediaError::Decode(why) => format!("Failed to load video metadata: {why}"),
+    })
+}
+
 /// A video with no player: its frames, and a playhead the commands move.
 pub(crate) struct HeadlessVideo {
     source: Result<FfmpegSource, String>,
+    /// The worker opening the file, while it is: `source` is an empty
+    /// error until it reports.
+    opening: Option<mpsc::Receiver<Result<OpenedSource, MediaError>>>,
     position_ms: i64,
     paused: bool,
     /// What to show over the frames, as last given.
@@ -167,26 +191,62 @@ pub(crate) struct HeadlessVideo {
 
 impl HeadlessVideo {
     fn open(path: &Path) -> Self {
-        let source = FfmpegSource::open(path).and_then(|source| {
-            if source.info().video.is_some() {
-                Ok(source)
-            } else {
-                Err(MediaError::Decode("no video stream".to_owned()))
-            }
-        });
-        // Python's VideoSession's messages
-        let source = source.map_err(|error| match error {
-            MediaError::NotFound(_) => format!("Video not found: {}", path.display()),
-            MediaError::Unavailable(why) => why,
-            MediaError::Decode(why) => format!("Failed to load video metadata: {why}"),
-        });
+        Self::with(checked(path, FfmpegSource::open(path)), None)
+    }
+
+    /// As [`open`](Self::open), but the file opens (and is indexed) on a
+    /// worker, which calls `wake` when done; [`poll`](Self::poll) takes
+    /// it in.
+    fn open_in_background(path: &Path, wake: &Waker) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let worker_path = path.to_owned();
+        let wake = Arc::clone(wake);
+        let spawned = thread::Builder::new()
+            .name("video-open".to_owned())
+            .spawn(move || {
+                let opened = timed(&format!("opening {}", worker_path.display()), || {
+                    FfmpegSource::open_parts(&worker_path)
+                });
+                // gone if the video was closed meanwhile
+                let _ = sender.send(opened);
+                wake();
+            });
+        match spawned {
+            Ok(_) => Self::with(Err(String::new()), Some(receiver)),
+            Err(_) => Self::open(path),
+        }
+    }
+
+    fn with(
+        source: Result<FfmpegSource, String>,
+        opening: Option<mpsc::Receiver<Result<OpenedSource, MediaError>>>,
+    ) -> Self {
         Self {
             source,
+            opening,
             position_ms: 0,
             paused: true,
             preview: None,
             fonts_dir: None,
         }
+    }
+
+    /// Takes in what the worker opened, if it is done; whether it just
+    /// was.
+    fn poll(&mut self, path: &Path) -> bool {
+        let Some(opening) = &self.opening else {
+            return false;
+        };
+        let opened = match opening.try_recv() {
+            Ok(opened) => opened.map(OpenedSource::finish),
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => Err(MediaError::Unavailable(
+                "the video's worker stopped".to_owned(),
+            )),
+        };
+        self.source = checked(path, opened);
+        self.opening = None;
+        true
     }
 
     /// The frame shown at the playhead: the last one starting at or
@@ -201,6 +261,9 @@ impl HeadlessVideo {
 
 impl DocumentVideo for HeadlessVideo {
     fn error(&self) -> Option<&str> {
+        if self.opening.is_some() {
+            return None;
+        }
         self.source.as_ref().err().map(String::as_str)
     }
 
@@ -384,6 +447,7 @@ fn draw_subtitles(
 /// ffmpeg player for the playhead, made on the first drive once the
 /// video is open (opening the audio device too, as mpv loaded on open).
 pub(crate) struct PlayingVideo {
+    path: PathBuf,
     still: HeadlessVideo,
     session: PlayerSession<FfmpegPlayer>,
     /// Whether the player has the preview the still has.
@@ -392,13 +456,15 @@ pub(crate) struct PlayingVideo {
 
 impl PlayingVideo {
     fn open(path: &Path, wake: &Waker) -> Self {
-        let still = HeadlessVideo::open(path);
-        let path = path.to_owned();
+        let still = HeadlessVideo::open_in_background(path, wake);
+        let player_path = path.to_owned();
         let wake = Arc::clone(wake);
+        // no player until the worker has opened the file
         let session = PlayerSession::new(still.source.is_ok(), move || {
-            FfmpegPlayer::spawn_waking(&path, PlayerOptions::default(), Arc::clone(&wake))
+            FfmpegPlayer::spawn_waking(&player_path, PlayerOptions::default(), Arc::clone(&wake))
         });
         Self {
+            path: path.to_owned(),
             still,
             session,
             preview_sent: false,
@@ -500,6 +566,10 @@ impl VideoView for PlayingVideo {
     }
 
     fn drive(&mut self, out: &mut Outbox<PlayerEvent>) {
+        if self.still.poll(&self.path) {
+            self.session.set_ready(self.still.source.is_ok());
+            out.push(PlayerEvent::Opened);
+        }
         self.session.sync();
         self.send_preview();
         self.session.poll_events(out);

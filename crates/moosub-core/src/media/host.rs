@@ -687,10 +687,15 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
         };
         video.drive(&mut self.events);
         let mut topics = Topic::NONE;
+        let mut opened = false;
         for event in self.events.as_slice() {
+            opened |= *event == PlayerEvent::Opened;
             topics |= playback.handle_event(video, event);
         }
         self.events.clear();
+        if opened {
+            topics |= self.video.refresh_error();
+        }
         topics
     }
 

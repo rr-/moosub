@@ -343,7 +343,9 @@ impl Playback {
             PlayerEvent::Muted(muted) => self.muted = muted,
             // the session keeps the error; the owner shows it; and the
             // video band shows the frames kept decoded
-            PlayerEvent::Error(_) | PlayerEvent::WarmChanged => return Topic::MEDIA,
+            PlayerEvent::Error(_) | PlayerEvent::WarmChanged | PlayerEvent::Opened => {
+                return Topic::MEDIA;
+            }
             PlayerEvent::EndOfFile => {
                 // the player holds the last frame, paused
                 self.paused = true;
@@ -428,6 +430,12 @@ impl<P: Player> PlayerSession<P> {
             pending_pause: None,
             error: None,
         }
+    }
+
+    /// The video's metadata loaded after all (`true`) or failed to: see
+    /// [`PlayerSession::new`].
+    pub const fn set_ready(&mut self, ready: bool) {
+        self.ready = ready;
     }
 
     pub const fn player(&self) -> Option<&P> {

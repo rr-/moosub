@@ -74,8 +74,52 @@ impl std::fmt::Debug for FfmpegSource {
     }
 }
 
+/// A source opened but not yet usable: everything [`FfmpegSource`]
+/// holds but its converters, which ffmpeg ties to a thread. It is
+/// [`Send`], so the slow part of opening (the index, the decoders) can
+/// run on a worker; [`OpenedSource::finish`] makes the source where it
+/// will be used.
+pub struct OpenedSource {
+    path: PathBuf,
+    info: StreamInfo,
+    spans: Vec<AudioSpan>,
+    formats: Vec<AudioFormat>,
+    video: Option<VideoDecoder>,
+    audio: Vec<Option<AudioDecoder>>,
+}
+
+impl std::fmt::Debug for OpenedSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenedSource")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OpenedSource {
+    /// The source, with its converters.
+    #[must_use]
+    pub fn finish(self) -> FfmpegSource {
+        FfmpegSource {
+            path: self.path,
+            info: self.info,
+            spans: self.spans,
+            formats: self.formats,
+            video: self.video,
+            rgb: RgbConverter::new(),
+            playback: PlaybackConverter::new(),
+            audio: self.audio,
+        }
+    }
+}
+
 impl FfmpegSource {
     pub fn open(path: &Path) -> Result<Self, MediaError> {
+        Self::open_parts(path).map(OpenedSource::finish)
+    }
+
+    /// Opens `path` as far as a thread can carry it: see [`OpenedSource`].
+    pub fn open_parts(path: &Path) -> Result<OpenedSource, MediaError> {
         if !path.exists() {
             return Err(MediaError::NotFound(path.display().to_string()));
         }
@@ -122,7 +166,7 @@ impl FfmpegSource {
             video_end.max(audio_end).unwrap_or(0)
         });
         let audio = formats.iter().map(|_| None).collect();
-        Ok(Self {
+        Ok(OpenedSource {
             path: path.to_owned(),
             info: StreamInfo {
                 video: video_info,
@@ -132,8 +176,6 @@ impl FfmpegSource {
             spans: index.audio,
             formats,
             video,
-            rgb: RgbConverter::new(),
-            playback: PlaybackConverter::new(),
             audio,
         })
     }
@@ -290,3 +332,9 @@ impl MediaSource for FfmpegSource {
             .map_err(decode_error)
     }
 }
+
+#[cfg(test)]
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<OpenedSource>();
+};

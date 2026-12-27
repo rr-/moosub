@@ -51,12 +51,14 @@ fn clip(dir: &Path) -> Option<std::path::PathBuf> {
     made.is_ok_and(|status| status.success()).then_some(clip)
 }
 
-/// Pumps the session until the player shows subtitles that `done`
+/// Pumps the session and drives its media until the player shows subtitles that `done`
 /// accepts; those subtitles.
 fn shown_subtitles(session: &mut Session, done: impl Fn(&str) -> bool) -> Option<Arc<str>> {
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         session.pump().expect("no runaway");
+        // as the window does each frame: takes in the opened video
+        session.core.editor.services.media.drive();
         let media = &session.core.editor.services.media;
         if let Some(text) = media.shown().and_then(|shown| shown.subtitles)
             && done(text)
