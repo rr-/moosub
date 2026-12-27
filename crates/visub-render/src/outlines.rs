@@ -470,11 +470,14 @@ fn subdivided(contour: &[Point], step: f64, room: &mut usize) -> Contour {
             1
         };
         *room = room.saturating_sub(count);
+        // `* k / count`, not `* (k / count)`: Python rounds this way, and
+        // only then does a spike's way back land on its way out's points
+        #[expect(clippy::cast_precision_loss, reason = "segment counts are small")]
+        let (whole, part) = (count as f64, |k: usize| k as f64);
         out.extend((0..count).map(|k| {
-            let t = fraction(k, count);
             (
-                start.0 + (end.0 - start.0) * t,
-                start.1 + (end.1 - start.1) * t,
+                start.0 + (end.0 - start.0) * part(k) / whole,
+                start.1 + (end.1 - start.1) * part(k) / whole,
             )
         }));
     }
@@ -537,6 +540,21 @@ mod tests {
         let split = subdivided(&square, 1.0, &mut 1000);
         assert_eq!(split.len(), 8);
         assert_eq!(split[1], (1.0, 0.0));
+    }
+
+    #[test]
+    fn a_spike_comes_back_over_the_points_it_went_out_on() {
+        // a brush font's sliver, simplified to two points; Python's split
+        // lands on the same points both ways, and a point between two
+        // equal neighbours has no normal for a warp to push it along
+        let spike = [
+            (136.585_858_585_858_6, 27.898_989_898_989_903),
+            (135.050_505_050_505_05, 32.141_414_141_414_145),
+        ];
+        let split = subdivided(&spike, 2.0, &mut 1000);
+        assert_eq!(split.len(), 6);
+        assert_eq!(split[1], split[5]);
+        assert_eq!(split[1].1, 29.313_131_313_131_32);
     }
 
     #[test]
