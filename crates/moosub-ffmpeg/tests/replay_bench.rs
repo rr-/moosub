@@ -16,6 +16,7 @@ const OPTIONS: PlayerOptions = PlayerOptions {
     audio: AudioOutput::Simulated,
     queue: 8,
     held: 4,
+    cache_mib: 1024,
 };
 
 fn media() -> Option<PathBuf> {
@@ -57,6 +58,80 @@ fn events_until(
         }
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+/// Where the boundary seeks of [`boundary_seek_figures`] go.
+const BOUNDARIES: [i64; 6] = [25_010, 27_330, 29_500, 31_480, 40_000, 40_900];
+
+/// How long a seek to `ms` takes to show its frame.
+fn seek_time(player: &mut FfmpegPlayer, ms: i64) -> Option<Duration> {
+    let before = player.frame();
+    let sent = Instant::now();
+    player.apply(PlayerCommand::Seek(ms));
+    let (_, landed) = events_until(player, before.as_ref(), Some(ms), |e| {
+        *e == PlayerEvent::Position(ms)
+    });
+    landed.map(|at| at.duration_since(sent))
+}
+
+/// A boundary seek (`;` and `'`) cold, with no cache, against the same
+/// seeks once the frames there are warm.
+#[test]
+#[ignore = "needs MOOSUB_BENCH_MEDIA"]
+fn boundary_seek_figures() {
+    let Some(path) = media() else { return };
+    let cold_options = PlayerOptions {
+        cache_mib: 0,
+        ..OPTIONS
+    };
+    let mut player = FfmpegPlayer::spawn(&path, cold_options).unwrap();
+    events_until(&mut player, None, None, |e| {
+        matches!(e, PlayerEvent::BackendCreated)
+    });
+    for ms in BOUNDARIES {
+        println!(
+            "cold  seek to {ms}: first frame shown after {:?}",
+            seek_time(&mut player, ms)
+        );
+    }
+    player.stop();
+    drop(player);
+
+    let warm_options = PlayerOptions {
+        cache_mib: 2048,
+        ..OPTIONS
+    };
+    let mut player = FfmpegPlayer::spawn(&path, warm_options).unwrap();
+    events_until(&mut player, None, None, |e| {
+        matches!(e, PlayerEvent::BackendCreated)
+    });
+    // as the editor hints when a subtitle is selected
+    let hinted = Instant::now();
+    player.apply(PlayerCommand::Warm(BOUNDARIES.map(Some)));
+    let covered = |player: &FfmpegPlayer| {
+        let ranges = player.warm_ranges();
+        BOUNDARIES
+            .iter()
+            .all(|ms| ranges.iter().any(|range| range.contains(ms)))
+    };
+    let mut outbox = Outbox::new();
+    while !covered(&player) && hinted.elapsed() < Duration::from_secs(60) {
+        player.poll_events(&mut outbox);
+        outbox.clear();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!(
+        "warm: boundaries covered after {:?}, ranges {:?}",
+        hinted.elapsed(),
+        player.warm_ranges()
+    );
+    for ms in BOUNDARIES {
+        println!(
+            "warm  seek to {ms}: first frame shown after {:?}",
+            seek_time(&mut player, ms)
+        );
+    }
+    player.stop();
 }
 
 #[test]
