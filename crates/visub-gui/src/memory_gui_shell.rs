@@ -408,8 +408,8 @@ fn field_editor(session: &mut Session, registry: &Registry) -> FieldEditor {
 fn the_field_editor_refreshes_without_allocating() {
     let (mut session, registry) = session();
     let mut editor = field_editor(&mut session, &registry);
-    editor.refresh(Topic::INPUT, &session.core);
-    let used = allocations(|| editor.refresh(Topic::INPUT, &session.core));
+    editor.refresh(Topic::ALL, &session.core);
+    let used = allocations(|| editor.refresh(Topic::ALL, &session.core));
     assert_eq!(used, 0);
 }
 
@@ -440,7 +440,7 @@ fn the_text_list_paints_a_steady_frame_without_allocating() {
     // the bars and their texts, two borders, three rows and the band
     let (painted, bare) = paint_cost(&mut session, &registry, 10, |ui, cx| {
         popup.ui(ui, cx);
-        popup.refresh(Topic::INPUT, cx.core());
+        popup.refresh(Topic::ALL, cx.core());
     });
     assert_eq!(painted, bare, "{painted} - {bare} allocations");
 }
@@ -458,7 +458,7 @@ fn the_metadata_editor_paints_a_steady_frame_without_allocating() {
     // the bars and their texts, two borders, eight rows and the band
     let (painted, bare) = paint_cost(&mut session, &registry, 15, |ui, cx| {
         popup.ui(ui, cx);
-        popup.refresh(Topic::INPUT, cx.core());
+        popup.refresh(Topic::ALL, cx.core());
     });
     assert_eq!(painted, bare, "{painted} - {bare} allocations");
 }

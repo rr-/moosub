@@ -192,8 +192,8 @@ impl Input<'_> {
 
     fn overlay(&mut self, key: &str) -> CommandResult {
         // any key may move the list or change a popup's state, which
-        // nothing else announces: the popups follow the mode's topic
-        self.core.editor.changes.notify(Topic::MODE);
+        // nothing else announces: the popups follow the overlay topic
+        self.core.editor.changes.notify(Topic::OVERLAY);
         if let Some(result) = self.popup_key(key) {
             return result;
         }
@@ -252,7 +252,7 @@ impl Input<'_> {
         } else {
             return self.global(key).unwrap_or(Ok(()));
         }
-        editor.changes.notify(Topic::MODE);
+        editor.changes.notify(Topic::OVERLAY);
         Ok(())
     }
 
@@ -262,7 +262,7 @@ impl Input<'_> {
     /// `guu`).
     fn text_normal(&mut self, key: &str) -> CommandResult {
         let editor = &mut self.core.editor;
-        editor.changes.notify(Topic::MODE);
+        editor.changes.notify(Topic::OVERLAY);
         let Some(edit) = editor.field_edit.as_mut() else {
             return Ok(());
         };
@@ -1132,11 +1132,11 @@ mod tests {
     }
 
     #[test]
-    fn a_key_in_a_popup_announces_the_mode_for_its_painting() {
+    fn a_key_in_a_popup_announces_the_overlay_only() {
         let mut m = Machine::new(1);
         open_popup(&mut m, "themes");
         m.core.editor.changes.take();
         m.press("j");
-        assert!(m.core.editor.changes.take().contains(Topic::MODE));
+        assert_eq!(m.core.editor.changes.take(), Topic::OVERLAY);
     }
 }

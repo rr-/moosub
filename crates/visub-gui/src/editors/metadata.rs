@@ -222,7 +222,7 @@ impl MetadataEditor {
 
 impl Pane for MetadataEditor {
     fn topics(&self) -> Topic {
-        Topic::MODE | Topic::INPUT
+        Topic::OVERLAY
     }
 
     fn refresh(&mut self, _topics: Topic, core: &Core) {
@@ -260,7 +260,7 @@ impl Pane for MetadataEditor {
             overlay.list.visible_rows = fit;
             let count = overlay.rows.len();
             overlay.list.scroll_to_selected(count, scrolloff);
-            cx.touch(Topic::MODE);
+            cx.touch(Topic::OVERLAY);
             cx.repaint.now();
         }
     }
@@ -329,7 +329,7 @@ mod tests {
             for key in keys {
                 dispatch_key(&mut self.session.core, &self.registry, key).unwrap();
             }
-            self.editor.refresh(Topic::INPUT, &self.session.core);
+            self.editor.refresh(Topic::ALL, &self.session.core);
         }
 
         fn frame(&mut self, height: f32) {
@@ -349,7 +349,7 @@ mod tests {
             });
             // nothing uploads the font atlas, so drop it as a renderer would
             output.textures_delta.clear();
-            self.editor.refresh(Topic::INPUT, &self.session.core);
+            self.editor.refresh(Topic::ALL, &self.session.core);
         }
 
         fn overlay(&self) -> &Overlay {

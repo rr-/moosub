@@ -77,7 +77,7 @@ impl StylesEditor {
 
 impl Pane for StylesEditor {
     fn topics(&self) -> Topic {
-        Topic::DOCUMENT | Topic::MODE
+        Topic::DOCUMENT | Topic::OVERLAY
     }
 
     fn refresh(&mut self, _topics: Topic, core: &Core) {
@@ -330,7 +330,7 @@ impl Click {
             && overlay.popup.as_ref().is_some_and(|p| p.entry().is_none())
         {
             overlay.list.selected_index = at;
-            cx.touch(Topic::MODE);
+            cx.touch(Topic::OVERLAY);
         }
         if self.enter {
             let core = &mut cx.session.core;

@@ -701,14 +701,23 @@ impl Pane for Grid {
         Topic::DOCUMENT
             | Topic::CURSOR
             | Topic::VIEWPORT
-            | Topic::MODE
+            | Topic::OVERLAY
             | Topic::SETTINGS
             | Topic::MEDIA
     }
 
     fn refresh(&mut self, topics: Topic, core: &Core) {
-        self.model.update(core);
-        self.editing = editing_of(core);
+        // the rows hold the lines, the cursor and selection marks, the
+        // window, the matches and the misspellings; a popup or the text
+        // being typed only moves the field editor over a row
+        if topics.intersects(
+            Topic::DOCUMENT | Topic::CURSOR | Topic::VIEWPORT | Topic::SETTINGS | Topic::MEDIA,
+        ) {
+            self.model.update(core);
+        }
+        if topics.intersects(Topic::OVERLAY | Topic::CURSOR | Topic::DOCUMENT) {
+            self.editing = editing_of(core);
+        }
         self.check_furigana |= topics.contains(Topic::SETTINGS);
         refresh_if_stale(&mut self.field_editor, topics, core);
     }

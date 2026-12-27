@@ -361,7 +361,7 @@ impl Editor {
     pub fn set_mode(&mut self, mode: VimMode) {
         if self.mode != mode {
             self.mode = mode;
-            self.changes.notify(Topic::MODE);
+            self.changes.notify(Topic::MODE | Topic::OVERLAY);
         }
     }
 
@@ -432,7 +432,7 @@ impl Editor {
         } else if let Some(edit) = self.field_edit.as_mut() {
             edit.insert_text(text);
         }
-        self.changes.notify(Topic::MODE);
+        self.changes.notify(Topic::OVERLAY);
     }
 
     pub fn enter_command_line(&mut self) {

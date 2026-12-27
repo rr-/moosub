@@ -234,7 +234,7 @@ fn font() -> FontId {
 impl Pane for Footer {
     fn topics(&self) -> Topic {
         Topic::MODE
-            | Topic::INPUT
+            | Topic::OVERLAY
             | Topic::FLASH
             | Topic::JOBS
             | Topic::PLAYBACK

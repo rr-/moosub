@@ -334,3 +334,25 @@ fn char_index_counts_characters_before_a_byte() {
     assert_eq!(char_index("日本語", 4), 1);
     assert_eq!(char_index("ab", 9), 2);
 }
+
+#[test]
+fn a_popup_key_does_not_refresh_the_rows() {
+    let mut fixture = Fixture::new();
+    fixture.frame(Vec::new());
+    assert!(fixture.grid.model.rows[0].current);
+    // the cursor moves behind the pane's back: only a topic it listens
+    // to shows it
+    fixture
+        .session
+        .core
+        .documents
+        .active_mut()
+        .unwrap()
+        .document
+        .subs
+        .set_current(Some(4));
+    fixture.grid.refresh(Topic::OVERLAY, &fixture.session.core);
+    assert!(fixture.grid.model.rows[0].current);
+    fixture.grid.refresh(Topic::CURSOR, &fixture.session.core);
+    assert!(!fixture.grid.model.rows[0].current);
+}

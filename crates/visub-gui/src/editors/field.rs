@@ -391,7 +391,7 @@ impl FieldEditor {
 
 impl Pane for FieldEditor {
     fn topics(&self) -> Topic {
-        Topic::DOCUMENT | Topic::CURSOR | Topic::MODE | Topic::SETTINGS
+        Topic::DOCUMENT | Topic::CURSOR | Topic::MODE | Topic::OVERLAY | Topic::SETTINGS
     }
 
     fn refresh(&mut self, _topics: Topic, core: &Core) {
@@ -497,7 +497,7 @@ impl ImeSeat for FieldEditor {
             self.layout = None;
         }
         // a commit's text shows in the frame the preedit goes away
-        self.refresh(Topic::INPUT, core);
+        self.refresh(Topic::ALL, core);
     }
 
     fn begin_frame(&mut self) {
@@ -602,7 +602,7 @@ mod tests {
             for key in keys {
                 press(&mut self.session.core, &self.registry, key);
             }
-            self.editor.refresh(Topic::INPUT, &self.session.core);
+            self.editor.refresh(Topic::ALL, &self.session.core);
         }
 
         /// Paints a frame `width` wide after `events` reach the IME.
@@ -626,7 +626,7 @@ mod tests {
                 self.ime.place(ui, &NoSeat, &self.editor);
             });
             output.textures_delta.clear();
-            self.editor.refresh(Topic::INPUT, &self.session.core);
+            self.editor.refresh(Topic::ALL, &self.session.core);
         }
 
         fn layout(&self) -> &Layout {
@@ -663,7 +663,7 @@ mod tests {
         let mut fixture = Fixture::new("a...");
         let core = &mut fixture.session.core;
         ex::execute(core, &fixture.registry, "start_field_edit text").unwrap();
-        fixture.editor.refresh(Topic::INPUT, &fixture.session.core);
+        fixture.editor.refresh(Topic::ALL, &fixture.session.core);
         assert_eq!(fixture.editor.view.problems, vec![1..4]);
         let core = &mut fixture.session.core;
         core.documents
@@ -674,7 +674,7 @@ mod tests {
             .line_mut(0)
             .note = "b...".to_owned();
         ex::execute(core, &fixture.registry, "start_field_edit note").unwrap();
-        fixture.editor.refresh(Topic::INPUT, &fixture.session.core);
+        fixture.editor.refresh(Topic::ALL, &fixture.session.core);
         assert_eq!(fixture.editor.view.text, "b...");
         assert!(fixture.editor.view.problems.is_empty());
     }

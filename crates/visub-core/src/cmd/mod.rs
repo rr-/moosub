@@ -860,7 +860,7 @@ pub fn navigate(
     argv: Argv<'_>,
 ) -> Result<bool, CommandError> {
     let entry = registry.entry(id);
-    core.editor.changes.notify(Topic::MODE);
+    core.editor.changes.notify(Topic::OVERLAY);
     let count = entry.spec.count(count);
     entry
         .handler

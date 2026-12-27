@@ -198,7 +198,7 @@ fn rows_to_skip(
 
 impl Pane for TextListPopup {
     fn topics(&self) -> Topic {
-        Topic::MODE | Topic::INPUT | Topic::SETTINGS
+        Topic::OVERLAY | Topic::SETTINGS
     }
 
     fn refresh(&mut self, _topics: Topic, core: &Core) {
@@ -267,7 +267,7 @@ impl Pane for TextListPopup {
         if overlay.list.visible_rows != fit || skip > 0 {
             overlay.list.visible_rows = fit;
             overlay.list.viewport_offset += skip;
-            cx.touch(Topic::MODE);
+            cx.touch(Topic::OVERLAY);
             cx.repaint.now();
         }
     }
@@ -327,7 +327,7 @@ mod tests {
             for key in keys {
                 press(&mut self.session.core, &self.registry, key);
             }
-            self.popup.refresh(Topic::INPUT, &self.session.core);
+            self.popup.refresh(Topic::ALL, &self.session.core);
         }
 
         /// Paints a frame in a popup `size` big, then refreshes as the
@@ -346,7 +346,7 @@ mod tests {
                 self.popup.ui(&mut child, &mut cx);
             });
             output.textures_delta.clear();
-            self.popup.refresh(Topic::INPUT, &self.session.core);
+            self.popup.refresh(Topic::ALL, &self.session.core);
         }
 
         fn list(&self) -> &visub_core::list_popup::ListPopup {
@@ -426,7 +426,7 @@ mod tests {
         editor.enter_overlay_mode(
             Overlay::new("Themes".to_owned(), vec!["dark".to_owned()]).on_enter("theme"),
         );
-        fixture.popup.refresh(Topic::MODE, &fixture.session.core);
+        fixture.popup.refresh(Topic::OVERLAY, &fixture.session.core);
         assert_eq!(fixture.popup.view.hint, HINT_ENTER);
     }
 
