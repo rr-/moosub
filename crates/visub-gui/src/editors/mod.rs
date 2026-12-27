@@ -5,5 +5,6 @@
 
 pub(crate) mod field;
 pub(crate) mod ime;
+pub(crate) mod list_frame;
 pub(crate) mod metadata;
 pub(crate) mod text_list;

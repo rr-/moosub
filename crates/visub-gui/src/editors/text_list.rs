@@ -18,27 +18,17 @@
 use std::sync::Arc;
 
 use eframe::egui::text::LayoutJob;
-use eframe::egui::{Color32, FontId, Galley, Rect, TextFormat, Ui, pos2, vec2};
+use eframe::egui::{Color32, Galley, Rect, TextFormat, Ui, pos2, vec2};
 use visub_core::changes::Topic;
 use visub_core::editor::Overlay;
 use visub_core::session::Core;
 
 use crate::colors::ThemedColors;
+use crate::editors::list_frame::{PADDING, font, paint_frame, rows_that_fit};
 use crate::pane::{Pane, PaneCx, PaneSetup, Popup};
-
-/// The popup's font size (Python inherited the system's monospace).
-const FONT_SIZE: f32 = 13.0;
-/// The title's, the list's and the hint's padding (Python's `padding: 4px`).
-const PADDING: f32 = 4.0;
-/// The list's top and bottom border (Python's `2px solid window_fg`).
-const LIST_BORDER: f32 = 2.0;
 
 const HINT: &str = "j/k/gg/G:move  <pgup/dn>:page  /:filter  esc:close";
 const HINT_ENTER: &str = "j/k/gg/G:move  <pgup/dn>:page  /:filter  enter:apply  esc:close";
-
-fn font() -> FontId {
-    FontId::monospace(FONT_SIZE)
-}
 
 /// What the popup shows of the overlay, kept between refreshes so one
 /// that changes nothing (a flash, the cursor) lays nothing out again.
@@ -182,20 +172,6 @@ impl TextListPopup {
     }
 }
 
-/// How many rows of `row_height` fit in `height`, at least one.
-fn rows_that_fit(height: f32, row_height: f32) -> usize {
-    if row_height <= 0.0 {
-        return 1;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a screenful of rows, floored at 0 first"
-    )]
-    let rows = (height / row_height).max(0.0).floor() as usize;
-    rows.max(1)
-}
-
 /// How many of the rows `heights` tall to scroll past so that the
 /// `selected` one and `margin` rows after it (as many as there are) fit
 /// in `height`; never past the selected one
@@ -248,36 +224,7 @@ impl Pane for TextListPopup {
             return;
         };
         let painter = ui.painter_at(rect);
-        // the title bar: the window's colours swapped
-        let title = Rect::from_min_size(
-            rect.min,
-            vec2(rect.width(), galleys.title.size().y + 2.0 * PADDING),
-        );
-        painter.rect_filled(title, 0.0, colors.window_fg);
-        painter.galley(
-            title.min + vec2(PADDING, PADDING),
-            Arc::clone(&galleys.title),
-            colors.window_bg,
-        );
-        // the hint bar, styled as the footer
-        let hint_height = galleys.hint.size().y + 2.0 * PADDING;
-        let hint = Rect::from_min_max(pos2(rect.left(), rect.bottom() - hint_height), rect.max);
-        painter.rect_filled(hint, 0.0, colors.footer_bg);
-        painter.galley(
-            hint.min + vec2(PADDING, PADDING),
-            Arc::clone(&galleys.hint),
-            colors.footer_fg,
-        );
-        // the list between, bordered above and below
-        let list = Rect::from_min_max(
-            pos2(rect.left(), title.bottom()),
-            pos2(rect.right(), hint.top()),
-        );
-        let border =
-            |y: f32| Rect::from_min_size(pos2(list.left(), y), vec2(list.width(), LIST_BORDER));
-        painter.rect_filled(border(list.top()), 0.0, colors.window_fg);
-        painter.rect_filled(border(list.bottom() - LIST_BORDER), 0.0, colors.window_fg);
-        let content = list.shrink2(vec2(PADDING, LIST_BORDER + PADDING));
+        let content = paint_frame(&painter, colors, rect, &galleys.title, &galleys.hint);
         let content_painter = painter.with_clip_rect(content);
         let height = |row: &Arc<Galley>| row.size().y.max(galleys.row_height);
         let mut y = content.top();
@@ -515,12 +462,5 @@ mod tests {
         assert_eq!(skip(2, 1, 70.0), 1);
         // a selection taller than the list still goes to the top
         assert_eq!(skip(1, 0, 5.0), 1);
-    }
-
-    #[test]
-    fn only_so_many_fit() {
-        assert_eq!(rows_that_fit(100.0, 20.0), 5);
-        assert_eq!(rows_that_fit(10.0, 20.0), 1);
-        assert_eq!(rows_that_fit(100.0, 0.0), 1);
     }
 }
