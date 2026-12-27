@@ -9,8 +9,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use ff::Rational;
 use ff::format::context::Input;
@@ -77,11 +78,15 @@ impl From<Index> for SharedIndex {
 /// A file as the cache tells it apart: path, modification time, size.
 type Key = (PathBuf, SystemTime, u64);
 
-/// How many files' indexes are kept; the band, the track list and the
-/// scan open the same one, one at a time or in a burst. They stay for
+/// How many files' indexes are kept; the band, the track list, the
+/// player and the scan open the same one, one at a time or in a burst. They stay for
 /// the life of the process, even after the video closes: about a
 /// megabyte for an episode, so two files cost little.
 const KEPT: usize = 2;
+
+/// How often a waiter looks at whether the build is done and whether
+/// it is cancelled itself.
+const WAIT: Duration = Duration::from_millis(10);
 
 type Slot = Arc<Mutex<Option<SharedIndex>>>;
 
@@ -94,9 +99,12 @@ fn key_of(path: &Path) -> Option<Key> {
 
 /// The index of `path`, from `build` the first time and shared after,
 /// as long as the file's modification time and size stay. An opener that
-/// arrives while another one builds waits and takes its result.
+/// arrives while another one builds waits and takes its result, or
+/// gives up with `Exit` once its own `cancelled` says so. A build that
+/// fails or is cancelled leaves nothing, so the next opener builds.
 pub(crate) fn shared(
     path: &Path,
+    cancelled: impl Fn() -> bool,
     build: impl FnOnce() -> Result<Index, ff::Error>,
 ) -> Result<SharedIndex, ff::Error> {
     let Some(key) = key_of(path) else {
@@ -113,7 +121,14 @@ pub(crate) fn shared(
         }
         Arc::clone(&cache[0].1)
     };
-    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut slot = loop {
+        match slot.try_lock() {
+            Ok(slot) => break slot,
+            Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) if cancelled() => return Err(ff::Error::Exit),
+            Err(TryLockError::WouldBlock) => thread::sleep(WAIT),
+        }
+    };
     if let Some(index) = &*slot {
         return Ok(index.clone());
     }
@@ -290,31 +305,157 @@ mod tests {
 
 #[cfg(test)]
 mod shared_tests {
-    use std::cell::Cell;
     use std::fs;
+    use std::path::PathBuf;
     use std::process;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use ffmpeg_next as ff;
 
     use super::{Index, shared};
 
+    #[expect(clippy::unnecessary_wraps, reason = "what a build returns")]
+    fn empty() -> Result<Index, ff::Error> {
+        Ok(Index {
+            video: None,
+            audio: Vec::new(),
+        })
+    }
+
+    /// The cache keeps two files and is the process's, so one test at a
+    /// time uses it.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    /// A file of its own, so the cache tells it from the other tests'.
+    fn file(name: &str, content: &[u8]) -> (PathBuf, MutexGuard<'static, ()>) {
+        let turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = std::env::temp_dir().join(format!("visub-index-{}-{name}.bin", process::id()));
+        fs::write(&path, content).unwrap();
+        (path, turn)
+    }
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(10), "{what}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     #[test]
     fn one_build_serves_every_opener_of_a_file() {
-        let path = std::env::temp_dir().join(format!("visub-index-{}.bin", process::id()));
-        fs::write(&path, b"one").unwrap();
-        let builds = Cell::new(0);
+        let (path, _turn) = file("serves", b"one");
+        let builds = AtomicUsize::new(0);
         let build = || {
-            builds.set(builds.get() + 1);
-            Ok(Index {
-                video: None,
-                audio: Vec::new(),
-            })
+            builds.fetch_add(1, Ordering::SeqCst);
+            empty()
         };
-        shared(&path, build).unwrap();
-        shared(&path, build).unwrap();
-        assert_eq!(builds.get(), 1);
+        shared(&path, || false, build).unwrap();
+        shared(&path, || false, build).unwrap();
+        assert_eq!(builds.load(Ordering::SeqCst), 1);
         // a different size is a different file
         fs::write(&path, b"three").unwrap();
-        shared(&path, build).unwrap();
-        assert_eq!(builds.get(), 2);
+        shared(&path, || false, build).unwrap();
+        assert_eq!(builds.load(Ordering::SeqCst), 2);
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn two_openers_at_once_build_once() {
+        let (path, _turn) = file("burst", b"burst");
+        let builds = AtomicUsize::new(0);
+        let started = AtomicBool::new(false);
+        let release = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                shared(
+                    &path,
+                    || false,
+                    || {
+                        builds.fetch_add(1, Ordering::SeqCst);
+                        started.store(true, Ordering::SeqCst);
+                        wait_until("released", || release.load(Ordering::SeqCst));
+                        empty()
+                    },
+                )
+            });
+            wait_until("building", || started.load(Ordering::SeqCst));
+            let second = scope.spawn(|| {
+                shared(
+                    &path,
+                    || false,
+                    || {
+                        builds.fetch_add(1, Ordering::SeqCst);
+                        empty()
+                    },
+                )
+            });
+            thread::sleep(Duration::from_millis(50));
+            release.store(true, Ordering::SeqCst);
+            first.join().unwrap().unwrap();
+            second.join().unwrap().unwrap();
+        });
+        assert_eq!(builds.load(Ordering::SeqCst), 1);
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_waiter_returns_while_the_build_runs() {
+        let (path, _turn) = file("waiter", b"waiter");
+        let started = AtomicBool::new(false);
+        let release = AtomicBool::new(false);
+        let cancel = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let builder = scope.spawn(|| {
+                shared(
+                    &path,
+                    || false,
+                    || {
+                        started.store(true, Ordering::SeqCst);
+                        wait_until("released", || release.load(Ordering::SeqCst));
+                        empty()
+                    },
+                )
+            });
+            wait_until("building", || started.load(Ordering::SeqCst));
+            let waiter = scope.spawn(|| {
+                shared(
+                    &path,
+                    || cancel.load(Ordering::SeqCst),
+                    || panic!("the waiter does not build"),
+                )
+            });
+            thread::sleep(Duration::from_millis(50));
+            assert!(!waiter.is_finished());
+            cancel.store(true, Ordering::SeqCst);
+            assert!(matches!(waiter.join().unwrap(), Err(ff::Error::Exit)));
+            // the build was still running when the waiter left
+            assert!(!builder.is_finished());
+            release.store(true, Ordering::SeqCst);
+            builder.join().unwrap().unwrap();
+        });
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_build_does_not_poison_the_next_open() {
+        let (path, _turn) = file("cancelled", b"cancelled");
+        let cancelled = shared(&path, || false, || Err(ff::Error::Exit));
+        assert!(matches!(cancelled, Err(ff::Error::Exit)));
+        let builds = AtomicUsize::new(0);
+        shared(
+            &path,
+            || false,
+            || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                empty()
+            },
+        )
+        .unwrap();
+        assert_eq!(builds.load(Ordering::SeqCst), 1);
         fs::remove_file(&path).unwrap();
     }
 }

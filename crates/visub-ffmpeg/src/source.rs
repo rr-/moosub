@@ -97,8 +97,8 @@ impl FfmpegSource {
             });
         }
         let duration_ms = (input.duration() > 0).then(|| input.duration() / 1000);
-        let index =
-            index::shared(path, || index::build(&mut input, || false)).map_err(decode_error)?;
+        let index = index::shared(path, || false, || index::build(&mut input, || false))
+            .map_err(decode_error)?;
         drop(input);
         for (format, span) in formats.iter_mut().zip(&index.audio) {
             format.sample_count = sample_count(*span, format.sample_rate);

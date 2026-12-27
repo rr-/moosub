@@ -367,10 +367,11 @@ impl Engine {
         init()?;
         let mut input = ff::format::input(path).map_err(decode_error)?;
         let duration_ms = input.duration() / 1000;
-        let index =
-            index::build(&mut input, || cancel.load(Ordering::Relaxed)).map_err(decode_error)?;
+        let cancelled = || cancel.load(Ordering::Relaxed);
+        let index = index::shared(path, cancelled, || index::build(&mut input, cancelled))
+            .map_err(decode_error)?;
         drop(input);
-        let video_index = index.video.map(Arc::new);
+        let video_index = index.video.clone();
         let video = video_index
             .as_ref()
             .map(|index| VideoDecoder::open(path, Arc::clone(index), true))
