@@ -23,6 +23,7 @@ pub mod file_watch;
 pub mod furigana;
 pub mod headless;
 pub mod history_persistence;
+pub mod include_snap;
 pub mod includes;
 pub mod input;
 pub mod jobs;
