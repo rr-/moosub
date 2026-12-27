@@ -205,6 +205,9 @@ pub trait MediaBackend {
     fn open(&self, path: &Path) -> Result<Self::Source, MediaError>;
 }
 
+/// How many times a [`PlayerCommand::Warm`] hint names.
+pub const WARM_TIMES: usize = 6;
+
 /// A playback setting or action the core sends a player (mpv's
 /// properties in Python: `paused`, `speed`, `pts`, `range_end`, ...).
 #[derive(Debug, Clone, PartialEq)]
@@ -225,6 +228,14 @@ pub enum PlayerCommand {
     /// Pause on reaching this time, if the player can do it itself.
     RangeEnd(Option<i64>),
     VideoCrop(Option<Crop>),
+    /// Times the user is likely to seek to next (the selected
+    /// subtitle's boundaries and its neighbours'), most likely first: the
+    /// player may decode the frames there ahead, when it has nothing
+    /// else to do.
+    Warm([Option<i64>; WARM_TIMES]),
+    /// The most memory, in MiB, the player may spend on decoded frames
+    /// kept for seeks.
+    FrameCache(usize),
 }
 
 /// What a player reports back (mpv's observed properties in Python).
@@ -244,6 +255,8 @@ pub enum PlayerEvent {
     Muted(bool),
     /// The playhead, in ms.
     Position(i64),
+    /// The stretches of the video kept decoded changed.
+    WarmChanged,
 }
 
 /// A running player. Commands and events cross to its thread through

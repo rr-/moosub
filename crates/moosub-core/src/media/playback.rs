@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use crate::changes::Topic;
 use crate::event_hook::Outbox;
-use crate::media::backend::{MediaError, Player, PlayerCommand, PlayerEvent};
+use crate::media::backend::{MediaError, Player, PlayerCommand, PlayerEvent, WARM_TIMES};
 
 /// The active video session as playback sees it.
 pub trait PlaybackTarget {
@@ -58,6 +58,7 @@ pub struct Playback {
     muted: bool,
     audio_track: Option<u32>,
     audio_delay_ms: i64,
+    frame_cache_mib: usize,
     fonts_dir: Option<Arc<str>>,
     active_range_end_ms: Option<i64>,
     /// Where a preview range puts the playhead back once it has played.
@@ -81,6 +82,7 @@ impl Playback {
             muted: false,
             audio_track: None,
             audio_delay_ms: 0,
+            frame_cache_mib: 1024,
             fonts_dir: None,
             active_range_end_ms: None,
             restore_ms: None,
@@ -185,6 +187,24 @@ impl Playback {
         }
     }
 
+    /// Sets the player's memory for kept decoded frames, `mib` (negative
+    /// counts as none).
+    pub fn set_frame_cache_mib(&mut self, target: Target<'_>, mib: i64) {
+        let mib = usize::try_from(mib).unwrap_or(0);
+        if mib != self.frame_cache_mib {
+            self.frame_cache_mib = mib;
+            self.emit(target, PlayerCommand::FrameCache(mib));
+        }
+    }
+
+    /// Tells a running player where seeks are likely next, `times` most
+    /// likely first. Makes no player, and is no change to dispatch.
+    pub fn warm(&mut self, target: Target<'_>, times: [Option<i64>; WARM_TIMES]) {
+        if let Some(target) = target.filter(|target| target.has_backend()) {
+            target.apply(PlayerCommand::Warm(times));
+        }
+    }
+
     pub fn set_fonts_dir(&mut self, target: Target<'_>, value: Option<&str>) {
         if value != self.fonts_dir.as_deref() {
             self.fonts_dir = value.map(Arc::from);
@@ -280,10 +300,11 @@ impl Playback {
         true
     }
 
-    fn session_commands(&self) -> [PlayerCommand; 3] {
+    fn session_commands(&self) -> [PlayerCommand; 4] {
         [
             PlayerCommand::AudioTrack(self.audio_track),
             PlayerCommand::AudioDelayMs(self.audio_delay_ms),
+            PlayerCommand::FrameCache(self.frame_cache_mib),
             PlayerCommand::FontsDir(self.fonts_dir.clone()),
         ]
     }
@@ -321,8 +342,9 @@ impl Playback {
             PlayerEvent::Speed(speed) => self.speed = speed,
             PlayerEvent::Volume(volume) => self.volume = volume,
             PlayerEvent::Muted(muted) => self.muted = muted,
-            // the session keeps the error; the owner shows it
-            PlayerEvent::Error(_) => return Topic::MEDIA,
+            // the session keeps the error; the owner shows it; and the
+            // video band shows the frames kept decoded
+            PlayerEvent::Error(_) | PlayerEvent::WarmChanged => return Topic::MEDIA,
             PlayerEvent::EndOfFile => {
                 // the player holds the last frame, paused
                 self.paused = true;

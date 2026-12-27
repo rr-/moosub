@@ -712,6 +712,13 @@ impl Audio {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(texture.id(), rect, uv, eframe::egui::Color32::WHITE);
         }
+        paint::warm_ranges(
+            &painter,
+            rect,
+            &self.view,
+            &media.warm_ranges(),
+            colors.frame_cache_warm,
+        );
         if let Some(pts) = self.pts_ms.filter(|&pts| self.view.contains(pts)) {
             let span = (self.view.end_ms - self.view.start_ms).max(1) as f32;
             let x = ((pts - self.view.start_ms) as f32 / span * rect.width())

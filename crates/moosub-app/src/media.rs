@@ -32,6 +32,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::fmt;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -491,6 +492,12 @@ impl VideoView for PlayingVideo {
     fn capture(&mut self, with_subs: bool) -> Result<Screenshot, String> {
         self.still.position_ms = self.session.position_ms().unwrap_or(0);
         self.still.capture(with_subs)
+    }
+
+    fn warm_ranges(&self) -> Arc<[Range<i64>]> {
+        self.session
+            .player()
+            .map_or_else(|| Arc::from([]), FfmpegPlayer::warm_ranges)
     }
 
     fn drive(&mut self, out: &mut Outbox<PlayerEvent>) {

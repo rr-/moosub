@@ -41,6 +41,7 @@ use crate::index::{self, AudioSpan, VideoIndex, pts_to_ms, pts_to_us};
 use crate::output::{AudioOut, AudioShared};
 use crate::source::{decode_error, init};
 use crate::video::{PlaybackConverter, VideoDecoder};
+use crate::warm::{self, DEFAULT_CACHE_MIB, Warm};
 
 /// Where a player plays its sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +64,8 @@ pub struct PlayerOptions {
     /// Frames the frontend may hold on to besides (its back-step cache),
     /// so a steady stream reuses all their buffers.
     pub held: usize,
+    /// The most memory, in MiB, for decoded frames kept for seeks.
+    pub cache_mib: usize,
 }
 
 impl Default for PlayerOptions {
@@ -71,6 +74,7 @@ impl Default for PlayerOptions {
             audio: AudioOutput::Device,
             queue: 8,
             held: 4,
+            cache_mib: DEFAULT_CACHE_MIB,
         }
     }
 }
@@ -141,6 +145,7 @@ pub struct FfmpegPlayer {
     fonts_dir: Option<Arc<str>>,
     crop: Option<Crop>,
     stopped: bool,
+    warm: Arc<Warm>,
 }
 
 impl fmt::Debug for FfmpegPlayer {
@@ -173,6 +178,11 @@ impl FfmpegPlayer {
         let (commands, inbox) = mpsc::channel();
         let (events_in, events) = mpsc::channel();
         let seeks = Arc::new(AtomicU64::new(0));
+        let warm = Arc::new(Warm::new(
+            options.cache_mib,
+            events_in.clone(),
+            wake.clone(),
+        ));
         let outbox = Reporter {
             events: events_in,
             wake,
@@ -183,6 +193,7 @@ impl FfmpegPlayer {
         let cancel = Arc::new(AtomicBool::new(false));
         let thread_shown = Arc::clone(&shown);
         let thread_cancel = Arc::clone(&cancel);
+        let thread_warm = Arc::clone(&warm);
         let path = path.to_owned();
         let thread = thread::Builder::new()
             .name("moosub-player".to_owned())
@@ -194,6 +205,7 @@ impl FfmpegPlayer {
                     &inbox,
                     &outbox,
                     &thread_shown,
+                    &thread_warm,
                 );
             })
             .map_err(|error| MediaError::Unavailable(error.to_string()))?;
@@ -211,6 +223,7 @@ impl FfmpegPlayer {
             fonts_dir: None,
             crop: None,
             stopped: false,
+            warm,
         })
     }
 
@@ -220,6 +233,12 @@ impl FfmpegPlayer {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// The stretches of the video kept decoded, in ms, ascending: a
+    /// cheap snapshot, changed when a [`PlayerEvent::WarmChanged`] came.
+    pub fn warm_ranges(&self) -> Arc<[std::ops::Range<i64>]> {
+        self.warm.ranges()
     }
 
     /// The subtitles to draw over it, as last loaded.
@@ -251,8 +270,17 @@ impl Player for FfmpegPlayer {
                 // the playhead moves now; the frame there comes when it
                 // is decoded, with its position event
                 self.position_ms = Some(ms.max(0));
+                self.warm.set_busy(true);
                 self.seeks_sent += 1;
                 self.seeks.store(self.seeks_sent, Ordering::Release);
+                self.send(Message::Command(command));
+            }
+            PlayerCommand::Warm(times) => {
+                self.warm.set_focus(times.into_iter().flatten().collect());
+            }
+            PlayerCommand::FrameCache(mib) => self.warm.set_budget_mib(mib),
+            PlayerCommand::Paused(false) => {
+                self.warm.set_busy(true);
                 self.send(Message::Command(command));
             }
             command => self.send(Message::Command(command)),
@@ -290,6 +318,7 @@ impl Player for FfmpegPlayer {
         if !self.stopped {
             self.stopped = true;
             self.cancel.store(true, Ordering::Relaxed);
+            self.warm.stop();
             self.send(Message::Stop);
         }
     }
@@ -313,8 +342,9 @@ fn run(
     inbox: &Receiver<Message>,
     events: &Reporter,
     shown: &Mutex<Option<Arc<VideoFrame>>>,
+    warm: &Arc<Warm>,
 ) {
-    let mut engine = match Engine::open(path, options, cancel) {
+    let mut engine = match Engine::open(path, options, cancel, warm) {
         Ok(engine) => engine,
         Err(_) if cancel.load(Ordering::Relaxed) => return,
         Err(error) => {
@@ -332,6 +362,7 @@ fn run(
             let _ = events.send(PlayerEvent::Error(error));
         }
         let busy = engine.work_to_do();
+        warm.set_busy(busy || !engine.paused || events.superseded());
         let message = if busy {
             inbox.try_recv().map_err(|_| RecvTimeoutError::Timeout)
         } else {
@@ -349,7 +380,7 @@ fn run(
             Err(RecvTimeoutError::Timeout) => {}
         }
         engine.present(events, shown);
-        if busy && let Err(error) = engine.decode_some() {
+        if busy && let Err(error) = engine.decode_some(events) {
             let _ = events.send(PlayerEvent::Error(error));
             engine.video_done = true;
             engine.finish_audio();
@@ -396,10 +427,29 @@ struct Engine {
     position_ms: Option<f64>,
     end_ms: f64,
     eof_sent: bool,
+    warm: Arc<Warm>,
+    warmer: Option<JoinHandle<()>>,
+    /// The frame number a seek showed from the cache: the decoder is
+    /// yet to be brought there.
+    pending: Option<usize>,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.warm.stop();
+        if let Some(warmer) = self.warmer.take() {
+            let _ = warmer.join();
+        }
+    }
 }
 
 impl Engine {
-    fn open(path: &Path, options: PlayerOptions, cancel: &AtomicBool) -> Result<Self, MediaError> {
+    fn open(
+        path: &Path,
+        options: PlayerOptions,
+        cancel: &AtomicBool,
+        warm: &Arc<Warm>,
+    ) -> Result<Self, MediaError> {
         if !path.exists() {
             return Err(MediaError::NotFound(path.display().to_string()));
         }
@@ -473,7 +523,14 @@ impl Engine {
             position_ms: None,
             end_ms,
             eof_sent: false,
+            warm: Arc::clone(warm),
+            warmer: None,
+            pending: None,
         };
+        #[expect(clippy::cast_possible_truncation, reason = "ms fit i64")]
+        if let Some(index) = engine.video_index.clone() {
+            engine.warmer = warm::spawn(warm, path.to_owned(), index, end_ms as i64);
+        }
         engine.open_sound()?;
         engine.update_gain();
         Ok(engine)
@@ -553,6 +610,10 @@ impl Engine {
         };
         match *command {
             PlayerCommand::Paused(paused) => {
+                if !paused {
+                    // playing needs the decoder where the picture is
+                    self.resolve_pending(events);
+                }
                 let restart = !paused && self.eof_sent;
                 if paused != self.paused {
                     let now = self.clock_ms();
@@ -604,7 +665,10 @@ impl Engine {
                 self.range_end = end;
                 self.sync_stop();
             }
-            PlayerCommand::FontsDir(_) | PlayerCommand::VideoCrop(_) => {}
+            PlayerCommand::FontsDir(_)
+            | PlayerCommand::VideoCrop(_)
+            | PlayerCommand::Warm(_)
+            | PlayerCommand::FrameCache(_) => {}
         }
     }
 
@@ -620,6 +684,7 @@ impl Engine {
         }
         self.generation += 1;
         self.queue.clear();
+        self.pending = None;
         self.eof_sent = false;
         self.video_done = self.video.is_none();
         let ms = ms.max(0);
@@ -628,7 +693,12 @@ impl Engine {
                 .timecodes_ms
                 .partition_point(|&t| t <= ms)
                 .saturating_sub(1);
-            if let Some(&pts) = index.pts.get(at) {
+            self.warm.set_playhead(ms);
+            if let Some(frame) = self.warm.get(at) {
+                // warm: shown at once; the decoder follows in its time
+                show(shown, frame);
+                self.pending = Some(at);
+            } else if let Some(&pts) = index.pts.get(at) {
                 match video.seek_until(pts, &|| events.superseded()) {
                     Ok(true) => {
                         let frame_ms = video
@@ -656,6 +726,9 @@ impl Engine {
                 }
             }
         }
+        if !self.paused && self.resolve_pending(events) {
+            return;
+        }
         #[expect(clippy::cast_precision_loss, reason = "ms fit f64 exactly")]
         let at_ms = ms as f64;
         self.audio_done = true;
@@ -674,6 +747,36 @@ impl Engine {
         self.restart_clock(at_ms);
         self.position_ms = Some(at_ms);
         let _ = events.send(PlayerEvent::Position(ms));
+    }
+
+    /// Bring the decoder to the frame a seek showed from the cache, so
+    /// the frames after it follow. `true` if a newer seek took over.
+    fn resolve_pending(&mut self, events: &Reporter) -> bool {
+        let Some(at) = self.pending else {
+            return false;
+        };
+        let (Some(video), Some(index)) = (self.video.as_mut(), self.video_index.as_ref()) else {
+            self.pending = None;
+            return false;
+        };
+        let Some(&pts) = index.pts.get(at) else {
+            self.pending = None;
+            return false;
+        };
+        match video.seek_until(pts, &|| events.superseded()) {
+            Ok(true) => self.pending = None,
+            Err(ff::Error::Exit) => return true,
+            Ok(false) => {
+                self.pending = None;
+                self.video_done = true;
+            }
+            Err(error) => {
+                self.pending = None;
+                self.video_done = true;
+                let _ = events.send(PlayerEvent::Error(decode_error(error)));
+            }
+        }
+        false
     }
 
     fn restart_clock(&mut self, ms: f64) {
@@ -724,6 +827,7 @@ impl Engine {
         let mut position = None;
         if let Some(frame) = due {
             position = Some(frame.pts_ms);
+            self.warm.set_playhead(frame.pts_ms);
             show(shown, frame);
         } else if self.video.is_none()
             && self
@@ -791,7 +895,7 @@ impl Engine {
     }
 
     /// Decode one video frame, or one audio frame if the sound runs low.
-    fn decode_some(&mut self) -> Result<(), MediaError> {
+    fn decode_some(&mut self, events: &Reporter) -> Result<(), MediaError> {
         let video_wanted = !self.video_done && self.queue.len() < self.options.queue;
         let audio_first = self.audio_wanted()
             && self
@@ -799,7 +903,7 @@ impl Engine {
                 .as_ref()
                 .is_some_and(|out| out.shared.buffered_secs() < AUDIO_AHEAD / 4.0);
         if video_wanted && !audio_first {
-            return self.decode_video();
+            return self.decode_video(events);
         }
         if let (Some(sound), Some(out)) = (self.sound.as_mut(), self.out.as_ref()) {
             if !sound.decode(&out.shared).map_err(decode_error)? {
@@ -809,12 +913,16 @@ impl Engine {
             return Ok(());
         }
         if video_wanted {
-            return self.decode_video();
+            return self.decode_video(events);
         }
         Ok(())
     }
 
-    fn decode_video(&mut self) -> Result<(), MediaError> {
+    fn decode_video(&mut self, events: &Reporter) -> Result<(), MediaError> {
+        if self.pending.is_some() {
+            self.resolve_pending(events);
+            return Ok(());
+        }
         let (Some(video), Some(index)) = (self.video.as_mut(), self.video_index.as_ref()) else {
             self.video_done = true;
             return Ok(());

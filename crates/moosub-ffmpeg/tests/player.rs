@@ -19,6 +19,7 @@ const QUIET: PlayerOptions = PlayerOptions {
     audio: AudioOutput::None,
     queue: 8,
     held: 4,
+    cache_mib: 64,
 };
 
 /// Poll `player` until `done` says so of an event, or fail after 10 s;
@@ -220,6 +221,77 @@ fn a_burst_of_seeks_lands_on_the_last() {
     seen.extend(outbox.as_slice().iter().cloned());
     // the seeks replaced on the way are not reported
     assert!(positions(&seen).iter().all(|&ms| ms == last), "{seen:?}");
+}
+
+/// Poll until the player has warmed the whole clip.
+fn warmed(player: &mut FfmpegPlayer) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut outbox = Outbox::new();
+    while !player
+        .warm_ranges()
+        .first()
+        .is_some_and(|range| range.start == 0 && range.end >= 1900)
+    {
+        assert!(Instant::now() < deadline, "{:?}", player.warm_ranges());
+        player.poll_events(&mut outbox);
+        outbox.clear();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn an_idle_player_warms_the_whole_clip_and_says_so() {
+    let Some(path) = common::clip() else { return };
+    let mut player = started(&path);
+    let seen = wait_for(&mut player, |e| *e == PlayerEvent::WarmChanged);
+    assert!(seen.contains(&PlayerEvent::WarmChanged));
+    warmed(&mut player);
+    assert_eq!(player.warm_ranges().len(), 1);
+}
+
+#[test]
+fn a_seek_into_a_warm_chunk_shows_the_kept_frame() {
+    let Some(path) = common::clip() else { return };
+    let mut player = started(&path);
+    warmed(&mut player);
+    let shown_at = |player: &mut FfmpegPlayer, ms: i64| {
+        player.apply(PlayerCommand::Seek(ms));
+        wait_for(player, |e| *e == PlayerEvent::Position(ms));
+        player.frame().unwrap()
+    };
+    let first = shown_at(&mut player, 1100);
+    shown_at(&mut player, 300);
+    let again = shown_at(&mut player, 1100);
+    assert!(Arc::ptr_eq(&first, &again), "decoded again");
+    assert!((1058..=1100).contains(&first.pts_ms), "{}", first.pts_ms);
+}
+
+#[test]
+fn playing_on_from_a_warm_seek_is_in_order_to_the_end() {
+    let Some(path) = common::clip() else { return };
+    let mut player = started(&path);
+    warmed(&mut player);
+    player.apply(PlayerCommand::RangeEnd(Some(1700)));
+    player.apply(PlayerCommand::Seek(1000));
+    player.apply(PlayerCommand::Paused(false));
+    let seen = wait_for(&mut player, |e| *e == PlayerEvent::Paused(true));
+    let times = positions(&seen);
+    assert!(times.is_sorted(), "{times:?}");
+    assert!(times.last().is_some_and(|&ms| ms >= 1700), "{times:?}");
+    // frame by frame: none skipped
+    assert!(times.windows(2).all(|w| w[1] - w[0] <= 42), "{times:?}");
+}
+
+#[test]
+fn no_budget_keeps_nothing() {
+    let Some(path) = common::clip() else { return };
+    let options = PlayerOptions {
+        cache_mib: 0,
+        ..QUIET
+    };
+    let player = started_with(&path, options);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(player.warm_ranges().is_empty());
 }
 
 #[test]

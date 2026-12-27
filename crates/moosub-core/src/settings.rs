@@ -610,6 +610,9 @@ macro_rules! ui_palette_fields {
             grid_cps_bg_warm: Color = color!("#dc000020");
             /// the CPS cell's background at the hot threshold and past it
             grid_cps_bg_hot: Color = color!("#dc0000a0");
+            /// the strip under the video band over the stretches of the video
+            /// the player keeps decoded, so that a seek there shows at once
+            frame_cache_warm: Color = color!("#4aa0ffc8");
             ruler_bg: Color = color!("#1e1e1e");
             ruler_fg: Color = color!("#dedede");
             video_band_loading_bg: Color = color!("#1e1e1e");
@@ -730,6 +733,10 @@ settings_group! {
     /// Milliseconds; positive means the audio is later than the subtitles
     /// think: played later, and drawn later on the spectrogram.
     audio_delay: i64 = 0;
+    /// The most memory, in MiB, the video player spends on decoded frames
+    /// kept so that a seek anywhere in them shows at once (the stretches
+    /// are drawn on the video band); 0 keeps none.
+    frame_cache_mib: i64 = 1024, Meta::min(0.0);
     /// Fonts the subtitles may use besides the system ones (the video,
     /// the style preview and line measuring all look here); empty: none.
     fonts_dir: String = String::new();
@@ -842,6 +849,7 @@ pub enum SettingId {
     Theme,
     Scrolloff,
     AudioDelay,
+    FrameCache,
     Autobreak,
     Undolevels,
     /// Any other: nothing reacts to it by name.
@@ -850,10 +858,11 @@ pub enum SettingId {
 
 impl SettingId {
     /// The named setting every variant but `Other` stands for.
-    const NAMED: [(Self, &'static str); 5] = [
+    const NAMED: [(Self, &'static str); 6] = [
         (Self::Theme, THEME),
         (Self::Scrolloff, "scrolloff"),
         (Self::AudioDelay, "audio_delay"),
+        (Self::FrameCache, "frame_cache_mib"),
         (Self::Autobreak, "autobreak"),
         (Self::Undolevels, "undolevels"),
     ];
@@ -1225,13 +1234,13 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 58 + 7 + 21);
+        assert_eq!(names.len(), 25 + 59 + 8 + 21);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), names.len());
         assert_eq!(&names[..2], ["palette.term.bg", "palette.term.fg"]);
-        assert_eq!(names[25 + 58], "ui.main_splitter_sizes");
+        assert_eq!(names[25 + 59], "ui.main_splitter_sizes");
     }
 
     #[test]

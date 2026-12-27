@@ -9,10 +9,12 @@
 
 use crate::document::Document;
 use crate::editor::Editor;
+use crate::media::backend::WARM_TIMES;
 
 /// Resets the waveform's scroll, and if `playback_follow` is on, seeks to
 /// the current line's start, keeping the paused state.
 pub fn apply(editor: &mut Editor, document: &Document) {
+    warm_around_current(editor, document);
     if editor.services.media.take_follow_skip() || editor.services.media.follow_suspended() {
         return;
     }
@@ -33,6 +35,24 @@ pub fn apply(editor: &mut Editor, document: &Document) {
         .services
         .media
         .seek(subs.line(index).start_time_ms, pause);
+}
+
+/// Tells the player where seeks are likely next: the current line's
+/// start and end, then its neighbours'.
+fn warm_around_current(editor: &mut Editor, document: &Document) {
+    let subs = &document.subs;
+    let Some(index) = subs.current_sub().filter(|&index| index < subs.count()) else {
+        return;
+    };
+    let mut times = [None; WARM_TIMES];
+    let near = [Some(index), index.checked_sub(1), index.checked_add(1)];
+    let lines = near.into_iter().flatten().filter(|&i| i < subs.count());
+    for (slots, line) in times.as_chunks_mut::<2>().0.iter_mut().zip(lines) {
+        let line = subs.line(line);
+        slots[0] = Some(line.start_time_ms);
+        slots[1] = Some(line.end_time_ms);
+    }
+    editor.services.media.warm(times);
 }
 
 /// Line changes stop seeking until the matching [`resume`].

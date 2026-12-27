@@ -267,6 +267,10 @@ impl Core {
         editor
             .services
             .media
+            .set_frame_cache_mib(editor.settings.frame_cache_mib);
+        editor
+            .services
+            .media
             .set_autobreak(editor.settings.autobreak);
         Self {
             editor,
@@ -383,6 +387,10 @@ impl Buses {
             if event.id() == SettingId::AudioDelay {
                 let delay_ms = core.editor.settings.audio_delay;
                 core.editor.services.media.set_audio_delay_ms(delay_ms);
+            }
+            if event.id() == SettingId::FrameCache {
+                let mib = core.editor.settings.frame_cache_mib;
+                core.editor.services.media.set_frame_cache_mib(mib);
             }
             if event.id() == SettingId::Autobreak {
                 let enabled = core.editor.settings.autobreak;

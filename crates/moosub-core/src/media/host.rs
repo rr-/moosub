@@ -18,6 +18,7 @@
 //! cuts as the band fills, and [`Media::scene_cuts`] has them.
 
 use std::fmt;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,7 +26,7 @@ use std::time::Duration;
 use crate::changes::Topic;
 use crate::document::Document;
 use crate::event_hook::Outbox;
-use crate::media::backend::{AudioTrackInfo, PlayerEvent};
+use crate::media::backend::{AudioTrackInfo, PlayerEvent, WARM_TIMES};
 use crate::media::managers::{
     self, AudioManager, BinManager, DocumentAudio, DocumentVideo, VideoManager,
 };
@@ -89,6 +90,11 @@ pub trait VideoView: DocumentVideo + PlaybackTarget {
 
     /// The keyframes' times, ascending (empty until the video is read).
     fn keyframes_ms(&self) -> &[i64];
+
+    /// The stretches the player keeps decoded, in ms, ascending.
+    fn warm_ranges(&self) -> Arc<[Range<i64>]> {
+        Arc::from([])
+    }
 
     /// The playhead; `None` until a player exists and has a position.
     fn position_ms(&self) -> Option<i64>;
@@ -158,6 +164,12 @@ pub trait MediaHost {
 
     /// The active video's keyframe times; empty with none.
     fn keyframes(&self) -> &[i64];
+
+    /// The stretches of the active video the player keeps decoded, in
+    /// ms, ascending; empty with none.
+    fn warm_ranges(&self) -> Arc<[Range<i64>]> {
+        Arc::from([])
+    }
 
     /// The active video's playhead; `None` with no player.
     fn position_ms(&self) -> Option<i64>;
@@ -354,6 +366,25 @@ impl Media {
     /// The active video's keyframe times; empty with no video.
     pub fn keyframes(&self) -> &[i64] {
         self.host().map_or(&[], MediaHost::keyframes)
+    }
+
+    /// The stretches of the video the player keeps decoded, in ms.
+    pub fn warm_ranges(&self) -> Arc<[Range<i64>]> {
+        self.host()
+            .map_or_else(|| Arc::from([]), MediaHost::warm_ranges)
+    }
+
+    /// Hints at where seeks are likely next, most likely first.
+    pub fn warm(&mut self, times: [Option<i64>; WARM_TIMES]) {
+        let (playback, target) = self.playback_with_target();
+        playback.warm(target, times);
+    }
+
+    /// Sets the player's memory for kept decoded frames (the
+    /// `frame_cache_mib` setting).
+    pub fn set_frame_cache_mib(&mut self, mib: i64) {
+        let (playback, target) = self.playback_with_target();
+        playback.set_frame_cache_mib(target, mib);
     }
 
     /// Delays the audio by `ms` (the `audio_delay` setting).
@@ -602,6 +633,12 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
 
     fn keyframes(&self) -> &[i64] {
         self.video.active_session().map_or(&[], V::keyframes_ms)
+    }
+
+    fn warm_ranges(&self) -> Arc<[Range<i64>]> {
+        self.video
+            .active_session()
+            .map_or_else(|| Arc::from([]), V::warm_ranges)
     }
 
     fn position_ms(&self) -> Option<i64> {

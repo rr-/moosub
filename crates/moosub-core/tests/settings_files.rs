@@ -12,7 +12,19 @@ const MOOSUB_ONLY: &[&str] = &[
     "palette.ui.footer_progress_dim ",
     "palette.ui.grid_cps_bg_warm ",
     "palette.ui.grid_karaoke_fg_neighbour ",
+    "palette.ui.frame_cache_warm ",
+    "ui.window_maximized ",
+    "ui.window_size ",
+    "frame_cache_mib ",
 ];
+
+/// `text` without the lines of [`MOOSUB_ONLY`] settings.
+fn shared(text: &str) -> String {
+    text.lines()
+        .filter(|line| !MOOSUB_ONLY.iter().any(|name| line.starts_with(name)))
+        .flat_map(|line| [line, "\n"])
+        .collect()
+}
 
 #[test]
 fn a_real_settings_file_loads_without_a_warning() {
@@ -27,13 +39,9 @@ fn a_real_settings_file_loads_without_a_warning() {
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     // the same names in the same order, and each value prints as Python did,
     // past the settings Python never had
-    let wrote: String = loaded
-        .value
-        .dump()
-        .lines()
-        .filter(|line| !MOOSUB_ONLY.iter().any(|name| line.starts_with(name)))
-        .flat_map(|line| [line, "\n"])
-        .collect();
+    // a file moosub wrote has them too
+    let wrote = shared(&loaded.value.dump());
+    let text = shared(&text);
     let names = |text: &str| -> Vec<String> {
         text.lines()
             .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim().to_owned()))

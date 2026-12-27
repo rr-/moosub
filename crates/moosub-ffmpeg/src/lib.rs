@@ -16,7 +16,9 @@ pub mod probe;
 mod source;
 mod span;
 mod video;
+mod warm;
 
 pub use player::{AudioOutput, FfmpegPlayer, PlayerOptions, Waker};
 pub use source::{FfmpegBackend, FfmpegSource};
 pub use span::FfmpegSpans;
+pub use warm::DEFAULT_CACHE_MIB;
