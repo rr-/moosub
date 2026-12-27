@@ -1248,6 +1248,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "visub-render"
+version = "0.1.0"
+dependencies = [
+ "visub-core",
+]
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
