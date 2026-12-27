@@ -9,6 +9,8 @@
     reason = "pixel and millisecond maths: times stay far below 2^52 ms, widths below 2^23 px"
 )]
 
+use std::fmt::Write as _;
+
 use visub_core::media::spectrogram::BIN_DURATION_MS;
 
 /// The span shown before the settings say otherwise.
@@ -202,7 +204,6 @@ fn current_center_ms(aim: &Aim) -> i64 {
     }
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "times fit in i64")]
 pub(crate) fn round_i64(value: f64) -> i64 {
     value.round_ties_even() as i64
 }
@@ -224,7 +225,6 @@ pub(crate) fn ruler_intervals(span: i64, width: f32) -> (i64, i64) {
 
 /// A tick's label: `mm:ss`, and tenths under a second's interval.
 pub(crate) fn tick_label(tick_ms: i64, label_interval: i64, out: &mut String) {
-    use std::fmt::Write as _;
     out.clear();
     let total_s = tick_ms / 1000;
     let _ = write!(out, "{:02}:{:02}", total_s / 60, total_s % 60);

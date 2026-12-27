@@ -1,6 +1,6 @@
-// One instanced quad per 5-second bin; the callback's viewport is the
-// spectrogram's rect, so x0/x1 are fractions of its width. Each bin is a
-// layer of the slot texture, its bytes the magnitude 0..255, coloured on a
+// One instanced quad per slot; the callback's viewport is the
+// spectrogram's rect, so x0/x1 are fractions of its width, and u0/u1 the
+// part of the slot it shows. Each slot is a layer of the texture, its bytes the magnitude 0..255, coloured on a
 // gradient from the window's background to its foreground, as Qt's
 // colour table did.
 
@@ -25,13 +25,14 @@ struct VOut {
 fn vs(
     @builtin(vertex_index) vi: u32,
     @location(0) span: vec2<f32>,
-    @location(1) layer: u32,
+    @location(1) u_span: vec2<f32>,
+    @location(2) layer: u32,
 ) -> VOut {
     let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u));
     let x = mix(span.x, span.y, corner.x);
     var out: VOut;
     out.pos = vec4<f32>(x * 2.0 - 1.0, 1.0 - corner.y * 2.0, 0.0, 1.0);
-    out.uv = corner;
+    out.uv = vec2<f32>(mix(u_span.x, u_span.y, corner.x), corner.y);
     out.layer = layer;
     return out;
 }

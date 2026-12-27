@@ -10,12 +10,13 @@
     reason = "pixel and millisecond maths: times stay far below 2^52 ms, widths below 2^23 px"
 )]
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Align2, Color32, ColorImage, FontId, Galley, Painter, Rect, Shape, Stroke, StrokeKind,
-    TextFormat, TextureHandle, TextureOptions, Ui, pos2, vec2,
+    Align2, Color32, ColorImage, FontId, Galley, Painter, Rect, Stroke, StrokeKind, TextFormat,
+    TextureHandle, TextureOptions, Ui, pos2, vec2,
 };
 
 use crate::audio::view::{Overlay, View, ruler_intervals, tick_label};
@@ -58,10 +59,16 @@ pub(crate) fn dashed_vline(
 pub(crate) struct Texts {
     key: Option<(u64, i64, u32)>,
     badges: Vec<Option<Arc<Galley>>>,
-    lines: Vec<Option<Arc<Galley>>>,
+    /// Each line's text, elided to the width (in whole points) it was
+    /// laid out for.
+    lines: Vec<Option<(u32, Arc<Galley>)>>,
+    /// The scale the metrics were measured at.
+    pixels_per_point: f32,
     ruler_key: Option<(i64, i64, u32)>,
     ruler: Vec<(i64, Arc<Galley>)>,
     label: String,
+    /// The spectrogram's message, laid out for the scale it was at.
+    message: Option<(String, u32, Arc<Galley>)>,
     /// The badge's width ("000. ") and the lane's height.
     pub(crate) badge_w: f32,
     pub(crate) lane_h: f32,
@@ -80,7 +87,11 @@ impl Texts {
     /// Forget the laid out lines unless `key` (the lines' revision, the
     /// span and the width) is what they were laid out for.
     pub(crate) fn begin(&mut self, ui: &Ui, key: (u64, i64, u32), count: usize) {
-        if self.row_h == 0.0 {
+        let pixels_per_point = ui.ctx().pixels_per_point();
+        if self.pixels_per_point.to_bits() != pixels_per_point.to_bits() {
+            self.pixels_per_point = pixels_per_point;
+            self.ruler_key = None;
+            self.key = None;
             self.row_h = ui.fonts_mut(|fonts| fonts.row_height(&font()));
             self.lane_h = self.row_h + 6.0;
             self.badge_w = ui
@@ -98,10 +109,33 @@ impl Texts {
         self.lines.resize(count, None);
     }
 
+    /// `text` centred in `rect`, for the spectrogram's errors.
+    pub(crate) fn message(
+        &mut self,
+        ui: &Ui,
+        painter: &Painter,
+        rect: Rect,
+        text: &str,
+        color: Color32,
+    ) {
+        let scale = ui.ctx().pixels_per_point().to_bits();
+        let galley = match &self.message {
+            Some((laid_out, at, galley)) if laid_out == text && *at == scale => Arc::clone(galley),
+            _ => {
+                let galley = painter.layout_no_wrap(text.to_owned(), font(), Color32::PLACEHOLDER);
+                self.message = Some((text.to_owned(), scale, Arc::clone(&galley)));
+                galley
+            }
+        };
+        let pos = Align2::CENTER_CENTER
+            .align_size_within_rect(galley.size(), rect)
+            .min;
+        painter.galley(pos, galley, color);
+    }
+
     fn badge(&mut self, ui: &Ui, index: usize, number: usize) -> Arc<Galley> {
         let label = &mut self.label;
         Arc::clone(self.badges[index].get_or_insert_with(|| {
-            use std::fmt::Write as _;
             label.clear();
             let _ = write!(label, "{number}.");
             ui.painter()
@@ -110,20 +144,32 @@ impl Texts {
     }
 
     fn line(&mut self, ui: &Ui, index: usize, text: &str, width: f32) -> Arc<Galley> {
-        Arc::clone(self.lines[index].get_or_insert_with(|| {
-            let mut job = LayoutJob::single_section(
-                text.to_owned(),
-                TextFormat::simple(font(), Color32::PLACEHOLDER),
-            );
-            job.wrap = TextWrapping {
-                max_width: width.max(1.0),
-                max_rows: 1,
-                break_anywhere: true,
-                overflow_character: Some('\u{2026}'),
-            };
-            ui.fonts_mut(|fonts| fonts.layout_job(job))
-        }))
+        let points = width.max(1.0).round() as u32;
+        let slot = &mut self.lines[index];
+        match slot {
+            Some((laid_out, galley)) if *laid_out == points => Arc::clone(galley),
+            _ => {
+                let galley = elided(ui, text, points as f32);
+                *slot = Some((points, Arc::clone(&galley)));
+                galley
+            }
+        }
     }
+}
+
+/// `text` on one row of at most `width`, cut short with an ellipsis.
+pub(crate) fn elided(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(
+        text.to_owned(),
+        TextFormat::simple(font(), Color32::PLACEHOLDER),
+    );
+    job.wrap = TextWrapping {
+        max_width: width.max(1.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('\u{2026}'),
+    };
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// The ruler along the top, `height` tall.
@@ -358,7 +404,6 @@ pub(crate) fn overlays(
                 number,
                 label_fg,
             );
-        let full_w = x1 - x0 - texts.badge_w;
         let vis_w = view.x_for_ms(end, w) - view.x_for_ms(start, w);
         if vis_w.max(1.0) - texts.badge_w > 8.0 {
             let color = if overlay.is_current {
@@ -366,7 +411,7 @@ pub(crate) fn overlays(
             } else {
                 colors.overlay_text_fg_inactive
             };
-            let galley = texts.line(ui, index, &overlay.text, full_w - 4.0);
+            let galley = texts.line(ui, index, &overlay.text, vis_w - texts.badge_w - 4.0);
             let text_x = badge.left() + texts.badge_w + 5.0;
             let lane = Rect::from_min_max(
                 pos2(text_x, badge.top() + 2.0),
@@ -406,16 +451,16 @@ pub(crate) fn playhead(
         0.0,
         color,
     );
+    // the arrow, row by row: no polygon to allocate every frame
     let tip = top + ruler_h + 5.0;
-    painter.add(Shape::convex_polygon(
-        vec![
-            pos2(cx - 2.0, top + ruler_h),
-            pos2(cx + 3.0, top + ruler_h),
-            pos2(cx + 0.5, tip),
-        ],
-        color,
-        Stroke::NONE,
-    ));
+    for (row, inset) in [0.0, 0.0, 1.0, 1.0, 2.0].into_iter().enumerate() {
+        let y = top + ruler_h + row as f32;
+        painter.rect_filled(
+            Rect::from_min_max(pos2(cx - 2.0 + inset, y), pos2(cx + 3.0 - inset, y + 1.0)),
+            0.0,
+            color,
+        );
+    }
     vline(painter, cx, tip, rect.bottom(), color);
 }
 
@@ -427,6 +472,9 @@ pub(crate) struct BandImage {
     pub(crate) frames: Vec<usize>,
     pub(crate) stripes: Vec<u8>,
     pub(crate) computed: Vec<bool>,
+    /// The last upload's pixels, rewritten in place (the texture's copy
+    /// is dropped by the end of the frame it went up in).
+    image: Option<Arc<ColorImage>>,
 }
 
 impl std::fmt::Debug for BandImage {
@@ -446,7 +494,13 @@ impl BandImage {
         if width == 0 {
             return;
         }
-        let mut pixels = vec![loading; width * height];
+        let mut image = self
+            .image
+            .take()
+            .filter(|image| image.resolution() == [width, height])
+            .unwrap_or_else(|| Arc::new(ColorImage::filled([width, height], loading)));
+        let pixels = Arc::make_mut(&mut image).pixels_mut();
+        pixels.fill(loading);
         let stride = height * 3;
         for (x, &done) in self.computed.iter().enumerate() {
             if !done {
@@ -458,17 +512,17 @@ impl BandImage {
                 pixels[y * width + x] = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
             }
         }
-        let image = ColorImage::new([width, height], pixels);
         match &mut self.texture {
-            Some(texture) => texture.set(image, TextureOptions::NEAREST),
+            Some(texture) => texture.set(Arc::clone(&image), TextureOptions::NEAREST),
             None => {
                 self.texture = Some(ui.ctx().load_texture(
                     "video band",
-                    image,
+                    Arc::clone(&image),
                     TextureOptions::NEAREST,
                 ));
             }
         }
+        self.image = Some(image);
     }
 }
 
@@ -533,11 +587,6 @@ pub(crate) fn snapshot_runs(overlays: &[Overlay], total: i64, width: f32, out: &
         }
     }
     out.extend(current);
-}
-
-/// Text centred in `rect`, for the spectrogram's errors.
-pub(crate) fn message(painter: &Painter, rect: Rect, text: &str, color: Color32) {
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, font(), color);
 }
 
 #[cfg(test)]

@@ -1,8 +1,10 @@
-//! The spectrogram on wgpu, after `spikes/spectro`: each 5-second bin is
-//! a layer of one texture array, coloured by `spectro.wgsl`. The array has
-//! a fixed number of slots, reused least recently drawn first, so the GPU
-//! memory stays bounded (the spike grew pages without limit and reached
-//! 400 MiB); a view wider than the slots shows the first `SLOTS` bins.
+//! The spectrogram on wgpu, after `spikes/spectro`: the bins are layers
+//! of one texture array, coloured by `spectro.wgsl`. The array has a fixed
+//! number of slots, reused least recently drawn first, so the GPU memory
+//! stays bounded (the spike grew pages without limit and reached 400 MiB).
+//! A slot holds one 5-second bin at full width or, for a view wider than
+//! the slots, a group of bins narrowed to share it (a coarser level of
+//! detail; past a few texels a pixel the shader averages them anyway).
 
 #![expect(
     clippy::cast_possible_truncation,
@@ -23,7 +25,8 @@ pub(crate) const SLOTS: usize = 64;
 const WIDTH: u32 = CORE_COLUMNS_PER_BIN as u32;
 const HEIGHT: u32 = BIN_HEIGHT_PX as u32;
 /// The texture's size in bytes, the spectrogram's whole GPU budget.
-const TEXTURE_BYTES: usize = SLOTS * CORE_COLUMNS_PER_BIN * BIN_HEIGHT_PX;
+const BIN_BYTES: usize = CORE_COLUMNS_PER_BIN * BIN_HEIGHT_PX;
+const TEXTURE_BYTES: usize = SLOTS * BIN_BYTES;
 const _: () = assert!(TEXTURE_BYTES <= 16 << 20, "the texture outgrew its budget");
 
 #[repr(C)]
@@ -36,9 +39,33 @@ struct Uniforms {
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct Instance {
+    /// Where the quad goes, as fractions of the rect's width.
     span: [f32; 2],
+    /// The part of its slot it shows.
+    u: [f32; 2],
     layer: u32,
 }
+
+/// How many bins a slot holds at each level of detail; each divides the
+/// bin's columns.
+/// How many bins one frame reads and uploads at most; zooming out
+/// would otherwise narrow `SLOTS * factor` bins in one go.
+const UPLOADS_PER_FRAME: usize = 32;
+
+const FACTORS: [usize; 5] = [1, 8, 40, 200, 1000];
+
+/// The level of detail for bins `first..=last`: how many bins a slot
+/// holds, the fewest that fit them all into the slots.
+pub(crate) fn factor_for(first: usize, last: usize) -> usize {
+    FACTORS
+        .into_iter()
+        .find(|&factor| (last / factor).saturating_sub(first / factor) < SLOTS)
+        .unwrap_or(FACTORS[FACTORS.len() - 1])
+}
+
+/// What a slot holds: (bins per slot, group), group `g` being bins
+/// `g * factor..(g + 1) * factor`.
+type Key = (usize, usize);
 
 /// What the paint callback finds in `callback_resources`.
 struct Resources {
@@ -47,10 +74,12 @@ struct Resources {
     instances: wgpu::Buffer,
 }
 
-/// Which bin each slot holds, and when it was last drawn.
+/// Which group each slot holds, which of its bins are in it, and when
+/// it was last drawn.
 #[derive(Debug)]
 pub(crate) struct Slots {
-    bins: [Option<usize>; SLOTS],
+    keys: [Option<Key>; SLOTS],
+    filled: [Vec<bool>; SLOTS],
     drawn: [u64; SLOTS],
     frame: u64,
 }
@@ -58,7 +87,8 @@ pub(crate) struct Slots {
 impl Default for Slots {
     fn default() -> Self {
         Self {
-            bins: [None; SLOTS],
+            keys: [None; SLOTS],
+            filled: std::array::from_fn(|_| Vec::new()),
             drawn: [0; SLOTS],
             frame: 0,
         }
@@ -67,7 +97,7 @@ impl Default for Slots {
 
 impl Slots {
     pub(crate) fn clear(&mut self) {
-        self.bins = [None; SLOTS];
+        self.keys = [None; SLOTS];
     }
 
     /// Start a frame: slots drawn from now on are not reused in it.
@@ -75,21 +105,23 @@ impl Slots {
         self.frame += 1;
     }
 
-    /// The slot holding `bin`, marked drawn this frame.
-    pub(crate) fn find(&mut self, bin: usize) -> Option<usize> {
-        let slot = self.bins.iter().position(|&held| held == Some(bin))?;
+    /// The slot holding `key`, marked drawn this frame.
+    pub(crate) fn find(&mut self, key: Key) -> Option<usize> {
+        let slot = self.keys.iter().position(|&held| held == Some(key))?;
         self.drawn[slot] = self.frame;
         Some(slot)
     }
 
-    /// A slot for `bin`: an empty one, else the one drawn longest ago;
-    /// `None` if every slot is drawn this frame.
-    pub(crate) fn claim(&mut self, bin: usize) -> Option<usize> {
+    /// A slot for `key`, with none of its bins in yet: an empty one, else
+    /// the one drawn longest ago; `None` if every slot is drawn this frame.
+    pub(crate) fn claim(&mut self, key: Key) -> Option<usize> {
         let slot = (0..SLOTS)
-            .filter(|&slot| self.bins[slot].is_none() || self.drawn[slot] < self.frame)
-            .min_by_key(|&slot| (self.bins[slot].is_some(), self.drawn[slot]))?;
-        self.bins[slot] = Some(bin);
+            .filter(|&slot| self.keys[slot].is_none() || self.drawn[slot] < self.frame)
+            .min_by_key(|&slot| (self.keys[slot].is_some(), self.drawn[slot]))?;
+        self.keys[slot] = Some(key);
         self.drawn[slot] = self.frame;
+        self.filled[slot].clear();
+        self.filled[slot].resize(key.0, false);
         Some(slot)
     }
 }
@@ -102,11 +134,19 @@ pub(crate) struct Gpu {
     instances: wgpu::Buffer,
     linearize: bool,
     slots: Slots,
-    /// The cache the slots hold bins of, by address.
-    cache: usize,
+    /// Which cache the slots hold bins of (the pane's count of its
+    /// changes).
+    generation: Option<u64>,
+    /// A narrowed bin on its way up, and zeros to blank a slot with.
+    scratch: Vec<u8>,
+    zeros: Vec<u8>,
     drawn: Vec<Instance>,
     written: Vec<Instance>,
     written_uniforms: Option<Uniforms>,
+    /// Bins this frame may still upload.
+    budget: usize,
+    /// Whether the last frame left bins in view for the next.
+    pending: bool,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -120,6 +160,8 @@ impl std::fmt::Debug for Gpu {
 /// The bins to draw this frame, from [`Gpu::prepare`].
 pub(crate) struct BinsInView<'a> {
     pub(crate) cache: &'a BinCache,
+    /// Changes whenever `cache` may be another one.
+    pub(crate) generation: u64,
     pub(crate) first: usize,
     pub(crate) last: usize,
     /// The x (fraction of the rect's width) where `bin` starts.
@@ -182,7 +224,11 @@ impl Gpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2,
+                        1 => Float32x2,
+                        2 => Uint32
+                    ],
                 })],
             },
             primitive: wgpu::PrimitiveState {
@@ -272,10 +318,14 @@ impl Gpu {
             instances,
             linearize: state.target_format.is_srgb(),
             slots: Slots::default(),
-            cache: 0,
+            generation: None,
+            scratch: Vec::with_capacity(BIN_BYTES),
+            zeros: vec![0; BIN_BYTES],
             drawn: Vec::with_capacity(SLOTS),
             written: Vec::with_capacity(SLOTS),
             written_uniforms: None,
+            budget: UPLOADS_PER_FRAME,
+            pending: false,
         }
     }
 
@@ -290,21 +340,29 @@ impl Gpu {
     ) -> u32 {
         self.slots.next_frame();
         self.drawn.clear();
+        self.budget = UPLOADS_PER_FRAME;
+        self.pending = false;
+        let mut factor = 1;
         if let Some(view) = bins {
-            let address = std::ptr::from_ref(view.cache) as usize;
-            if address != self.cache {
-                self.cache = address;
+            if self.generation != Some(view.generation) {
+                self.generation = Some(view.generation);
                 self.slots.clear();
             }
-            let last = view.last.min(view.first + SLOTS - 1);
-            for bin in view.first..=last {
-                let slot = match self.slots.find(bin) {
-                    Some(slot) => Some(slot),
-                    None => self.upload(view.cache, bin),
+            let n_bins = view.cache.n_bins().unwrap_or(0);
+            let last = view.last.min(n_bins.saturating_sub(1));
+            factor = factor_for(view.first, last);
+            for group in view.first / factor..=last / factor {
+                let key = (factor, group);
+                let Some(slot) = self.slots.find(key).or_else(|| self.claim(key)) else {
+                    continue;
                 };
-                if let Some(slot) = slot {
+                self.fill(view.cache, slot, key, n_bins);
+                let start = group * factor;
+                let end = (start + factor).min(n_bins);
+                if end > start {
                     self.drawn.push(Instance {
-                        span: [(view.x_of_bin)(bin), (view.x_of_bin)(bin + 1)],
+                        span: [(view.x_of_bin)(start), (view.x_of_bin)(end)],
+                        u: [0.0, (end - start) as f32 / factor as f32],
                         layer: slot as u32,
                     });
                 }
@@ -319,7 +377,7 @@ impl Gpu {
         };
         let [br, bg_, bb] = rgb(bg);
         let [fr, fg_, fb] = rgb(fg);
-        let k = bins.map_or(1.0, |view| view.texels_per_px);
+        let k = bins.map_or(1.0, |view| view.texels_per_px / factor as f32);
         let uniforms = Uniforms {
             bg: [br, bg_, bb, k],
             fg: [fr, fg_, fb, if self.linearize { 1.0 } else { 0.0 }],
@@ -337,35 +395,88 @@ impl Gpu {
         self.drawn.len() as u32
     }
 
-    fn upload(&mut self, cache: &BinCache, bin: usize) -> Option<usize> {
-        let (queue, texture, slots) = (&self.queue, &self.texture, &mut self.slots);
-        cache.with_bin(0, bin, |texels| {
-            let slot = slots.claim(bin)?;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: slot as u32,
-                    },
-                    aspect: wgpu::TextureAspect::All,
+    /// Whether bins in view are still to upload: paint again.
+    pub(crate) const fn pending(&self) -> bool {
+        self.pending
+    }
+
+    /// Claim a slot for `key` and blank it, so its bins not computed yet
+    /// show the background.
+    fn claim(&mut self, key: Key) -> Option<usize> {
+        let slot = self.slots.claim(key)?;
+        self.write(slot, 0, CORE_COLUMNS_PER_BIN, &self.zeros);
+        Some(slot)
+    }
+
+    /// Put the computed bins of `key`'s group that `slot` lacks into it,
+    /// each narrowed to its share of the slot's width.
+    fn fill(&mut self, cache: &BinCache, slot: usize, key: Key, n_bins: usize) {
+        let (factor, group) = key;
+        let columns = CORE_COLUMNS_PER_BIN / factor;
+        for offset in 0..factor {
+            let bin = group * factor + offset;
+            if bin >= n_bins || self.slots.filled[slot][offset] {
+                continue;
+            }
+            if self.budget == 0 {
+                // a computed bin waits for the next frame
+                self.pending |= cache.with_bin(0, bin, |_| ()).is_some();
+                continue;
+            }
+            let mut scratch = std::mem::take(&mut self.scratch);
+            let narrowed = cache.with_bin(0, bin, |texels| {
+                narrow(texels, factor, &mut scratch);
+            });
+            if narrowed.is_some() {
+                self.budget -= 1;
+                self.write(slot, offset * columns, columns, &scratch);
+                self.slots.filled[slot][offset] = true;
+            }
+            self.scratch = scratch;
+        }
+    }
+
+    /// Write `columns` columns of texels (row by row) into `slot` at `x`.
+    fn write(&self, slot: usize, x: usize, columns: usize, texels: &[u8]) {
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: x as u32,
+                    y: 0,
+                    z: slot as u32,
                 },
-                texels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(WIDTH),
-                    rows_per_image: Some(HEIGHT),
-                },
-                wgpu::Extent3d {
-                    width: WIDTH,
-                    height: HEIGHT,
-                    depth_or_array_layers: 1,
-                },
-            );
-            Some(slot)
-        })?
+                aspect: wgpu::TextureAspect::All,
+            },
+            &texels[..columns * BIN_HEIGHT_PX],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(columns as u32),
+                rows_per_image: Some(HEIGHT),
+            },
+            wgpu::Extent3d {
+                width: columns as u32,
+                height: HEIGHT,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+}
+
+/// A bin's texels (rows of `CORE_COLUMNS_PER_BIN`) with every `factor`
+/// columns averaged into one, into `out`.
+pub(crate) fn narrow(texels: &[u8], factor: usize, out: &mut Vec<u8>) {
+    out.clear();
+    if factor == 1 {
+        out.extend_from_slice(texels);
+        return;
+    }
+    for row in texels.as_chunks::<CORE_COLUMNS_PER_BIN>().0 {
+        out.extend(row.chunks_exact(factor).map(|run| {
+            let sum: usize = run.iter().map(|&texel| usize::from(texel)).sum();
+            (sum / factor) as u8
+        }));
     }
 }
 
@@ -411,14 +522,44 @@ mod tests {
         let mut slots = Slots::default();
         slots.next_frame();
         for bin in 0..SLOTS {
-            assert_eq!(slots.claim(bin), Some(bin));
+            assert_eq!(slots.claim((1, bin)), Some(bin));
         }
         // every slot is drawn this frame: none to spare
-        assert_eq!(slots.claim(SLOTS), None);
+        assert_eq!(slots.claim((1, SLOTS)), None);
         slots.next_frame();
-        assert_eq!(slots.find(0), Some(0));
+        assert_eq!(slots.find((1, 0)), Some(0));
         // slot 0 was drawn just now, slot 1 longest ago
-        assert_eq!(slots.claim(SLOTS), Some(1));
-        assert_eq!(slots.find(1), None);
+        assert_eq!(slots.claim((8, 0)), Some(1));
+        assert_eq!(slots.find((1, 1)), None);
+        assert_eq!(slots.filled[1], [false; 8]);
+    }
+
+    #[test]
+    fn wide_views_take_coarser_levels_that_fit_the_slots() {
+        assert_eq!(factor_for(0, SLOTS - 1), 1);
+        assert_eq!(factor_for(3, SLOTS + 2), 1);
+        assert_eq!(factor_for(0, SLOTS), 8);
+        assert_eq!(factor_for(0, 8 * SLOTS - 1), 8);
+        assert_eq!(factor_for(0, 8 * SLOTS), 40);
+        assert_eq!(factor_for(0, 10_000_000), 1000);
+        // a view that starts past the audio's end
+        assert_eq!(factor_for(500, 3), 1);
+        assert_eq!(factor_for(usize::MAX, 0), 1);
+        for factor in FACTORS {
+            assert_eq!(CORE_COLUMNS_PER_BIN % factor, 0);
+        }
+    }
+
+    #[test]
+    fn narrowing_averages_runs_of_columns() {
+        let texels: Vec<u8> = (0..BIN_BYTES)
+            .map(|i| if i % 2 == 0 { 10 } else { 30 })
+            .collect();
+        let mut out = Vec::new();
+        narrow(&texels, 8, &mut out);
+        assert_eq!(out.len(), BIN_BYTES / 8);
+        assert!(out.iter().all(|&texel| texel == 20));
+        narrow(&texels, 1, &mut out);
+        assert_eq!(out, texels);
     }
 }

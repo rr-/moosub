@@ -311,3 +311,36 @@ fn the_audio_pane_refreshes_without_allocating() {
     let used = allocations(|| audio.refresh(Topic::ALL, &session.core));
     assert_eq!(used, 0);
 }
+
+#[test]
+fn a_steady_audio_frame_paints_without_allocating() {
+    let (mut session, registry) = session();
+    let ctx = Context::default();
+    let repaint = Repaint::new(ctx.clone());
+    let mut audio = Audio::new(&mut PaneSetup {
+        core: &mut session.core,
+        buses: &mut session.buses,
+        repaint: Repaint::new(ctx.clone()),
+        render_state: None,
+    });
+    audio.refresh(Topic::ALL, &session.core);
+    let colors = ThemedColors::new(&Settings::default().palette.ui);
+    let mut frame = || {
+        let mut used = 0;
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let mut cx = PaneCx {
+                session: &mut session,
+                registry: &registry,
+                colors: &colors,
+                repaint: &repaint,
+            };
+            used = allocations(|| audio.ui(ui, &mut cx));
+        });
+        output.textures_delta.clear();
+        used
+    };
+    // the first frames lay out the texts and grow the buffers
+    frame();
+    frame();
+    assert_eq!(frame(), 0);
+}

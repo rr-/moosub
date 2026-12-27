@@ -1,15 +1,11 @@
 //! The media row's right column, from `bubblesub2_qt/spectrogram.py` and
 //! `timeline.py`: the spectrogram (bins on wgpu, `gpu`) with the ruler,
-//! the scene cuts, the lines' overlays, the time selection and the
-//! playhead; under it the video band and the subtitle snapshot strip.
-//! The spectrogram's bin manager is this pane's, following the session's
-//! events; the video band is the core's (`media.video_band()`), only read.
-//!
-//! Not ported: the karaoke syllables and their dragging (the core keeps
-//! `selected_boundary` private and has no `karaoke_play_syllable`), the
-//! keyframe marks (the core has no keyframes), and the spectrogram's
-//! audio track: its bins are always track 1's, as the manager builds
-//! from a path alone.
+//! the keyframes and scene cuts, the lines' overlays, the karaoke band
+//! (`karaoke`), the time selection and the playhead; under it the video
+//! band and the subtitle snapshot strip. The spectrogram's bin manager is
+//! this pane's, following the session's events and building the bins of
+//! the document's audio track; the video band is the core's
+//! (`media.video_band()`), only read.
 
 #![expect(
     clippy::cast_precision_loss,
@@ -19,6 +15,7 @@
 )]
 
 mod gpu;
+mod karaoke;
 mod paint;
 mod view;
 
@@ -26,7 +23,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
-use eframe::egui::{Event, Modifiers, MouseWheelUnit, PointerButton, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{
+    CursorIcon, Event, Modifiers, MouseWheelUnit, PointerButton, Rect, Sense, Ui, pos2, vec2,
+};
 use visub_core::changes::Topic;
 use visub_core::document::Document;
 use visub_core::media::bin_cache::{BinCache, BinStore, cache_path};
@@ -40,10 +39,12 @@ use visub_core::state::VimMode;
 use visub_ffmpeg::FfmpegSource;
 
 use crate::audio::gpu::{BinsInView, Gpu};
+use crate::audio::karaoke::{GRAB_PX, Hit, Karaoke};
 use crate::audio::paint::{BandImage, Run, Texts};
 use crate::audio::view::{
     Aim, LineIn, Overlay, View, band_frames, build_overlays, dragged_selection, nearest_frame,
 };
+use crate::colors::ThemedColors;
 use crate::pane::{Pane, PaneCx, PaneSetup};
 
 /// What the snapshot strip's runs follow: the lines' revision, the
@@ -60,6 +61,10 @@ enum DragKind {
     Split,
     SelStart,
     SelEnd,
+    /// Moving the current line's boundary after syllable `n`.
+    Karaoke(usize),
+    /// A click on the current line's syllable `n`, played on release.
+    Syllable(usize),
 }
 
 #[derive(Debug)]
@@ -90,7 +95,10 @@ pub(crate) struct Audio {
     /// Counts the changes to the overlays' times and texts.
     lines_rev: u64,
     /// The bins last asked for: (cache address, first, last).
-    requested: Option<(usize, usize, usize)>,
+    requested: Option<(u64, usize, usize)>,
+    /// Bumped whenever the active cache may be another one.
+    generation: u64,
+    karaoke: Karaoke,
     drag: Option<Drag>,
     hover_ms: Option<i64>,
     texts: Texts,
@@ -171,6 +179,8 @@ impl Audio {
             lane_ends: Vec::new(),
             lines_rev: 0,
             requested: None,
+            generation: 0,
+            karaoke: Karaoke::default(),
             drag: None,
             hover_ms: None,
             texts: Texts::default(),
@@ -189,11 +199,35 @@ impl Audio {
             self.view.start_ms - self.delay_ms,
             self.view.end_ms - self.delay_ms,
         );
-        let wanted = (std::ptr::from_ref(cache) as usize, first, last);
+        let wanted = (self.generation, first, last);
         if self.requested != Some(wanted) {
             self.requested = Some(wanted);
             cache.request_range(first, last);
         }
+    }
+
+    /// The karaoke band's top and height in a spectrogram at `rect`:
+    /// under the lanes of the lines in view.
+    fn karaoke_band(&self, rect: Rect) -> (f32, f32) {
+        let lanes = self
+            .overlays
+            .iter()
+            .filter(|o| o.end_ms > self.view.start_ms && o.start_ms < self.view.end_ms)
+            .map(|o| o.lane + 1)
+            .max()
+            .unwrap_or(0);
+        let lane_h = self.texts.lane_h;
+        (rect.top() + self.ruler_h() + lanes as f32 * lane_h, lane_h)
+    }
+
+    /// What a press at `pos` lands on in the karaoke band.
+    fn karaoke_hit(&self, pos: eframe::egui::Pos2, rect: Rect) -> Option<Hit> {
+        let (top, height) = self.karaoke_band(rect);
+        if !(top..top + height).contains(&pos.y) {
+            return None;
+        }
+        self.karaoke
+            .hit(pos.x - rect.left(), rect.width(), &self.view, GRAB_PX)
     }
 
     fn ruler_h(&self) -> f32 {
@@ -215,6 +249,10 @@ impl Audio {
         let pointer = ui.input(|input| input.pointer.latest_pos());
         let inside = pointer.filter(|pos| rect.contains(*pos));
         if let Some(drag) = &mut self.drag {
+            if matches!(drag.kind, DragKind::Karaoke(_)) {
+                // Python keeps the resize cursor until the release
+                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            }
             if let Some(pos) = pointer {
                 let pts = self.view.ms_for_x(pos.x - rect.left(), rect.width());
                 drag.pts_ms =
@@ -243,6 +281,12 @@ impl Audio {
         });
         if let Some(button) = pressed {
             self.press(cx, button, modifiers, pos, rect);
+            // a click inside one frame: its release came with the press
+            if self.drag.is_some() && ui.input(|input| input.pointer.any_released()) {
+                self.release(cx);
+            }
+        } else if let Some(Hit::Boundary(_)) = self.karaoke_hit(pos, rect) {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
         let mut wheel = 0.0;
         let mut zoom = false;
@@ -296,6 +340,23 @@ impl Audio {
             Some(selection) => selection.ordered_indices().to_vec(),
             None => subs.current_sub().into_iter().collect(),
         };
+        // as `_karaoke_press`: the band comes before badges and lanes
+        if button == PointerButton::Primary
+            && !ctrl
+            && !shift
+            && let Some(hit) = self.karaoke_hit(pos, rect)
+        {
+            let kind = match hit {
+                Hit::Boundary(index) => DragKind::Karaoke(index),
+                Hit::Syllable(index) => DragKind::Syllable(index),
+            };
+            self.drag = Some(Drag {
+                kind,
+                pts_ms: pts,
+                indices: Vec::new(),
+            });
+            return;
+        }
         let drag = match (button, ctrl) {
             (PointerButton::Primary, false) => {
                 let top = rect.top() + self.ruler_h();
@@ -380,11 +441,22 @@ impl Audio {
                     drag.kind == DragKind::SelStart,
                     pts,
                 );
+                self.time_selection = Some(selection);
                 cx.core_mut().editor.select_time(Some(selection));
             }
             DragKind::ResizeStart => cx.run(&format!(":resize_sub --start {pts}")),
             DragKind::ResizeEnd => cx.run(&format!(":resize_sub --end {pts}")),
             DragKind::Split => cx.run(&format!(":split_sub --pts {pts}")),
+            DragKind::Karaoke(index) => {
+                self.karaoke.end_preview();
+                cx.run(&format!(
+                    ":karaoke_set_boundary --boundary {} --pts {pts}",
+                    index + 1
+                ));
+            }
+            DragKind::Syllable(index) => {
+                cx.run(&format!(":karaoke_play_syllable {}", index + 1));
+            }
         }
     }
 
@@ -425,6 +497,7 @@ impl Audio {
         let visible = view.visible_bins(delay);
         let bins_in_view = cache.zip(visible).map(|(cache, (first, last))| BinsInView {
             cache,
+            generation: self.generation,
             first,
             last,
             x_of_bin: &x_of_bin,
@@ -437,11 +510,24 @@ impl Audio {
             if count > 0 {
                 painter.add(gpu::shape(rect, count));
             }
+            if gpu.pending() {
+                ui.ctx().request_repaint();
+            }
         }
         if let Some(error) = self.bins.error().filter(|_| self.document.is_some()) {
-            paint::message(&painter, rect, error, colors.placeholder_fg);
+            self.texts
+                .message(ui, &painter, rect, error, colors.placeholder_fg);
         }
         let top = rect.top() + self.ruler_h();
+        paint::marks(
+            &painter,
+            rect,
+            top,
+            view,
+            cx.core().editor.media.keyframes(),
+            false,
+            colors.keyframe,
+        );
         paint::marks(
             &painter,
             rect,
@@ -451,17 +537,7 @@ impl Audio {
             true,
             colors.scene_change,
         );
-        let selection = match &self.drag {
-            Some(drag) if matches!(drag.kind, DragKind::SelStart | DragKind::SelEnd) => {
-                let (a, b) = dragged_selection(
-                    self.time_selection.or(self.current),
-                    drag.kind == DragKind::SelStart,
-                    drag.pts_ms,
-                );
-                Some((a.min(b), a.max(b)))
-            }
-            _ => self.time_selection,
-        };
+        let selection = self.shown_selection();
         if let Some(selection) = selection {
             paint::selection(&painter, rect, top, view, selection, colors);
         }
@@ -476,10 +552,11 @@ impl Audio {
             &self.overlays,
             colors,
         );
-        paint::ruler(ui, &mut self.texts, rect, &self.view, colors);
         let under_ruler = painter.with_clip_rect(
             rect.intersect(Rect::from_min_max(pos2(rect.left(), top + 1.0), rect.max)),
         );
+        self.paint_karaoke(ui, &under_ruler, rect, top, colors);
+        paint::ruler(ui, &mut self.texts, rect, &self.view, colors);
         self.paint_drag(&under_ruler, rect, top, cx);
         if let (Some(hover), None) = (self.hover_ms, &self.drag)
             && self.view.contains(hover)
@@ -499,6 +576,46 @@ impl Audio {
         }
     }
 
+    /// The time selection to paint: the dragged one while a handle moves.
+    fn shown_selection(&self) -> Option<(i64, i64)> {
+        match &self.drag {
+            Some(drag) if matches!(drag.kind, DragKind::SelStart | DragKind::SelEnd) => {
+                let (a, b) = dragged_selection(
+                    self.time_selection.or(self.current),
+                    drag.kind == DragKind::SelStart,
+                    drag.pts_ms,
+                );
+                Some((a.min(b), a.max(b)))
+            }
+            _ => self.time_selection,
+        }
+    }
+
+    /// The karaoke band, a dragged boundary where it would go.
+    fn paint_karaoke(
+        &mut self,
+        ui: &Ui,
+        painter: &eframe::egui::Painter,
+        rect: Rect,
+        top: f32,
+        colors: &ThemedColors,
+    ) {
+        let dragged = match &self.drag {
+            Some(Drag {
+                kind: DragKind::Karaoke(index),
+                pts_ms,
+                ..
+            }) => {
+                self.karaoke.preview(*index, *pts_ms);
+                Some(*index)
+            }
+            _ => None,
+        };
+        let band = self.karaoke_band(rect);
+        self.karaoke
+            .paint(ui, painter, rect, top, band, &self.view, dragged, colors);
+    }
+
     fn paint_drag(&self, painter: &eframe::egui::Painter, rect: Rect, top: f32, cx: &PaneCx<'_>) {
         let Some(drag) = &self.drag else {
             return;
@@ -506,7 +623,10 @@ impl Audio {
         let colors = cx.colors;
         let x = rect.left() + self.view.x_for_ms(drag.pts_ms, rect.width());
         match drag.kind {
-            DragKind::SelStart | DragKind::SelEnd => {}
+            DragKind::SelStart
+            | DragKind::SelEnd
+            | DragKind::Karaoke(_)
+            | DragKind::Syllable(_) => {}
             DragKind::Split => {
                 paint::dashed_vline(painter, x, top, rect.bottom(), false, colors.playhead);
             }
@@ -544,11 +664,13 @@ impl Audio {
             done,
             std::ptr::from_ref(band) as usize,
         );
-        if self.band.key != Some(key) {
-            let view_moved = self
-                .band
-                .key
-                .is_none_or(|old| (old.0, old.1, old.2, old.4) != (key.0, key.1, key.2, key.4));
+        let view_moved = self
+            .band
+            .key
+            .is_none_or(|old| (old.0, old.1, old.2, old.4) != (key.0, key.1, key.2, key.4));
+        // frames filling elsewhere change nothing once those in view are in
+        let complete = !view_moved && self.band.computed.iter().all(|&done| done);
+        if self.band.key != Some(key) && !complete {
             self.band.key = Some(key);
             band_frames(
                 times,
@@ -641,6 +763,9 @@ impl Pane for Audio {
         }
         let document_changed = key != self.document;
         self.document = key;
+        if path_changed || document_changed {
+            self.generation += 1;
+        }
         let old_pts = self.pts_ms;
         self.pts_ms = core.editor.media.position_ms();
         let settings = &core.editor.settings;
@@ -649,6 +774,7 @@ impl Pane for Audio {
         self.time_selection = core.editor.time_selection;
         let Some(open) = active else {
             self.current = None;
+            self.karaoke.sync(&[], None, None);
             if !self.overlays.is_empty() {
                 self.overlays.clear();
                 self.lines_rev += 1;
@@ -661,6 +787,8 @@ impl Pane for Audio {
         let current_line =
             current.map(|index| (index, lines[index].start_time_ms, lines[index].end_time_ms));
         self.current = current_line.map(|(_, start, end)| (start, end));
+        self.karaoke
+            .sync(lines, current, core.editor.karaoke_boundary);
         self.view.sync(&Aim {
             span_ms: settings.waveform_span_ms,
             scroll_offset_ms: settings.waveform_scroll_offset_ms,
@@ -703,7 +831,7 @@ impl Pane for Audio {
         }
         changed |= !self.bins.poll().is_empty();
         if changed {
-            self.requested = None;
+            self.generation += 1;
             self.refresh(Topic::ALL, cx.core());
         }
         let rect = ui.max_rect();
