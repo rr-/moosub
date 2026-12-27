@@ -11,7 +11,7 @@
 //! Python logs a failing checker; here [`LuaPlugins::take_failures`]
 //! has what failed, each once, for the caller to print.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -22,7 +22,7 @@ use visub_core::cmd::Registry;
 use visub_core::document::Document;
 use visub_core::includes::IncludeCache;
 use visub_core::media::preview::{PreviewContext, PreviewScripts};
-use visub_core::problems::{DocumentLinter, LineChecker, LineContext, Problem, Reads};
+use visub_core::problems::{DocumentLinter, Environment, LineChecker, LineContext, Problem, Reads};
 use visub_core::scripting::{TRUST_FILE, TrustStore, runnable_source, source_digest};
 use visub_core::session::Core;
 use visub_lua::{Background, LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
@@ -93,8 +93,6 @@ pub(crate) struct ScriptLinter {
     /// The user's trust file; `None`: nothing is trusted but by
     /// `trust_all`.
     trust_path: Option<PathBuf>,
-    /// The `trust_all_scripts` setting.
-    pub(crate) trust_all: Cell<bool>,
 }
 
 impl ScriptLinter {
@@ -103,7 +101,6 @@ impl ScriptLinter {
             runner: Rc::new(RefCell::new(runner)),
             includes: RefCell::new(IncludeCache::new()),
             trust_path,
-            trust_all: Cell::new(false),
         }
     }
 
@@ -194,7 +191,11 @@ impl PreviewScripts for ScriptPreview {
 }
 
 impl DocumentLinter for ScriptLinter {
-    fn checker_for(&self, document: &Document) -> Option<Rc<dyn LineChecker>> {
+    fn checker_for(
+        &self,
+        document: &Document,
+        environment: &Environment<'_>,
+    ) -> Option<Rc<dyn LineChecker>> {
         let source = runnable_source(document, &mut self.includes.borrow_mut());
         if source.trim().is_empty() {
             return None;
@@ -204,7 +205,7 @@ impl DocumentLinter for ScriptLinter {
             .trust_path
             .clone()
             .map_or_else(TrustStore::in_memory, TrustStore::at);
-        let trust_all = self.trust_all.get();
+        let trust_all = environment.trust_all_scripts;
         if !(trust_all || trust.is_trusted(&digest)) {
             return None;
         }

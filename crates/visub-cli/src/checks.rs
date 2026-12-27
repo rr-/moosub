@@ -5,37 +5,22 @@
 //! video's frame times and scene cuts (`Media::scene_cuts`) reach them
 //! when a video loaded.
 
-use std::rc::Rc;
-
 use visub_core::headless::{Checks, LineProblem};
 use visub_core::problems::{Environment, Problem, checking_language};
 use visub_core::session::Core;
 
-use crate::plugins::ScriptLinter;
-
 /// [`Checks`] backed by the editor's problems engine.
-#[derive(Debug, Default)]
-pub(crate) struct EngineChecks {
-    /// The document linter, told the `trust_all_scripts` setting.
-    pub(crate) linter: Option<Rc<ScriptLinter>>,
-}
+#[derive(Debug)]
+pub(crate) struct EngineChecks;
 
 impl Checks for EngineChecks {
     fn line_problems(&mut self, core: &Core) -> Vec<(usize, Vec<LineProblem>)> {
         let Some(open) = core.documents.active() else {
             return Vec::new();
         };
-        if let Some(linter) = &self.linter {
-            linter.trust_all.set(core.editor.settings.trust_all_scripts);
-        }
         let document = &open.document;
         let language = checking_language(document);
-        let media = &core.editor.media;
-        let environment = Environment {
-            scene_changes_ms: media.scene_cuts(),
-            frame_times_ms: media.frame_times(),
-            ..Environment::of(document, &language).at_version(core.editor.content_version)
-        };
+        let environment = Environment::for_editor(document, &language, &core.editor);
         let lines = document.subs.lines();
         let found =
             core.editor
@@ -94,7 +79,7 @@ mod tests {
         )
         .unwrap();
         let options = Options {
-            checks: Some(Box::new(EngineChecks::default())),
+            checks: Some(Box::new(EngineChecks)),
             ..Options::default()
         };
         let mut bsub = Headless::open(&[path], options).unwrap();

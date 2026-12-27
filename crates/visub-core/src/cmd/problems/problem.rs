@@ -298,7 +298,7 @@ mod tests {
     use crate::cmd::testing::{self, ex, texts};
     use crate::cmd::{CommandId, run};
     use crate::field_edit::FieldEdit;
-    use crate::problems::TextChecker;
+    use crate::problems::{LineChecker, LineContext, TextChecker};
     use crate::session::Core;
 
     /// Flags `...`, fixed by `…`.
@@ -419,6 +419,29 @@ mod tests {
         let overlay = core.editor.overlay.as_ref().unwrap();
         assert_eq!(overlay.title, "Problems (1)");
         assert!(overlay.rows[0].starts_with("   3  bad ellipsis  [fix]  x... y"));
+    }
+
+    /// Says how many scene cuts it was shown.
+    struct CutCount;
+
+    impl LineChecker for CutCount {
+        fn check(&self, context: &LineContext<'_>, found: &mut Vec<Problem>) {
+            let message = format!("{} cuts", context.scene_changes_ms.len());
+            found.push(Problem::new(0, 1, message));
+        }
+    }
+
+    #[test]
+    fn lint_shows_the_checkers_the_videos_scene_cuts() {
+        let (mut core, registry) = machine(&["ok"]);
+        core.editor
+            .problems
+            .borrow_mut()
+            .register_line_checker("cuts", Rc::new(CutCount));
+        core.editor.media.set_scene_cuts(&[500, 900]);
+        ex(&mut core, &registry, "lint");
+        let rows = &core.editor.overlay.as_ref().unwrap().rows;
+        assert!(rows.iter().any(|row| row.contains("2 cuts")), "{rows:?}");
     }
 
     #[test]

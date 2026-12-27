@@ -57,6 +57,7 @@ use std::sync::Arc;
 
 use crate::document::OrderedMap;
 use crate::document::{AssStyle, Document, LineKind, SubtitleLine};
+use crate::editor::Editor;
 use crate::spellcheck::document_language;
 
 /// How many lines before and after a line a checker may look at (Python
@@ -163,7 +164,11 @@ pub trait LineChecker {
 /// `document`'s `lint` function, or `None` when it has none (or its
 /// scripts aren't trusted yet).
 pub trait DocumentLinter {
-    fn checker_for(&self, document: &Document) -> Option<Rc<dyn LineChecker>>;
+    fn checker_for(
+        &self,
+        document: &Document,
+        environment: &Environment<'_>,
+    ) -> Option<Rc<dyn LineChecker>>;
 
     /// What the checkers it hands out read. A script may look anywhere,
     /// so the whole document, unless the linter knows better.
@@ -194,6 +199,9 @@ pub struct Environment<'a> {
     /// Identifies the document's content (`UndoHistory::content_version`),
     /// for the checkers that read all of it. 0 when not known.
     pub content_version: u64,
+    /// The `trust_all_scripts` setting: the document's own scripts run
+    /// without having been trusted one by one.
+    pub trust_all_scripts: bool,
 }
 
 impl<'a> Environment<'a> {
@@ -207,6 +215,22 @@ impl<'a> Environment<'a> {
             scene_changes_ms: &[],
             frame_times_ms: &[],
             content_version: 0,
+            trust_all_scripts: false,
+        }
+    }
+
+    /// What `editor` knows about `document`'s surroundings: its content
+    /// version, the video's scene cuts and frame times, and whether the
+    /// scripts are trusted wholesale. The one constructor the frontends
+    /// and the commands use, so they agree on what a line's problems are.
+    /// `language` is [`checking_language`]'s answer for `document`.
+    pub fn for_editor(document: &'a Document, language: &'a str, editor: &'a Editor) -> Self {
+        Self {
+            scene_changes_ms: editor.media.scene_cuts(),
+            frame_times_ms: editor.media.frame_times(),
+            content_version: editor.content_version,
+            trust_all_scripts: editor.settings.trust_all_scripts,
+            ..Self::of(document, language)
         }
     }
 
@@ -367,7 +391,7 @@ impl Problems {
         let extra = environment
             .document
             .zip(self.linter.as_ref())
-            .and_then(|(document, linter)| linter.checker_for(document));
+            .and_then(|(document, linter)| linter.checker_for(document, environment));
         let whole = self
             .line_checkers
             .iter()
@@ -601,6 +625,7 @@ mod tests {
             scene_changes_ms: &[],
             frame_times_ms: &[],
             content_version: 0,
+            trust_all_scripts: false,
         }
     }
 
@@ -753,6 +778,44 @@ mod tests {
     }
 
     #[test]
+    fn the_trust_all_setting_reaches_the_linter_as_it_changes() {
+        struct Everything;
+        impl LineChecker for Everything {
+            fn check(&self, _: &LineContext<'_>, found: &mut Vec<Problem>) {
+                found.push(Problem::new(0, 0, "house rule"));
+            }
+        }
+        /// Runs only for scripts trusted wholesale.
+        struct Scripts;
+        impl DocumentLinter for Scripts {
+            fn checker_for(
+                &self,
+                _: &Document,
+                environment: &Environment<'_>,
+            ) -> Option<Rc<dyn LineChecker>> {
+                environment
+                    .trust_all_scripts
+                    .then(|| Rc::new(Everything) as Rc<dyn LineChecker>)
+            }
+        }
+        let (mut core, _) = crate::cmd::testing::setup(1);
+        let document = Document::default();
+        let lines = lines(&["a"]);
+        let mut problems = Problems::new();
+        problems.set_document_linter(Some(Rc::new(Scripts)));
+        core.editor.settings.edit(|s| s.trust_all_scripts = false);
+        let environment = Environment::for_editor(&document, "en", &core.editor);
+        assert!(
+            problems
+                .line_problems(&lines, 0..1, &environment)
+                .is_empty()
+        );
+        core.editor.settings.edit(|s| s.trust_all_scripts = true);
+        let environment = Environment::for_editor(&document, "en", &core.editor);
+        assert_eq!(problems.line_problems(&lines, 0..1, &environment).len(), 1);
+    }
+
+    #[test]
     fn a_documents_own_checker_comes_from_the_linter() {
         struct Everything;
         impl LineChecker for Everything {
@@ -762,7 +825,11 @@ mod tests {
         }
         struct Scripts;
         impl DocumentLinter for Scripts {
-            fn checker_for(&self, _: &Document) -> Option<Rc<dyn LineChecker>> {
+            fn checker_for(
+                &self,
+                _: &Document,
+                _: &Environment<'_>,
+            ) -> Option<Rc<dyn LineChecker>> {
                 Some(Rc::new(Everything))
             }
         }
@@ -834,7 +901,11 @@ mod tests {
     fn the_documents_linter_reads_the_whole_document_by_default() {
         struct Scripts;
         impl DocumentLinter for Scripts {
-            fn checker_for(&self, _: &Document) -> Option<Rc<dyn LineChecker>> {
+            fn checker_for(
+                &self,
+                _: &Document,
+                _: &Environment<'_>,
+            ) -> Option<Rc<dyn LineChecker>> {
                 // a script's checker doesn't say what it reads
                 struct Quiet;
                 impl LineChecker for Quiet {

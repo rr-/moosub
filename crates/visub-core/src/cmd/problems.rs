@@ -22,15 +22,13 @@ const NO_PROBLEMS: &str = "no problems";
 /// Everything the checkers find in the `wanted` lines of `document`, by
 /// index (see [`Problems::line_problems`](crate::problems::Problems)).
 ///
-/// The checkers get the document's own styles and Script Info and no
-/// video's scene cuts or frame times: the session doesn't keep them yet.
 fn line_problems(
     editor: &Editor,
     document: &Document,
     wanted: impl Iterator<Item = usize> + Clone,
 ) -> Vec<(usize, Rc<[Problem]>)> {
     let language = checking_language(document);
-    let environment = Environment::of(document, &language).at_version(editor.content_version);
+    let environment = Environment::for_editor(document, &language, editor);
     editor
         .problems
         .borrow_mut()

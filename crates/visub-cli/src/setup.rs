@@ -123,9 +123,6 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
         .filter(|_| plugins)
         .map(|paths| LuaPlugins::new(paths.config_dir()));
     let linter = Rc::new(script_linter(paths.as_ref()));
-    let checks = EngineChecks {
-        linter: Some(Rc::clone(&linter)),
-    };
     let mut video_loader = FfmpegVideoLoader {
         scene_cuts,
         cache_dir: paths.as_ref().map(|paths| paths.cache_dir().to_path_buf()),
@@ -138,7 +135,7 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
             plugins: plugins.as_mut().map(|host| host as &mut dyn PluginHost),
             video: require_video,
             video_loader: Some(&mut video_loader),
-            checks: Some(Box::new(checks)),
+            checks: Some(Box::new(EngineChecks)),
             ..headless::Options::default()
         },
     )?;
@@ -146,7 +143,6 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
     if let Some(paths) = &paths {
         core.trust = TrustStore::at(ScriptLinter::trust_path(paths.config_dir()));
     }
-    linter.trust_all.set(core.editor.settings.trust_all_scripts);
     let problems = core.editor.problems.get_mut();
     problems.set_document_linter(Some(Rc::clone(&linter) as Rc<dyn DocumentLinter>));
     // the video shows the scripts' events, as Python's preview does; a

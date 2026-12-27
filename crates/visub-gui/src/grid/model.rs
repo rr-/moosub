@@ -718,11 +718,7 @@ impl GridModel {
         }
         self.problems_key = Some(key);
         let language = checking_language(document);
-        let environment = Environment {
-            scene_changes_ms: media.scene_cuts(),
-            frame_times_ms: media.frame_times(),
-            ..Environment::of(document, &language).at_version(editor.content_version)
-        };
+        let environment = Environment::for_editor(document, &language, editor);
         let found = editor.problems.borrow_mut().line_problems(
             document.subs.lines(),
             top..end,
