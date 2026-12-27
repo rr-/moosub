@@ -1,15 +1,16 @@
 //! The command-line dispatch: `visub run` runs ex commands on
 //! subtitle files with no UI (see [`crate::run`]); `visub --lua-api-docs`
-//! prints the Lua API's docs (see `lua_api_docs`).
+//! prints the Lua API's docs (see `lua_api_docs`); anything else opens
+//! the editor on it (see `gui`).
 
 use std::io::Write;
 
-use crate::lua_api_docs;
 use crate::run::{self, USAGE};
+use crate::{gui, lua_api_docs};
 
-/// Both ways to call `visub`.
+/// The ways to call `visub` besides opening files in the editor.
 fn usage() -> String {
-    format!("{USAGE}\n{}", lua_api_docs::USAGE)
+    format!("usage: visub [FILE...]\n{USAGE}\n{}", lua_api_docs::USAGE)
 }
 
 /// Runs the subcommand `argv` names; the exit code.
@@ -23,13 +24,6 @@ pub fn dispatch(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8
             let _ = writeln!(out, "{}", usage());
             0
         }
-        Some((command, _)) => {
-            let _ = writeln!(err, "{}\nvisub: error: unknown command: {command}", usage());
-            2
-        }
-        None => {
-            let _ = writeln!(err, "{}\nvisub: error: no command given", usage());
-            2
-        }
+        _ => gui::main(argv, err),
     }
 }
