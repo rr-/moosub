@@ -255,6 +255,14 @@ impl VideoView for HeadlessVideo {
             .map_or(&[], |video| &video.timecodes_ms)
     }
 
+    fn frame_times_shared(&self) -> Arc<[i64]> {
+        self.source
+            .as_ref()
+            .ok()
+            .and_then(|source| source.info().video.as_ref())
+            .map_or_else(|| Arc::from([]), |video| Arc::clone(&video.timecodes_ms))
+    }
+
     fn keyframes_ms(&self) -> &[i64] {
         self.source
             .as_ref()
@@ -462,6 +470,10 @@ impl PlaybackTarget for PlayingVideo {
 impl VideoView for PlayingVideo {
     fn frame_times_ms(&self) -> &[i64] {
         self.still.frame_times_ms()
+    }
+
+    fn frame_times_shared(&self) -> Arc<[i64]> {
+        self.still.frame_times_shared()
     }
 
     fn keyframes_ms(&self) -> &[i64] {

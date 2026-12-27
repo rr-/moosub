@@ -80,6 +80,13 @@ pub trait VideoView: DocumentVideo + PlaybackTarget {
     /// The frames' times, ascending (empty until the video is read).
     fn frame_times_ms(&self) -> &[i64];
 
+    /// [`frame_times_ms`](Self::frame_times_ms) shared rather than
+    /// borrowed. Copies by default; a source that already holds them in
+    /// an `Arc` should hand that out.
+    fn frame_times_shared(&self) -> Arc<[i64]> {
+        Arc::from(self.frame_times_ms())
+    }
+
     /// The keyframes' times, ascending (empty until the video is read).
     fn keyframes_ms(&self) -> &[i64];
 
@@ -144,6 +151,11 @@ pub trait MediaHost {
     /// The active video's frame times; empty with none.
     fn frame_times(&self) -> &[i64];
 
+    /// [`frame_times`](Self::frame_times) shared; empty with none.
+    fn frame_times_shared(&self) -> Arc<[i64]> {
+        Arc::from(self.frame_times())
+    }
+
     /// The active video's keyframe times; empty with none.
     fn keyframes(&self) -> &[i64];
 
@@ -186,6 +198,16 @@ pub trait MediaHost {
     fn sample_aspect(&self) -> Option<f64> {
         None
     }
+}
+
+/// What a command reads of the media services, owned: see
+/// [`Media::snapshot`].
+#[derive(Debug, Clone)]
+pub struct MediaSnapshot {
+    /// The playhead of the active video.
+    pub pts_ms: Option<i64>,
+    /// When each frame shows, ascending; empty with no video.
+    pub frame_times: Arc<[i64]>,
 }
 
 /// The editor's media services: playback, and the backend if any.
@@ -300,6 +322,17 @@ impl Media {
     /// The active video's frame times; empty with no video.
     pub fn frame_times(&self) -> &[i64] {
         self.host().map_or(&[], MediaHost::frame_times)
+    }
+
+    /// What a command reads of the media services, owned so that the
+    /// command can borrow the editor mutably meanwhile.
+    pub fn snapshot(&self) -> MediaSnapshot {
+        MediaSnapshot {
+            pts_ms: self.position_ms(),
+            frame_times: self
+                .host()
+                .map_or_else(|| Arc::from([]), MediaHost::frame_times_shared),
+        }
     }
 
     /// The active video's keyframe times; empty with no video.
@@ -543,6 +576,12 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
 
     fn frame_times(&self) -> &[i64] {
         self.video.active_session().map_or(&[], V::frame_times_ms)
+    }
+
+    fn frame_times_shared(&self) -> Arc<[i64]> {
+        self.video
+            .active_session()
+            .map_or_else(|| Arc::from([]), V::frame_times_shared)
     }
 
     fn keyframes(&self) -> &[i64] {

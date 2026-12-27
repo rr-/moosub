@@ -3,7 +3,7 @@
 //! `fade_commands.py` ([`fade`]).
 //!
 //! Differences from Python: each command reads the playhead and the frame
-//! times through [`with_media`] from the editor's media services (the
+//! times from [`Media`], a view of a snapshot of the editor's media services (the
 //! video the backend has open, if any); with none they act as Python's do
 //! with no video (`No karaoke boundary picked`, times in frames fail).
 //! The seeks, plays and previews are left out. Each command's logic takes
@@ -19,10 +19,8 @@ mod fade;
 mod karaoke;
 mod times;
 
-use std::mem;
-
 use crate::cmd::{CommandError, Registry};
-use crate::editor::Editor;
+use crate::media::host::MediaSnapshot;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -40,18 +38,14 @@ struct Media<'a> {
     frame_times: &'a [i64],
 }
 
-/// Runs `run` with the editor and a view of its media services (the
-/// playhead and frame times), which `run` cannot reach through the
-/// editor meanwhile: they are set aside for the call.
-fn with_media<R>(editor: &mut Editor, run: impl FnOnce(&mut Editor, Media<'_>) -> R) -> R {
-    let services = mem::take(&mut editor.media);
-    let view = Media {
-        pts_ms: services.position_ms(),
-        frame_times: services.frame_times(),
-    };
-    let result = run(editor, view);
-    editor.media = services;
-    result
+impl MediaSnapshot {
+    /// The borrowed view the commands' helpers take.
+    fn view(&self) -> Media<'_> {
+        Media {
+            pts_ms: self.pts_ms,
+            frame_times: &self.frame_times,
+        }
+    }
 }
 
 impl Media<'_> {
@@ -148,6 +142,16 @@ mod tests {
         m.ex("shift +1f");
         assert_eq!(m.core.editor.media.position_ms(), Some(1000));
         assert!(!m.core.editor.media.frame_times().is_empty());
+    }
+
+    #[test]
+    fn a_snapshot_holds_the_playhead_and_shares_the_frame_times() {
+        let mut m = with_video(1);
+        assert!(m.core.editor.media.seek(1000, true));
+        let snapshot = m.core.editor.media.snapshot();
+        assert_eq!(snapshot.pts_ms, Some(1000));
+        assert_eq!(snapshot.view().next_frame_ms(1), Some(250));
+        assert_eq!(&*snapshot.frame_times, m.core.editor.media.frame_times());
     }
 
     #[test]

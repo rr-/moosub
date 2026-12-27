@@ -14,7 +14,7 @@
 //! playback); a word starting with `-` is a time, not an option, with no
 //! `--` needed, since these commands take no options.
 
-use crate::cmd::timing::{Media, round_ms, with_media};
+use crate::cmd::timing::{Media, round_ms};
 use crate::cmd::util::failed;
 use crate::cmd::util::{Edge, set_boundary};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
@@ -93,9 +93,8 @@ impl Edit for Shift {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, delta: TimeArg) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        with_media(editor, |editor, media| {
-            shift(&mut document.subs, editor, delta, media)
-        })
+        let snapshot = editor.media.snapshot();
+        shift(&mut document.subs, editor, delta, snapshot.view())
     }
 }
 
@@ -149,9 +148,8 @@ impl Edit for Stretch {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, edges: [TimeArg; 2]) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        with_media(editor, |editor, media| {
-            stretch(&mut document.subs, editor, edges, media)
-        })
+        let snapshot = editor.media.snapshot();
+        stretch(&mut document.subs, editor, edges, snapshot.view())
     }
 }
 
@@ -252,9 +250,8 @@ impl Edit for SetTime {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, time: TimeArg) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        with_media(editor, |editor, media| {
-            set_time(&mut document.subs, editor, self.0, time, media)
-        })
+        let snapshot = editor.media.snapshot();
+        set_time(&mut document.subs, editor, self.0, time, snapshot.view())
     }
 }
 
