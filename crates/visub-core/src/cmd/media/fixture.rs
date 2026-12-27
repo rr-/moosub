@@ -18,7 +18,6 @@ pub(super) struct Machine {
     pub(super) core: Core,
     pub(super) registry: Registry,
     pub(super) log: Rc<RefCell<Log>>,
-    #[expect(dead_code, reason = "read once the savers are tested")]
     pub(super) dir: TempDir,
 }
 

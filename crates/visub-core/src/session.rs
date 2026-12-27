@@ -57,6 +57,10 @@ pub enum SessionEvent {
     PathChanged(usize),
     /// The document with this [`OpenDocument::key`] closed.
     DocumentEvicted(u64),
+    /// The active document's video, audio or audio track changed, and the
+    /// media was reopened (Python's `reload_media` and `audio_track`
+    /// paths): what is cached from the old file is stale.
+    MediaChanged,
 }
 
 impl SessionEvent {
@@ -68,6 +72,7 @@ impl SessionEvent {
             }
             Self::PathChanged(_) => Topic::CURSOR,
             Self::DocumentEvicted(_) => Topic::ALL,
+            Self::MediaChanged => Topic::MEDIA,
         }
     }
 }
@@ -309,6 +314,9 @@ impl Buses {
         any |= self
             .session
             .round(core, |core| Some(&mut core.documents.outbox));
+        any |= self
+            .session
+            .round(core, |core| Some(&mut core.editor.media.outbox));
         any |= self.recovery.round(core, |core| {
             core.recovery.as_mut().map(|recovery| &mut recovery.outbox)
         });
@@ -322,6 +330,7 @@ impl Buses {
         }
         core.editor.settings.outbox_mut().clear();
         core.documents.outbox.clear();
+        core.editor.media.outbox.clear();
         if let Some(recovery) = core.recovery.as_mut() {
             recovery.outbox.clear();
         }

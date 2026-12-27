@@ -553,6 +553,15 @@ pub fn follow(
             manager.evict_document(key);
             Topic::NONE
         }
+        SessionEvent::MediaChanged => {
+            // Python's `reload_media`: forget the old file's sessions,
+            // then show the active document again
+            let Some(open) = documents.active() else {
+                return Topic::NONE;
+            };
+            manager.evict_document(open.key);
+            manager.set_active_document(Some((open.key, &open.document)))
+        }
         SessionEvent::PathChanged(_) => Topic::NONE,
     }
 }
@@ -766,6 +775,29 @@ mod tests {
             log.borrow().0.last().map(String::as_str),
             Some("stop one.mkv")
         );
+    }
+
+    #[test]
+    fn a_media_change_reopens_the_active_documents_sessions() {
+        let dir = TempDir::new();
+        let log = Rc::new(RefCell::new(Log::default()));
+        let mut manager = VideoManager::new(opener(&log));
+        let mut documents = Documents::default();
+        documents.add(document(&dir, &["one.mkv"], &[], &["one.mkv"]), 10);
+        follow(
+            &mut manager,
+            SessionEvent::ActiveDocumentChanged(Some(0)),
+            &documents,
+        );
+        follow(&mut manager, SessionEvent::MediaChanged, &documents);
+        let opened = log
+            .borrow()
+            .0
+            .iter()
+            .filter(|l| *l == "open one.mkv")
+            .count();
+        assert_eq!(opened, 2);
+        assert!(manager.current_path().unwrap().ends_with("one.mkv"));
     }
 
     #[test]

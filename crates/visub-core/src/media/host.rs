@@ -19,6 +19,7 @@ use std::path::Path;
 
 use crate::changes::Topic;
 use crate::document::Document;
+use crate::event_hook::Outbox;
 use crate::media::backend::AudioTrackInfo;
 use crate::media::managers::{AudioManager, DocumentAudio, DocumentVideo, VideoManager};
 use crate::media::playback::{Playback, PlaybackTarget, Target};
@@ -118,6 +119,9 @@ pub struct Media {
     pub playback: Playback,
     host: Option<Box<dyn MediaHost>>,
     follow_suspended: u32,
+    /// Announces [`SessionEvent::MediaChanged`] to the session's
+    /// subscribers (the frontend's bin managers among them).
+    pub outbox: Outbox<SessionEvent>,
 }
 
 impl fmt::Debug for Media {
@@ -126,7 +130,7 @@ impl fmt::Debug for Media {
             .field("playback", &self.playback)
             .field("host", &self.host.is_some())
             .field("follow_suspended", &self.follow_suspended)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -195,6 +199,7 @@ impl Media {
     /// `document`'s `Video File` or `Audio File` changed (its entries
     /// refreshed): open the media afresh.
     pub fn reload(&mut self, document: &Document) -> Topic {
+        self.outbox.push(SessionEvent::MediaChanged);
         match self.host.as_deref_mut() {
             Some(host) => host.reload(&mut self.playback, document),
             None => Topic::NONE,
@@ -203,6 +208,7 @@ impl Media {
 
     /// `document`'s `Audio Track` changed.
     pub fn set_audio_track(&mut self, document: &Document) -> Topic {
+        self.outbox.push(SessionEvent::MediaChanged);
         match self.host.as_deref_mut() {
             Some(host) => host.set_audio_track(&mut self.playback, document),
             None => Topic::NONE,
@@ -303,7 +309,8 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
                 self.audio.evict_document(key);
                 Topic::NONE
             }
-            SessionEvent::PathChanged(_) => Topic::NONE,
+            // `reload` and `set_audio_track` already moved this host
+            SessionEvent::PathChanged(_) | SessionEvent::MediaChanged => Topic::NONE,
         }
     }
 

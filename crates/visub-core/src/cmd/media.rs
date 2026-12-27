@@ -10,6 +10,7 @@
 
 mod overlay;
 mod playback;
+mod sources;
 
 #[cfg(test)]
 mod fixture;
@@ -19,6 +20,7 @@ use crate::cmd::{Argv, CommandError, Registry};
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     playback::register(registry)?;
+    sources::register(registry)?;
     overlay::register(registry)
 }
 
