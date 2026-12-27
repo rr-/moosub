@@ -10,7 +10,7 @@
 use std::io;
 
 use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
+    Argv, Command, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Top, TopLevel,
     no_args, run,
 };
 use crate::includes::IncludeCache;
@@ -20,35 +20,32 @@ use crate::scripting::{
 use crate::session::Core;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register(
-        Spec::new("trust_scripts").describe("run the document's scripts from now on"),
-        Handler::top_level(Trust(true)),
-    )?;
-    registry.register(
-        Spec::new("untrust_scripts").describe("stop running the document's scripts"),
-        Handler::top_level(Trust(false)),
-    )?;
-    registry.register(
-        Spec::new("edit_scripts")
-            .describe("edit the document's [scripts] in $VISUAL or $EDITOR, as one undo step"),
-        Handler::top_level(EditScripts),
-    )?;
-    registry.register(Spec::new(SET_SCRIPTS).hidden(), Handler::edit(SetScripts))?;
-    registry.register(
-        Spec::new("postprocess")
-            .takes_range()
-            .describe("show or set the script call that makes the lines' events (- clears it)"),
-        Handler::edit(Postprocess),
-    )?;
+    registry.add::<Trust<true>>()?;
+    registry.add::<Trust<false>>()?;
+    registry.add::<EditScripts>()?;
+    registry.add::<SetScripts>()?;
+    registry.add::<Postprocess>()?;
     Ok(())
 }
 
-/// The hidden command an edit of the scripts runs as its undo step.
-const SET_SCRIPTS: &str = "set_scripts";
+/// `trust_scripts` (`ON`) and `untrust_scripts`.
+#[derive(Default)]
+struct Trust<const ON: bool>;
 
-struct Trust(bool);
+command!(
+    Trust<true>,
+    AsTopLevel,
+    "trust_scripts",
+    "run the document's scripts from now on"
+);
+command!(
+    Trust<false>,
+    AsTopLevel,
+    "untrust_scripts",
+    "stop running the document's scripts"
+);
 
-impl ParseArgs for Trust {
+impl<const ON: bool> ParseArgs for Trust<ON> {
     type Args<'a> = ();
 
     fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
@@ -56,7 +53,7 @@ impl ParseArgs for Trust {
     }
 }
 
-impl TopLevel for Trust {
+impl<const ON: bool> TopLevel for Trust<ON> {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let core = top.core;
         let Some(open) = core.documents.active() else {
@@ -64,7 +61,7 @@ impl TopLevel for Trust {
             return Ok(());
         };
         let digest = source_digest(&runnable_source(&open.document, &mut IncludeCache::new()));
-        let saved = if self.0 {
+        let saved = if ON {
             core.trust.trust(&digest)
         } else {
             core.trust.untrust(&digest)
@@ -72,7 +69,7 @@ impl TopLevel for Trust {
         saved.map_err(|e| CommandError::Failed(format!("Cannot save the trusted scripts: {e}")))?;
         // the scripted lines over the video run, or stop running
         core.editor.preview.reload();
-        let state = if self.0 {
+        let state = if ON {
             "trusted: they run"
         } else {
             "not trusted: they don't run"
@@ -83,15 +80,16 @@ impl TopLevel for Trust {
     }
 }
 
+#[derive(Default)]
 struct EditScripts;
 
-impl ParseArgs for EditScripts {
-    type Args<'a> = ();
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+command!(
+    EditScripts,
+    AsTopLevel,
+    "edit_scripts",
+    "edit the document's [scripts] in $VISUAL or $EDITOR, as one undo step"
+);
+no_args!(EditScripts);
 
 impl TopLevel for EditScripts {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -134,7 +132,7 @@ pub fn finish_edit(core: &mut Core, registry: &Registry, before: &str, edited: i
     let ran = runnable_source(&open.document, &mut includes);
     let keep_trust = ran.trim().is_empty() || core.trust.is_trusted(&source_digest(&ran));
     let id = registry
-        .resolve(SET_SCRIPTS)
+        .resolve(SetScripts::SPEC.name())
         .expect("set_scripts is registered");
     if let Err(error) = run(core, registry, id, None, Argv::Strs(&[after])) {
         core.editor.flash(error.to_string());
@@ -159,7 +157,17 @@ pub fn scripts_to_edit(core: &Core) -> Option<String> {
         .map(|open| scripts_source(&open.document))
 }
 
+/// The hidden command an edit of the scripts runs as its undo step.
+#[derive(Default)]
 struct SetScripts;
+
+command!(
+    SetScripts,
+    AsEdit,
+    "set_scripts",
+    "set the document's scripts",
+    hidden
+);
 
 impl ParseArgs for SetScripts {
     type Args<'a> = &'a str;
@@ -179,7 +187,16 @@ impl Edit for SetScripts {
     }
 }
 
+#[derive(Default)]
 struct Postprocess;
+
+command!(
+    Postprocess,
+    AsEdit,
+    "postprocess",
+    "show or set the script call that makes the lines' events (- clears it)",
+    takes_range
+);
 
 impl ParseArgs for Postprocess {
     type Args<'a> = Argv<'a>;

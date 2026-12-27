@@ -529,6 +529,10 @@ impl StaticSpec {
         }
     }
 
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
     #[must_use]
     pub const fn aliases(mut self, aliases: &'static [&'static str]) -> Self {
         self.aliases = aliases;
