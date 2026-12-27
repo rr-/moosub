@@ -15,6 +15,7 @@ pub mod playback;
 pub mod preview;
 pub mod preview_subs;
 pub mod scene_changes;
+pub mod span_frames;
 pub mod spectrogram;
 pub mod subtitle_render;
 pub mod video_aspect;

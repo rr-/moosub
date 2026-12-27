@@ -26,5 +26,6 @@ mod model;
 mod problems;
 mod problems2;
 mod settings;
+mod span_frames;
 mod sync;
 mod undo;

@@ -179,10 +179,11 @@ impl ScriptCache {
     fn directory(&mut self) -> Option<&Path> {
         if !self.ready {
             self.ready = true;
-            let usable = self
-                .directory
-                .as_deref()
-                .is_some_and(|dir| private_dir(dir).inspect(|()| prune(dir)).is_ok());
+            let usable = self.directory.as_deref().is_some_and(|dir| {
+                private_dir(dir)
+                    .inspect(|()| prune(dir, "json", MAX_AGE, MAX_BYTES))
+                    .is_ok()
+            });
             if !usable {
                 self.directory = None;
             }
@@ -220,15 +221,15 @@ impl ScriptCache {
     }
 }
 
-/// Drops entries unread for [`MAX_AGE`], then the least recently read
-/// while all of them pass [`MAX_BYTES`].
-fn prune(directory: &Path) {
+/// Drops `directory`'s `.extension` entries unread for `max_age`, then
+/// the least recently read while all of them pass `max_bytes`.
+pub(crate) fn prune(directory: &Path, extension: &str, max_age: Duration, max_bytes: u64) {
     let Ok(listing) = fs::read_dir(directory) else {
         return;
     };
     let mut entries: Vec<(SystemTime, u64, PathBuf)> = listing
         .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
+        .filter(|entry| entry.path().extension().is_some_and(|e| e == extension))
         .filter_map(|entry| {
             let info = entry.metadata().ok()?;
             Some((info.modified().ok()?, info.len(), entry.path()))
@@ -236,11 +237,11 @@ fn prune(directory: &Path) {
         .collect();
     let mut total: u64 = entries.iter().map(|(_, size, _)| size).sum();
     let cutoff = SystemTime::now()
-        .checked_sub(MAX_AGE)
+        .checked_sub(max_age)
         .unwrap_or(SystemTime::UNIX_EPOCH);
     entries.sort_unstable_by_key(|(modified, _, _)| *modified);
     for (modified, size, path) in entries {
-        if modified >= cutoff && total <= MAX_BYTES {
+        if modified >= cutoff && total <= max_bytes {
             break;
         }
         if fs::remove_file(path).is_ok() {
@@ -252,7 +253,7 @@ fn prune(directory: &Path) {
 /// Makes `dir` (and its parent) unless they exist; an error unless `dir`
 /// is a real directory closed to others. The parent (the shared
 /// `~/.cache/<app>`) may be open, as Python's `shared_parent` has it.
-fn private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent)?;
     }
