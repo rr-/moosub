@@ -102,6 +102,8 @@ pub struct ScriptRunner {
     reported: HashSet<String>,
     untrusted_reported: HashSet<String>,
     events: Vec<ScriptEvent>,
+    /// Runs in place of every document's own scripts, when set.
+    source_override: Option<Arc<str>>,
 }
 
 impl ScriptRunner {
@@ -110,6 +112,22 @@ impl ScriptRunner {
         Self {
             cache,
             ..Self::default()
+        }
+    }
+
+    /// Runs `source` in place of every document's own scripts (`None`:
+    /// their own again): for trying a port of a document's scripts
+    /// without editing the document (`visub run --scripts-override`).
+    pub fn set_source_override(&mut self, source: Option<&str>) {
+        self.source_override = source.map(Arc::from);
+    }
+
+    /// The scripts `document` runs: its own and its includes', or the
+    /// override.
+    fn source(&mut self, document: &Document) -> Arc<str> {
+        match &self.source_override {
+            Some(source) => Arc::clone(source),
+            None => Arc::from(runnable_source(document, &mut self.includes)),
         }
     }
 
@@ -221,7 +239,7 @@ impl ScriptRunner {
     ) -> Vec<Vec<LintProblem>> {
         let inputs: Vec<LintInput<'i>> = inputs.into_iter().collect();
         let none = || vec![Vec::new(); inputs.len()];
-        let source = runnable_source(document, &mut self.includes);
+        let source = self.source(document);
         if source.trim().is_empty() {
             return none();
         }
@@ -372,7 +390,7 @@ impl RunnerHost<'_> {
             return at;
         }
         let runner = &mut *self.runner;
-        let source = runnable_source(owner, &mut runner.includes);
+        let source = runner.source(owner);
         let digest = source_digest(&source);
         // from the header as it is now, as Python's (an exported copy
         // of a document doesn't carry its remembered entries)
@@ -384,7 +402,7 @@ impl RunnerHost<'_> {
         let video_crop = video_crop_of(owner, &mut runner.includes).ok().flatten();
         self.sources.push(Owner {
             address,
-            source: Arc::from(source),
+            source,
             digest: Arc::from(digest),
             video,
             video_crop,

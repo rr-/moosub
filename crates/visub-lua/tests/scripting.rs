@@ -710,3 +710,17 @@ fn a_script_failing_in_the_background_is_flashed_and_its_line_shown() {
     let flash = core.editor.flash.clone().unwrap_or_default();
     assert!(flash.starts_with("Script boom failed"), "{flash}");
 }
+
+#[test]
+fn an_override_runs_in_place_of_the_document_s_scripts() {
+    let document = document();
+    let mut runner = ScriptRunner::default();
+    runner.set_source_override(Some(LINT));
+    let none = TrustStore::in_memory();
+    assert!(runner.lint(&document, input(1), &none, false).is_empty());
+    assert_eq!(runner.lint(&document, input(1), &none, true).len(), 1);
+    let shown = export(&document, "en", &mut runner, &none);
+    assert_eq!(shown.len(), 3, "the override has no twice: lines stay");
+    runner.set_source_override(None);
+    assert!(runner.lint(&document, input(1), &none, true).is_empty());
+}
