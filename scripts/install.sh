@@ -1,10 +1,14 @@
 #!/bin/sh
-# usage: scripts/install.sh: rebuild moosub and moosub-gui and install them
-# in ~/.local/bin. The target dir persists, so after the first build only
-# the crates an edit touched recompile.
+# usage: scripts/install.sh: rebuild moosub and moosub-gui and copy them
+# to ~/.local/bin. One workspace build in the persistent target dir, not
+# `cargo install`, which unifies features per crate and so recompiles
+# what the last build already made.
 set -eu
 cd "$(dirname "$0")/.."
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/.worktrees/target-install}"
-for crate in moosub-gui moosub-app; do
-    cargo install -q --locked --path "crates/$crate" --root "$HOME/.local"
+target="${CARGO_TARGET_DIR:-$PWD/target}"
+CARGO_TARGET_DIR="$target" cargo build -q --release -p moosub-gui -p moosub-app
+mkdir -p "$HOME/.local/bin"
+for bin in moosub moosub-gui; do
+    install -m755 "$target/release/$bin" "$HOME/.local/bin/$bin.new"
+    mv "$HOME/.local/bin/$bin.new" "$HOME/.local/bin/$bin"
 done
