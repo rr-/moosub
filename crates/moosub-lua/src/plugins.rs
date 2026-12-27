@@ -1,6 +1,11 @@
 //! Port of `bubblesub2/plugins.py` and `bubblesub2/api.py`: the user's Lua
 //! plugins and what they may call.
 //!
+//! The editor's own commands are Lua too: the repo's `commands/*.lua`,
+//! built in (see `build.rs`) and loaded first, as `builtin/<name>`, even
+//! when the user's plugins don't load. They're written as plugins are,
+//! with `cx`'s primitives (`cx:fit_video()`) for what only Rust can do.
+//!
 //! A plugin is `<config>/plugins/<name>.lua` or `<name>/init.lua` (a
 //! link to one is fine); entries starting with `.` or `_` are skipped. A
 //! plugin that fails to load is reported as `<name>: <error>` and the
@@ -33,6 +38,8 @@ use crate::api::{self, Class, Field, Group, InstallCx, Scope, lua_api, lua_field
 use crate::engine;
 use crate::line::{self, LineView};
 use crate::runner::{LintContext, LintInput, LintProblem, problems};
+
+include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
 
 /// Iterates `cx:lines()` without copying them: `(next, cx, 0)`.
 const NEXT_LINE: &str =
@@ -387,6 +394,12 @@ cx:insert(i + 1, {
                 message: "string",
             )
             scope Plugin since 1;
+
+            /// Asks the frontend to size the video pane to the picture's
+            /// aspect, so it shows no bars; a frontend without panes
+            /// ignores it.
+            fn "fit_video"()
+            scope Plugin since 6;
         },
     }],
 };
@@ -412,9 +425,10 @@ struct Gathered {
 }
 
 impl Plugins {
-    /// Loads every plugin in `dir` (none when it doesn't exist),
-    /// registering their commands in `registry`.
-    pub fn load(dir: &Path, config_dir: &Path, registry: &mut Registry) -> Self {
+    /// Loads the built-in commands, then every plugin in `dir` (none when
+    /// it's `None` or doesn't exist), registering their commands in
+    /// `registry`; `config_dir` is where plugins keep their settings.
+    pub fn load(dir: Option<&Path>, config_dir: Option<&Path>, registry: &mut Registry) -> Self {
         let lua = Lua::new();
         let mut plugins = Self {
             lua,
@@ -429,7 +443,13 @@ impl Plugins {
                 .push(format!("plugins: {}", engine::message(&error)));
             return plugins;
         }
-        for (name, path) in entries(dir) {
+        for (name, source) in BUNDLED {
+            let chunk = format!("=builtin/{name}.lua");
+            if let Err(error) = plugins.load_source(source, chunk, None, registry) {
+                plugins.errors.push(format!("builtin/{name}: {error}"));
+            }
+        }
+        for (name, path) in dir.map_or_default(entries) {
             if let Err(error) = plugins.load_one(&path, registry) {
                 plugins.errors.push(format!("{name}: {error}"));
             }
@@ -498,13 +518,13 @@ impl Plugins {
         self.failures.push(message);
     }
 
-    fn install(&self, config_dir: &Path) -> mlua::Result<()> {
+    fn install(&self, config_dir: Option<&Path>) -> mlua::Result<()> {
         let lua = &self.lua;
         lua.set_app_data(Gathered::default());
-        let config_dir = config_dir.to_string_lossy();
+        let config_dir = config_dir.map(Path::to_string_lossy);
         let cx = InstallCx {
             scope: Scope::Plugin,
-            config_dir: Some(&config_dir),
+            config_dir: config_dir.as_deref(),
         };
         let api = api::moosub_table(lua, &cx)?;
         lua.globals().set("moosub", api)?;
@@ -516,22 +536,33 @@ impl Plugins {
     }
 
     fn load_one(&mut self, path: &Path, registry: &mut Registry) -> Result<(), String> {
-        let lua = &self.lua;
         let source = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let package = path.ends_with("init.lua").then(|| path.parent()).flatten();
+        let chunk = format!("@{}", path.display());
+        self.load_source(&source, chunk, package, registry)
+    }
+
+    /// Runs one plugin's `source`, named `chunk` in its errors; `package`
+    /// is a package plugin's directory, where its `require` looks.
+    fn load_source(
+        &mut self,
+        source: &str,
+        chunk: String,
+        package: Option<&Path>,
+        registry: &mut Registry,
+    ) -> Result<(), String> {
+        let lua = &self.lua;
         let load = || -> mlua::Result<()> {
             let env = lua.create_table()?;
             let meta = lua.create_table()?;
             meta.set("__index", lua.globals())?;
             env.set_metatable(Some(meta))?;
-            if path.ends_with("init.lua")
-                && let Some(dir) = path.parent()
-            {
+            if let Some(dir) = package {
                 let require: Function = lua.named_registry_value("moosub.require")?;
                 let own: Function = require.call((dir.to_string_lossy().as_ref(), &env))?;
                 env.set("require", own)?;
             }
-            let name = format!("@{}", path.display());
-            lua.load(&source).set_name(name).set_environment(env).exec()
+            lua.load(source).set_name(chunk).set_environment(env).exec()
         };
         let loaded = load();
         let gathered = std::mem::take(&mut *lua.app_data_mut::<Gathered>().expect("installed"));
@@ -735,6 +766,10 @@ impl UserData for LuaCx<'_, '_> {
         );
         methods.add_method_mut("flash", |_, this, message: String| {
             this.cx.editor_mut().flash(message);
+            Ok(())
+        });
+        methods.add_method_mut("fit_video", |_, this, ()| {
+            this.cx.editor_mut().fit_video_requested = true;
             Ok(())
         });
     }

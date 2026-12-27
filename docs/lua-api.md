@@ -1697,3 +1697,15 @@ Shows `message` in the editor's footer.
 
 - `message` (`string`): What to show.
 
+#### `moosub.Cx:fit_video`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:fit_video()
+```
+
+Asks the frontend to size the video pane to the picture's
+aspect, so it shows no bars; a frontend without panes
+ignores it.
+

@@ -968,8 +968,8 @@ mod tests {
     fn a_plugins_moosub_is_the_documented_one() {
         let dir = tempfile::tempdir().unwrap();
         let plugins = Plugins::load(
-            &dir.path().join("plugins"),
-            dir.path(),
+            Some(&dir.path().join("plugins")),
+            Some(dir.path()),
             &mut Registry::new(),
         );
         assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
@@ -1014,8 +1014,8 @@ mod tests {
     fn every_function_takes_its_declared_parameters() {
         let dir = tempfile::tempdir().unwrap();
         let plugins = Plugins::load(
-            &dir.path().join("plugins"),
-            dir.path(),
+            Some(&dir.path().join("plugins")),
+            Some(dir.path()),
             &mut Registry::new(),
         );
         let lua = plugins.lua();
@@ -1125,7 +1125,7 @@ mod tests {
         .unwrap();
         let mut registry = Registry::new();
         builtin::register(&mut registry).unwrap();
-        let plugins = Plugins::load(&plugins_dir, dir.path(), &mut registry);
+        let plugins = Plugins::load(Some(&plugins_dir), Some(dir.path()), &mut registry);
         assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
         let lua = plugins.lua();
         let methods_of = lua

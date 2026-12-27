@@ -161,10 +161,10 @@ impl Headless {
         }
         let mut registry = Registry::new();
         builtin::register(&mut registry).expect("the builtin commands have distinct names");
-        let plugin_errors = match (plugins, core.paths.as_ref().map(Paths::plugins_dir)) {
-            (Some(host), Some(dir)) => host.load(&dir, &mut core, &mut registry),
-            _ => Vec::new(),
-        };
+        let plugins_dir = core.paths.as_ref().map(Paths::plugins_dir);
+        let plugin_errors = plugins.map_or_else(Vec::new, |host| {
+            host.load(plugins_dir.as_deref(), &mut core, &mut registry)
+        });
         // Python's session opens the active document's media on every
         // run; `video` makes a video with no frames fatal.
         let loaded = video_loader.map_or_else(|| Err("no video".to_owned()), |l| l.load(&mut core));
@@ -378,7 +378,7 @@ mod tests {
     }
 
     impl PluginHost for Plugins {
-        fn load(&mut self, _: &Path, _: &mut Core, registry: &mut Registry) -> Vec<String> {
+        fn load(&mut self, _: Option<&Path>, _: &mut Core, registry: &mut Registry) -> Vec<String> {
             registry
                 .register(
                     Spec::new("slow_job"),

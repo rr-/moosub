@@ -646,3 +646,10 @@ function Cx:run(name, ...) end
 ---@param message string What to show.
 function Cx:flash(message) end
 
+---Asks the frontend to size the video pane to the picture's
+---aspect, so it shows no bars; a frontend without panes
+---ignores it.
+---
+---*For plugins only.*
+function Cx:fit_video() end
+

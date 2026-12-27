@@ -328,7 +328,7 @@ fn the_plugin_example_nudges_the_selection() {
     fs::write(plugins_dir.join("nudge.lua"), examples::PLUGIN).unwrap();
     let mut registry = Registry::new();
     builtin::register(&mut registry).unwrap();
-    let plugins = Plugins::load(&plugins_dir, dir.path(), &mut registry);
+    let plugins = Plugins::load(Some(&plugins_dir), Some(dir.path()), &mut registry);
     assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
     let mut document = Document::new();
     let lines = (0..3).map(|i| {

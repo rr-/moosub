@@ -34,14 +34,17 @@ use moosub_lua::{Background, Fonts, LintInput, LintProblem, Plugins, ScriptEvent
 #[derive(Debug)]
 pub(crate) struct LuaPlugins {
     /// The user's config dir, where the plugins keep their settings.
-    config_dir: PathBuf,
+    config_dir: Option<PathBuf>,
+    /// Whether the user's plugins load, besides the built-in commands.
+    user: bool,
     plugins: Option<Rc<RefCell<Plugins>>>,
 }
 
 impl LuaPlugins {
-    pub(crate) fn new(config_dir: &Path) -> Self {
+    pub(crate) fn new(config_dir: Option<&Path>, user: bool) -> Self {
         Self {
-            config_dir: config_dir.to_path_buf(),
+            config_dir: config_dir.map(Path::to_path_buf),
+            user,
             plugins: None,
         }
     }
@@ -55,8 +58,14 @@ impl LuaPlugins {
 }
 
 impl PluginHost for LuaPlugins {
-    fn load(&mut self, dir: &Path, core: &mut Core, registry: &mut Registry) -> Vec<String> {
-        let plugins = Plugins::load(dir, &self.config_dir, registry);
+    fn load(
+        &mut self,
+        dir: Option<&Path>,
+        core: &mut Core,
+        registry: &mut Registry,
+    ) -> Vec<String> {
+        let dir = dir.filter(|_| self.user);
+        let plugins = Plugins::load(dir, self.config_dir.as_deref(), registry);
         let errors = plugins.errors().to_vec();
         let plugins = Rc::new(RefCell::new(plugins));
         let checker = Rc::new(PluginChecker(Rc::clone(&plugins)));

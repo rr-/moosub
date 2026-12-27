@@ -53,7 +53,8 @@ use crate::plugins::{LuaPlugins, ScriptLinter, ScriptPreview};
 pub struct Options {
     /// Where the user's config is; `None`: nothing of the user's is read.
     pub paths: Option<Paths>,
-    /// Whether the user's plugins load.
+    /// Whether the user's plugins load (the built-in Lua commands always
+    /// do).
     pub plugins: bool,
     /// Whether the active document's video must load: opening fails if
     /// it does not.
@@ -118,10 +119,11 @@ impl App {
         }
         // with no player nothing shows the preview until a screenshot asks
         let lazy = player.is_none();
-        let mut plugins = paths
-            .as_ref()
-            .filter(|_| plugins)
-            .map(|paths| LuaPlugins::new(paths.config_dir()));
+        // always: the built-in commands are Lua; `plugins` adds the user's
+        let mut plugins = Some(LuaPlugins::new(
+            paths.as_ref().map(Paths::config_dir),
+            plugins,
+        ));
         let linter = Rc::new(script_linter(paths.as_ref()));
         let mut video_loader = FfmpegVideoLoader {
             scene_cuts,

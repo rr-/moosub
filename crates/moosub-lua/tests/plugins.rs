@@ -30,8 +30,15 @@ fn run(core: &mut Core, registry: &Registry, line: &str) {
     }
 }
 
+/// How many commands load with no plugins: the built-in Lua ones.
+fn built_in_count() -> usize {
+    let mut registry = Registry::new();
+    Plugins::load(None, None, &mut registry);
+    registry.len()
+}
+
 fn load(dir: &Path, registry: &mut Registry) -> Plugins {
-    Plugins::load(dir, dir.parent().unwrap(), registry)
+    Plugins::load(Some(dir), dir.parent(), registry)
 }
 
 const SHOUT: &str = r#"
@@ -59,6 +66,30 @@ fn a_file_plugin_adds_its_command_as_one_undo_step() {
     assert_eq!(core.editor.flash.as_deref(), Some("shouted"));
     run(&mut core, &registry, "undo");
     assert_eq!(texts(&core), ["a", "b"]);
+}
+
+#[test]
+fn the_built_in_commands_load_without_the_users_plugins() {
+    let (mut core, mut registry) = setup(&["a"]);
+    let plugins = Plugins::load(None, None, &mut registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    run(&mut core, &registry, "fit_video");
+    assert!(core.editor.fit_video_requested);
+}
+
+#[test]
+fn a_plugin_cant_take_a_built_in_commands_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let plugin = "moosub.command { name = 'fit_video', run = function() end }";
+    fs::write(dir.path().join("mine.lua"), plugin).unwrap();
+    let (_, mut registry) = setup(&[]);
+    let plugins = load(dir.path(), &mut registry);
+    assert_eq!(plugins.errors().len(), 1, "{:?}", plugins.errors());
+    assert!(
+        plugins.errors()[0].starts_with("mine: "),
+        "{:?}",
+        plugins.errors()
+    );
 }
 
 #[test]
@@ -128,7 +159,7 @@ fn hidden_and_non_lua_entries_are_skipped() {
     }
     let mut registry = Registry::new();
     assert!(load(dir.path(), &mut registry).errors().is_empty());
-    assert!(registry.is_empty());
+    assert_eq!(registry.len(), built_in_count());
 }
 
 #[test]
@@ -140,7 +171,7 @@ fn a_missing_plugins_dir_loads_nothing() {
             .errors()
             .is_empty()
     );
-    assert!(registry.is_empty());
+    assert_eq!(registry.len(), built_in_count());
 }
 
 #[test]

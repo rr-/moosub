@@ -72,11 +72,14 @@ pub fn wire_recovery(core: &mut Core, paths: &Paths) {
     core.recovery = Some(Recovery::new(paths));
 }
 
-/// Loads the user's plugins: the Lua round's runtime.
+/// Loads the commands written in Lua, and the user's plugins: the Lua
+/// round's runtime.
 pub trait PluginHost {
-    /// Loads the plugins in `dir` into `core` and `registry`; a message
-    /// for each one that failed.
-    fn load(&mut self, dir: &Path, core: &mut Core, registry: &mut Registry) -> Vec<String>;
+    /// Loads the built-in Lua commands and the plugins in `dir` (none
+    /// without a config dir) into `core` and `registry`; a message for
+    /// each one that failed.
+    fn load(&mut self, dir: Option<&Path>, core: &mut Core, registry: &mut Registry)
+    -> Vec<String>;
 }
 
 /// Loads the plugins in the config dir and flashes the broken ones once
@@ -87,7 +90,7 @@ pub fn load_user_plugins(
     paths: &Paths,
     host: &mut dyn PluginHost,
 ) -> Vec<String> {
-    let errors = host.load(&paths.plugins_dir(), core, registry);
+    let errors = host.load(Some(&paths.plugins_dir()), core, registry);
     if !errors.is_empty() {
         let message = format!("plugin failed: {}", errors.join("; "));
         core.editor.services.jobs.poster().post(move |core| {
@@ -261,8 +264,8 @@ mod tests {
     struct Broken;
 
     impl PluginHost for Broken {
-        fn load(&mut self, dir: &Path, _: &mut Core, _: &mut Registry) -> Vec<String> {
-            assert!(dir.ends_with("plugins"));
+        fn load(&mut self, dir: Option<&Path>, _: &mut Core, _: &mut Registry) -> Vec<String> {
+            assert!(dir.unwrap().ends_with("plugins"));
             vec!["broken.lua: boom".to_owned(), "worse.lua: bang".to_owned()]
         }
     }
