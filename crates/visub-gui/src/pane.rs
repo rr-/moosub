@@ -177,15 +177,3 @@ pub(crate) fn refresh_if_stale(pane: &mut dyn Pane, topics: Topic, core: &Core) 
         pane.refresh(wanted, core);
     }
 }
-
-/// The placeholder a stub pane draws until its module is ported.
-pub(crate) fn placeholder(ui: &mut Ui, cx: &PaneCx<'_>, name: &str) {
-    let rect = ui.max_rect();
-    ui.painter().text(
-        rect.center(),
-        eframe::egui::Align2::CENTER_CENTER,
-        name,
-        eframe::egui::FontId::proportional(14.0),
-        cx.colors.placeholder_fg,
-    );
-}
