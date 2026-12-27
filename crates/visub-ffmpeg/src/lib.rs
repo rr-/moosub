@@ -14,7 +14,9 @@ mod output;
 pub mod player;
 pub mod probe;
 mod source;
+mod span;
 mod video;
 
 pub use player::{AudioOutput, FfmpegPlayer, PlayerOptions, Waker};
 pub use source::{FfmpegBackend, FfmpegSource};
+pub use span::FfmpegSpans;
