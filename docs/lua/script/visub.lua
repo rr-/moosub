@@ -3,7 +3,7 @@
 -- The visub Lua API, as lua-language-server reads it. Generated from
 -- crates/visub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 4, for document scripts.
+-- API version 5, for document scripts.
 
 ---A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
 ---
@@ -219,6 +219,25 @@ function visub.text_outline(text, family, size, opts) end
 ---@param height? number The layout box's height; the bottommost y (at least 0) when left out.
 ---@return visub.Outline outline The outline.
 function visub.outline_from(contours, width, height) end
+
+---The frames of the document's video shown from `start` to `end`,
+---cut to `crop` and scaled to `size`, decoded as Python's
+---`video_frames` decodes them (ffmpeg's `scale`, fast bilinear,
+---the TV range), and kept for the next call.
+---
+---*For document scripts only.*
+---
+---Errors: When the document has no video, it can't be decoded, an option is out of range, or the time limit runs out while decoding.
+---
+---Example:
+---```lua
+---local frames = visub.video_frames(line, {size = {480, 270}})
+---local means = frames:brightness()
+---```
+---@param line visub.ScriptLine The line whose span and video to read.
+---@param opts? visub.FramesOpts Another span, crop, size or matrix.
+---@return visub.Frames frames The frames.
+function visub.video_frames(line, opts) end
 
 ---A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so files written for bubblesub2 keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
 ---
@@ -500,4 +519,126 @@ function Outline:drawing(opts) end
 ---@param t? number The time the waves' `w` multiplies, in ms; 0 when left out.
 ---@return visub.Outline outline The moved outline.
 function Outline:warped(field, t) end
+
+---Which frames `visub.video_frames` reads, and how.
+---
+---*For document scripts only.*
+---@class visub.FramesOpts
+---@field start? integer The first time, in ms (the line's start).
+---@field end? integer The end, in ms, exclusive (the line's end).
+---@field crop? integer[] `{x, y, width, height}` in the video's pixels, cut first (the `Video Crop` header's).
+---@field size? integer[] `{width, height}` to scale to (the video's own size).
+---@field matrix? string The YCbCr matrix, as ffmpeg names it (`"bt709"`).
+
+---Which pixels and frames `frames:near_counts` counts.
+---
+---*For document scripts only.*
+---@class visub.NearOpts
+---@field step? integer Every `step`th row and column only (1).
+---@field frames? integer[] These frames only, in this order (all).
+
+---A span of decoded frames, RGB, kept in Rust.
+---
+---*For document scripts only.*
+---@class visub.Frames
+---@field count integer How many frames.
+---@field width integer Their width in pixels.
+---@field height integer Their height in pixels.
+---@field times integer[] When each is shown, in ms from the video's start (a new list each time it's read).
+local Frames = {}
+
+---How many pixels of each frame are near `rgb`: within
+---`tolerance` in every channel, the bounds clamped to 0
+---and 255.
+---
+---*For document scripts only.*
+---
+---Example:
+---```lua
+---local rough = frames:near_counts({255, 255, 255}, 48, {step = 2})
+---```
+---@param rgb integer[] The colour.
+---@param tolerance integer How far each channel may be from it.
+---@param opts? visub.NearOpts Which pixels and frames.
+---@return integer[] counts A count a frame, in the order asked.
+function Frames:near_counts(rgb, tolerance, opts) end
+
+---The pixels of frame `i` near `rgb`, as `near_counts`
+---counts them.
+---
+---*For document scripts only.*
+---@param i integer The frame, from 1.
+---@param rgb integer[] The colour.
+---@param tolerance integer How far each channel may be from it.
+---@return visub.Mask mask The pixels.
+function Frames:mask(i, rgb, tolerance) end
+
+---Each frame's mean value, over every channel or over
+---one.
+---
+---*For document scripts only.*
+---@param opts? table `{channel = "r"}`, `"g"` or `"b"` for one channel.
+---@return number[] means A mean a frame, 0 to 255.
+function Frames:brightness(opts) end
+
+---Each frame's mean colour under `mask`.
+---
+---*For document scripts only.*
+---
+---Errors: When the mask is empty or not the frames' size.
+---@param mask visub.Mask The pixels, the frames' size.
+---@return number[][] colors An `{r, g, b}` of numbers a frame.
+function Frames:mean_colors(mask) end
+
+---Frame `i`'s mean colour under `mask`.
+---
+---*For document scripts only.*
+---
+---Errors: When the mask is empty or not the frames' size.
+---@param i integer The frame, from 1.
+---@param mask visub.Mask The pixels, the frames' size.
+---@return number r Red.
+---@return number g Green.
+---@return number b Blue.
+function Frames:mean_color_at(i, mask) end
+
+---Some pixels of a frame, kept in Rust.
+---
+---*For document scripts only.*
+---@class visub.Mask
+---@field width integer Its width in pixels.
+---@field height integer Its height in pixels.
+local Mask = {}
+
+---How many pixels are in it.
+---
+---*For document scripts only.*
+---@return integer count The count.
+function Mask:count() end
+
+---The pixels whose neighbours above, below, left and
+---right (those inside the frame) are all in it too: the
+---mask less its edges.
+---
+---*For document scripts only.*
+---@return visub.Mask mask The smaller mask.
+function Mask:eroded() end
+
+---Its extent less stray pixels: percentiles of its
+---pixels' columns and rows, interpolated as numpy's
+---`percentile`. All nil for an empty mask.
+---
+---*For document scripts only.*
+---
+---Example:
+---```lua
+---local left, top, right, bottom = mask:bbox(1, 99)
+---```
+---@param low number The low percentile, 0 to 100.
+---@param high number The high percentile.
+---@return number? left The columns' low percentile.
+---@return number? top The rows' low percentile.
+---@return number? right The columns' high percentile.
+---@return number? bottom The rows' high percentile.
+function Mask:bbox(low, high) end
 

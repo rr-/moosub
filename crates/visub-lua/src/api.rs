@@ -281,6 +281,7 @@ pub const GROUPS: &[&Group] = &[
     &crate::color::COLOR,
     &crate::furigana::FURIGANA,
     &crate::outline::OUTLINES,
+    &crate::frames::FRAMES,
     &crate::plugins::REGISTRATION,
     &crate::plugins::COMMAND_CONTEXT,
 ];
@@ -1019,7 +1020,9 @@ mod tests {
         );
         let lua = plugins.lua();
         for group in GROUPS {
-            for function in group.functions.iter().filter(|f| f.install.is_some()) {
+            // a plugin's Lua has no scripts-only function to call
+            let callable = |f: &&Function| f.install.is_some() && f.scope != Scope::Script;
+            for function in group.functions.iter().filter(callable) {
                 let required: Vec<&str> = function
                     .params
                     .iter()

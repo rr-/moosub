@@ -24,6 +24,7 @@ use visub_core::document::subtitle::SubtitleLine;
 use visub_core::document::{AssStyle, Document};
 use visub_core::includes::IncludeCache;
 use visub_core::jobs::Jobs;
+use visub_core::media::span_frames::SpanFrames;
 use visub_core::media::video_crop::{Crop, video_crop_of};
 use visub_core::media_entries::build_video_entries;
 use visub_core::script_cache::{self, KeyParts, ScriptCache};
@@ -127,6 +128,12 @@ impl ScriptRunner {
     /// whoever else holds them; the system's fonts alone until set.
     pub fn set_fonts(&mut self, fonts: &Fonts) {
         fonts.install(self.engine.lua());
+    }
+
+    /// Reads the video (`visub.video_frames`) through `frames`, shared
+    /// with whoever else holds them; scripts get an error until set.
+    pub fn set_video_frames(&mut self, frames: &SpanFrames) {
+        crate::frames::install(self.engine.lua(), frames);
     }
 
     /// The scripts `document` runs: its own and its includes', or the

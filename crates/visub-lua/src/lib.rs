@@ -10,6 +10,7 @@
 pub mod api;
 mod color;
 mod engine;
+mod frames;
 mod furigana;
 mod line;
 mod outline;

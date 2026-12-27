@@ -23,6 +23,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use visub_core::document::subtitle::{LineId, SubtitleLine};
 use visub_core::document::{AssStyle, OrderedMap};
 use visub_core::jobs::{Jobs, Poster};
+use visub_core::media::span_frames::SpanFrames;
 use visub_core::media::video_crop::Crop;
 use visub_core::progress::{Progress, ProgressList};
 use visub_core::script_cache::ScriptCache;
@@ -91,6 +92,9 @@ pub struct Background {
     cache_dir: Option<PathBuf>,
     /// The fonts the worker's runner lays text out with.
     fonts: Option<Fonts>,
+    /// The video frames the worker's runner reads, shared with the
+    /// export's.
+    frames: Option<SpanFrames>,
     started: bool,
     /// The thread that runs the jobs, joined when this is dropped.
     worker: Option<Worker<(), ()>>,
@@ -108,6 +112,7 @@ impl Background {
             shared: Arc::default(),
             cache_dir,
             fonts: None,
+            frames: None,
             started: false,
             worker: None,
             wanted: HashSet::new(),
@@ -119,6 +124,14 @@ impl Background {
     #[must_use]
     pub fn with_fonts(mut self, fonts: Fonts) -> Self {
         self.fonts = Some(fonts);
+        self
+    }
+
+    /// The worker reads the video (`visub.video_frames`) through
+    /// `frames`: hand it the export's, and the two share each decode.
+    #[must_use]
+    pub fn with_video_frames(mut self, frames: SpanFrames) -> Self {
+        self.frames = Some(frames);
         self
     }
 
@@ -217,9 +230,17 @@ impl Background {
         let shared = Arc::clone(&self.shared);
         let cache_dir = self.cache_dir.clone();
         let fonts = self.fonts.clone();
+        let frames = self.frames.clone();
         let poster = jobs.poster();
         let spawned = Worker::spawn("scripts", move |_, _| {
-            work(&shared, cache_dir, fonts.as_ref(), &poster);
+            let mut runner = ScriptRunner::new(cache_dir.map(ScriptCache::new));
+            if let Some(fonts) = &fonts {
+                runner.set_fonts(fonts);
+            }
+            if let Some(frames) = &frames {
+                runner.set_video_frames(frames);
+            }
+            work(&shared, runner, &poster);
         });
         match spawned {
             Ok(worker) => {
@@ -238,11 +259,7 @@ impl Background {
 
 /// The worker's loop: one job at a time, in the order asked, each
 /// skipped if nothing wants it any more.
-fn work(shared: &Arc<Shared>, cache_dir: Option<PathBuf>, fonts: Option<&Fonts>, poster: &Poster) {
-    let mut runner = ScriptRunner::new(cache_dir.map(ScriptCache::new));
-    if let Some(fonts) = fonts {
-        runner.set_fonts(fonts);
-    }
+fn work(shared: &Arc<Shared>, mut runner: ScriptRunner, poster: &Poster) {
     let mut progress = None;
     loop {
         let (job, wanted) = {

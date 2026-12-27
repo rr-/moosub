@@ -101,6 +101,10 @@ impl Engine {
         lua.set_memory_limit(MEMORY_LIMIT)
             .expect("a vendored state takes a memory limit");
         let guards = guards(&lua, &expired).expect("the guards load");
+        lua.set_app_data(Clock {
+            deadline: Rc::clone(&deadline),
+            expired: Rc::clone(&expired),
+        });
         Self {
             lua,
             namespaces: HashMap::new(),
@@ -207,6 +211,36 @@ impl Engine {
         env.set("visub", api::visub_table(lua, &InstallCx::SCRIPT)?)?;
         Ok(env)
     }
+}
+
+/// The running call's deadline, for natives that work long enough to
+/// check it themselves: the hook only fires between Lua instructions.
+struct Clock {
+    deadline: Rc<Cell<Option<(Instant, Duration)>>>,
+    expired: Rc<Cell<Option<Duration>>>,
+}
+
+/// An error once the running call is past its time limit, marked as the
+/// hook marks it; for natives to call between frames.
+pub(crate) fn check_clock(lua: &Lua) -> Result<()> {
+    let Some(clock) = lua.app_data_ref::<Clock>() else {
+        return Ok(());
+    };
+    match clock.deadline.get() {
+        Some((at, limit)) if Instant::now() >= at => {
+            clock.expired.set(Some(limit));
+            Err(mlua::Error::runtime(timeout(limit)))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// When the running call's time is up, if it has a limit.
+pub(crate) fn clock_deadline(lua: &Lua) -> Option<Instant> {
+    lua.app_data_ref::<Clock>()?
+        .deadline
+        .get()
+        .map(|(at, _)| at)
 }
 
 fn timeout(limit: Duration) -> String {

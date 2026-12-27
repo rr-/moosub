@@ -4,7 +4,7 @@
 changing a doc there, run `VISUB_BLESS=1 cargo test -p visub-lua --test
 api_docs` to rewrite this file and the stubs in docs/lua/. -->
 
-This is version 4 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+This is version 5 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
 
 ## Contents
 
@@ -18,6 +18,7 @@ This is version 4 of the API, for document scripts and plugins. The version coun
 - [Colours](#colours)
 - [Furigana](#furigana)
 - [Outlines](#outlines)
+- [Video frames](#video-frames)
 - [Plugin registration](#plugin-registration)
 - [Command context](#command-context)
 
@@ -1040,6 +1041,261 @@ local bent = outline:warped({
   frame = "absolute", offset = {left, top},
   waves = {{axis = "y", amp = 4, kx = k, w = 2 * math.pi / 700}},
 }, t)
+```
+
+## Video frames
+
+The document's video, raw, for scripts that read burned-in text off it: `visub.video_frames` decodes a span (cut, scaled, RGB) and keeps it in memory, shared with every other runner, and on disk under the cache dir. The pixels stay in Rust: a script asks a whole frame at a time for counts, masks and mean colours. Frames and pixels count from 1 in what a script passes; a colour is a `{r, g, b}` list of 0 to 255.
+
+### `visub.video_frames`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.video_frames(line: visub.ScriptLine, opts: visub.FramesOpts?): visub.Frames
+```
+
+The frames of the document's video shown from `start` to `end`,
+cut to `crop` and scaled to `size`, decoded as Python's
+`video_frames` decodes them (ffmpeg's `scale`, fast bilinear,
+the TV range), and kept for the next call.
+
+**Parameters**
+
+- `line` (`visub.ScriptLine`): The line whose span and video to read.
+- `opts` (`visub.FramesOpts?`): Another span, crop, size or matrix.
+
+**Returns**
+
+- `frames` (`visub.Frames`): The frames.
+
+**Errors**: When the document has no video, it can't be decoded, an option is out of range, or the time limit runs out while decoding.
+
+**Example**
+
+```lua
+local frames = visub.video_frames(line, {size = {480, 270}})
+local means = frames:brightness()
+```
+
+### `visub.FramesOpts`
+
+*For document scripts, since API 5.*
+
+Which frames `visub.video_frames` reads, and how.
+
+| field | type | |
+|---|---|---|
+| `start` | `integer?` | The first time, in ms (the line's start). |
+| `end` | `integer?` | The end, in ms, exclusive (the line's end). |
+| `crop` | `integer[]?` | `{x, y, width, height}` in the video's pixels, cut first (the `Video Crop` header's). |
+| `size` | `integer[]?` | `{width, height}` to scale to (the video's own size). |
+| `matrix` | `string?` | The YCbCr matrix, as ffmpeg names it (`"bt709"`). |
+
+### `visub.NearOpts`
+
+*For document scripts, since API 5.*
+
+Which pixels and frames `frames:near_counts` counts.
+
+| field | type | |
+|---|---|---|
+| `step` | `integer?` | Every `step`th row and column only (1). |
+| `frames` | `integer[]?` | These frames only, in this order (all). |
+
+### `visub.Frames`
+
+*For document scripts, since API 5.*
+
+A span of decoded frames, RGB, kept in Rust.
+
+| field | type | |
+|---|---|---|
+| `count` | `integer` | How many frames. |
+| `width` | `integer` | Their width in pixels. |
+| `height` | `integer` | Their height in pixels. |
+| `times` | `integer[]` | When each is shown, in ms from the video's start (a new list each time it's read). |
+
+#### `visub.Frames:near_counts`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Frames:near_counts(rgb: integer[], tolerance: integer, opts: visub.NearOpts?): integer[]
+```
+
+How many pixels of each frame are near `rgb`: within
+`tolerance` in every channel, the bounds clamped to 0
+and 255.
+
+**Parameters**
+
+- `rgb` (`integer[]`): The colour.
+- `tolerance` (`integer`): How far each channel may be from it.
+- `opts` (`visub.NearOpts?`): Which pixels and frames.
+
+**Returns**
+
+- `counts` (`integer[]`): A count a frame, in the order asked.
+
+**Example**
+
+```lua
+local rough = frames:near_counts({255, 255, 255}, 48, {step = 2})
+```
+
+#### `visub.Frames:mask`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Frames:mask(i: integer, rgb: integer[], tolerance: integer): visub.Mask
+```
+
+The pixels of frame `i` near `rgb`, as `near_counts`
+counts them.
+
+**Parameters**
+
+- `i` (`integer`): The frame, from 1.
+- `rgb` (`integer[]`): The colour.
+- `tolerance` (`integer`): How far each channel may be from it.
+
+**Returns**
+
+- `mask` (`visub.Mask`): The pixels.
+
+#### `visub.Frames:brightness`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Frames:brightness(opts: table?): number[]
+```
+
+Each frame's mean value, over every channel or over
+one.
+
+**Parameters**
+
+- `opts` (`table?`): `{channel = "r"}`, `"g"` or `"b"` for one channel.
+
+**Returns**
+
+- `means` (`number[]`): A mean a frame, 0 to 255.
+
+#### `visub.Frames:mean_colors`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Frames:mean_colors(mask: visub.Mask): number[][]
+```
+
+Each frame's mean colour under `mask`.
+
+**Parameters**
+
+- `mask` (`visub.Mask`): The pixels, the frames' size.
+
+**Returns**
+
+- `colors` (`number[][]`): An `{r, g, b}` of numbers a frame.
+
+**Errors**: When the mask is empty or not the frames' size.
+
+#### `visub.Frames:mean_color_at`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Frames:mean_color_at(i: integer, mask: visub.Mask): number, number, number
+```
+
+Frame `i`'s mean colour under `mask`.
+
+**Parameters**
+
+- `i` (`integer`): The frame, from 1.
+- `mask` (`visub.Mask`): The pixels, the frames' size.
+
+**Returns**
+
+- `r` (`number`): Red.
+- `g` (`number`): Green.
+- `b` (`number`): Blue.
+
+**Errors**: When the mask is empty or not the frames' size.
+
+### `visub.Mask`
+
+*For document scripts, since API 5.*
+
+Some pixels of a frame, kept in Rust.
+
+| field | type | |
+|---|---|---|
+| `width` | `integer` | Its width in pixels. |
+| `height` | `integer` | Its height in pixels. |
+
+#### `visub.Mask:count`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Mask:count(): integer
+```
+
+How many pixels are in it.
+
+**Returns**
+
+- `count` (`integer`): The count.
+
+#### `visub.Mask:eroded`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Mask:eroded(): visub.Mask
+```
+
+The pixels whose neighbours above, below, left and
+right (those inside the frame) are all in it too: the
+mask less its edges.
+
+**Returns**
+
+- `mask` (`visub.Mask`): The smaller mask.
+
+#### `visub.Mask:bbox`
+
+*For document scripts, since API 5.*
+
+```lua
+function visub.Mask:bbox(low: number, high: number): number?, number?, number?, number?
+```
+
+Its extent less stray pixels: percentiles of its
+pixels' columns and rows, interpolated as numpy's
+`percentile`. All nil for an empty mask.
+
+**Parameters**
+
+- `low` (`number`): The low percentile, 0 to 100.
+- `high` (`number`): The high percentile.
+
+**Returns**
+
+- `left` (`number?`): The columns' low percentile.
+- `top` (`number?`): The rows' low percentile.
+- `right` (`number?`): The columns' high percentile.
+- `bottom` (`number?`): The rows' high percentile.
+
+**Example**
+
+```lua
+local left, top, right, bottom = mask:bbox(1, 99)
 ```
 
 ## Plugin registration
