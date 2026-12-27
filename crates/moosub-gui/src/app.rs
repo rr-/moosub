@@ -1,5 +1,5 @@
 //! The eframe app: one loop turn per frame, around the editor's session.
-//! Port of `bubblesub2_qt/app.py` and the event half of `window.py`.
+//! Its window half is [`crate::window`].
 //!
 //! A turn: [`raw_input_hook`](eframe::App::raw_input_hook) takes the frame's
 //! keys before egui sees them and feeds them to the editor; `logic`

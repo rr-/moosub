@@ -1,5 +1,4 @@
-//! Port of bubblesub2/state.py: the editor's input modes and small view
-//! states.
+//! The editor's input modes and small view states.
 //!
 //! Differences from Python: [`VimMode`] is the editor's mode only; the
 //! keymap's own [`Mode`] adds `any` and `text_operator`, which are

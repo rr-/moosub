@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/outlines.py`: text as outlines, for scripts that
-//! bend letters.
+//! Text as outlines, for scripts that bend letters.
 //!
 //! [`text_outline`] lays a line of text out the way libass does closely
 //! enough for a sign (the font found by family in the fonts directory or

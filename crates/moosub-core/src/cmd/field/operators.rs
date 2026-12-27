@@ -1,6 +1,5 @@
-//! Port of `bubblesub2/commands/field_operators.py`: the operators a
-//! field motion's range feeds (`d`, `y`, `c`, `gu`, `gU`, `g~`) and the
-//! doubled case keys (`guu`).
+//! The operators a field motion's range feeds (`d`, `y`, `c`, `gu`, `gU`,
+//! `g~`) and the doubled case keys (`guu`).
 
 use std::ops::Range;
 

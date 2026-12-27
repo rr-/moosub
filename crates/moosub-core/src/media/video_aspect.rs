@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/media/video_aspect.py`: a video's display aspect
-//! ratio, kept per file.
+//! A video's display aspect ratio, kept per file.
 //!
 //! Text measured for a script has to know it: libass keeps glyphs
 //! undistorted on screen, so on a video whose shape differs from the

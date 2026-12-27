@@ -1,7 +1,6 @@
-//! `moosub-gui`: the editor's desktop window, egui's port of the Qt
-//! frontend `bubblesub2_qt`. This module is `bubblesub2_qt/__main__.py`:
-//! the arguments, the logger and the editor's start-up wiring, shared
-//! with `moosub` through [`moosub_app::App`].
+//! `moosub-gui`: the editor's desktop window, egui window. This module is
+//! the entry point: the arguments, the logger and the editor's start-up
+//! wiring, shared with `moosub` through [`moosub_app::App`].
 //!
 //! Not ported: the history file and the usage log, which the core has
 //! not got yet.

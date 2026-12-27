@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/include_snap.py`: what a line that includes
-//! another file's needs in its `snap` field (see [`crate::includes`]).
+//! What a line that includes another file's needs in its `snap` field (see
+//! [`crate::includes`]).
 //!
 //! The edges of the included lines that sit on a scene cut in the
 //! included file's video are matched to the cuts of this document's

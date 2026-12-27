@@ -1,5 +1,4 @@
-//! Port of `LibassMeasurer` (`bubblesub2/libass.py`): text widths as
-//! libass draws them, for autobreak's [`TextMeasurer`].
+//! Text widths as libass draws them, for autobreak's [`TextMeasurer`].
 //!
 //! A measurement draws the text alone, unwrapped, pinned to the left of
 //! a frame three times as wide as the script's `PlayResX` (same height,

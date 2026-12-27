@@ -1,5 +1,4 @@
-//! Port of bubblesub2/autobreak.py: line breaks in the house style, added
-//! when a file is written.
+//! Line breaks in the house style, added when a file is written.
 //!
 //! Hand breaks (`\N`) always win: a line that has one is left alone. Any
 //! other dialogue line that runs too wide gets a soft break (`\n`, the two

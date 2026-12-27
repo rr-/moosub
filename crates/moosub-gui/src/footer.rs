@@ -1,6 +1,5 @@
-//! The footer: the mode sign, the message or command line, and the
-//! playback and position status. Port of `bubblesub2_qt/footer.py`, with
-//! the `FooterModel` it reads from `bubblesub2/presenter.py`.
+//! The footer: the mode sign, the message or command line, and the playback
+//! and position status. It reads from the `FooterModel`.
 //!
 //! The texts are rebuilt in [`Pane::refresh`], when a topic they show
 //! changed, into buffers kept between calls, and laid out once per

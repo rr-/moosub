@@ -1,4 +1,4 @@
-//! Port of `bubblesub2_qt/dpi.py` and the scale handling of `app.py`.
+//! The display scale: DPI handling for the window.
 //!
 //! Qt needed a dance here: it rounds fractional display scales to whole
 //! ones so 1px borders rasterise alike, then hardcoded pixel sizes had to

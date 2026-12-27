@@ -1,5 +1,5 @@
-//! Spectrogram go/no-go spike: can egui on wgpu draw bubblesub2's
-//! spectrogram with smooth scroll and zoom on hours of audio?
+//! Spectrogram go/no-go spike: can egui on wgpu draw a spectrogram with
+//! smooth scroll and zoom on hours of audio?
 //!
 //! The FFT runs on worker threads (rustfft) and produces 5-second bins of
 //! byte magnitudes; each bin becomes one layer of an R8 texture array and
@@ -138,7 +138,7 @@ enum Palette {
 impl Palette {
     fn stops(self) -> &'static [[f32; 3]] {
         match self {
-            // bubblesub2's dark theme: window_bg to window_fg.
+            // the dark theme: window_bg to window_fg.
             Palette::Theme => &[[0.118, 0.118, 0.118], [0.863, 0.863, 0.863]],
             Palette::Magma => &[
                 [0.0, 0.0, 0.016],

@@ -1,4 +1,4 @@
-//! Port of `media_commands.py`: `:video`, `:audio` and `:audio_track`.
+//! `:video`, `:audio` and `:audio_track`.
 //!
 //! Setting the path or the track is a document change, so it is one undo
 //! step; the media is reloaded when it is done.

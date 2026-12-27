@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/media/video_band.py` (`VideoBandCache`): the
-//! video band's per-frame colour stripes and the small thumbnails the
+//! The video band's per-frame colour stripes and the small thumbnails the
 //! scene cuts are found from, as a [`BinCache`] with one bin per frame.
 //!
 //! Each frame is decoded straight to [`DECODE_WIDTH`] x [`BAND_HEIGHT`]
@@ -8,8 +7,7 @@
 //! [`THUMB_WIDTH`] thumbnail. The decoded picture is a borrowed
 //! [`Frame`], read and dropped on the worker.
 //!
-//! bubblesub2's `VideoBandManager` is the document-scoped video band
-//! manager in `managers`.
+//! The document-scoped video band manager is in `managers`.
 
 use std::io;
 use std::path::PathBuf;

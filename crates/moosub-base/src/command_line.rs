@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/command_line.py` and `command_line_completion.py`: the
-//! `:` prompt's buffer, and completing the word under its cursor.
+//! The `:` prompt's buffer, and completing the word under its cursor.
 //!
 //! Differences from Python: the cursor is a byte offset kept on a char
 //! boundary (Python's is a code point index), so edits splice the buffer

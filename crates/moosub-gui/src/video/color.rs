@@ -1,7 +1,6 @@
 //! Colour maths for the video pane: the YUV to RGB conversion the shader
-//! runs, and the subtitle colour mangling mpv applies for a script's
-//! `YCbCr Matrix` (`--sub-ass-vsfilter-color-compat=basic`, mpv's
-//! default, which bubblesub2 plays with).
+//! runs, and the subtitle colour mangling mpv applies for a script's `YCbCr
+//! Matrix` (`--sub-ass-vsfilter-color-compat=basic`, mpv's default).
 //!
 //! `VSFilter` turned a script's RGB colours into YUV with BT.601 and let
 //! the player turn them back with the video's own matrix, so on a BT.709

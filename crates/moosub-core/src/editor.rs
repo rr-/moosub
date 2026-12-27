@@ -1,6 +1,6 @@
-//! The editor's own state, everything but the documents: port of the
-//! state half of bubblesub2/editor.py (`Editor`'s fields and the helpers
-//! that touch only them) and `input_dispatch.py`'s `DispatchState`.
+//! The editor's own state, everything but the documents: the `Editor`'s
+//! fields and the helpers that touch only them, and the key loop's
+//! `DispatchState`.
 //!
 //! What changes a document, or runs a command, lives in [`crate::cmd`]
 //! and [`crate::session`]; this module never sees a document, so a

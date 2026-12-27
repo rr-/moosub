@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/media/preview_subs.py`: the subtitles the video
-//! shows, handed to the player as a file.
+//! The subtitles the video shows, handed to the player as a file.
 //!
 //! mpv takes a track in as `memory://TEXT` about twice as slowly as from
 //! a file, and a document with animated titles makes a track of

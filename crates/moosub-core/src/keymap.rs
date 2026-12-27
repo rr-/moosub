@@ -1,6 +1,5 @@
-//! Port of bubblesub2/keymap.py: key bindings per input mode, and the
-//! `bindings.txt` files (the bundled one, compiled in from bubblesub2's,
-//! and the user's overlay) they come from.
+//! Key bindings per input mode, and the `bindings.txt` files (the bundled
+//! one, compiled in, and the user's overlay) they come from.
 //!
 //! Python keeps a dict of `(mode, keys)` plus a set of every proper prefix
 //! and looks keys up by building a tuple. Here each mode holds a trie
@@ -10,7 +9,7 @@
 //!
 //! Differences from Python:
 //! - modes are a [`Mode`] enum; a bindings file naming another mode is
-//!   refused (bubblesub2 would take any word and never match it);
+//!   refused;
 //! - what Python reads from the command registry (does a target exist,
 //!   do its arguments parse, is it a motion) is a [`CommandCatalog`] the
 //!   caller supplies, which [`crate::cmd::Registry`] implements, so the
@@ -30,7 +29,7 @@ use std::sync::Arc;
 use crate::config::write_atomic;
 use crate::pytext::splitlines;
 
-/// The bindings bubblesub2 ships, `bubblesub2/bindings.txt`.
+/// The bundled bindings, `bindings.txt`.
 pub const BUNDLED_BINDINGS: &str = include_str!("bindings.txt");
 
 /// An input mode; `Any` bindings apply in every mode.
@@ -372,7 +371,7 @@ pub fn tokenize_keys(raw: &str) -> Result<Vec<String>, KeymapError> {
 
 /// The key loop's own action, not a command: a sequence step
 /// `move <motion> [args...]` moves the cursor by that motion, as a
-/// bound motion key does (bubblesub2's `MoveCommand`).
+/// bound motion key does.
 pub const MOVE: &str = "move";
 
 /// The motion and its arguments a step names: `move`'s own words, or

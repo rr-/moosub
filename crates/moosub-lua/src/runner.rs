@@ -1,5 +1,5 @@
-//! Port of `ScriptRunner` in bubblesub2/scripting.py: runs the functions
-//! lines name in their `postprocess`, once per what goes into them.
+//! Runs the functions lines name in their `postprocess`, once per what goes
+//! into them.
 //!
 //! A line's events are looked up by [`script_cache::key`] first in
 //! memory, then on disk; only a line whose inputs changed runs its
@@ -614,7 +614,7 @@ pub(crate) const HOOKS: Group = Group {
             doc: "A postprocess call's arguments, as one table: positional \
                   ones from 1, named ones by name. `f(1.5, \"a\", dy=7)` \
                   gives `{1.5, \"a\", dy = 7}`. The call uses Python's \
-                  literal syntax, so files written for bubblesub2 keep \
+                  literal syntax, so older script files keep \
                   working: numbers, strings in either quote, `True`, \
                   `False`, `None` (or `true`, `false`, `nil`), and lists \
                   or tuples of these, which become tables. `None` becomes \

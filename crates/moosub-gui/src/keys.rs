@@ -1,5 +1,5 @@
-//! Port of `bubblesub2_qt/keys.py`: egui's key events as the keymap's key
-//! tokens (`j`, `<esc>`, `<c-r>`, `<a-s-x>`), for
+//! Egui's key events as the keymap's key tokens (`j`, `<esc>`, `<c-r>`,
+//! `<a-s-x>`), for
 //! [`input::dispatch_key`](moosub_core::input::dispatch_key).
 //!
 //! Qt hands one event with the key, its text and the modifiers; egui

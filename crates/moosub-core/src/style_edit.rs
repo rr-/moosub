@@ -1,8 +1,7 @@
 //! The style edit popup's field logic: port of `style_commands.py`'s
-//! `StyleEditState` without the popup:
-//! the fields in the order the popup shows them, the text a field is
-//! edited as, committing that text, and the `<c-a>`/`<c-x>` and
-//! `h`/`s`/`v`/`o` nudges.
+//! `StyleEditState` without the popup: the fields in the order the popup
+//! shows them, the text a field is edited as, committing that text, and the
+//! `<c-a>`/`<c-x>` and `h`/`s`/`v`/`o` nudges.
 //!
 //! Differences from Python: a field's kind is an enum ([`Kind`]) rather
 //! than its membership of `COLOR_FIELDS`, `BOOL_FIELDS`, `FLOAT_FIELDS`
@@ -480,7 +479,7 @@ mod tests {
             edit.nudge_colour(Field::PrimaryColour, channel, up, 1);
             seen.push(edit.working_copy.primary_colour.clone());
         }
-        // as bubblesub2 has them
+        // the palette's colours, in the order they are edited
         assert_eq!(seen, ["&H0000FFD5", "&H000DFFD7", "&H000CF2CC"]);
     }
 

@@ -1,0 +1,4 @@
+# the outline probe: three made-up warps, in warp.lua
+outlines.bsub:14 pl
+outlines.bsub:18 pl
+outlines.bsub:22 pl

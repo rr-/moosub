@@ -1,6 +1,5 @@
-//! Input method support, shared by the command line and the field
-//! editor. Port of `bubblesub2_qt/ime.py`'s `InputMethodSink`, with what
-//! `spikes/ime` learnt of egui's IME events.
+//! Input method support, shared by the command line and the field editor.
+//! With what `spikes/ime` learnt of egui's IME events.
 //!
 //! An input method composes text (the preedit) before it commits it.
 //! [`Ime`] asks for one while the editor takes text (insert mode, the

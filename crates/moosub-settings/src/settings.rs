@@ -1,5 +1,5 @@
-//! Port of bubblesub2/settings.py: the editor's settings, their on-disk
-//! file and the `:set <name> <value>` lookup by name.
+//! The editor's settings, their on-disk file and the `:set <name> <value>`
+//! lookup by name.
 //!
 //! [`Settings`] is plain data: every setting is a `pub` field of its own
 //! type, read and assigned directly (`settings.scrolloff = 2`). The
@@ -21,7 +21,8 @@
 //! [`edit`](SettingsStore::edit) (a closure that assigns fields; what
 //! changed, compared afterwards, is clamped to each field's `min` and
 //! queued as [`SettingChanged`] events in an [`Outbox`] that the owner
-//! dispatches on its `EventBus`) or [`set_by_name`](SettingsStore::set_by_name).
+//! dispatches on its `EventBus`) or
+//! [`set_by_name`](SettingsStore::set_by_name).
 //!
 //! Differences from Python:
 //! - Colours are parsed to [`Color`] and written lower case

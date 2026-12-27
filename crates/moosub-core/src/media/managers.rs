@@ -1,7 +1,5 @@
-//! Port of the document-scoped managers: `BinManager`
-//! (`bubblesub2/media/bin_cache.py`), `AudioManager`
-//! (`bubblesub2/media/audio.py`) and `VideoManager`
-//! (`bubblesub2/media/video.py`).
+//! The document-scoped managers: `BinManager`, `AudioManager` and
+//! `VideoManager`.
 //!
 //! Each tracks the active document's media. One document has at most one
 //! session for its whole life, kept until the document is evicted and

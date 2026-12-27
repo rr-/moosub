@@ -1,5 +1,5 @@
-//! The grid's commands that move the cursor or the selection by number,
-//! and `request_quit`.
+//! The grid's commands that move the cursor or the selection by number, and
+//! `request_quit`.
 
 use crate::cmd::ArgError;
 use crate::cmd::field_base::open_on_line;
@@ -201,8 +201,6 @@ mod tests {
         let selection = subs(core).selection.as_ref()?;
         Some(selection.ordered_indices().to_vec())
     }
-
-    // test_grid_commands.py
 
     #[test]
     fn select_subtitle_number_goes_there_and_drops_the_selection() {

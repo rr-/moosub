@@ -1,7 +1,6 @@
-//! Port of `bubblesub2/overlay.py`: which popup is open and the state
-//! of the ones that keep more than their rows. The selection, scrolling,
-//! filtering and navigation every list popup shares is in
-//! [`crate::list_popup`].
+//! Which popup is open and the state of the ones that keep more than their
+//! rows. The selection, scrolling, filtering and navigation every list
+//! popup shares is in [`crate::list_popup`].
 //!
 //! Python's `OverlayKind` is [`PopupState`]'s variant here: the popups
 //! that hold state (the styles list, a style's edit page, the metadata

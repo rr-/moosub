@@ -1,4 +1,4 @@
-//! Port of `tests/bubblesub2/test_run.py`: `moosub run` as a process.
+//! `moosub run` as a process.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -375,11 +375,11 @@ fn writing_soft_breaks_a_line_too_wide_for_the_screen() {
     assert_eq!(texts(&path), [LONG]);
 }
 
-// test_headless.py: plugins and the problem listing
+// plugins and the problem listing
 
 /// A plugin `name.lua` in the fixture's config dir.
 fn plugin(fixture: &Fixture, name: &str, source: &str) {
-    let dir = fixture.0.join("config/bubblesub2/plugins");
+    let dir = fixture.0.join("config/moosub/plugins");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join(format!("{name}.lua")), source).unwrap();
 }
@@ -515,7 +515,7 @@ fn a_document_s_own_lint_runs_once_its_scripts_are_trusted() {
     ];
     let set = "trust_all_scripts=False\n";
     assert_eq!(text(&fixture.run(&args).stdout), set);
-    let config = fixture.0.join("config/bubblesub2");
+    let config = fixture.0.join("config/moosub");
     fs::create_dir_all(&config).unwrap();
     fs::write(config.join(TRUST_FILE), format!("{digest}\n")).unwrap();
     let output = fixture.run(&args);
@@ -571,13 +571,12 @@ fn a_failing_checker_is_reported_after_the_rest() {
     assert_eq!(stderr.lines().count(), 1, "{stderr}");
 }
 
-/// What `--bench-postprocess` finds with `scripts/parity/probe/lint.lua`
-/// on its fixture document, against what bubblesub2 found with `lint.py`
-/// (`expected.jsonl`, recorded by `py_run.py`), compared as `compare.py`
-/// compares problems: the same multiset.
+/// What `--bench-postprocess` finds with `scripts/golden/probe/lint.lua`
+/// on its fixture document, against the recorded findings
+/// (`expected.jsonl`): the same multiset of problems.
 #[test]
 fn the_bench_s_probe_lint_finds_what_python_found() {
-    let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/parity/probe");
+    let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/golden/probe");
     let fixture = Fixture::new();
     let output = fixture.run(&[
         probe.to_str().unwrap(),
@@ -636,10 +635,9 @@ fn numbers_and_words(text: &str) -> (Vec<f64>, String) {
     (numbers, words)
 }
 
-/// What `--bench-postprocess` makes of `scripts/parity/outlines/`'s three
-/// made-up warps with `warp.lua` (the outline natives), against what
-/// bubblesub2 made with `warp.py` (Python loops; `expected.jsonl`, by
-/// `py_run.py`), compared as `compare.py` compares drawings: the same
+/// What `--bench-postprocess` makes of `scripts/golden/outlines/`'s three
+/// made-up warps with `warp.lua` (the outline natives), against the recorded
+/// drawings (`expected.jsonl`): the same
 /// events, every coordinate within 0.01 px. Needs Noto Sans, as the
 /// font tests do.
 #[test]
@@ -656,7 +654,7 @@ fn the_bench_s_outline_warps_draw_what_python_drew() {
         eprintln!("no Noto Sans: not checked (set MOOSUB_REQUIRE_FONTS to fail)");
         return;
     }
-    let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/parity/outlines");
+    let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/golden/outlines");
     let fixture = Fixture::new();
     let output = fixture.run(&[
         probe.to_str().unwrap(),

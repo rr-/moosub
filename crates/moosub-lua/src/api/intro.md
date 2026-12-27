@@ -7,7 +7,7 @@ moosub runs Lua 5.4 in two places:
   (`:trust_scripts`), in a sandbox with no file, process or network
   access, under a time limit.
 - **Plugins**, files in `plugins/` under the configuration directory
-  (`~/.config/bubblesub2/plugins` on Linux), are your own code. They add
+  (`~/.config/moosub/plugins` on Linux), are your own code. They add
   ex commands and line checkers, and get the standard library (all of it
   but `debug`).
 

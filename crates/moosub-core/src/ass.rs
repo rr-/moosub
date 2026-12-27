@@ -1,4 +1,4 @@
-//! Port of bubblesub2/ass.py: reading and writing ASS.
+//! Reading and writing ASS.
 //!
 //! Reading borrows from the input: lines, section names and values are
 //! `&str` slices until the one string the document keeps is made, and a
@@ -904,7 +904,7 @@ fn include_failed(
 /// `document` as ASS into `out`.
 #[expect(
     clippy::too_many_lines,
-    reason = "one pass over the sections, in the order bubblesub2 writes them"
+    reason = "one pass over the sections, in the order the format needs them"
 )]
 #[expect(
     clippy::similar_names,

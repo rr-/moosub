@@ -1,5 +1,4 @@
-//! Port of bubblesub2/document/languages.py: multilingual documents, one
-//! timeline, a text per language per line.
+//! Multilingual documents, one timeline, a text per language per line.
 //!
 //! A multilingual line keeps the language being edited in `text` and what
 //! the side column shows -- another language, or the note -- in `note`, so

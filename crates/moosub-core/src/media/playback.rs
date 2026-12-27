@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/media/playback.py` (`PlaybackService`) and the
-//! player half of `VideoSession` in `video.py`.
+//! The playback service and the player half of the video session.
 //!
 //! Python's service subscribes the active session to its `state_changed`
 //! hook and the session's mpv events back to itself. Here nothing holds

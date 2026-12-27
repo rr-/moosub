@@ -1,6 +1,6 @@
-//! Port of `bubblesub2_qt/qpalette.py`: the theme's few generic colours
-//! onto egui's [`Visuals`], so egui's own widgets (the tab bar, buttons,
-//! popups' frames, text) follow `:theme` without a `ui.*` setting each.
+//! The theme's few generic colours onto egui's [`Visuals`], so egui's own
+//! widgets (the tab bar, buttons, popups' frames, text) follow `:theme`
+//! without a `ui.*` setting each.
 //!
 //! As in Python every colour here is a palette field (`alternate_bg`,
 //! `placeholder_fg`), none derived. egui's roles are not Qt's: the window

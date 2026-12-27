@@ -1,6 +1,5 @@
-//! Jumping the text cursor to the next (or previous) match of something,
-//! on through the other lines: `]p` for problems, `]s` for misspellings.
-//! Port of `bubblesub2/commands/text_jump.py`.
+//! Jumping the text cursor to the next (or previous) match of something, on
+//! through the other lines: `]p` for problems, `]s` for misspellings.
 //!
 //! Differences from Python: the matches are found first, from shared
 //! borrows, and the jump made after, so the finders can use the editor's

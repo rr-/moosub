@@ -1,9 +1,8 @@
 //! The font the tests pin: Noto Sans by name, copied alone into a fonts
-//! directory, so what libass and the outlines draw doesn't depend on
-//! which sans fontconfig picks (bubblesub2's `test_outlines`, since
-//! "pin the tests' font"). Without Noto Sans installed the font tests
-//! say so and pass without checking, unless `MOOSUB_REQUIRE_FONTS` is set
-//! (as CI should): then they fail.
+//! directory, so what libass and the outlines draw doesn't depend on which
+//! sans fontconfig picks ("pin the tests' font"). Without Noto Sans
+//! installed the font tests say so and pass without checking, unless
+//! `MOOSUB_REQUIRE_FONTS` is set (as CI should): then they fail.
 
 use std::fs;
 use std::path::PathBuf;

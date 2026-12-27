@@ -1,6 +1,5 @@
-//! Port of the `ffprobe` half of `bubblesub2/media/video_aspect.py`: a
-//! video's display shape, read the way mpv (which the editor plays
-//! with) shows it.
+//! A video's display shape, read the way mpv (which the editor plays with)
+//! shows it.
 //!
 //! Core keeps the per-file cache
 //! ([`AspectCache`](moosub_core::media::video_aspect::AspectCache)) and

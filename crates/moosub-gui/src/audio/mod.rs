@@ -1,10 +1,9 @@
-//! The media row's right column, from `bubblesub2_qt/spectrogram.py` and
-//! `timeline.py`: the spectrogram (bins on wgpu, `gpu`) with the ruler,
-//! the keyframes and scene cuts, the lines' overlays, the karaoke band
-//! (`karaoke`), the time selection and the playhead; under it the video
-//! band and the subtitle snapshot strip. The spectrogram's bin manager is
-//! this pane's, following the session's events and building the bins of
-//! the document's audio track; the video band is the core's
+//! The media row's right column: the spectrogram (bins on wgpu, `gpu`) with
+//! the ruler, the keyframes and scene cuts, the lines' overlays, the
+//! karaoke band (`karaoke`), the time selection and the playhead; under it
+//! the video band and the subtitle snapshot strip. The spectrogram's bin
+//! manager is this pane's, following the session's events and building the
+//! bins of the document's audio track; the video band is the core's
 //! (`media.video_band()`), only read.
 
 #![expect(
@@ -334,7 +333,7 @@ impl Audio {
         let subs = &open.document.subs;
         let pts = self.aligned_ms(cx.core(), pos.x, rect);
         let (ctrl, shift) = (modifiers.ctrl || modifiers.command, modifiers.shift);
-        // as in bubblesub1: a plain drag moves the time selection's start
+        // a plain drag moves the time selection's start
         // (left) or end (right); with Shift, or in timing mode, the line's
         let resize = shift || self.timing;
         let marked = || match &subs.selection {

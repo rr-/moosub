@@ -1,10 +1,10 @@
 //! `moosub run ROOT --bench-postprocess CASES --cache DIR
-//! [--scripts-override FILE]`:
-//! the moosub side of `scripts/parity/` (hidden from `--help`).
+//! [--scripts-override FILE]`: the runner for `scripts/golden/` (hidden
+//! from `--help`).
 //!
-//! Runs each case of CASES (see `scripts/parity/py_run.py` for the
-//! format) on the documents under ROOT and prints one JSON object a case,
-//! the same `py_run.py` prints, for `scripts/parity/compare.py`:
+//! Runs each case of CASES (one per line, `FILE:LINE LANGUAGE` or `FILE
+//! lint`) on the documents under ROOT and prints one JSON object a case, in
+//! the form of the recorded `expected.jsonl` files:
 //!
 //! - `FILE:LINE LANGUAGE`: the events the postprocess of the event the
 //!   file's line LINE is in becomes, exported in LANGUAGE, run cold (no
@@ -16,8 +16,7 @@
 //! Spans are counted in characters, as Python's are. `--scripts-override`
 //! runs FILE in place of every document's own scripts. The scripts run
 //! trusted; documents are only read. The only cache emptied is the
-//! bench's own `DIR/moosub_run`, never the user's, as `py_run.py` keeps
-//! to its `DIR/py_run`.
+//! bench's own `DIR/moosub_run`, never the user's.
 
 use std::fs;
 use std::io::Write;

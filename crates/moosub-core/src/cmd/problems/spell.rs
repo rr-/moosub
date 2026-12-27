@@ -1,7 +1,6 @@
 //! The spelling commands: changing the word lists for the word under the
 //! cursor, `]s`/`[s` while editing, and the grid's `spellcheck_next` and
-//! `spellcheck_previous`. Port of `bubblesub2/commands/spell_commands.py`
-//! and the spelling motions of `grid_motions.py`.
+//! `spellcheck_previous`. With the spelling motions of the grid.
 //!
 //! Differences from Python: the checker is the editor's
 //! [`SpellState`](crate::spellcheck::SpellState), made for the active
@@ -352,7 +351,6 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     Ok(())
 }
 
-// test_spell_commands.py
 #[cfg(test)]
 mod tests {
     use std::fs;

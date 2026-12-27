@@ -1,5 +1,4 @@
-//! The subtitle grid's commands: port of
-//! `bubblesub2/commands/grid_commands.py`.
+//! The subtitle grid's commands.
 //!
 //! Differences from Python: `move`, `move_visual`, `start_operator` and
 //! `apply_operator` are no commands: the key loop (`input.rs`) does them

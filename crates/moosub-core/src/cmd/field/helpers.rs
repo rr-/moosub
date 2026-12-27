@@ -1,6 +1,6 @@
-//! The word and range helpers of `bubblesub2/commands/field_helpers.py`
-//! that the field commands use. The motions' own (text objects, finds,
-//! the matching delimiter) are the `field_motion` module's.
+//! The word and range helpers that the field commands use. The motions' own
+//! (text objects, finds, the matching delimiter) are the `field_motion`
+//! module's.
 //!
 //! Offsets are bytes of [`FieldEdit::buffer`] on character boundaries, as
 //! everywhere in the field editor; Python's `cursor - 1` and `cursor + 1`

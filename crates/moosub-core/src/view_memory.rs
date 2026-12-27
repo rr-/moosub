@@ -1,17 +1,17 @@
-//! Port of `bubblesub2/view_memory.py`: what a multilingual document's grid
-//! showed when it was last open (the language edited, the side column and
-//! the columns), kept per file under the state dir so a restart brings
-//! them back without writing the file itself for what isn't an edit.
+//! What a multilingual document's grid showed when it was last open (the
+//! language edited, the side column and the columns), kept per file under
+//! the state dir so a restart brings them back without writing the file
+//! itself for what isn't an edit.
 //!
 //! A file saved after the view changed holds the same view in its header,
 //! and one changed by other means after it holds what was put there: a
 //! remembered view is used only when it is newer than the file.
 //!
 //! The file of a view is `<views dir>/<first 16 hex digits of the SHA-1 of
-//! the document's absolute path>.json` holding `{"path", "editing",
-//! "side", "columns"}`, as bubblesub2 writes it. Differences from Python:
-//! [`remember`] returns its IO error rather than logging "cannot remember
-//! the view" (the caller decides), and the JSON isn't ASCII-escaped.
+//! the document's absolute path>.json` holding `{"path", "editing", "side",
+//! "columns"}`. [`remember`] returns its IO error rather than logging
+//! "cannot remember the view" (the caller decides), and the JSON isn't
+//! ASCII-escaped.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_written_is_what_bubblesub2_reads() {
+    fn a_remembered_view_is_recalled() {
         let dir = TempDir::new();
         let paths = Paths::under(dir.path());
         let path = file(&dir);

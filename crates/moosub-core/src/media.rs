@@ -1,4 +1,4 @@
-//! Port of `bubblesub2/media/`: the media logic that needs no backend.
+//! The media logic that needs no backend.
 //!
 //! moosub-core decodes nothing itself. The ffmpeg + libass backend lives
 //! in its own crate and plugs in through the traits in `backend`; what

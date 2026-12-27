@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/subtitle_files.py`: opening and saving subtitle
-//! files by kind, ASS or bsub's own multilingual .bsub.
+//! Opening and saving subtitle files by kind, ASS or bsub's own
+//! multilingual .bsub.
 //!
 //! No file I/O of its own beyond [`load_subtitles`] and
 //! [`save_subtitles`]; [`parse_subtitles`] and [`write_subtitles`] work on

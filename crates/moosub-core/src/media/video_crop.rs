@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/media/video_crop.py`: the `Video Crop` header, the
-//! part of the video file that is the picture.
+//! The `Video Crop` header, the part of the video file that is the picture.
 //!
 //! A video with bars burned into it (a 4:3 show in a 16:9 file) is
 //! cropped with `Video Crop: W:H:X:Y` (the format `oc detect-crop`

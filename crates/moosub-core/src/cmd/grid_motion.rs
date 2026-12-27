@@ -1,5 +1,4 @@
-//! Grid motions and the operators that act on what they cover: ports of
-//! `bubblesub2/commands/grid_motions.py` and `grid_operators.py`.
+//! Grid motions and the operators that act on what they cover.
 //!
 //! `spellcheck_next` and
 //! `spellcheck_previous` are in `problems`, with the other spelling
@@ -438,7 +437,7 @@ impl Operator for SubMerge {
             .view
             .is_some()
             .then(|| merged_contents(merging(), join_rows));
-        // a new line, as in bubblesub2: what followed the first line (a
+        // a new line: what followed the first line (a
         // disk conflict about it) is not about the merged one
         let mut merged = subs.line(low).duplicate();
         merged.end_time_ms = subs.line(high).end_time_ms;
@@ -558,8 +557,6 @@ mod tests {
         assert_eq!(open.history.undo_len(), 0);
     }
 
-    // test_vim_normal.py
-
     #[test]
     fn gg_goes_to_the_first_subtitle() {
         let mut m = Machine::new(6);
@@ -615,8 +612,6 @@ mod tests {
         m.press("<pageup>");
         assert_eq!((m.current(), m.core.editor.viewport.top), (Some(0), 0));
     }
-
-    // test_vim_viewport.py
 
     #[test]
     fn viewport_motions_go_to_its_top_middle_or_bottom() {
@@ -680,8 +675,6 @@ mod tests {
         assert_eq!(m.core.editor.viewport.top, 5);
         assert!(m.core.editor.changes.take().contains(Topic::VIEWPORT));
     }
-
-    // test_vim_search.py
 
     /// Gaps after lines 1 and 3: the groups start at 2 and 4.
     fn silences() -> Machine {

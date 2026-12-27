@@ -1,6 +1,5 @@
-//! Port of bubblesub2/demo.py: the placeholder document a frontend opens
-//! when launched with no file. One definition of "no document", so the
-//! frontends cannot drift apart.
+//! The placeholder document a frontend opens when launched with no file.
+//! One definition of "no document", so the frontends cannot drift apart.
 
 use crate::document::{Document, SubsNamespace, SubtitleLine};
 use crate::session::Core;

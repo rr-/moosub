@@ -1,5 +1,4 @@
-//! The furigana strip (Python's `_paint_current_furigana` and
-//! `_paint_ruby_strip` in `bubblesub2_qt/grid.py`): the readings of the
+//! The furigana strip (the current line's ruby): the readings of the
 //! current line's note, in a half-row band at the bottom of the row above's
 //! note cell, each centred over its kanji and pushed right where it would
 //! run into the one before. Nothing else shows ruby: not the video, the

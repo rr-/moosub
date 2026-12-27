@@ -57,7 +57,7 @@ mod tests {
     use crate::document::Selection;
     use crate::state::VimMode;
 
-    // test_timing_selection_commands.py: merge_next
+    // merge_next
     #[test]
     fn merge_next_merges_the_next_line_keeping_timing_mode() {
         let (mut core, registry) = setup(3);

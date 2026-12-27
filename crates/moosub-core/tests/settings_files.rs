@@ -1,6 +1,5 @@
-//! Settings against the files bubblesub2 wrote: a user's real
-//! `settings.txt` (read-only; skipped where there is none) and the
-//! lines Python writes.
+//! Settings against existing files: a user's real `settings.txt`
+//! (read-only; skipped where there is none) and the lines Python writes.
 
 use std::fs;
 

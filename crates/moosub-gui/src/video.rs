@@ -1,9 +1,8 @@
-//! The video pane: the active video's frame with the document's
-//! subtitles over it. Port of `bubblesub2_qt/video.py`, where mpv drew
-//! into a `QOpenGLWidget`; here the frame the player shows
-//! (`media.shown()`) goes up as YUV textures turned into RGB by a wgpu
-//! shader ([`gpu`]), and libass draws the subtitles the player was given
-//! over it ([`subs`]), as `spikes/video` proved.
+//! The video pane: the active video's frame with the document's subtitles
+//! over it. The frame the player shows (`media.shown()`) goes up as YUV
+//! textures turned into RGB by a wgpu shader ([`gpu`]), and libass draws
+//! the subtitles the player was given over it ([`subs`]), as `spikes/video`
+//! proved.
 //!
 //! The subtitles are the core's preview (`media::preview`): the active
 //! document's events with its scripts run, built once per edit and

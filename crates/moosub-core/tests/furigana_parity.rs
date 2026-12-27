@@ -1,5 +1,5 @@
 //! Readings against Python's: the sample sentences in
-//! `tests/data/furigana_samples.json` were read by bubblesub2's
+//! `tests/data/furigana_samples.json` were read by the reference
 //! `furigana()` (fugashi and unidic-lite), and vibrato with the same
 //! dictionary must give the same rubies. Needs the downloaded dictionary:
 //! the cache's copy (under `XDG_CACHE_HOME`) is used, and without it the

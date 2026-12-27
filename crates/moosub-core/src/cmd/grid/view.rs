@@ -250,8 +250,6 @@ mod tests {
         &mut core.documents.active_mut().unwrap().document.subs
     }
 
-    // test_grid_commands.py
-
     #[test]
     fn scroll_grid_moves_the_view_but_not_the_cursor() {
         let (mut core, registry) = setup(10);

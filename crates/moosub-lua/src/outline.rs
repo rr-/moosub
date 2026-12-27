@@ -1,7 +1,6 @@
 //! `moosub.text_outline` and `moosub.Outline`: text as outlines for the
-//! scripts that bend letters (port of `bubblesub2.scripting`'s
-//! `text_outline` and `drawing`, plus the warp the Mako scripts loop
-//! over in Python).
+//! scripts that bend letters (`text_outline` and `drawing`, plus the warp
+//! scripts loop over).
 //!
 //! An outline lives in Rust as one flat run of points and is never
 //! copied into Lua tables unless a script asks (`outline:contours()`):
@@ -841,13 +840,13 @@ local bent = outline:warped({
         },
     ],
     functions: lua_api! {
-        /// `text` (`\N` or a newline breaking lines, as a line's text
-        /// holds them, `\h` hard spaces, no override tags) in the font `family` at `size`, as an outline in script
-        /// pixels from the top left of its layout box, laid out the way
-        /// libass lays it out closely enough for a sign: the font's
-        /// advances and pair kerning, sized like libass sizes it. No
-        /// segment is longer than about `opts.step` pixels, so a warp
-        /// can bend every edge.
+        /// `text` (`\N` or a newline breaking lines, as a line's text holds
+        /// them, `\h` hard spaces, no override tags) in the font `family`
+        /// at `size`, as an outline in script pixels from the top left of
+        /// its layout box, laid out the way libass lays it out closely
+        /// enough for a sign: the font's advances and pair kerning, sized
+        /// like libass sizes it. No segment is longer than about
+        /// `opts.step` pixels, so a warp can bend every edge.
         ///
         /// The font is looked for in the `fonts_dir` setting's directory,
         /// then among the installed ones.

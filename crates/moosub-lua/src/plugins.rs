@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/plugins.py` and `bubblesub2/api.py`: the user's Lua
-//! plugins and what they may call.
+//! The user's Lua plugins and what they may call.
 //!
 //! The editor's own commands are Lua too: the repo's `commands/*.lua`,
 //! built in (see `build.rs`) and loaded first, as `builtin/<name>`, even

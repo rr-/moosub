@@ -1,6 +1,6 @@
-//! Port of `bubblesub2/event_hook.py`, reshaped for ownership.
+//! Event hooks, shaped for ownership.
 //!
-//! Python's `EventHook` stores callbacks and calls them from inside the
+//! A classic event hook stores callbacks and calls them from inside the
 //! mutator that changed something. In Rust that call-from-inside shape
 //! hands subscribers a `'static`, `Send` closure with no way to reach the
 //! document (the mutator holds `&mut` to it), which pushes `Arc<Mutex<_>>`

@@ -1,8 +1,7 @@
-//! The playback player, run without audio output so the wall clock
-//! drives it (as on a machine without a sound device), or with a
-//! simulated device for the audio clock. Ported in spirit
-//! from bubblesub2's mpv-backed playback tests: start-up is asynchronous,
-//! seeks are exact, playing reaches the end and pauses there.
+//! The playback player, run without audio output so the wall clock drives
+//! it (as on a machine without a sound device), or with a simulated device
+//! for the audio clock. Start-up is asynchronous, seeks are exact, playing
+//! reaches the end and pauses there.
 
 mod common;
 

@@ -33,7 +33,7 @@ moosub runs Lua 5.4 in two places:
   (`:trust_scripts`), in a sandbox with no file, process or network
   access, under a time limit.
 - **Plugins**, files in `plugins/` under the configuration directory
-  (`~/.config/bubblesub2/plugins` on Linux), are your own code. They add
+  (`~/.config/moosub/plugins` on Linux), are your own code. They add
   ex commands and line checkers, and get the standard library (all of it
   but `debug`).
 
@@ -227,7 +227,7 @@ It runs often, after every edit, so keep it fast. One that raises an error finds
 
 *For document scripts, since API 1.*
 
-A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so files written for bubblesub2 keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
+A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so older script files keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
 
 | field | type | |
 |---|---|---|
@@ -758,13 +758,13 @@ Text as outlines, for scripts that bend letters: lay a line out with `moosub.tex
 function moosub.text_outline(text: string, family: string, size: number, opts: moosub.OutlineOpts?): moosub.Outline
 ```
 
-`text` (`\N` or a newline breaking lines, as a line's text
-holds them, `\h` hard spaces, no override tags) in the font `family` at `size`, as an outline in script
-pixels from the top left of its layout box, laid out the way
-libass lays it out closely enough for a sign: the font's
-advances and pair kerning, sized like libass sizes it. No
-segment is longer than about `opts.step` pixels, so a warp
-can bend every edge.
+`text` (`\N` or a newline breaking lines, as a line's text holds
+them, `\h` hard spaces, no override tags) in the font `family`
+at `size`, as an outline in script pixels from the top left of
+its layout box, laid out the way libass lays it out closely
+enough for a sign: the font's advances and pair kerning, sized
+like libass sizes it. No segment is longer than about
+`opts.step` pixels, so a warp can bend every edge.
 
 The font is looked for in the `fonts_dir` setting's directory,
 then among the installed ones.

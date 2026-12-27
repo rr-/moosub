@@ -1,6 +1,6 @@
-//! Port of `bubblesub2/commands/karaoke_commands.py`: splitting lines on
-//! their `\k` tags and merging lines into one, and timing mode's `s<key>`
-//! grammar, which works on a syllable boundary of the current line.
+//! Splitting lines on their `\k` tags and merging lines into one, and
+//! timing mode's `s<key>` grammar, which works on a syllable boundary of
+//! the current line.
 //!
 //! Differences from Python: the picked boundary
 //! ([`Editor::karaoke_boundary`]) names its line by id, not by document
@@ -65,7 +65,7 @@ static HAS_KARAOKE_TAG: LazyLock<Regex> =
 /// pairs; `None` without karaoke tags. Each tag's duration times the
 /// syllable that follows it; other override tags sharing its block stay
 /// with that syllable. The chunk before the first tag is dropped when it
-/// has neither tags nor text, as bubblesub1's `sub-split-karaoke` had it.
+/// has neither tags nor text.
 fn split_karaoke(text: &str) -> Option<Vec<(i64, String)>> {
     if !HAS_KARAOKE_TAG.is_match(text) {
         return None;

@@ -1,6 +1,5 @@
-//! Port of `bubblesub2/video_targets.py`: where a frontend wants video
-//! frames delivered (a terminal cell grid, or a native window), and the
-//! terminal's cell size in pixels.
+//! Where a frontend wants video frames delivered (a terminal cell grid, or
+//! a native window), and the terminal's cell size in pixels.
 //!
 //! These are frontend knowledge; the rest of moosub only passes them
 //! through to whichever renderer the frontend set up.

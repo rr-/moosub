@@ -1,6 +1,5 @@
-//! The field editor's commands, operators and visual-mode commands: ports
-//! of `bubblesub2/commands/field_commands.py`, `field_operators.py`,
-//! `field_visual.py` and the helpers of `field_helpers.py` they use.
+//! The field editor's commands, operators and visual-mode commands: with
+//! the helpers they use.
 //!
 //! Differences from Python:
 //!

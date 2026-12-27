@@ -1,6 +1,5 @@
 -- :actor_rename OLD NEW: renames an actor on every line that uses it; to
--- an existing name, it merges the two. Port of bubblesub2's
--- actor_commands.py.
+-- an existing name, it merges the two.
 moosub.command {
   name = "actor_rename",
   description = "rename an actor on every line that uses it (to an existing name, merging the two)",

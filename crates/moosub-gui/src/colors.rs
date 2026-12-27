@@ -1,13 +1,13 @@
-//! Port of `bubblesub2_qt/colorutil.py`: the theme's UI colours, ready to
-//! paint.
+//! The theme's UI colours, ready to paint.
 //!
 //! [`ThemedColors`] holds one [`Color32`] per `palette.ui.*` line of
-//! `themes/dark.txt`, under the same name: `build.rs` generates it. The app owns the only instance and rebuilds it
-//! when the settings change ([`ThemedColors::update`]); panes borrow it
-//! through [`PaneCx::colors`](crate::pane::PaneCx::colors) and never build
-//! their own or derive a colour while painting. A colour a pane needs
-//! that is no field yet becomes a line in both theme files, so `:theme`
-//! controls it; no Rust names it.
+//! `themes/dark.txt`, under the same name: `build.rs` generates it. The app
+//! owns the only instance and rebuilds it when the settings change
+//! ([`ThemedColors::update`]); panes borrow it through
+//! [`PaneCx::colors`](crate::pane::PaneCx::colors) and never build their
+//! own or derive a colour while painting. A colour a pane needs that is no
+//! field yet becomes a line in both theme files, so `:theme` controls it;
+//! no Rust names it.
 //!
 //! Differences from Python: Python parses lazily and caches until the
 //! next settings event; here every colour is converted at once on a

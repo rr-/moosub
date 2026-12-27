@@ -1,6 +1,5 @@
-//! Problems in a subtitle's text, found by checkers that code registers:
-//! port of `bubblesub2/problems.py` and of the `line_problems` memo of
-//! `bubblesub2/editor.py`.
+//! Problems in a subtitle's text, found by checkers that code registers,
+//! with the editor's `line_problems` memo.
 //!
 //! A [`TextChecker`] looks at a line's text as bsub holds it (`\N` is a
 //! hand break, override tags included) and the base code of the language

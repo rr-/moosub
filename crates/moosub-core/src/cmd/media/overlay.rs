@@ -1,4 +1,4 @@
-//! Port of `overlay_commands.py`: `close_overlay`.
+//! `close_overlay`.
 
 use crate::cmd::{CommandError, CommandResult, Cx, Edit, Registry};
 

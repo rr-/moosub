@@ -1,5 +1,5 @@
-//! Ports of `tests/bubblesub2/test_includes.py` (the parts that don't need
-//! libass or the script runner: a fake `ScriptHost` stands in).
+//! Tests of includes (the parts that don't need libass or the script
+//! runner: a fake `ScriptHost` stands in).
 
 use std::collections::BTreeMap;
 use std::fmt::Write;

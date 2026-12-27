@@ -1,6 +1,5 @@
 -- The timing ex commands that take times (frames too): :shift, :stretch,
--- :start, :end_time and :dur. Port of bubblesub2's
--- timing_ex_commands.py. All act on the selection's span, an ex range
+-- :start, :end_time and :dur. All act on the selection's span, an ex range
 -- or the current line, and are one undo step each.
 --
 -- A word starting with `-` is a time, not an option (positional_only):

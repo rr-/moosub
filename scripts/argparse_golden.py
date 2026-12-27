@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Writes the goldens moosub's argparse port is tested against: what
 Python's own argparse makes of each case below, run with the options
-bubblesub2's commands use (no abbreviations, no -h).
+moosub's commands use (no abbreviations, no -h).
 
     python3 scripts/argparse_golden.py > crates/moosub-core/src/cmd/argparse/golden.json
 
-Run with the Python bubblesub2 runs on (3.13): argparse's wording changes
+Run with Python 3.13: argparse's wording changes
 between versions.
 """
 
@@ -15,7 +15,7 @@ import sys
 
 
 def time_type(text: str) -> str:
-    """A stand-in for bubblesub2's time_arg_type: refuses words with an x."""
+    """A stand-in for moosub's time argument type: refuses words with an x."""
     if "x" in text:
         raise argparse.ArgumentTypeError(f"invalid time {text!r}")
     return text

@@ -1,6 +1,5 @@
-//! `FfmpegSpans` against the ffmpeg CLI run as Python runs it
-//! (`bubblesub2/media/video_frames.py`'s `_decode`): the same frames,
-//! byte for byte.
+//! `FfmpegSpans` against the ffmpeg CLI run the way scripts expect: the
+//! same frames, byte for byte.
 
 mod common;
 

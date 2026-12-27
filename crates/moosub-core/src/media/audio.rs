@@ -1,7 +1,7 @@
-//! Port of the backend-free parts of `bubblesub2/media/audio.py`: which
-//! sample frames a time window covers and the downmix to mono that
+//! Which sample frames a time window covers and the downmix to mono that
 //! `Ffms2AudioMetadataLoader._load_mono_f32` does, for a backend to call
-//! from [`MediaSource::decode_audio`](crate::media::backend::MediaSource::decode_audio),
+//! from
+//! [`MediaSource::decode_audio`](crate::media::backend::MediaSource::decode_audio),
 //! and the messages `AudioSession` shows when audio can't be loaded.
 
 use std::ops::Range;

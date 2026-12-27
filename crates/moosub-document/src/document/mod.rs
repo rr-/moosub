@@ -1,16 +1,13 @@
-//! The document model. This file is the port of
-//! bubblesub2/document/document.py (it is `mod.rs` rather than
-//! `document/document.rs`, which clippy flags as module inception) and
-//! plays the part of Python's `bubblesub2.document` barrel: the sibling
-//! modules are ports of `subtitle.py`, `selection.py`, `namespace.py`,
-//! `languages.py` and `subs_query.py`.
+//! The document model. This file holds `Document` (it is `mod.rs` rather
+//! than `document/document.rs`, which clippy flags as module inception) and
+//! is the barrel of the sibling modules `subtitle`, `selection`,
+//! `namespace`, `languages` and `subs_query`.
 //!
-//! Python keeps `remembered_videos`/`remembered_audios` as plain fields
-//! that `refresh_video_entries` rebuilds (and `__post_init__` calls).
-//! `Document::new` / `Default` do the same, and anything that edits
+//! `remembered_videos`/`remembered_audios` are plain fields that
+//! `refresh_video_entries` rebuilds. `Document::new` / `Default` do the
+//! same, and anything that edits
 //! `script_info` or `source_path` calls [`Document::refresh_video_entries`]
-//! afterwards, as in Python. Entry types come from `media_entries`, the
-//! one small piece of the media round pulled in early.
+//! afterwards. Entry types come from `media_entries`.
 
 pub mod languages;
 pub mod namespace;

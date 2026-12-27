@@ -1,5 +1,4 @@
-//! Seeks playback to the current line when it changes: port of
-//! `bubblesub2/events/playback_follow.py`.
+//! Seeks playback to the current line when it changes.
 //!
 //! The session's subscribers call [`apply`] when the active document or
 //! its current line changes. Python's `suspended()` context manager (a

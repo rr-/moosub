@@ -1,11 +1,10 @@
-//! Port of `bubblesub2/commands/merged_commands.py`: the commands that
-//! treat the field editor as a text editor over the current subtitle, a
-//! subtitle being a "line": `switch_field` (`<tab>`) and `focus_field`
-//! move the edit between a subtitle's fields; `sub_yank_line`,
-//! `sub_delete_line`, `smart_paste`, `sub_paste_text`, `open_sub`,
-//! `join_lines` and `delete_line_or_sub` act on whole subtitles from it;
-//! `visual_apply` runs a grid operator on the selection. `flow` is a
-//! field motion ([`field_motion`](crate::cmd::field_motion)).
+//! The commands that treat the field editor as a text editor over the
+//! current subtitle, a subtitle being a "line": `switch_field` (`<tab>`)
+//! and `focus_field` move the edit between a subtitle's fields;
+//! `sub_yank_line`, `sub_delete_line`, `smart_paste`, `sub_paste_text`,
+//! `open_sub`, `join_lines` and `delete_line_or_sub` act on whole subtitles
+//! from it; `visual_apply` runs a grid operator on the selection. `flow` is
+//! a field motion ([`field_motion`](crate::cmd::field_motion)).
 //!
 //! Differences from Python: normal mode is the grid, not a text edit of
 //! the current line (Python's merged normal mode), so Python's
@@ -645,7 +644,7 @@ mod tests {
         (edit.field, edit.buffer().to_owned(), edit.cursor())
     }
 
-    // test_merged_commands.py: switch_field
+    // switch_field
     #[test]
     fn switch_field_goes_between_text_and_note_keeping_the_mode() {
         let (mut core, registry) = editing(2);
@@ -734,7 +733,7 @@ mod tests {
         &mut core.documents.active_mut().unwrap().document.subs
     }
 
-    // test_merged_commands.py: yy, dd, p on whole subtitles
+    // yy, dd, p on whole subtitles
     #[test]
     fn line_yank_delete_and_smart_paste_move_whole_subtitles() {
         let (mut core, registry) = editing(4);

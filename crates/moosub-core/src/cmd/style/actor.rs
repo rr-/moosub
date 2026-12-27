@@ -1,5 +1,5 @@
-//! Port of `actor_commands.py`: `:actors`; `actor_rename` is Lua, the
-//! repo's `commands/actor_rename.lua`.
+//! `:actors`; `actor_rename` is Lua, the repo's
+//! `commands/actor_rename.lua`.
 //!
 //! Differences from Python: `:actors` shows its rows as plain text (see
 //! [the parent module](super)), so renaming happens through

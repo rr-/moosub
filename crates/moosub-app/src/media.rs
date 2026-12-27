@@ -1,9 +1,8 @@
-//! The headless editor's media: [`FfmpegVideoLoader`] backs
-//! [`VideoLoader`] with moosub-ffmpeg. As Python's session does on every
-//! run, it gives the commands the active document's frames, a playhead
-//! and its audio (opened on first use), and `:snap` its cuts; `--video`
-//! makes a video without frames fatal and finds its scene cuts for the
-//! checkers.
+//! The headless editor's media: [`FfmpegVideoLoader`] backs [`VideoLoader`]
+//! with moosub-ffmpeg. As Python's session does on every run, it gives the
+//! commands the active document's frames, a playhead and its audio (opened
+//! on first use), and `:snap` its cuts; `--video` makes a video without
+//! frames fatal and finds its scene cuts for the checkers.
 //!
 //! There is no player: the playhead is where the commands last sought,
 //! and playing never starts (Python's headless session has no player to
@@ -16,7 +15,7 @@
 //!
 //! A frontend that plays (the GUI) gives the loader a waker instead: its
 //! videos are [`PlayingVideo`]s, with an ffmpeg player made on first use
-//! that plays the sound on the default device, as `bubblesub2_qt`'s mpv
+//! that plays the sound on the default device, as mpv
 //! did. The frontend drives it once a turn through `Media::drive`, woken
 //! by the player after each event.
 //!

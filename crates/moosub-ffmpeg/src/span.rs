@@ -1,12 +1,12 @@
-//! Spans of raw frames for scripts (`moosub.video_frames`): port of
-//! `bubblesub2/media/video_frames.py`'s `_decode`.
+//! Spans of raw frames for scripts (`moosub.video_frames`): how frames are
+//! decoded.
 //!
-//! Python runs the ffmpeg CLI with `-copyts -ss START -to END` and
-//! `-vf crop=…,scale=W:H:flags=fast_bilinear:in_color_matrix=M:in_range=tv,format=rgb24`.
+//! Python runs the ffmpeg CLI with `-copyts -ss START -to END` and `-vf
+//! crop=…,scale=W:H:flags=fast_bilinear:in_color_matrix=M:in_range=tv,format=rgb24`.
 //! This decodes in process with the same libraries: the same seek (the
 //! keyframe at or before the start), then the same filters through
-//! libavfilter, so swscale gets the same flags and the pixels come out
-//! byte for byte as Python's.
+//! libavfilter, so swscale gets the same flags and the pixels come out byte
+//! for byte as Python's.
 
 use std::path::Path;
 

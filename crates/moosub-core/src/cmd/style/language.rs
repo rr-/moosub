@@ -1,7 +1,6 @@
-//! Port of `language_commands.py`: in a multilingual (.bsub) document,
-//! `:language` switches (or adds, or removes) the language edited, `:ref`
-//! what the side column or the language columns show, and `:export`
-//! writes one language as ASS.
+//! In a multilingual (.bsub) document, `:language` switches (or adds, or
+//! removes) the language edited, `:ref` what the side column or the
+//! language columns show, and `:export` writes one language as ASS.
 //!
 //! Differences from Python: there is no field editor to commit before
 //! switching nor to reopen after, and the view is not remembered for the

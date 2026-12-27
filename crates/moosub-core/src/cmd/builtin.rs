@@ -1,5 +1,5 @@
-//! The built-in commands, registered from one module per group of
-//! bubblesub2 command files (see [the mapping](crate::cmd)).
+//! The built-in commands, registered from one module per group of commands
+//! (see [the mapping](crate::cmd)).
 
 use crate::cmd::{
     CommandError, Registry, document, field, field_motion, file, grid, grid_motion, media,

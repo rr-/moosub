@@ -1,7 +1,6 @@
-//! The interface the core renders subtitles through: what bubblesub2 asks
-//! of libass (`bubblesub2/libass.py`, and mpv's own subtitle renderer),
-//! as a trait the render crate implements, so the core carries no libass
-//! dependency.
+//! The interface the core renders subtitles through: what the editor asks
+//! of libass (and mpv's own subtitle renderer), as a trait the render crate
+//! implements, so the core carries no libass dependency.
 //!
 //! A renderer holds one track (the subtitles shown) and draws it at a
 //! time as a list of [`SubtitleImage`]s: coverage bitmaps in one colour

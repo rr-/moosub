@@ -1,9 +1,8 @@
-//! Port of `bubblesub2/fonts.py` and `outlines.find_font`: the extra
-//! fonts directory (the `fonts_dir` setting), and finding a font file by
-//! family for [`outlines`](crate::outlines).
+//! The extra fonts directory (the `fonts_dir` setting), and finding a font
+//! file by family for [`outlines`](crate::outlines).
 //!
-//! Python keeps the directory in a module global that every renderer
-//! reads; here it is passed to each one ([`FontBook::new`],
+//! Python keeps the directory in a module global that every renderer reads;
+//! here it is passed to each one ([`FontBook::new`],
 //! [`FontSetup::with_dir`](crate::libass::FontSetup::with_dir),
 //! [`SubtitleRenderer::set_fonts_dir`](moosub_core::media::subtitle_render::SubtitleRenderer::set_fonts_dir)).
 

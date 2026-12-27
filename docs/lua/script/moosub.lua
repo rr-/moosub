@@ -185,13 +185,13 @@ function moosub.color.format(r, g, b) end
 ---@return moosub.Ruby[]? rubies The readings in hiragana; nil when the dictionary is not available.
 function moosub.furigana(text) end
 
----`text` (`\N` or a newline breaking lines, as a line's text
----holds them, `\h` hard spaces, no override tags) in the font `family` at `size`, as an outline in script
----pixels from the top left of its layout box, laid out the way
----libass lays it out closely enough for a sign: the font's
----advances and pair kerning, sized like libass sizes it. No
----segment is longer than about `opts.step` pixels, so a warp
----can bend every edge.
+---`text` (`\N` or a newline breaking lines, as a line's text holds
+---them, `\h` hard spaces, no override tags) in the font `family`
+---at `size`, as an outline in script pixels from the top left of
+---its layout box, laid out the way libass lays it out closely
+---enough for a sign: the font's advances and pair kerning, sized
+---like libass sizes it. No segment is longer than about
+---`opts.step` pixels, so a warp can bend every edge.
 ---
 ---The font is looked for in the `fonts_dir` setting's directory,
 ---then among the installed ones.
@@ -239,7 +239,7 @@ function moosub.outline_from(contours, width, height) end
 ---@return moosub.Frames frames The frames.
 function moosub.video_frames(line, opts) end
 
----A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so files written for bubblesub2 keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
+---A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so older script files keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
 ---
 ---*For document scripts only.*
 ---@class moosub.Args

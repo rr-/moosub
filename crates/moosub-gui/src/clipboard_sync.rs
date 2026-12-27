@@ -1,5 +1,4 @@
-//! Port of `bubblesub2_qt/clipboard_sync.py`: the editor's yank register
-//! and the OS clipboard, kept in step both ways.
+//! The editor's yank register and the OS clipboard, kept in step both ways.
 //!
 //! Push: a yank in the editor is written to the OS clipboard. Pull: text
 //! copied in another program becomes the register's, so it pastes in the

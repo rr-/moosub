@@ -1,22 +1,21 @@
 # moosub
 
-A Rust port of bubblesub2 (`~/work/priv/bubblesub2`, the reference;
-read it, never edit it). Plugins and document scripts are Lua (mlua).
+A subtitle editor in Rust (egui frontend, ffmpeg + libass media backend).
+Plugins and document scripts are Lua (mlua).
 
 ## Layout
 
-- `crates/moosub-core`: editor core, no UI, no media backend. The
-  headless closure of bubblesub2 ports here first, leaves first.
+- `crates/moosub-core`: editor core, no UI, no media backend. Leaf
+  modules come first; frontends build on it.
 - Frontends and the media backend (ffmpeg + libass, statically linked)
-  come later as their own crates.
+  are their own crates.
 
-## Porting
+## Conventions
 
-- Port behaviour, not structure: keep bubblesub2's semantics and its
-  test cases, but write idiomatic Rust (enums over class hierarchies,
-  ids into arenas over shared mutable graphs).
-- Port each Python module's tests alongside it; name the Python source
-  in the module doc (`//! Port of bubblesub2/undo.py.`).
+- Write idiomatic Rust: enums over class hierarchies, ids into arenas
+  over shared mutable graphs.
+- Each module has tests alongside it, and a module doc saying what it
+  does and why it is shaped as it is (`//! The undo stack: ...`).
 - Every round adds memory-usage tests in
   `crates/moosub-core/tests/memory/<round>.rs` (a module of the one memory
   binary, declared in its `main.rs`) using the counting
@@ -42,7 +41,7 @@ read it, never edit it). Plugins and document scripts are Lua (mlua).
 - Silence a lint locally with `#[expect(clippy::..., reason = "...")]`,
   never `#[allow]`, so a stale suppression surfaces. Use it when the fix
   would cost a memory budget or the borrow design.
-- Intentional words that typos flags (Python names, ASS tags) go in
+- Intentional words that typos flags (ASS tags, format names) go in
   `_typos.toml`.
 
 ## Commits

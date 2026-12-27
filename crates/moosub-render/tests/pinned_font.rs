@@ -1,6 +1,6 @@
 //! What depends on the font, in a pinned one: libass through the core's
-//! traits (the measurer, bubblesub2's `test_autobreak` libass cases, and
-//! the renderer) and text outlines (`test_outlines`).
+//! traits (the measurer, the autobreak libass cases, and the renderer) and
+//! text outlines (`test_outlines`).
 
 mod support;
 

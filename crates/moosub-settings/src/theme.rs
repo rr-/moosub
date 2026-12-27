@@ -1,11 +1,9 @@
-//! Port of bubblesub2/theme.py (and the listener of
-//! `app_setup.wire_theme_listener`): themes are `key = value` files of
-//! palette settings.
+//! Themes (and the listener of `app_setup.wire_theme_listener`): themes are
+//! `key = value` files of palette settings.
 //!
-//! The bundled themes (`themes/dark.txt`, `themes/light.txt`, the files of
-//! bubblesub2) are compiled in; a user's `themes/<name>.txt` in the config
-//! dir is an overlay of a few palette fields on top of the bundled theme
-//! of that name.
+//! The bundled themes (`themes/dark.txt`, `themes/light.txt`, compiled in;
+//! a user's `themes/<name>.txt` in the config dir is an overlay of a few
+//! palette fields on top of the bundled theme of that name.
 //!
 //! Applying a theme sets the palette fields without an event each and
 //! queues the one `theme` [`SettingChanged`] (see [`SettingsStore`]);

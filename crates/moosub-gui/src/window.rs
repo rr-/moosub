@@ -1,7 +1,7 @@
-//! The main window's layout: the tab bar, the media row (video beside
-//! the spectrogram column) over the grid, the footer, and the popups
-//! floating over the middle. Port of `bubblesub2_qt/window.py`'s layout
-//! and title; its event loop half is in [`crate::app`].
+//! The main window's layout: the tab bar, the media row (video beside the
+//! spectrogram column) over the grid, the footer, and the popups floating
+//! over the middle. The window's layout and title; its event loop half is
+//! in [`crate::app`].
 //!
 //! Differences from Python: the body splitter, which holds only the grid
 //! since the field editor moved into it, is not a splitter here (its

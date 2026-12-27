@@ -1,7 +1,7 @@
-//! The spectrogram's time axis, from `bubblesub2_qt/spectrogram.py`: where
-//! the view sits and how it follows the line and the playhead, the
-//! pixel/time maps, the ruler's ticks, the lines' overlays and their lanes,
-//! and the band's frames. Pure maths, so the tests need no window.
+//! The spectrogram's time axis: where the view sits and how it follows the
+//! line and the playhead, the pixel/time maps, the ruler's ticks, the
+//! lines' overlays and their lanes, and the band's frames. Pure maths, so
+//! the tests need no window.
 
 #![expect(
     clippy::cast_precision_loss,

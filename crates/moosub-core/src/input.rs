@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/input_dispatch.py`: turning key presses into
-//! commands.
+//! Turning key presses into commands.
 //!
 //! [`dispatch_key`] takes one key token (as [`crate::keymap`] spells
 //! them: `j`, `<esc>`, `<c-r>`) and looks it up in the keymap's trie for
@@ -682,8 +681,6 @@ mod tests {
         }
     }
 
-    // test_vim_normal.py
-
     #[test]
     fn j_and_k_move_the_current_sub() {
         let mut m = Machine::new(6);
@@ -768,7 +765,7 @@ mod tests {
         assert_eq!(m.current(), Some(2));
     }
 
-    // test_merged_normal.py: an input method's text
+    // an input method's text
     #[test]
     fn input_method_text_goes_in_whole_while_inserting() {
         let mut m = Machine::new(2);
@@ -798,8 +795,6 @@ mod tests {
         m.core.editor.type_text("魔法");
         assert_eq!(m.prompt(), "魔法");
     }
-
-    // test_vim_cmdline.py
 
     #[test]
     fn colon_opens_the_command_line_and_escape_cancels() {
@@ -1202,7 +1197,7 @@ mod tests {
         assert_eq!(m.core.editor.changes.take(), Topic::OVERLAY);
     }
 
-    // test_vim_seek.py: <c-t>, one timing-mode key, then back
+    // <c-t>, one timing-mode key, then back
 
     fn edit(m: &Machine) -> (&str, usize, usize) {
         let edit = m.core.editor.modal.field_edit.as_ref().unwrap();
@@ -1372,7 +1367,7 @@ mod tests {
         assert_eq!(edit(&m).2, 0);
     }
 
-    // test_editor.py: search mode
+    // search mode
     #[test]
     fn slash_searches_down_and_question_mark_up_from_the_cursor() {
         let mut m = Machine::new(4);
@@ -1406,7 +1401,7 @@ mod tests {
         assert_eq!((m.current(), m.mode()), (Some(1), VimMode::Normal));
     }
 
-    // test_grid_motions.py: search_word
+    // search_word
     #[test]
     fn star_and_hash_search_the_word_under_the_text_cursor() {
         let mut m = Machine::new(4);

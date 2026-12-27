@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/document/subs_query.py`: searching lines, and the
-//! small questions about "where am I" the commands ask.
+//! Searching lines, and the small questions about "where am I" the commands
+//! ask.
 //!
 //! Differences from Python:
 //!
@@ -90,7 +90,7 @@ impl LineMatch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "independent field toggles, as bubblesub2's search options"
+    reason = "independent field toggles, one per search option"
 )]
 pub struct SearchOptions {
     pub text: bool,

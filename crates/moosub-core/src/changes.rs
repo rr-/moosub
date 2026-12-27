@@ -1,5 +1,4 @@
-//! Port of bubblesub2/changes.py: what changed, announced to the
-//! frontends.
+//! What changed, announced to the frontends.
 //!
 //! A frontend that redraws on every poll does the work whether or not
 //! anything happened. [`ChangeBus`] lets the core say what changed
@@ -159,8 +158,9 @@ pub struct Snapshot {
     search: u64,
     /// The active document's view and text columns, hashed.
     view: u64,
-    /// The spell checker's [`version`](crate::spellcheck::SpellChecker::version):
-    /// the word lists and the dictionary.
+    /// The spell checker's
+    /// [`version`](crate::spellcheck::SpellChecker::version): the word
+    /// lists and the dictionary.
     spell: Option<u64>,
 }
 

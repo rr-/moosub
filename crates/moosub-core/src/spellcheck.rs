@@ -1,13 +1,13 @@
-//! Spell-checking: port of `bubblesub2/spellcheck.py`.
+//! Spell-checking.
 //!
-//! Python asks `enchant` (libenchant, which wraps hunspell and friends).
-//! That is a C library, which `moosub-core` keeps out of its tree; the
-//! pure-Rust equivalent is the `spellbook` crate, a Hunspell
+//! The usual choice is `enchant` (libenchant, which wraps hunspell and
+//! friends). That is a C library, which `moosub-core` keeps out of its
+//! tree; the pure-Rust equivalent is the `spellbook` crate, a Hunspell
 //! reimplementation that reads the same `.aff`/`.dic` pairs the system
 //! ships (`/usr/share/hunspell`, `/usr/share/myspell`, `$DICPATH`,
-//! `~/.local/share/hunspell`). So the dictionaries a user has installed
-//! for enchant's hunspell provider work here unchanged; ones only
-//! aspell or nuspell-specific providers have do not.
+//! `~/.local/share/hunspell`). So the dictionaries a user has installed for
+//! enchant's hunspell provider work here unchanged; ones only aspell or
+//! nuspell-specific providers have do not.
 //!
 //! Per word, the first that has a say wins: project wrong, project good,
 //! global wrong, global good, the system dictionary. While the

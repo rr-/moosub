@@ -1,6 +1,5 @@
 //! Lua for moosub: the scripts a document carries in its `[scripts]`
-//! section (port of `bubblesub2/scripting.py`) and the user's plugins
-//! (port of `bubblesub2/plugins.py` and `bubblesub2/api.py`).
+//! section and the user's plugins.
 //!
 //! Core keeps what needs no engine: the trust store, a postprocess
 //! call's parsing, the tag helpers and the on-disk cache. This crate

@@ -1,14 +1,14 @@
-//! Timing commands: ports of `bubblesub2/commands/karaoke_commands.py`
-//! ([`karaoke`]), `timing_ex_commands.py` ([`times`]),
-//! `merged_commands.py` ([`merged`]) and
-//! `merge_next` from `timing_selection_commands.py` ([`merge_next`]).
+//! Timing commands: karaoke ([`karaoke`]), timing ex commands ([`times`]),
+//! merged lines ([`merged`]) and `merge_next` from
+//! `timing_selection_commands.py` ([`merge_next`]).
 //!
 //! Differences from Python: each command reads the playhead and the frame
-//! times from [`Media`], a view of a snapshot of the editor's media services (the
-//! video the backend has open, if any); with none they act as Python's do
-//! with no video (`No karaoke boundary picked`, times in frames fail).
-//! Each command's logic takes a [`Media`], so the tests run it against a
-//! fake one; the seeks, plays and previews go to the media services.
+//! times from [`Media`], a view of a snapshot of the editor's media
+//! services (the video the backend has open, if any); with none they act as
+//! Python's do with no video (`No karaoke boundary picked`, times in frames
+//! fail). Each command's logic takes a [`Media`], so the tests run it
+//! against a fake one; the seeks, plays and previews go to the media
+//! services.
 //!
 //! `:fade`, `:shift`, `:stretch`, `:start`, `:end_time` and `:dur` are
 //! Lua now: the repo's `commands/fade.lua` and `commands/timing.lua`.

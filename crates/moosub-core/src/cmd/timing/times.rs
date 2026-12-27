@@ -1,6 +1,6 @@
-//! Port of `bubblesub2/commands/timing_ex_commands.py`'s `:seek T`, which
-//! seeks to `T` ([`crate::timeparse`]'s syntax, frames too) and makes the
-//! line there current, without the playhead following it back.
+//! `:seek T`, which seeks to `T` ([`crate::timeparse`]'s syntax, frames
+//! too) and makes the line there current, without the playhead following it
+//! back.
 //!
 //! `:shift`, `:stretch`, `:start`, `:end_time` and `:dur` are Lua, the
 //! repo's `commands/timing.lua`.

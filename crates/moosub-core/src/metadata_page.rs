@@ -1,13 +1,14 @@
 //! The `:metadata` popup's state: port of `MetadataEditState` in
 //! `metadata_commands.py` (the commands that open and commit it are in
-//! [`cmd`](crate::cmd), its keys in `input::popup::metadata`). It is held as
+//! [`cmd`](crate::cmd), its keys in `input::popup::metadata`). It is held
+//! as
 //! [`PopupState::MetadataEdit`](crate::overlay::PopupState::MetadataEdit).
 
 use crate::command_line::CommandLineState;
 use crate::document::OrderedMap;
 
 /// The well-known Script Info keys, always shown (absent ones empty) and
-/// in this order, as bubblesub1's Properties dialog had them.
+/// in this order.
 pub const FIELD_ORDER: [&str; 8] = [
     "Title",
     "ScriptType",
@@ -27,7 +28,8 @@ pub const TITLE: &str = "Script Info";
 /// one undo step; `<esc>` drops it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetadataPage {
-    /// The document it edits ([`OpenDocument::key`](crate::session::OpenDocument::key)).
+    /// The document it edits
+    /// ([`OpenDocument::key`](crate::session::OpenDocument::key)).
     pub document: u64,
     pub working_copy: OrderedMap<String>,
     /// The field whose value is being typed, and that value.

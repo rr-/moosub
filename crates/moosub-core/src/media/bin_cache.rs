@@ -1,16 +1,13 @@
-//! Port of `bubblesub2/media/bin_cache.py` (`BinCache`) and the
-//! `cache_path` of `types.py`: a persistent, bin-indexed cache filled in
-//! the background (5 s audio windows for the spectrogram, single frames
-//! for the video band), where a viewport's request preempts the
-//! sequential sweep.
+//! A persistent, bin-indexed cache filled in the background (5 s audio
+//! windows for the spectrogram, single frames for the video band), where a
+//! viewport's request preempts the sequential sweep.
 //!
 //! - [`BinQueue`] orders the work: tier 1 is the sweep, seeded once in
 //!   bin order; tier 0 is a request, first come first served. A bin
 //!   already queued at an equal or better tier, or computed, is skipped.
 //! - [`BinStore`] holds the bins: one or more byte layers (the band keeps
 //!   stripes and thumbnails) and which bins are done. It saves to and
-//!   loads from bubblesub2's `.npz` cache files, so both editors share
-//!   them.
+//!   loads from `.npz` cache files.
 //! - [`BinCache`] shares a store and queue between the owner and one
 //!   worker thread that fills bins through a [`ComputeBin`].
 //!   [`BinCache::spawn`] returns at once: the worker opens the media,
@@ -23,7 +20,7 @@
 //!   failure reach the owner over a channel it drains with
 //!   [`BinCache::poll_progress`]; only the computer must be `Send`.
 //!
-//! bubblesub2's `BinManager` (one cache per document) is
+//! The `BinManager` (one cache per document) is
 //! [`BinManager`](crate::media::managers::BinManager).
 
 use std::cmp::Reverse;
@@ -57,7 +54,7 @@ pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// absolute path and size so a replaced file doesn't load stale data:
 /// `<cache_dir>/<sha1 of path>-<size><suffix>`. The app passes
 /// [`Paths::cache_dir`](crate::config::Paths::cache_dir), where
-/// bubblesub2 keeps its caches too.
+/// the caches live.
 pub fn cache_path(cache_dir: &Path, source: &Path, suffix: &str) -> io::Result<PathBuf> {
     let absolute = fs::canonicalize(source)?;
     let size = fs::metadata(&absolute)?.len();

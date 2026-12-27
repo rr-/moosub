@@ -1,6 +1,5 @@
-//! The metadata editor popup (`:metadata`): port of
-//! `bubblesub2_qt/metadata_editor.py`, with what `presenter.py`'s
-//! `_build_metadata_edit_view` made of the popup's state.
+//! The metadata editor popup (`:metadata`) and the view built from the
+//! popup's state.
 //!
 //! Display only, as Python's: the state (a working copy of Script Info,
 //! the field being typed, the field being added) and every key are the

@@ -1,7 +1,7 @@
-//! Python's `argparse`, as bubblesub2's commands configure it (no
-//! abbreviated options, no `-h`): a command declares its arguments and
-//! gets them back typed, refused with argparse's own words and its usage
-//! line. Lua commands declare theirs in `moosub.command{args = ...}`.
+//! Python's `argparse`, as moosub's commands configure it (no abbreviated
+//! options, no `-h`): a command declares its arguments and gets them back
+//! typed, refused with argparse's own words and its usage line. Lua
+//! commands declare theirs in `moosub.command{args = ...}`.
 //!
 //! What it covers is what the commands use: `--flags` (`store_true`),
 //! options with a value (`--name value` or `--name=value`), positionals
@@ -356,7 +356,7 @@ impl Parser {
     }
 
     /// Reads every word as a positional, even one starting with `-`
-    /// (`-1.2s`), as bubblesub2's time commands do by parsing `--` and
+    /// (`-1.2s`), as the time commands do by parsing `--` and
     /// the words.
     #[must_use]
     pub const fn positional_only(mut self) -> Self {

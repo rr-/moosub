@@ -1,7 +1,6 @@
-//! Port of `bubblesub2/media/video_frames.py`: a video's pixels for a
-//! span of time, raw, for scripts (`moosub.video_frames`), cut and scaled
-//! by the decoder, kept in memory for every runner and on disk for the
-//! next run.
+//! A video's pixels for a span of time, raw, for scripts
+//! (`moosub.video_frames`), cut and scaled by the decoder, kept in memory
+//! for every runner and on disk for the next run.
 //!
 //! The decoding itself is the backend's ([`SpanDecoder`], implemented by
 //! moosub-ffmpeg with the filters Python hands the ffmpeg CLI), so core

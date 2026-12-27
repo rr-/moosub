@@ -1,8 +1,8 @@
-//! Audio decoding and FFT for the spectrogram, after
-//! bubblesub2/media/spectrogram.py: 5-second bins, 200 columns a second,
+//! Audio decoding and FFT for the spectrogram, with
+//! 5-second bins, 200 columns a second,
 //! 256 log-spaced frequency rows, a 4096-sample Hann window.
 //!
-//! Unlike bubblesub2, which normalises each bin on its own (log1p, then a
+//! Rather than normalising each bin on its own (log1p, then a
 //! median floor), a bin here stores absolute levels in dBFS, quantised to
 //! a byte. Contrast is left to the shader, so it is the same in every bin
 //! (no seams) and changing it never recomputes anything.
@@ -191,7 +191,7 @@ fn decode(
     }
 }
 
-/// Log-spaced band edges over FFT bins 1..=2048, as bubblesub2 has them.
+/// Log-spaced band edges over FFT bins 1..=2048.
 struct Bands {
     lo: Vec<usize>,
     hi: Vec<usize>,

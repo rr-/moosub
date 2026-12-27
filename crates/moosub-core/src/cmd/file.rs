@@ -1,7 +1,6 @@
-//! Opening, writing and quitting: port of the file half of
-//! `bubblesub2/commands/ex_commands.py` (`:e`, `:w`, `:saveas`, `:q`,
-//! `:qa`, `:cquit`, `:wq`, `:wall`, `:xit`, `:xall`, `:recover`), plus
-//! its `:unselect`, `:nohighlight` and `:conflicts`.
+//! Opening, writing and quitting: the file half of the ex commands (`:e`,
+//! `:w`, `:saveas`, `:q`, `:qa`, `:cquit`, `:wq`, `:wall`, `:xit`, `:xall`,
+//! `:recover`), plus its `:unselect`, `:nohighlight` and `:conflicts`.
 //!
 //! Every one is top level: they ask the documents' histories whether
 //! anything is unsaved, and replace or close documents.

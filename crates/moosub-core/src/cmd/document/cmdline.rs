@@ -1,5 +1,4 @@
-//! The command line's own commands: port of
-//! `bubblesub2/commands/command_line_edit_commands.py`.
+//! The command line's own commands.
 //!
 //! Differences from Python: there is no clipboard yet, so
 //! `cmdline_paste` (`<c-v>`) fails, saying so, until yank and paste are

@@ -1,6 +1,5 @@
-//! Port of `bubblesub2/usage_log.py`: a log of every key binding used, to
-//! find the ones nobody presses, and of the misses and mistakes around
-//! them.
+//! A log of every key binding used, to find the ones nobody presses, and of
+//! the misses and mistakes around them.
 //!
 //! Each binding the dispatcher runs is appended to `usage.jsonl` in the
 //! config dir as one JSON object per line; so are key sequences that
@@ -11,9 +10,7 @@
 //!
 //! Differences from Python: the JSON is written compact (`{"t":1.5,...}`,
 //! not `{"t": 1.5, ...}`) with the same keys in the same order; a log line
-//! that is valid JSON but not an object is skipped like a bad one (Python
-//! would crash on it); the `python -m bubblesub2.usage_log` entry point is
-//! not ported.
+//! that is valid JSON but not an object is skipped like a bad one.
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};

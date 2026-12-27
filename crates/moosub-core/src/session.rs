@@ -1,7 +1,6 @@
-//! The open documents and the loop turn that keeps them in step: port of
-//! bubblesub2/session.py, plus the event plumbing Python spreads over
-//! `EventHook` subscriptions (editor.py, `app_setup.py`, `disk_sync.py`,
-//! recovery.py).
+//! The open documents and the loop turn that keeps them in step, plus the
+//! event plumbing over `EventHook` subscriptions (editor, `app_setup`,
+//! `disk_sync`, recovery).
 //!
 //! A [`Session`] owns a [`Core`] (documents and editor state: what
 //! commands and subscribers see) and the event buses whose subscribers
@@ -868,7 +867,7 @@ mod tests {
         .unwrap();
     }
 
-    // test_disk_sync.py: test_conflict_keeps_yours_and_lists_it
+    // test_conflict_keeps_yours_and_lists_it
     #[test]
     fn a_merge_with_a_conflict_opens_the_list_whose_keys_go_and_take() {
         let dir = TempDir::new();

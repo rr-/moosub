@@ -1,2 +1,0 @@
-# the probe fixture: one document, linted by lint.py and lint.lua
-probe.bsub lint

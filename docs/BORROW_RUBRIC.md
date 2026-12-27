@@ -1,6 +1,6 @@
 # Borrow-pattern rubric
 
-After each porting round a critic reads the round's new code and scores
+After each round a critic reads the round's new code and scores
 it here. Scores go in `docs/critic/<round>.md`; findings that are fixed
 get the commit that fixed them.
 
@@ -41,5 +41,5 @@ Overall: <mean>/10
 ```
 
 A round passes at an overall mean of 8 or more with no finding the
-critic marks as blocking. Below that, the porter fixes the findings
+critic marks as blocking. Below that, the author fixes the findings
 before the next round starts, and the critic rescores.

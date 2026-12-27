@@ -1,8 +1,7 @@
 //! The text list popup: the editor's overlay (`:help`, `:bindings`,
 //! `:themes`, `:set`, problems, `:metadata`...), a title, a filtered list
-//! of rows and a hint row. Port of `bubblesub2_qt/text_list_popup.py`
-//! with the styles editor's `_title_label`, `_content_list` and
-//! `_hint_label` it is built from, and of what `presenter.py`'s
+//! of rows and a hint row. The styles editor's title label, content list
+//! and `_hint_label` it is built from, and of what `presenter.py`'s
 //! `_build_text_list_view` made of the overlay.
 //!
 //! Display only, as Python's: the keys go to the core, which moves the

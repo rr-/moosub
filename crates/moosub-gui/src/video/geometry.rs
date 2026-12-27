@@ -1,6 +1,5 @@
-//! Where the picture goes in the pane: what mpv works out in
-//! bubblesub2 (`keepaspect`, `video-crop`) and Qt's framebuffer
-//! rounding (`framebuffer_size` in `video.py`).
+//! Where the picture goes in the pane: what mpv works out (`keepaspect`,
+//! `video-crop`) and the framebuffer's rounding.
 
 use eframe::egui::{Rect, Vec2, pos2, vec2};
 use moosub_core::media::video_crop::Crop;

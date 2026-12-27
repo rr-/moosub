@@ -1,5 +1,4 @@
-//! `:snap`, the port of `SnapCommand` of
-//! `bubblesub2/commands/include_commands.py`.
+//! `:snap`.
 //!
 //! Differences from Python: the video's scene cuts come from the editor's
 //! [`CutSource`](crate::include_snap::CutSource), which a frontend with a

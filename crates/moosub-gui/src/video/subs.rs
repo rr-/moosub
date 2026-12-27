@@ -1,8 +1,9 @@
-//! The subtitles over the video: the ASS the core's preview sync hands
-//! the player (`Shown::subtitles`), drawn by libass over the whole pane
-//! with the picture placed by margins, as mpv's OSD (so a line past the
-//! picture's edge is not cut off), at the size it is shown and packed into the [`SharedSubs`] atlas the paint callback
-//! uploads. What mpv's `sub-add` and its OSD do in bubblesub2.
+//! The subtitles over the video: the ASS the core's preview sync hands the
+//! player (`Shown::subtitles`), drawn by libass over the whole pane with
+//! the picture placed by margins, as mpv's OSD (so a line past the
+//! picture's edge is not cut off), at the size it is shown and packed into
+//! the [`SharedSubs`] atlas the paint callback uploads. What mpv's
+//! `sub-add` and its OSD do.
 //!
 //! A new script (or fonts directory) is parsed off the UI thread, as
 //! Python's `subs_executor` loaded it: a loader thread makes a renderer

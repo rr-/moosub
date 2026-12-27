@@ -1,7 +1,7 @@
-//! Port of bubblesub2/document/selection.py.
+//! The selected lines.
 //!
 //! `indices` is a sorted, duplicate-free, non-empty `Vec<usize>` rather
-//! than Python's `set`: `ordered_indices` borrows it with no work, and a
+//! than a set: `ordered_indices` borrows it with no work, and a
 //! selection of n lines costs 8n bytes instead of a tree node each. The
 //! price is an O(n) insert/remove, paid only by `toggle`. Because the
 //! invariant (non-empty, sorted) matters, the field is private.

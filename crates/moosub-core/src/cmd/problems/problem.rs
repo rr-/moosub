@@ -1,6 +1,5 @@
 //! Moving between, listing and fixing what problem checkers flag (see
-//! [`crate::problems`]): `]p`/`[p`, `:lint` and `:fix`. Port of
-//! `bubblesub2/commands/problem_commands.py`.
+//! [`crate::problems`]): `]p`/`[p`, `:lint` and `:fix`.
 //!
 //! Differences from Python:
 //!
@@ -285,7 +284,6 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     Ok(())
 }
 
-// test_problems.py
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,12 +1,11 @@
-//! Port of `bubblesub2/disk_sync.py`: keeping an open document in step
-//! with its file on disk.
+//! Keeping an open document in step with its file on disk.
 //!
-//! A [`DiskSync`] remembers its document's file as last read or written:
-//! a hash of its bytes and what they hold. When the file changes (another
+//! A [`DiskSync`] remembers its document's file as last read or written: a
+//! hash of its bytes and what they hold. When the file changes (another
 //! program saved it; `file_watch` notices and the frontend calls
 //! [`DiskSync::file_changed`]), the change is folded into the document as
-//! one undo step: a document without edits of its own just takes the
-//! file, one with edits gets a three-way merge ([`crate::disk_merge`]) that keeps
+//! one undo step: a document without edits of its own just takes the file,
+//! one with edits gets a three-way merge ([`crate::disk_merge`]) that keeps
 //! the document's side of any conflict and lists the conflicts.
 //! [`DiskSync::changed_on_disk`] is what `:w` asks before writing over a
 //! change it has not seen.

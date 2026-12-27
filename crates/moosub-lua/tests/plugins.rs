@@ -1,5 +1,5 @@
-//! Port of `tests/bubblesub2/test_plugins.py`, with the plugins in Lua,
-//! and of what the plugins' API promises.
+//! Tests of the plugins, written in Lua, and of what the plugins' API
+//! promises.
 
 use std::fs;
 use std::path::Path;

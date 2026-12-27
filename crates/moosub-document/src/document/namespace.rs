@@ -1,4 +1,5 @@
-//! Port of bubblesub2/document/namespace.py.
+//! The document's subtitle namespace: its lines, the current line and the
+//! selection.
 //!
 //! `current_sub` is private and read through [`SubsNamespace::current_sub`]:
 //! every change goes through one setter that records a
@@ -329,7 +330,7 @@ impl SubsNamespace {
     /// past whichever single line currently occupies that slot.
     ///
     /// Only reorders `lines`; each moved line keeps its own start/end
-    /// times, mirroring bubblesub1's `sub-move`. Returns whether anything
+    /// times, as `sub-move` does. Returns whether anything
     /// moved (a no-op at either edge returns `false`). The current line
     /// and the selection follow their lines.
     pub fn move_indices(

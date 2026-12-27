@@ -1,5 +1,5 @@
-//! Port of bubblesub2/recovery.py: crash recovery, a copy of each document
-//! with unsaved changes, kept up to date while it is edited.
+//! Crash recovery, a copy of each document with unsaved changes, kept up to
+//! date while it is edited.
 //!
 //! The copy of a document is written in its file's own format under the
 //! state dir ([`Paths::recovery_dir`]), named by a hash of the file's

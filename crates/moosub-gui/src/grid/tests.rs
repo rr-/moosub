@@ -1,4 +1,4 @@
-//! Tests of the grid widget: port of `tests/bubblesub2_qt/test_grid_widget.py`.
+//! Tests of the grid widget.
 
 use std::sync::Arc;
 

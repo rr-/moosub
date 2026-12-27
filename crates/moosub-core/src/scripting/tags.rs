@@ -1,7 +1,7 @@
-//! The helpers scripts get for a line's leading override block: port of
-//! `split_tags`, `tag_args`, `without_tags` and `shift_times` in
-//! bubblesub2/scripting.py, scanning by hand where Python's regexes look
-//! ahead (the `regex` crate has no lookaround).
+//! The helpers scripts get for a line's leading override block:
+//! `split_tags`, `tag_args`, `without_tags` and `shift_times`, scanning by
+//! hand where a regex would look ahead (the `regex` crate has no
+//! lookaround).
 
 use std::borrow::Cow;
 use std::ops::Range;

@@ -1,6 +1,5 @@
-//! The field editor: the current line's text, edited in place in the
-//! grid's row. Port of `bubblesub2_qt/field_editor.py`
-//! (`FieldEditorWidget`, `SpellCheckHighlighter`) and of the window's
+//! The field editor: the current line's text, edited in place in the grid's
+//! row. With the spell-check highlighter, and the window's
 //! `_apply_field_edit`, which fed it core's field edit.
 //!
 //! The grid hosts it: it calls [`FieldEditor::show`] with the current

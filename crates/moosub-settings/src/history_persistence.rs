@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/history_persistence.py`, plus `EditorHistory` of
-//! bubblesub2/editor.py (the part that owns the entries).
+//! Persisting the command and search history, plus `EditorHistory` (the
+//! part that owns the entries).
 //!
 //! `history.json` is `{"command_history": [...], "search_history": [...]}`,
 //! the last [`MAX_HISTORY_ENTRIES`] of each. A stale or hand-edited file

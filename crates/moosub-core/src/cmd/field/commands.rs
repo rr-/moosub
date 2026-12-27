@@ -1,6 +1,5 @@
-//! Port of `bubblesub2/commands/field_commands.py`: entering and leaving
-//! the text modes, deleting, changing, yanking and pasting inside the
-//! field being edited.
+//! Entering and leaving the text modes, deleting, changing, yanking and
+//! pasting inside the field being edited.
 
 use std::borrow::Cow;
 

@@ -177,13 +177,13 @@ function moosub.color.format(r, g, b) end
 ---@return moosub.Ruby[]? rubies The readings in hiragana; nil when the dictionary is not available.
 function moosub.furigana(text) end
 
----`text` (`\N` or a newline breaking lines, as a line's text
----holds them, `\h` hard spaces, no override tags) in the font `family` at `size`, as an outline in script
----pixels from the top left of its layout box, laid out the way
----libass lays it out closely enough for a sign: the font's
----advances and pair kerning, sized like libass sizes it. No
----segment is longer than about `opts.step` pixels, so a warp
----can bend every edge.
+---`text` (`\N` or a newline breaking lines, as a line's text holds
+---them, `\h` hard spaces, no override tags) in the font `family`
+---at `size`, as an outline in script pixels from the top left of
+---its layout box, laid out the way libass lays it out closely
+---enough for a sign: the font's advances and pair kerning, sized
+---like libass sizes it. No segment is longer than about
+---`opts.step` pixels, so a warp can bend every edge.
 ---
 ---The font is looked for in the `fonts_dir` setting's directory,
 ---then among the installed ones.

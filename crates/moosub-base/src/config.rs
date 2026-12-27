@@ -1,17 +1,15 @@
-//! Port of bubblesub2/config.py (and `view_memory.view_dir`): where the
-//! editor keeps its files.
+//! Where the editor keeps its files.
 //!
 //! All path logic is here. A [`Paths`] is a value: nothing reads the
 //! environment after [`Paths::discover`], so a test points everything at a
 //! temp dir with [`Paths::under`], and the same value goes to every module
 //! that touches disk.
 //!
-//! Differences from Python: on Windows the config dir is under
-//! `%APPDATA%` and the state dir under `%LOCALAPPDATA%` (found with the
-//! `directories` crate), not `~/.config` and `~/.local/state`; elsewhere
-//! the XDG rules are Python's, macOS included (`~/.config/bubblesub2`, so
-//! an existing config loads). A theme name that is not a plain file name
-//! has no user theme path, rather than reaching outside the themes dir.
+//! On Windows the config dir is under `%APPDATA%` and the state dir under
+//! `%LOCALAPPDATA%` (found with the `directories` crate), not `~/.config`
+//! and `~/.local/state`; elsewhere the XDG rules apply, macOS included
+//! (`~/.config/moosub`). A theme name that is not a plain file name has no
+//! user theme path, rather than reaching outside the themes dir.
 
 use std::fs;
 use std::io::{self, Write};
@@ -19,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 use directories::BaseDirs;
 
-const APP_DIR: &str = "bubblesub2";
+const APP_DIR: &str = "moosub";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
@@ -49,9 +47,9 @@ impl Paths {
         ))
     }
 
-    /// `$XDG_CONFIG_HOME/bubblesub2` (`~/.config/bubblesub2` when it is
-    /// unset or empty), `$XDG_STATE_HOME/bubblesub2` (`~/.local/state`)
-    /// and `$XDG_CACHE_HOME/bubblesub2` (`~/.cache`).
+    /// `$XDG_CONFIG_HOME/moosub` (`~/.config/moosub` when it is
+    /// unset or empty), `$XDG_STATE_HOME/moosub` (`~/.local/state`)
+    /// and `$XDG_CACHE_HOME/moosub` (`~/.cache`).
     pub fn from_xdg(
         xdg_config: Option<&Path>,
         xdg_state: Option<&Path>,
@@ -86,8 +84,7 @@ impl Paths {
     }
 
     /// Where derived media data (spectrogram and video band bins) is
-    /// cached; bubblesub2 keeps its caches here too, so both editors
-    /// share them.
+    /// cached.
     pub fn cache_dir(&self) -> &Path {
         &self.cache
     }
@@ -199,10 +196,7 @@ mod tests {
             None,
             Path::new(HOME),
         );
-        assert_eq!(
-            paths.config_dir(),
-            Path::new("/tmp/fake-xdg-config/bubblesub2")
-        );
+        assert_eq!(paths.config_dir(), Path::new("/tmp/fake-xdg-config/moosub"));
     }
 
     #[test]
@@ -211,7 +205,7 @@ mod tests {
             let paths = Paths::from_xdg(unset, None, None, Path::new(HOME));
             assert_eq!(
                 paths.config_dir(),
-                Path::new("/home/someone/.config/bubblesub2")
+                Path::new("/home/someone/.config/moosub")
             );
         }
     }
@@ -233,22 +227,19 @@ mod tests {
     #[test]
     fn cache_dir_follows_xdg_cache_home() {
         let set = Paths::from_xdg(None, None, Some(Path::new("/var/cache")), Path::new(HOME));
-        assert_eq!(set.cache_dir(), Path::new("/var/cache/bubblesub2"));
+        assert_eq!(set.cache_dir(), Path::new("/var/cache/moosub"));
         let unset = Paths::from_xdg(None, None, Some(Path::new("")), Path::new(HOME));
-        assert_eq!(
-            unset.cache_dir(),
-            Path::new("/home/someone/.cache/bubblesub2")
-        );
+        assert_eq!(unset.cache_dir(), Path::new("/home/someone/.cache/moosub"));
     }
 
     #[test]
     fn view_dir_follows_xdg_state_home() {
         let set = Paths::from_xdg(None, Some(Path::new("/var/state")), None, Path::new(HOME));
-        assert_eq!(set.view_dir(), Path::new("/var/state/bubblesub2/views"));
+        assert_eq!(set.view_dir(), Path::new("/var/state/moosub/views"));
         let unset = Paths::from_xdg(None, None, None, Path::new(HOME));
         assert_eq!(
             unset.view_dir(),
-            Path::new("/home/someone/.local/state/bubblesub2/views")
+            Path::new("/home/someone/.local/state/moosub/views")
         );
     }
 

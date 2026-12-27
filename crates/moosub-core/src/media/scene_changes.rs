@@ -1,12 +1,10 @@
-//! Port of `bubblesub2/media/scene_changes.py`: scene changes, found in
-//! the video band's thumbnails.
+//! Scene changes, found in the video band's thumbnails.
 //!
 //! The band keeps a small thumbnail of each frame; at a cut it changes all
 //! at once, between two frames. Movement changes it too (in limited
 //! animation, in jumps every two or three frames), so a jump counts as a
 //! cut only when it clearly beats every other change around it. The
-//! thresholds were tuned in bubblesub2 on hand-timed episodes; see its
-//! module doc.
+//! thresholds were tuned on hand-timed episodes.
 
 /// A cut changes the thumbnail by at least this much (mean of 0-255
 /// values)...

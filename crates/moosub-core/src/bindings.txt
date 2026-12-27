@@ -111,7 +111,7 @@ normal  gc         toggle_comment
 normal  gp         save_screenshot
 normal  gw         save_audio_sample
 
-# timing: digit-row cluster (bubblesub1 muscle memory; bare digits are counts)
+# timing: digit-row cluster (bare digits are counts)
 normal  !          sub_shift_time -1 --frames --start
 normal  @          sub_shift_time 1 --frames --start
 normal  #          sub_shift_time -1 --frames --end

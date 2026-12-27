@@ -1,8 +1,7 @@
-//! The path-entry part of bubblesub2/media/types.py that `Document`
-//! needs: the video and audio files a script's `Video File` / `Audio File`
-//! lines name (`|`-separated), resolved against the script's directory.
-//! The rest of that module (ffms index, caches, `first_existing_entry`)
-//! belongs to the media round.
+//! The path entries that `Document` needs: the video and audio files a
+//! script's `Video File` / `Audio File` lines name (`|`-separated),
+//! resolved against the script's directory. The rest of that module (ffms
+//! index, caches, `first_existing_entry`) belongs to the media round.
 //!
 //! Python's `Path.resolve()` works on paths that don't exist; Rust's
 //! `canonicalize` does not, so a missing source path falls back to

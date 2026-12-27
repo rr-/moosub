@@ -1,6 +1,5 @@
 -- The grid's commands that reorder or glue whole lines: :sub_move,
--- :sort_subs, :sub_glue_prev and :sub_glue_next. Ports of bubblesub2's
--- grid commands.
+-- :sort_subs, :sub_glue_prev and :sub_glue_next.
 
 moosub.command {
   name = "sub_move",

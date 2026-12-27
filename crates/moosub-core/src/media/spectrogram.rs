@@ -1,6 +1,6 @@
-//! Port of `bubblesub2/media/spectrogram.py`, without its GPU and widget
-//! parts: the FFT magnitude grid, log-scaled and normalised, and the
-//! bins a [`BinCache`] keeps of it.
+//! The spectrogram's data, without its GPU and widget parts: the FFT
+//! magnitude grid, log-scaled and normalised, and the bins a [`BinCache`]
+//! keeps of it.
 //!
 //! numpy computes every window's spectrum into one (width x bins) array;
 //! here each window's spectrum is folded into the grid's column as soon
@@ -26,13 +26,13 @@ pub const BIN_COLUMN_DENSITY_PER_SEC: i64 = 200;
 pub const CORE_COLUMNS_PER_BIN: usize = 1000;
 pub const OVERLAP_COLUMNS: usize = 50;
 
-/// The store's one layer, as bubblesub2 names it.
+/// The store's one layer.
 pub const LAYER: &str = "data";
 
 /// The cache file suffix for audio track `track` (from 1).
 ///
-/// The bins are bubblesub2's: each one normalised on its own, with no
-/// `version` array, so both editors load each other's caches. A
+/// Each bin is normalised on its own, with no
+/// `version` array. A
 /// different byte format (the spectro spike's absolute dBFS bytes, say)
 /// must change this suffix or set a store version; under the same name
 /// and shape, each editor would load the other's bins and draw them

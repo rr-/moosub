@@ -1,7 +1,6 @@
-//! What the field editor's commands and motions share: a port of
-//! `bubblesub2/commands/field_base.py` and the parts of
-//! `FieldEditController` (`bubblesub2/field_edit.py`) that write the edit
-//! back. The `field` and `field_motion` modules build on it.
+//! What the field editor's commands and motions share, with the parts of
+//! `FieldEditController` that write the edit back. The `field` and
+//! `field_motion` modules build on it.
 //!
 //! Python's `FieldCommand` is a base class; here it is [`spec`] (hidden
 //! from the ex line, a count of at least 1). Its `nargs="*"` is a parse

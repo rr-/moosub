@@ -1,6 +1,4 @@
-//! The field editor's motions: a port of
-//! `bubblesub2/commands/field_motions.py`, with the parts of
-//! `field_helpers.py` they use.
+//! The field editor's motions: with the helper parts they use.
 //!
 //! Every motion is a [`FieldMotion`](crate::cmd::FieldMotion): its range
 //! is what an operator acts on, its `navigate` is the key pressed on its

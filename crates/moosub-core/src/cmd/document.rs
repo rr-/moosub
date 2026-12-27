@@ -1,10 +1,8 @@
-//! Document-wide commands: tabs, includes, `:s`, settings and themes,
-//! key bindings and help, undo and the command line. Ports of
-//! `bubblesub2/commands/document_commands.py`, `include_commands.py`,
-//! `substitute_commands.py`, `set_commands.py`, `theme_commands.py`,
-//! `keybinding_commands.py`, `bindings_commands.py`, `help_commands.py`,
-//! `undo_commands.py` and `command_line_edit_commands.py`, one submodule
-//! per group; each says how it differs from Python.
+//! Document-wide commands: tabs, includes, `:s`, settings and themes, key
+//! bindings and help, undo and the command line. Tabs, includes,
+//! substitution, settings, themes, key bindings, help, `undo_commands.py`
+//! and `command_line_edit_commands.py`, one submodule per group; each says
+//! how it differs from Python.
 
 mod cmdline;
 mod keys;

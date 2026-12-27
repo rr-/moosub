@@ -1,6 +1,6 @@
--- A made-up lint for the parity harness's probe fixture: each rule finds
+-- A made-up lint for the golden probe fixture: each rule finds
 -- something in probe.bsub, so a match proves more than both sides
--- finding nothing. lint.py is the same lint in Python.
+-- finding nothing.
 
 ACTOR_STYLES = {Sign = "Signs", Narrator = "Default"}
 

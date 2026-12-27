@@ -1,6 +1,6 @@
 //! Character classes and where the word motions land, as byte offsets of
-//! the buffer: the parts of `bubblesub2/commands/field_helpers.py` the
-//! motions use (`char_class`, `move_word_*`, `move_blank_word_*`).
+//! the buffer: the helpers the motions use (`char_class`, `move_word_*`,
+//! `move_blank_word_*`).
 //!
 //! Each function reads the buffer from an offset and returns the offset
 //! it lands on, so a motion's range and its move share one scan and

@@ -1,7 +1,6 @@
-//! The state and keys every list-shaped popup shares: port of
-//! `ListPopupState` in `bubblesub2/overlay.py`. Selection and scrolling,
-//! vim-like navigation (count prefixes, `gg`/`G`, page up and down) and the
-//! `/` filter.
+//! The state and keys every list-shaped popup shares. Selection and
+//! scrolling, vim-like navigation (count prefixes, `gg`/`G`, page up and
+//! down) and the `/` filter.
 //!
 //! Differences from Python: the popups' rows are plain text, so there is
 //! one state type, which [`Overlay`](crate::editor::Overlay) holds. Keys

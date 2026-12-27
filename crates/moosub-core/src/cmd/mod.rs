@@ -1,5 +1,5 @@
-//! The command framework: port of bubblesub2/commands/registry.py and
-//! base.py (`Command`, `run_command`, the errors).
+//! The command framework: the registry and `Command`, `run_command` and the
+//! errors.
 //!
 //! A command is one of four kinds, told apart by the trait it implements
 //! (the [`Handler`] it is registered as), not by a `kind` field:
@@ -63,32 +63,32 @@
 //! range and does nothing, as in Python; a line operator never gets a
 //! range, nor a field operator a span.
 //!
-//! Differences from Python: no `kind` attribute (see above), no kwargs,
-//! and the motion result split (see above). Commands are boxed without a `Send` bound, so one
-//! may hold an `Rc` (a Lua state), and the registry takes new ones at run
-//! time ([`Registry::register`]). Undo groups (`joins_undo`, nudges) and
-//! the usage log are not ported yet.
+//! Differences from Python: no `kind` attribute (see above), no kwargs, and
+//! the motion result split (see above). Commands are boxed without a `Send`
+//! bound, so one may hold an `Rc` (a Lua state), and the registry takes new
+//! ones at run time ([`Registry::register`]). Undo groups (`joins_undo`,
+//! nudges) and the usage log are not ported yet.
 //!
 //! # Where the built-in commands live
 //!
-//! [`builtin::register`] registers them from one module per group of
-//! bubblesub2's `commands/` files, each with its own `register`:
+//! [`builtin::register`] registers them from one module per group, each
+//! with its own `register`:
 //!
-//! | module | bubblesub2/commands/ |
+//! | module | commands |
 //! |---|---|
-//! | `grid` | `grid_commands` |
-//! | `grid_motion` | `grid_motions`, `grid_operators` |
-//! | `field` | `field_commands`, `field_helpers`, `field_operators`, `field_visual` |
-//! | `field_base` | `field_base`, shared by `field` and `field_motion` |
-//! | `field_motion` | `field_motions` |
-//! | `problems` | `text_jump`, `problem_commands`, `spell_commands`, the spelling motions of `grid_motions` |
-//! | `timing` | `karaoke`, `merged`, `timing_ex`, `timing_selection`, `fade` |
-//! | `style` | `style`, `metadata`, `actor`, `language` |
-//! | `file` | the file and quit half of `ex` |
-//! | `document` | `include`, `document`, `substitute`, `undo`, `set`, `theme`, `keybinding`, `bindings`, `help`, the rest of `command_line_edit` |
+//! | `grid` | the grid's commands |
+//! | `grid_motion` | grid motions and operators |
+//! | `field` | field editor commands, helpers, operators and visual mode |
+//! | `field_base` | what `field` and `field_motion` share |
+//! | `field_motion` | field editor motions |
+//! | `problems` | text jumps, problem listing and fixing, spelling commands and motions |
+//! | `timing` | karaoke, merged, timing ex, timing selection, fade |
+//! | `style` | styles, metadata, actors, languages |
+//! | `file` | the file and quit half of the ex commands |
+//! | `document` | includes, tabs, substitute, undo, set, themes, key bindings, help, the rest of command line editing |
 //!
-//! (`*_commands` dropped from the names.) What more than one of them
-//! needs goes in `util`; test helpers in `testing`.
+//! What more than one of them needs goes in `util`; test helpers in
+//! `testing`.
 
 #![expect(
     clippy::similar_names,
@@ -937,7 +937,7 @@ pub fn navigate(
 /// the end a visual selection extends to.
 /// `None` when it goes nowhere or `id` is no motion. Its scrolling and
 /// flash stay when the operator then fails (`d<c-d>` scrolls even if the
-/// delete errors), as in bubblesub2.
+/// delete errors).
 pub fn motion_target(
     core: &mut Core,
     registry: &Registry,

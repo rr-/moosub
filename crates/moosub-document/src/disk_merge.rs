@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/disk_merge.py`: folding a newer copy of a
-//! document's file into the document.
+//! Folding a newer copy of a document's file into the document.
 //!
 //! Three versions take part: the file as last read or written (the base),
 //! the document as it is now (ours) and the file as it is now (theirs).
@@ -1404,7 +1403,8 @@ mod tests {
 
     #[test]
     fn opcodes_match_difflib() {
-        // difflib: a=abcde b=acdxe -> equal a, delete b, equal cd, replace -> x? (e equal)
+        // difflib: a=abcde b=acdxe -> equal a, delete b, equal cd, replace
+        // -> x? (e equal)
         let (a, b): (Vec<char>, Vec<char>) = ("abcde".chars().collect(), "acdxe".chars().collect());
         assert_eq!(
             opcodes(&a, &b),

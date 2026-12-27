@@ -1,14 +1,13 @@
-//! Port of `ScriptRunner.previewing()` in bubblesub2/scripting.py: the
-//! video's preview lays out every line at each edit and mustn't wait on
+//! The video's preview lays out every line at each edit and mustn't wait on
 //! a title's worth of scripts. Within a pass
 //! ([`ScriptRunner::previewing`](crate::ScriptRunner::previewing)) a line
-//! whose result isn't known yet shows what its script last made of it
-//! (so tweaking an argument doesn't flicker), or the line itself, and its
-//! job goes to a background thread. That thread owns a runner of its own
-//! (a Lua state can't change threads), keeps what it makes in the disk
-//! cache and here, and posts a reload of the preview to the loop's
-//! thread, which then finds the result. What the last pass asked for is
-//! what stays wanted: a job nothing asked for since is dropped unrun.
+//! whose result isn't known yet shows what its script last made of it (so
+//! tweaking an argument doesn't flicker), or the line itself, and its job
+//! goes to a background thread. That thread owns a runner of its own (a Lua
+//! state can't change threads), keeps what it makes in the disk cache and
+//! here, and posts a reload of the preview to the loop's thread, which then
+//! finds the result. What the last pass asked for is what stays wanted: a
+//! job nothing asked for since is dropped unrun.
 //!
 //! How far the jobs are shows in the footer as one `scripts` job, and a
 //! failure is flashed, as Python's `progress` and `failed` did.

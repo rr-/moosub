@@ -1,8 +1,6 @@
-//! The media commands: ports of `bubblesub2/commands/media_commands.py`,
-//! `audio_commands.py`, `video_commands.py`,
-//! `burned_commands.py` and `overlay_commands.py`, one submodule each
-//! (`sources` for the media files, `capture` for the audio sample and
-//! the screenshot).
+//! The media commands (media, audio, video, burned and overlay), one
+//! submodule each (`sources` for the media files, `capture` for the audio
+//! sample and the screenshot).
 //!
 //! They reach the media through [`Editor::media`](crate::editor::Editor),
 //! so they work against whatever backend was installed there (the fake

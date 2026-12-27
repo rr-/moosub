@@ -1,5 +1,5 @@
-//! Port of bubblesub2/burned.py: text that is already in the picture, and
-//! so stays out of that language's subtitles.
+//! Text that is already in the picture, and so stays out of that language's
+//! subtitles.
 //!
 //! A document's Script Info says which actors' text is on screen in
 //! which language (`Burned In ja: [series title], [karaoke]`), and a

@@ -1,5 +1,4 @@
-//! Port of bubblesub2/debounce.py: coalescing a burst of events into one
-//! delayed action.
+//! Coalescing a burst of events into one delayed action.
 //!
 //! Python starts a `threading.Timer` per `schedule()` call and runs the
 //! callback from the timer's thread. Here a [`Debouncer`] is only a

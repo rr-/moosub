@@ -1,5 +1,4 @@
-//! The styles editor popup (`:styles`): port of
-//! `bubblesub2_qt/styles_editor.py` and `style_preview.py`.
+//! The styles editor popup (`:styles`).
 //!
 //! Two pages, as in Python: the list of styles, and one style's fields
 //! over a live preview. Their state and keys are the core's

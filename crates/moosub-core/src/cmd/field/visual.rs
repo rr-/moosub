@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/commands/field_visual.py`: what text visual mode's
-//! keys do to the selection.
+//! What text visual mode's keys do to the selection.
 
 use std::ops::Range;
 

@@ -1,5 +1,5 @@
-//! Port of `metadata_commands.py`: `:metadata`, the popup that edits the
-//! document's Script Info, and `metadata_set_fields`, which commits it.
+//! `:metadata`, the popup that edits the document's Script Info, and
+//! `metadata_set_fields`, which commits it.
 //!
 //! The popup's state is [`MetadataPage`], held as
 //! [`PopupState::MetadataEdit`]; its keys (`MetadataEditState.handle_key`)

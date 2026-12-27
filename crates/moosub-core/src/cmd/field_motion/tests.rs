@@ -1,8 +1,7 @@
-//! The field motions, through [`cmd::motion_range`] and
-//! [`cmd::navigate`]: the motion cases of
-//! `tests/bubblesub2/test_vim_text.py`, the keys spelled as the commands
-//! `bindings.txt` binds them to, and an operator's result as the text
-//! left when its range is cut out.
+//! The field motions, through [`cmd::motion_range`] and [`cmd::navigate`]:
+//! the motion cases, the keys spelled as the commands `bindings.txt` binds
+//! them to, and an operator's result as the text left when its range is cut
+//! out.
 
 use std::ops::Range;
 

@@ -1,5 +1,4 @@
--- The playback speed, volume and mute commands. Port of bubblesub2's
--- playback_commands.py. Speeds and volumes are clamped by the player
+-- The playback speed, volume and mute commands. Speeds and volumes are clamped by the player
 -- (cx:set_playback), so these only do the arithmetic.
 
 -- Python's bool, as the flashes show it.

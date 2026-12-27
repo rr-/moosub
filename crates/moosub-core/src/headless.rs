@@ -1,5 +1,5 @@
-//! Port of bubblesub2/headless.py: the editor with no frontend, its
-//! documents and the user's plugins, driven by ex commands from a script.
+//! The editor with no frontend, its documents and the user's plugins,
+//! driven by ex commands from a script.
 //!
 //! [`Headless::run`] executes a command as typed after `:` and, unless
 //! told not to, waits until the background jobs it started (a plugin's,

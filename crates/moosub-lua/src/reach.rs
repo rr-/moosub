@@ -1,6 +1,5 @@
-//! Port of `reach_digest` in bubblesub2/scripting.py: which part of the
-//! scripts a call depends on, so editing one function doesn't throw away
-//! what the others made.
+//! Which part of the scripts a call depends on, so editing one function
+//! doesn't throw away what the others made.
 //!
 //! Python walks the module's AST; this splits the scripts into top-level
 //! statements with a tokenizer. A statement starts after a top-level

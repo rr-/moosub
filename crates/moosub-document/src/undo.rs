@@ -1,11 +1,11 @@
-//! Port of bubblesub2/undo.py.
+//! The undo stack.
 //!
-//! Python snapshots the whole document before and after every command
+//! A simple design snapshots the whole document before and after every command
 //! (a shallow copy of every line) and keeps the diff. Here the history
 //! keeps one **mirror** of the document as of the last command it saw and
 //! compares the live document with it. Lines are shared
 //! (`Arc<SubtitleLine>`, see `document::namespace`), so the mirror is a
-//! list of pointers, as Python's snapshot is, and nothing is ever copied
+//! list of pointers, as a snapshot would be, and nothing is ever copied
 //! but pointers:
 //!
 //! - the document and the mirror are compared by pointer first: an edit
@@ -297,8 +297,9 @@ const GAP_PAIRING_LIMIT: usize = 4096;
 
 /// Pushes the hunk for a run where `old` became `new` (no pointer shared),
 /// split around the lines that are edits of each other (same
-/// [`LineId`](crate::document::LineId), in order), so a line edited beside one deleted
-/// keeps its place for anchors instead of falling in a replaced run.
+/// [`LineId`](crate::document::LineId), in order), so a line edited beside
+/// one deleted keeps its place for anchors instead of falling in a replaced
+/// run.
 fn push_gap(
     hunks: &mut Vec<Hunk<SharedLine>>,
     start: usize,

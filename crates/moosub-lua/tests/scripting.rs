@@ -1,5 +1,5 @@
-//! Port of `tests/bubblesub2/test_scripting.py` (the engine's part) and of
-//! the `lint` hook in `test_problems.py`, with the scripts in Lua.
+//! Tests of the scripting engine and of the `lint` hook, with the scripts
+//! in Lua.
 
 use std::time::{Duration, Instant};
 
@@ -390,7 +390,7 @@ fn a_script_that_runs_too_long_is_stopped() {
     );
 }
 
-// test_problems.py: a document's own checker
+// a document's own checker
 
 const LINT: &str = r#"function lint(context)
   local first, last = context.line.text:find("Mako")

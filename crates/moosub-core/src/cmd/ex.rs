@@ -1,4 +1,4 @@
-//! Port of `bubblesub2/commands/ex_dispatch.py`: running a `:` line.
+//! Running a `:` line.
 //!
 //! The line is split into words as `shlex.split` does (POSIX quoting), an
 //! optional range (`%`, `A`, `A,B` with numbers, `.` or `$`) is read off

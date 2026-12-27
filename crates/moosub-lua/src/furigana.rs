@@ -1,6 +1,5 @@
 //! `moosub.furigana`: the readings of Japanese text, for scripts that lay
-//! ruby out (port of `bubblesub2/furigana.py`; the dictionary is core's
-//! `furigana_dict`).
+//! ruby out (the dictionary is core's `furigana_dict`).
 
 use mlua::Value;
 use moosub_core::furigana::{self, Morphology};

@@ -1,6 +1,5 @@
 //! The subtitle grid: one row per line on show, with the field editor
-//! inline over the edited cell. Port of `bubblesub2_qt/grid.py`; the rows
-//! are [`model`]'s (`bubblesub2_qt/models.py`).
+//! inline over the edited cell. The rows are [`model`]'s.
 //!
 //! Differences from Python: there is no `QTableView`. The grid lays its
 //! columns and rows out itself, as Qt's header and `apply_row_heights` did

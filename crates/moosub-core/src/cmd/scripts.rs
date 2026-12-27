@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/commands/scripts_commands.py`: trusting a
-//! document's scripts, editing them and setting a line's postprocess.
+//! Trusting a document's scripts, editing them and setting a line's
+//! postprocess.
 //!
 //! The digest trusted is that of the scripts as they run, includes'
 //! too, which is what the runner checks (Python trusted the document's

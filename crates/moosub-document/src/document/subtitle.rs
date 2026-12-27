@@ -1,9 +1,9 @@
-//! Port of bubblesub2/document/subtitle.py.
+//! A subtitle line.
 //!
-//! Differences from Python: `kind` is a [`LineKind`] enum (a `"Dialogue"`
+//! `kind` is a [`LineKind`] enum (a `"Dialogue"`
 //! string per line would cost an allocation each); times are `i64`
 //! milliseconds only (no `timedelta` properties); `contents()` returns a
-//! sorted map where Python's dict keeps insertion order.
+//! sorted map which is deterministic.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;

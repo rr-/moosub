@@ -1,6 +1,5 @@
-//! numpy's `.npz` files, the on-disk format of bubblesub2's bin caches
-//! (`np.savez` / `np.load` in `bubblesub2/media/bin_cache.py`), so a
-//! cache written by either editor is read by the other.
+//! numpy's `.npz` files, the on-disk format of the bin caches (what
+//! `np.savez` / `np.load` write and read).
 //!
 //! An `.npz` is a zip of `.npy` arrays. Only what the caches use is
 //! supported: stored (uncompressed) members, C order, and the dtypes in

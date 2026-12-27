@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/clipboard.py`: the single unnamed yank register,
-//! which the field editor's yanks, deletes and pastes share.
+//! The single unnamed yank register, which the field editor's yanks,
+//! deletes and pastes share.
 //!
 //! Differences from Python: no `changed` hook; the frontends that keep
 //! the OS clipboard in step compare the text instead.

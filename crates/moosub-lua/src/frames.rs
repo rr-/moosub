@@ -1,7 +1,6 @@
 //! `moosub.video_frames`, `moosub.Frames` and `moosub.Mask`: the video's
-//! pixels for scripts that read burned-in text off it (port of
-//! `bubblesub2.scripting.video_frames` and of the numpy the Mako scripts
-//! run on its frames).
+//! pixels for scripts that read burned-in text off it (the frame arithmetic
+//! scripts run on its frames).
 //!
 //! The pixels stay in Rust, decoded and kept by core's
 //! [`SpanFrames`], which every runner handed the same one shares; a

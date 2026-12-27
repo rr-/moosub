@@ -1,6 +1,5 @@
-//! The grid's rows: port of `bubblesub2_qt/models.py`, with the grid's
-//! part of `bubblesub2/presenter.py` (`LineState`, `ColumnView`,
-//! `build_app_state`'s lines and columns).
+//! The grid's rows: the grid's `LineState`, `ColumnView` and its lines and
+//! columns.
 //!
 //! Differences from Python: there is no `AppState` to diff. [`GridModel`]
 //! keeps one [`Row`] per line on show and updates it in place from the
@@ -331,8 +330,8 @@ impl Row {
 
 /// The CPS cell's background: none up to the ok threshold, then
 /// `grid_cps_bg_warm` blending into `grid_cps_bg_hot` up to the hot one,
-/// as bubblesub1 did. Both ends are theme fields, so `:theme` controls the
-/// whole ramp (Python scales the hot colour's alpha instead).
+/// Both ends are theme fields, so `:theme` controls the
+/// whole ramp.
 pub(crate) fn cps_background(
     colors: &ThemedColors,
     cps: f64,
@@ -1107,7 +1106,7 @@ mod tests {
         assert!(model.rows.iter().all(|row| !row.dirty));
     }
 
-    // test_grid_repaint.py: what a refresh marks dirty
+    // what a refresh marks dirty
 
     fn subs(core: &mut Core) -> &mut SubsNamespace {
         &mut core.documents.active_mut().unwrap().document.subs

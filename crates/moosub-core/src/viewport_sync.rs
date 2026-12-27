@@ -1,5 +1,4 @@
-//! Keeps the grid's viewport on the current line: port of
-//! `bubblesub2/events/viewport_sync.py`.
+//! Keeps the grid's viewport on the current line.
 //!
 //! Python subscribes to the active document and the `scrolloff` setting;
 //! here the session's subscribers call [`sync`] for the same events, and a

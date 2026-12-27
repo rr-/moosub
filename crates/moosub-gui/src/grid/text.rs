@@ -1,6 +1,5 @@
-//! The grid's text helpers, from `bubblesub2_qt/grid.py`: override blocks
-//! shown as one glyph, the runs a highlighted cell is drawn in, and the
-//! spell-check underline's zigzag.
+//! The grid's text helpers, override blocks shown as one glyph, the runs a
+//! highlighted cell is drawn in, and the spell-check underline's zigzag.
 //!
 //! Differences from Python: offsets are byte offsets, as the core's
 //! search, spell-check and problem spans are, so [`TAG_GLYPH`] takes three
@@ -9,7 +8,7 @@
 use std::ops::Range;
 
 /// What rows other than the current one show for each `{...}` override
-/// block, as bubblesub1 did, so tags don't crowd out the text.
+/// block, so tags don't crowd out the text.
 pub(crate) const TAG_GLYPH: &str = "\u{ff0a}";
 
 /// `text` with each `{...}` block as one [`TAG_GLYPH`].

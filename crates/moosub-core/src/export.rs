@@ -1,5 +1,5 @@
-//! Export a .bsub's languages as .ass files without the editor: the port
-//! of `bubblesub2/export.py`, for release tools to bake a document in.
+//! Export a .bsub's languages as .ass files without the editor, for release
+//! tools to bake a document in.
 //!
 //! [`export`] writes `STEM-LANGUAGE.ass` into a directory for each language
 //! asked for, as `:export` writes them, with the user's settings

@@ -1,5 +1,4 @@
-//! Tabs: ports of `bubblesub2/commands/document_commands.py` and
-//! `include_commands.py`'s `open_include`.
+//! Tabs, and `open_include`.
 //!
 //! Differences from Python: a refusal (the last tab, unsaved changes, a
 //! file that cannot be read, a line that includes nothing) is an error

@@ -1,6 +1,5 @@
-//! Port of the engine-free part of bubblesub2/scripting.py: the
-//! `[scripts]` section, the trust store, a line's `postprocess` call and
-//! the override-tag helpers scripts are given.
+//! The `[scripts]` section, the trust store, a line's `postprocess` call
+//! and the override-tag helpers scripts are given.
 //!
 //! The scripts themselves are Lua and run in the `moosub-lua` crate, which
 //! implements [`ScriptHost`]; core keeps no C dependency. The `[scripts]`

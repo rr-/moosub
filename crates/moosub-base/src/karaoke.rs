@@ -1,5 +1,4 @@
-//! Port of bubblesub2/karaoke.py: karaoke syllables, the ASS `\k` family
-//! of tags in a line's text.
+//! Karaoke syllables, the ASS `\k` family of tags in a line's text.
 //!
 //! A song line times its syllables with `{\kNN}` tags (also `\K`, `\kf`
 //! and `\ko`; NN in centiseconds), each timing the text that follows it,

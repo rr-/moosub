@@ -1,5 +1,4 @@
-//! Port of bubblesub2/includes.py: shared .bsub files, what episodes
-//! have in common, kept once.
+//! Shared .bsub files, what episodes have in common, kept once.
 //!
 //! A document's `Include:` header names other files whose scripts come
 //! first, whose styles stand in for those it lacks and whose Script Info

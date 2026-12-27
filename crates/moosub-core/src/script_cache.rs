@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/script_cache.py`: what postprocess scripts made of a
-//! line, kept on disk across runs.
+//! What postprocess scripts made of a line, kept on disk across runs.
 //!
 //! A script's events depend only on what it's given (the part of the
 //! scripts its call reaches, the call, the line, its language, Script
@@ -14,10 +13,11 @@
 //! [`MAX_AGE`] are pruned when a cache opens, and the least recently read
 //! go first once all of them pass [`MAX_BYTES`].
 //!
-//! Differences from Python: the key is a sha256 fed field by field, not
-//! of a JSON dump, and the fonts aren't in it (scripts can't outline text
-//! yet), and failures to cache aren't logged (core has no logger). Like `media/preview_subs.rs`, the owner isn't checked: a
-//! directory of someone else's closed to others can't be read at all.
+//! Differences from Python: the key is a sha256 fed field by field, not of
+//! a JSON dump, and the fonts aren't in it (scripts can't outline text
+//! yet), and failures to cache aren't logged (core has no logger). Like
+//! `media/preview_subs.rs`, the owner isn't checked: a directory of someone
+//! else's closed to others can't be read at all.
 
 use std::borrow::Cow;
 use std::fs;

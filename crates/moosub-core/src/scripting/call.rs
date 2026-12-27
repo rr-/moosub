@@ -1,8 +1,8 @@
 //! A line's `postprocess` field: a function of the scripts called with
 //! literal arguments (`water_ripple(amp=0.6, wavelength=22)`, or a bare
-//! `name`). Port of `parse_call` in bubblesub2/scripting.py.
+//! `name`).
 //!
-//! The syntax stays Python's, so files written for bubblesub2 keep
+//! The syntax stays Python's, so older script files keep
 //! working: literals are numbers, strings in either quote, `True`,
 //! `False`, `None` (and Lua's `true`, `false`, `nil`), and tuples or lists
 //! of them. Python's `ast` is replaced by a small parser of just that.

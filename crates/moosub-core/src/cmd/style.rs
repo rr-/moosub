@@ -1,7 +1,5 @@
-//! Styles and per-line metadata: ports of
-//! `bubblesub2/commands/style_commands.py`, `metadata_commands.py`,
-//! `actor_commands.py` and `language_commands.py`, one submodule each
-//! (`list` and `edit` for the styles).
+//! Styles and per-line metadata: styles, metadata, actors and languages,
+//! one submodule each (`list` and `edit` for the styles).
 //!
 //! Differences from Python: `:actors` still shows its rows in
 //! [`Editor::modal`] as plain text, and the commands a popup

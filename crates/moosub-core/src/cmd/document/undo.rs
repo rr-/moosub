@@ -1,4 +1,4 @@
-//! `:undo` and `:redo`: port of `bubblesub2/commands/undo_commands.py`.
+//! `:undo` and `:redo`.
 //!
 //! Differences from Python: there is no field editor to resync after an
 //! undo yet.

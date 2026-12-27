@@ -1,6 +1,5 @@
-//! Key bindings at run time and the lists of commands and bindings: ports
-//! of `bubblesub2/commands/keybinding_commands.py`,
-//! `bindings_commands.py` and `help_commands.py`.
+//! Key bindings at run time and the lists of commands and bindings, and
+//! help.
 //!
 //! Differences from Python: the popups are plain [`Overlay`] rows, so
 //! `<enter>` does not open a command's help from them. There is no
@@ -336,8 +335,6 @@ mod tests {
     use crate::state::VimMode;
     use crate::test_support::TempDir;
 
-    // test_keybinding_commands.py
-
     fn bound(core: &Core, keys: &str) -> Option<String> {
         let binding = core.editor.keymap.get(Mode::Normal, &[keys.to_owned()])?;
         let Binding::Command { target, args, .. } = binding else {
@@ -422,8 +419,6 @@ mod tests {
         assert_eq!(bound(&core, "Y"), None);
     }
 
-    // test_bindings_commands.py
-
     #[test]
     fn bindings_lists_every_binding_runtime_ones_included() {
         let (mut core, registry) = setup(1);
@@ -441,8 +436,6 @@ mod tests {
             ]
         );
     }
-
-    // test_help_commands.py
 
     #[test]
     fn help_alone_lists_the_ex_commands() {

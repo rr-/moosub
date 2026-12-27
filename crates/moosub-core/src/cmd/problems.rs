@@ -1,9 +1,7 @@
-//! Moving between, listing and fixing what problem checkers flag, and
-//! the spelling commands: ports of `bubblesub2/commands/text_jump.py`,
-//! `problem_commands.py` and `spell_commands.py`, one submodule each,
-//! plus `spellcheck_next` and `spellcheck_previous` of
-//! `grid_motions.py`, which are spelling's. Each says how it differs
-//! from Python.
+//! Moving between, listing and fixing what problem checkers flag, and the
+//! spelling commands, one submodule each, plus `spellcheck_next` and
+//! `spellcheck_previous` of `grid_motions.py`, which are spelling's. Each
+//! says how it differs from Python.
 
 mod problem;
 mod spell;

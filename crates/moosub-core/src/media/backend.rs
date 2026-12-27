@@ -1,6 +1,5 @@
-//! The interface the core talks to a media backend through: the contract
-//! of `bubblesub2/media/__init__.py` and `types.py` (the ffms2 metadata
-//! loaders and the mpv session protocol), as traits.
+//! The interface the core talks to a media backend through: the contract of
+//! the media metadata loaders and the playback session protocol, as traits.
 //!
 //! Two halves, split by who drives them:
 //!

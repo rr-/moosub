@@ -81,7 +81,7 @@ impl Edit for SubPaste {
 mod tests {
     use crate::cmd::testing::{ex, setup, texts};
 
-    // test_vim_operators.py: yank and paste
+    // yank and paste
     #[test]
     fn yanked_lines_paste_after_or_before_as_new_lines() {
         let (mut core, registry) = setup(3);

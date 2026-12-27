@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/furigana.py`: the readings of the kanji in
-//! Japanese text, for showing above it (the `furigana` setting).
+//! The readings of the kanji in Japanese text, for showing above it (the
+//! `furigana` setting).
 //!
 //! Python gets the readings from `MeCab`'s analysis of the whole text
 //! (fugashi with UniDic-lite), so a kanji is read in its context; words

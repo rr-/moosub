@@ -3,7 +3,7 @@
 -- shadow colours, back to or from those of each line's style. Without
 -- --color the fade is to or from black (101010, as the old plugin had
 -- it); a line whose style is missing fades from or to white text with a
--- black outline and shadow. Port of bubblesub2's fade_commands.py.
+-- black outline and shadow.
 
 local BLACK = "101010"
 local FALLBACK = { "FFFFFF", "000000", "000000" }

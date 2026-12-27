@@ -216,8 +216,6 @@ mod tests {
         subs(core).set_current(Some(0));
     }
 
-    // test_grid_commands.py
-
     #[test]
     fn cycle_actor_wraps_through_the_actors_used() {
         let (mut core, registry) = setup(0);

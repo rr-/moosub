@@ -1,5 +1,4 @@
-//! `:s/pattern/replacement/flags`: port of
-//! `bubblesub2/commands/substitute_commands.py`.
+//! `:s/pattern/replacement/flags`.
 //!
 //! Search and replace in the subtitles' text, with plain regexes (not
 //! vim's dialect): `\.` is a dot, `(...)` a group, `\1` or `\g<name>` a
@@ -310,8 +309,6 @@ mod tests {
     use crate::cmd::Registry;
     use crate::cmd::testing::{ex, setup, texts};
     use crate::session::Core;
-
-    // test_substitute.py
 
     fn with_texts(lines: &[&str]) -> (Core, Registry) {
         let (mut core, registry) = setup(lines.len());

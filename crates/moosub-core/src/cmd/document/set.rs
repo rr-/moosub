@@ -1,5 +1,4 @@
-//! `:set`, `:unset` and `:themes`: ports of
-//! `bubblesub2/commands/set_commands.py` and `theme_commands.py`.
+//! `:set`, `:unset` and `:themes`.
 //!
 //! Differences from Python: the lists go to [`Editor::modal`] as plain
 //! rows; `<enter>` in `:themes` runs `:theme` with the selected row's
@@ -333,8 +332,6 @@ mod tests {
             assert_eq!(core.editor.flash.as_deref(), Some(message), "{line}");
         }
     }
-
-    // test_theme_commands.py
 
     #[test]
     fn themes_lists_the_bundled_ones_marking_the_current() {

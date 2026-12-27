@@ -1,5 +1,5 @@
-//! Port of `bubblesub2/run.py`: `moosub run`, ex commands on subtitle files
-//! without the editor's UI, printing what they flashed.
+//! `moosub run`, ex commands on subtitle files without the editor's UI,
+//! printing what they flashed.
 //!
 //! ```text
 //! moosub run ep01.bsub -c '%s/\.\.\./…/g' -c w
@@ -75,7 +75,7 @@ struct Args {
     list_commands: Option<String>,
     verbose: bool,
     help: bool,
-    /// Hidden: `scripts/parity/`'s cases to run (see `crate::bench`).
+    /// Hidden: `scripts/golden/`'s cases to run (see `crate::bench`).
     bench_postprocess: Option<PathBuf>,
     /// Hidden: scripts to run in place of the documents' own, with
     /// `--bench-postprocess`.

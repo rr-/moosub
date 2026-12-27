@@ -1,13 +1,12 @@
-//! Port of `bubblesub2_qt/style_preview.py` and the preview half of
-//! `styles_editor.py`: one line of text in the style being edited,
-//! drawn once per background band (dark, light, a busy "video" one),
-//! stacked into a single picture.
+//! The style preview in the styles editor: one line of text in the style
+//! being edited, drawn once per background band (dark, light, a busy
+//! "video" one), stacked into a single picture.
 //!
 //! Differences from Python: libass draws it (the same renderer the video
 //! uses) instead of a headless mpv, on a worker thread that owns the
 //! renderer; the picture comes back over a channel and becomes an egui
-//! texture. The canvas is rendered at twice its size so the strip stays sharp when it
-//! is stretched over the popup.
+//! texture. The canvas is rendered at twice its size so the strip stays
+//! sharp when it is stretched over the popup.
 
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};

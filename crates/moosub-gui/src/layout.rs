@@ -1,7 +1,7 @@
-//! The window's layout maths, from `bubblesub2_qt/window.py`: the
-//! two-pane splitters and their saved sizes, the video's 16:9 share of
-//! the media row and where a popup goes. Pure functions on [`Rect`]s, so
-//! they are tested without a window; [`Splitter`] adds the drag handle.
+//! The window's layout maths: the two-pane splitters and their saved sizes,
+//! the video's 16:9 share of the media row and where a popup goes. Pure
+//! functions on [`Rect`]s, so they are tested without a window;
+//! [`Splitter`] adds the drag handle.
 //!
 //! Differences from Python: Qt's `QSplitter` keeps pixel sizes and hands
 //! extra space out by stretch factor; here a splitter keeps its two sizes

@@ -1,5 +1,5 @@
-//! Ports of `tests/bubblesub2/test_ass.py`, `test_bsub_format.py` and
-//! `test_export.py`: what the readers and writers do with a document.
+//! Tests of the ASS and bsub formats and export: what the readers and
+//! writers do with a document.
 
 use std::path::Path;
 

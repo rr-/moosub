@@ -1,8 +1,8 @@
-//! Subtitle images painted onto a picture on the CPU: onto an RGBA
-//! buffer (a screenshot, an export, a frontend without shaders) or onto a
-//! decoded YUV [`VideoFrame`] (burning subtitles into the frame itself).
+//! Subtitle images painted onto a picture on the CPU: onto an RGBA buffer
+//! (a screenshot, an export, a frontend without shaders) or onto a decoded
+//! YUV [`VideoFrame`] (burning subtitles into the frame itself).
 //!
-//! The rendering half of what bubblesub2 leaves to mpv; the GPU path
+//! The CPU rendering path; the GPU path
 //! packs the same images into an [`Atlas`](crate::atlas::Atlas) instead.
 //! Both blends work in place on the caller's buffer and allocate
 //! nothing.

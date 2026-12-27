@@ -1,4 +1,4 @@
-//! Port of bubblesub2/timeparse.py: the one time syntax ex commands share.
+//! The one time syntax ex commands share.
 //!
 //! Absolute: `1:02.5`, `0:01:02.345`, `62.5` (seconds), `300ms`, `1.5s`.
 //! Relative (a leading sign): `+300ms`, `-1.2s`, `+1:00`, `-62.5`.

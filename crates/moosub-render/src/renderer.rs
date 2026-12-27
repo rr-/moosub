@@ -1,5 +1,5 @@
-//! The core's [`SubtitleRenderer`] over libass: the video's subtitles,
-//! what mpv draws in bubblesub2.
+//! The core's [`SubtitleRenderer`] over libass: the video's subtitles, as
+//! mpv draws them.
 
 use std::path::Path;
 

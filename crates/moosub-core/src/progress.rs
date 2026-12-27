@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/progress.py`: the progress of background jobs, for
-//! the footer.
+//! The progress of background jobs, for the footer.
 //!
 //! A job starts one with [`ProgressList::start`], updates it as it goes
 //! and finishes it when done; any number can run at once, each shown

@@ -1,5 +1,5 @@
--- warp.py's three made-up warps, with the outline natives: the fields
--- outline:warped takes stand for warp.py's loops.
+-- Three made-up warps, with the outline natives: the fields
+-- outline:warped takes stand for per-point loops.
 
 local FRAME = 1000 / 24
 

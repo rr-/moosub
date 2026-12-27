@@ -1,5 +1,5 @@
-//! Port of `burned_commands.py`: `:burned`, the languages a line's text is
-//! already on screen in (see [`crate::burned`]).
+//! `:burned`, the languages a line's text is already on screen in (see
+//! [`crate::burned`]).
 
 use std::fmt::Write as _;
 

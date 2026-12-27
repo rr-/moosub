@@ -1,6 +1,5 @@
-//! Port of `bubblesub2/app_setup.py`: what a frontend wires up at start-up,
-//! the user's settings, key bindings, recovery and plugins, shared by the
-//! GUI and the headless runner.
+//! What a frontend wires up at start-up, the user's settings, key bindings,
+//! recovery and plugins, shared by the GUI and the headless runner.
 //!
 //! Differences from Python:
 //!
@@ -39,7 +38,7 @@ pub fn load_persisted_settings(paths: &Paths) -> Loaded<Settings> {
     load_settings(&paths.settings_path())
 }
 
-/// The bindings bubblesub2 ships, for `catalog`'s commands, and the
+/// The bundled bindings, for `catalog`'s commands, and the
 /// lines skipped. Python loads them strictly; here a line naming a
 /// command not ported yet (or a plugin's, not loaded yet) is skipped.
 pub fn load_bundled_keymap(catalog: &dyn CommandCatalog) -> (Keymap, Vec<String>) {

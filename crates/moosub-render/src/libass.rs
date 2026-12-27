@@ -1,5 +1,4 @@
-//! Port of the libass half of `bubblesub2/libass.py`: the library, a
-//! renderer and one track, behind a safe owner.
+//! The library, a renderer and one track, behind a safe owner.
 //!
 //! Python loads libass with ctypes; here it is a hand-written `extern
 //! "C"` block for the functions moosub uses (no -sys crate builds against
@@ -152,7 +151,7 @@ fn size_int(value: u32) -> c_int {
 /// Where the video sits in libass's frame: the bands around it, in
 /// pixels. mpv hands libass the whole window with the letterbox as
 /// margins and `use_margins` off (`--sub-ass-force-margins=no`, its
-/// default and what bubblesub's player ran): lines are laid out at the
+/// default): lines are laid out at the
 /// window's resolution, placed on the video and cut at its edges, as
 /// libass clips to the video when it may not use the margins.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

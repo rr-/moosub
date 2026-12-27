@@ -1,6 +1,5 @@
-//! Port of `bubblesub2/bsub_format.py`: the .bsub format, a multilingual
-//! document, one timeline with a text per language per line, as plain
-//! text people and LLMs can read and diff.
+//! The .bsub format, a multilingual document, one timeline with a text per
+//! language per line, as plain text people and LLMs can read and diff.
 //!
 //! `[Script Info]` and `[V4+ Styles]` are written as in ASS. Events are
 //! blocks, a blank line apart: a header with the timing, style and actor,
@@ -341,10 +340,7 @@ fn language_of(document: &Document) -> String {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pass over the file, as bubblesub2's parser"
-)]
+#[expect(clippy::too_many_lines, reason = "one pass over the file")]
 pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, ParseError> {
     let text = strip_bom(text);
     let mut lines = splitlines(text);

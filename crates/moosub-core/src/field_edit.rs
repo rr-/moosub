@@ -1,6 +1,5 @@
-//! Port of `bubblesub2/field_edit.py`: the text being typed into a line's
-//! field ([`FieldEdit`], Python's `FieldEditState`) and the state half of
-//! `FieldEditController`.
+//! The text being typed into a line's field ([`FieldEdit`], Python's
+//! `FieldEditState`) and the state half of `FieldEditController`.
 //!
 //! Differences from Python:
 //!
@@ -733,8 +732,6 @@ mod tests {
         }
         subs.selection = Some(selection);
     }
-
-    // test_field_edit_selection.py
 
     #[test]
     fn start_prefills_a_value_the_selection_shares() {

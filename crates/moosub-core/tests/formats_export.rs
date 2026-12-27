@@ -1,5 +1,5 @@
-//! Ports of `tests/bubblesub2/test_export_wysiwyg.py` and the export
-//! parts of `test_burned.py`.
+//! Tests of the WYSIWYG export and the export parts of the burned-text
+//! handling.
 
 use moosub_core::ass::{DumpOptions, parse_ass};
 use moosub_core::autobreak::{AutoBreak, TextMeasurer};

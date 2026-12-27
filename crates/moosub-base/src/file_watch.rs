@@ -1,5 +1,4 @@
-//! Port of `bubblesub2/file_watch.py`: watching files for changes other
-//! programs make.
+//! Watching files for changes other programs make.
 //!
 //! A thin adapter that only says which file changed, once a burst of
 //! changes to it has settled, and leaves what that means to `disk_sync`.

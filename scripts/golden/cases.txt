@@ -1,5 +1,5 @@
-# The parity cases: what scripts/parity/py_run.py and `moosub run ROOT
-# --bench-postprocess` run, ROOT being the Mako subtitles' directory.
+# The golden cases: what `moosub run ROOT
+# --bench-postprocess` runs, ROOT being the Mako subtitles' directory.
 #
 #   FILE:LINE LANGUAGE   the postprocess of the event the file's line LINE
 #                        is in, exported in LANGUAGE

@@ -1,6 +1,6 @@
 //! `flow`: Python's `FlowCommand` (`merged_commands.py`), `j` and `k` in
-//! text normal mode, which go on into the next or previous subtitle at
-//! the edge of the current one's text.
+//! text normal mode, which go on into the next or previous subtitle at the
+//! edge of the current one's text.
 
 use std::ops::Range;
 
@@ -144,7 +144,7 @@ mod tests {
         core.editor.set_mode(VimMode::TextNormal);
     }
 
-    // test_merged_mode.py: j and k flow across subtitles
+    // j and k flow across subtitles
     #[test]
     fn flow_goes_on_into_the_neighbouring_subtitles_keeping_the_column() {
         let (mut core, registry) = setup(3);
