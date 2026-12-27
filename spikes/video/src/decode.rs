@@ -203,8 +203,10 @@ fn build_index(path: &PathBuf) -> Result<Index, ff::Error> {
     let tb = f64::from(stream.time_base());
     let mut frames = Vec::new();
     let mut keyframes = Vec::new();
-    let mut packet = ff::Packet::empty();
     loop {
+        // a fresh packet each time: read doesn't unref the old one's buffer
+        let mut packet = ff::Packet::empty();
+        #[expect(clippy::disallowed_methods, reason = "a spike, without demux")]
         match packet.read(&mut ictx) {
             Ok(()) => {}
             Err(ff::Error::Eof) => break,
@@ -297,7 +299,6 @@ fn run(
     let mut seek: Option<SeekState> = None;
     let mut last_pts: Option<f64> = None;
     let mut eof = false;
-    let mut packet = ff::Packet::empty();
     let mut decoded = frame::Video::empty();
     let mut converted = frame::Video::empty();
     let mut scaler: Option<software::scaling::Context> = None;
@@ -380,6 +381,8 @@ fn run(
             }
         }
 
+        let mut packet = ff::Packet::empty();
+        #[expect(clippy::disallowed_methods, reason = "a spike, without demux")]
         match packet.read(&mut ictx) {
             Ok(()) => {}
             Err(ff::Error::Eof) => {

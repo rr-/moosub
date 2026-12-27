@@ -20,6 +20,7 @@ use ff::util::error::EAGAIN;
 use ff::{Rational, frame};
 use ffmpeg_next as ff;
 
+use crate::demux;
 use crate::index::{AudioSpan, pts_to_us};
 
 /// A request starting this many sample frames past the decoder's
@@ -147,7 +148,7 @@ impl AudioDecoder {
 
     fn feed(&mut self) -> Result<(), ff::Error> {
         loop {
-            match self.packet.read(&mut self.input) {
+            match demux::next_packet(&mut self.packet, &mut self.input) {
                 Ok(()) if self.packet.stream() == self.span.stream => {
                     let _ = self.decoder.send_packet(&self.packet);
                     return Ok(());

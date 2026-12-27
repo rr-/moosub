@@ -8,6 +8,7 @@
 //! downmix), not their libraries.
 
 mod audio;
+mod demux;
 mod index;
 mod output;
 pub mod player;

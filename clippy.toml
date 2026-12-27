@@ -1,2 +1,7 @@
 # Words the docs use that clippy would otherwise want in backticks.
 doc-valid-idents = ["LuaCATS", ".."]
+# av_read_frame overwrites the packet it gets; demux::next_packet
+# releases the old one first, so every read goes through it.
+disallowed-methods = [
+    { path = "ffmpeg_next::codec::packet::Packet::read", reason = "use demux::next_packet, which releases the packet first" },
+]

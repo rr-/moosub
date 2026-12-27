@@ -21,6 +21,7 @@ use ffmpeg_next as ff;
 use visub_core::media::backend::Frame;
 use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool, Matrix, VideoFrame};
 
+use crate::demux;
 use crate::index::{READ_ERRORS, VideoIndex, ms_to_pts, pts_to_us};
 
 /// How often a seek that landed past its target backs off a keyframe.
@@ -117,7 +118,7 @@ impl VideoDecoder {
     fn feed(&mut self) -> Result<(), ff::Error> {
         let mut errors = 0;
         loop {
-            match self.packet.read(&mut self.input) {
+            match demux::next_packet(&mut self.packet, &mut self.input) {
                 Ok(()) => {}
                 Err(ff::Error::Eof) => break,
                 Err(_) if errors < READ_ERRORS => {

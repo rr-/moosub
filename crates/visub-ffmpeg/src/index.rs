@@ -18,6 +18,8 @@ use ff::format::context::Input;
 use ff::media::Type;
 use ffmpeg_next as ff;
 
+use crate::demux;
+
 /// Video frame times, in the stream's time base and in ms.
 #[derive(Debug, Clone)]
 pub(crate) struct VideoIndex {
@@ -205,7 +207,7 @@ pub(crate) fn build(input: &mut Input, cancelled: impl Fn() -> bool) -> Result<I
         if cancelled() {
             return Err(ff::Error::Exit);
         }
-        match packet.read(input) {
+        match demux::next_packet(&mut packet, input) {
             Ok(()) => errors = 0,
             Err(ff::Error::Eof) => break,
             // a demuxer can fail a read and go on, but one that never

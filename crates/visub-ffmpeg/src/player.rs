@@ -35,6 +35,7 @@ use visub_core::media::backend::{MediaError, Player, PlayerCommand, PlayerEvent}
 use visub_core::media::video_crop::Crop;
 use visub_core::media::video_frame::{FramePool, VideoFrame};
 
+use crate::demux;
 use crate::index::{self, AudioSpan, VideoIndex, pts_to_ms, pts_to_us};
 use crate::output::{AudioOut, AudioShared};
 use crate::source::{decode_error, init};
@@ -864,7 +865,7 @@ impl Sound {
                 Err(error) => return Err(error),
             }
             loop {
-                match self.packet.read(&mut self.input) {
+                match demux::next_packet(&mut self.packet, &mut self.input) {
                     Ok(()) if self.packet.stream() == self.span.stream => {
                         let _ = self.decoder.send_packet(&self.packet);
                         break;
