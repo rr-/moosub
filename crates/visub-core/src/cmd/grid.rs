@@ -8,15 +8,11 @@
 //! - `move`, `move_visual`, `start_operator`, `apply_operator`: the key
 //!   loop (`input.rs`) does them itself, as calls;
 //! - `unglue_next`, `timing_once`: they arm state the key loop settles;
-//! - `sub_paste`: there is no clipboard yet;
-//! - everything on the video or audio: `toggle_pause`,
-//!   `play_current_subtitle`, `play_region_around`, `sub_set_time`,
-//!   `sub_seek_to_boundary`, `sub_seek_to_other_boundary`,
-//!   `seek_relative`, `seek_to_keyframe`, `seek_to_scene_change`,
-//!   `snap_to_keyframe`, `snap_to_scene_change`, `sub_place_at_frame`,
-//!   `align`; and of what is ported, the frame steps, the timing preview
-//!   and the playhead's default position for `split_sub` and
-//!   `new_sub_at_pts`.
+//! - `sub_paste`: there is no clipboard yet.
+//!
+//! What plays the video or moves its playhead ([`playhead`]) and what
+//! times lines from it ([`boundaries`], [`lines`]) goes through the
+//! editor's media services.
 
 mod args;
 mod boundaries;
@@ -24,6 +20,7 @@ mod cycle;
 mod field;
 mod lines;
 mod navigation;
+mod playhead;
 mod view;
 
 use std::borrow::Cow;
@@ -41,6 +38,7 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     lines::register(registry)?;
     boundaries::register(registry)?;
     navigation::register(registry)?;
+    playhead::register(registry)?;
     view::register(registry)?;
     registry.register_all(cycle::commands())?;
     field::register(registry)

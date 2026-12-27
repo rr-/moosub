@@ -1,7 +1,9 @@
 //! What more than one command module needs.
 
-use crate::cmd::CommandError;
+use crate::cmd::{CommandError, CommandResult};
 use crate::document::SubsNamespace;
+use crate::editor::Editor;
+use crate::media::host::{Media, MediaHost};
 
 /// Which end of a line's timing a command moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,59 @@ pub(crate) fn step_frames(frames: &[i64], ms: i64, delta: i64) -> i64 {
 /// A command's refusal, flashed as it is.
 pub(crate) fn failed(message: impl Into<String>) -> CommandError {
     CommandError::Failed(message.into())
+}
+
+/// Why `media` has no video to play: Python's
+/// `video.error or "No active video"`.
+pub(crate) fn no_video(media: &Media) -> CommandError {
+    failed(
+        media
+            .host()
+            .and_then(MediaHost::video_error)
+            .unwrap_or("No active video"),
+    )
+}
+
+/// The marks the keyframe and scene change commands go between: the
+/// video's keyframes when `SCENE` is false, else the scene cuts the video
+/// band found so far. Sorted; `Err` says why there are none.
+pub(crate) fn marks<const SCENE: bool>(media: &Media) -> Result<&[i64], CommandError> {
+    let marks = if SCENE {
+        media.scene_cuts()
+    } else {
+        media.keyframes()
+    };
+    if !marks.is_empty() {
+        return Ok(marks);
+    }
+    Err(if SCENE {
+        failed("No scene changes (yet)")
+    } else {
+        failed(
+            media
+                .host()
+                .and_then(MediaHost::video_error)
+                .unwrap_or("No keyframes"),
+        )
+    })
+}
+
+/// Plays `start_ms..end_ms` (on from `start_ms` with no end), clearing the
+/// flash, or says why there is no video. With `restore_ms`, the playhead
+/// goes back there once the range has played.
+pub(crate) fn play_range(
+    editor: &mut Editor,
+    start_ms: i64,
+    end_ms: Option<i64>,
+    restore_ms: Option<i64>,
+) -> CommandResult {
+    let media = &mut editor.services.media;
+    let (playback, target) = media.playback_with_target();
+    if !playback.play_range(target, start_ms, end_ms, restore_ms) {
+        return Err(no_video(media));
+    }
+    editor.clear_flash();
+    Ok(())
 }
 
 #[cfg(test)]
