@@ -514,3 +514,14 @@ measures (*X* is Python's per-call warm time).
 
 That is 13 rounds: 7 for document scripts (including docs and harness),
 5 for plugins (with every command from Lua), and 1 for furigana.
+
+### Round 13 status
+
+Done: the `furigana` cargo feature (vibrato with the UniDic-MeCab
+2.1.2 dictionary, downloaded on first use into
+`$XDG_CACHE_HOME/bubblesub2/dict/`, sha256-checked, BSD-3 licence),
+`visub.furigana` (API v3), and the grid's ruby strip. The dictionary
+vibrato compiles has no `kana` column, so readings are rebuilt from
+`pron`, `lForm` and `orth`; 99.4% of 14k real notes match Python's.
+Not done: `:furigana_install` (turning the setting on downloads) and
+`text_extents` for scripts.
