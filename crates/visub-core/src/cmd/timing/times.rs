@@ -556,16 +556,22 @@ mod tests {
             },
         ));
         subs.set_current(Some(0));
-        let cases = [("0:02.5", 2500, 1), ("0:04", 4000, 2), ("+1s", 5000, 2)];
-        for (time, ms, line) in cases {
+        // the first two move the line and so skip its follow; the last
+        // does not
+        let cases = [
+            ("0:02.5", 2500, 1, true),
+            ("0:04", 4000, 2, true),
+            ("+1s", 5000, 2, false),
+        ];
+        for (time, ms, line, skip) in cases {
             m.ex(&format!("seek {time}"));
             let position = m.core.editor.services.media.position_ms();
             assert_eq!(position, Some(ms), "{time}");
             assert_eq!(m.flash(), format!("at {}", format_time(ms)), "{time}");
             let subs = &m.core.documents.active().unwrap().document.subs;
             assert_eq!(subs.current_sub(), Some(line), "{time}");
+            let media = &mut m.core.editor.services.media;
+            assert_eq!(media.take_follow_skip(), skip, "{time}");
         }
-        // the first two moved the line, the last did not
-        assert!(m.core.editor.services.media.take_follow_skip());
     }
 }
