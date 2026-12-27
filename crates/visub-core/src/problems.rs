@@ -57,6 +57,7 @@ use std::sync::Arc;
 
 use crate::document::OrderedMap;
 use crate::document::{AssStyle, Document, LineKind, SubtitleLine};
+use crate::spellcheck::document_language;
 
 /// How many lines before and after a line a checker may look at (Python
 /// compares `[min - 3, max + 4)`).
@@ -169,6 +170,16 @@ pub trait DocumentLinter {
     fn reads(&self) -> Reads {
         Reads::Document
     }
+}
+
+/// The base code (`en`, `pl`) of the language `document` is edited in,
+/// as problem checkers get it.
+pub fn checking_language(document: &Document) -> String {
+    let mut tag = document_language(document);
+    if let Some(end) = tag.find('_') {
+        tag.truncate(end);
+    }
+    tag
 }
 
 /// What the answer for a line depends on besides the lines themselves.

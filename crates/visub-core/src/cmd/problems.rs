@@ -14,21 +14,10 @@ use std::rc::Rc;
 use crate::cmd::{CommandError, Registry};
 use crate::document::Document;
 use crate::editor::Editor;
-use crate::problems::{Environment, Problem};
-use crate::spellcheck::document_language;
+use crate::problems::{Environment, Problem, checking_language};
 
 /// What to flash when nothing is flagged.
 const NO_PROBLEMS: &str = "no problems";
-
-/// The base code (`en`, `pl`) of the language `document` is edited in,
-/// as problem checkers get it.
-fn problem_language(document: &Document) -> String {
-    let mut tag = document_language(document);
-    if let Some(end) = tag.find('_') {
-        tag.truncate(end);
-    }
-    tag
-}
 
 /// Everything the checkers find in the `wanted` lines of `document`, by
 /// index (see [`Problems::line_problems`](crate::problems::Problems)).
@@ -40,7 +29,7 @@ fn line_problems(
     document: &Document,
     wanted: impl Iterator<Item = usize> + Clone,
 ) -> Vec<(usize, Rc<[Problem]>)> {
-    let language = problem_language(document);
+    let language = checking_language(document);
     let environment = Environment::of(document, &language).at_version(editor.content_version);
     editor
         .problems
@@ -53,7 +42,7 @@ fn text_problems(editor: &Editor, document: &Document, text: &str) -> Rc<[Proble
     editor
         .problems
         .borrow_mut()
-        .text_problems(text, &problem_language(document))
+        .text_problems(text, &checking_language(document))
 }
 
 /// Adds this module's commands to `registry`.
