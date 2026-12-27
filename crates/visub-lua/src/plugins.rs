@@ -5,31 +5,17 @@
 //! link to one is fine); entries starting with `.` or `_` are skipped. A
 //! plugin that fails to load is reported as `<name>: <error>` and the
 //! others still load. Plugins are the user's own code, as Python's were,
-//! so they get the whole standard library (`io`, `os`), each in its own
+//! so they get the standard library but `debug` (`io`, `os`), each in its own
 //! globals over the shared ones. A package plugin's `require` looks in
 //! its own directory first, with modules of its own: two plugins can
 //! each have a `util.lua`. What isn't there comes from Lua's `require`.
 //!
-//! The API is one table, `visub`:
-//!
-//! - `visub.command{name =, run =, aliases =, description =, range =}`
-//!   registers an ex command; `run(cx, args)` gets the words after it
-//!   (`args[1]`..., `args.count` the count given, if any). It runs as one
-//!   undo step: a Lua error undoes nothing it did so far, and shows as
-//!   `Error: <message>`, as Python showed an exception.
-//! - `visub.fail(message)` stops a command with `message` shown as it
-//!   is, as Python's `CommandError`; so does a failing `cx:run`.
-//! - `visub.lint(function(context) ... end)` adds a line checker, given
-//!   what a document's own `lint` is. One that fails finds nothing, and
-//!   says why once, in [`Plugins::take_failures`].
-//! - `visub.config_dir`, and the tag helpers scripts get.
-//!
-//! `cx`, a command's handle on the editor, lives for its `run` only:
-//! `cx:count()`, `cx:line(i)` (a line view, from 1), `cx:lines()` (for
-//! `i, line in ...`), `cx:current()`, `cx:selection()`, `cx:edit(i,
-//! fields)`, `cx:insert(i, fields)`, `cx:remove(i[, n])`, `cx:info(key)`,
-//! `cx:set_info(key, value)`, `cx:path()`, `cx:run(name, ...)` and
-//! `cx:flash(message)`.
+//! The API is one table, `visub`, declared in `REGISTRATION` (with
+//! the tag helpers scripts get) and, for a command's `cx`, in
+//! `COMMAND_CONTEXT`; `docs/lua-api.md` is generated from them. A
+//! command runs as one undo step: a Lua error undoes nothing it did so
+//! far, and shows as `Error: <message>`, as Python showed an exception;
+//! `visub.fail`'s message shows as it is, as Python's `CommandError`.
 
 use std::collections::HashSet;
 use std::fs;
@@ -43,7 +29,8 @@ use visub_core::cmd::{
 use visub_core::document::Document;
 use visub_core::document::subtitle::SubtitleLine;
 
-use crate::engine::{self, helpers};
+use crate::api::{self, Class, Field, Group, InstallCx, Scope, lua_api, lua_fields};
+use crate::engine;
 use crate::line::{self, LineView};
 use crate::runner::{LintContext, LintInput, LintProblem, problems};
 
@@ -72,6 +59,335 @@ return function(dir, env)
   end
 end
 "#;
+
+/// What plugins add to `visub`: commands, line checkers, failing.
+pub(crate) const REGISTRATION: Group = Group {
+    title: "Plugin registration",
+    doc: "A plugin's file runs once, when the editor starts; what it \
+          registers then stays for the session. These live in `visub` \
+          next to the tag helpers.",
+    aliases: &[],
+    functions: lua_api! {
+        /// Registers an ex command.
+        ///
+        /// `:name args...` then calls `spec.run(cx, args)`. Whatever `run`
+        /// changes in the document is one undo step. When `run` raises an
+        /// error, everything it changed so far is undone and the error
+        /// shows as `Error: <message>`; `visub.fail` shows its message as
+        /// it is. A name another command (or plugin) already has makes the
+        /// plugin fail to load, and the editor lists it as
+        /// `<plugin>: command <name>: ...`.
+        fn "visub.command"(
+            /// The command's name, aliases, description and `run`.
+            spec: "visub.CommandSpec",
+        )
+        errors "When `spec.name` or `spec.run` is missing or of the wrong type."
+        example r#"visub.command{
+  name = "upper",
+  description = "upper-case the selected lines",
+  range = true,
+  run = function(cx, args)
+    for _, i in ipairs(cx:selection()) do
+      cx:edit(i, {text = cx:line(i).text:upper()})
+    end
+  end,
+}"#
+        scope Plugin since 1
+        = |lua, _| {
+            let command = lua.create_function(|lua, spec: Table| {
+                let name: String = spec.get("name")?;
+                let run: Function = spec.get("run")?;
+                let mut command = Spec::new(&name);
+                if let Some(aliases) = spec.get::<Option<Vec<String>>>("aliases")? {
+                    for alias in &aliases {
+                        command = command.alias(alias);
+                    }
+                }
+                if let Some(description) = spec.get::<Option<String>>("description")? {
+                    command = command.describe(&description);
+                }
+                if spec.get::<Option<bool>>("range")?.unwrap_or(false) {
+                    command = command.takes_range();
+                }
+                let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
+                gathered.commands.push((command, run));
+                Ok(())
+            })?;
+            Ok(Value::Function(command))
+        };
+
+        /// Stops the running command and shows `message` as it is.
+        ///
+        /// Use it for an error the user should read, such as a bad
+        /// argument: other errors show as `Error: <message>`, with Lua's
+        /// position in front. Like any error in a command, it undoes what
+        /// the command changed so far. It never returns.
+        fn "visub.fail"(
+            /// What to show.
+            message: "string",
+        )
+        errors "Always: that is how it stops the command."
+        example r#"local ms = math.tointeger(tonumber(args[1]))
+    if not ms then visub.fail("nudge: give a whole number of ms") end"#
+        scope Plugin since 1
+        = |lua, _| {
+            let fail = lua.create_function(|_, message: String| {
+                Err::<(), _>(mlua::Error::external(Fail(message)))
+            })?;
+            Ok(Value::Function(fail))
+        };
+
+        /// Adds a line checker, which runs on every line of every document
+        /// the editor checks.
+        ///
+        /// The checker gets the same context and returns the same problems
+        /// as a document's own `lint` (see `visub.Checker`). A checker that
+        /// raises an error, or returns something that isn't a list of
+        /// problems, finds nothing; the editor says why once per message.
+        fn "visub.lint"(
+            /// The checker.
+            checker: "visub.Checker",
+        )
+        errors "When `checker` isn't a function."
+        example r#"visub.lint(function(context)
+  local text = context.line.text
+  local first, last = text:find("%.%.%.")
+  if not first then return {} end
+  return {{first = first, last = last, message = "use an ellipsis", fix = "…"}}
+end)"#
+        scope Plugin since 1
+        = |lua, _| {
+            let lint = lua.create_function(|lua, checker: Function| {
+                lua.app_data_mut::<Gathered>()
+                    .expect("installed")
+                    .checkers
+                    .push(checker);
+                Ok(())
+            })?;
+            Ok(Value::Function(lint))
+        };
+    },
+    fields: lua_fields![scope Plugin since 1;
+        /// The editor's configuration directory, where `plugins/` is: the
+        /// place for a plugin's own settings files.
+        config_dir: "string" = |lua, cx| {
+            let dir = cx.config_dir.unwrap_or_default();
+            Ok(Value::String(lua.create_string(dir)?))
+        },
+    ],
+    classes: &[
+        Class {
+            name: "visub.CommandSpec",
+            scope: Scope::Plugin,
+            since: 1,
+            doc: "What `visub.command` registers.",
+            fields: lua_fields![scope Plugin since 1;
+                /// The command's name, typed after `:`.
+                name: "string",
+                /// Runs the command; `args` holds the words typed after the
+                /// name.
+                run: "fun(cx: visub.Cx, args: visub.CommandArgs)",
+                /// Other names the command answers to.
+                aliases: "string[]?",
+                /// One line for the command list and completion.
+                description: "string?",
+                /// Whether it takes a range (`:3,7name`): the lines in it are
+                /// selected while it runs, so `cx:selection()` is the range.
+                /// Without it a range is an error. Default false.
+                range: "boolean?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.CommandArgs",
+            scope: Scope::Plugin,
+            since: 1,
+            doc: "What a command's `run` gets after `cx`: the words typed \
+                  after its name, `args[1]` onwards, split as a shell would \
+                  (quotes keep spaces). `:upper a 'b c'` gives \
+                  `{\"a\", \"b c\"}`.",
+            fields: &[
+                Field::index("[integer]", "string", "A word, from 1.", Scope::Plugin),
+                Field {
+                    name: "count",
+                    ty: "integer?",
+                    doc: "The count the command was run with, as a key binding \
+                          passes one; nil when there is none (a command typed \
+                          after `:` has none).",
+                    scope: Scope::Plugin,
+                    since: 1,
+                    install: None,
+                },
+            ],
+            methods: &[],
+        },
+    ],
+};
+
+/// What `cx`, a command's handle on the editor, offers.
+pub(crate) const COMMAND_CONTEXT: Group = Group {
+    title: "Command context",
+    doc: "A command's `run` gets `cx`, its handle on the editor and the \
+          active document. It is valid only while `run` runs: keep the \
+          values its methods return, not `cx` itself. Lines are numbered \
+          from 1, as Lua's lists are; the editor shows them the same way. \
+          The methods that read or change the document raise `No \
+          document open` when there is none; `run` and `flash` work \
+          without one, and `lines` raises on its first step.",
+    aliases: &[],
+    functions: &[],
+    fields: &[],
+    classes: &[Class {
+        name: "visub.Cx",
+        scope: Scope::Plugin,
+        since: 1,
+        doc: "A command's handle on the editor (see above).",
+        fields: &[],
+        methods: lua_api! {
+            /// How many lines the document has.
+            fn "count"() -> (
+                /// The number of lines.
+                n: "integer",
+            )
+            scope Plugin since 1;
+
+            /// Line `i`, as it is now.
+            ///
+            /// The view keeps the line as it was read: after `cx:edit(i, ...)`
+            /// read it again for the new values.
+            fn "line"(
+                /// The line's number, from 1.
+                i: "integer",
+            ) -> (
+                /// The line; nil when there's no line `i`.
+                line: "visub.Line?",
+            )
+            scope Plugin since 1;
+
+            /// Every line, for a generic `for`, without copying them.
+            fn "lines"() -> (
+                /// The iterator function.
+                next: "fun(cx: visub.Cx, i: integer): integer?, visub.Line?",
+                /// Its state, `cx`.
+                cx: "visub.Cx",
+                /// Its start, 0.
+                start: "integer",
+            )
+            example r#"for i, line in cx:lines() do
+  if line.text == "" then cx:flash(("line %d is empty"):format(i)) end
+end"#
+            scope Plugin since 1;
+
+            /// The line the cursor is on.
+            fn "current"() -> (
+                /// Its number, from 1; nil when the document has no lines.
+                i: "integer?",
+            )
+            scope Plugin since 1;
+
+            /// The lines the command works on: the selection, the range of
+            /// `:A,Bname`, or the current line when nothing is selected.
+            fn "selection"() -> (
+                /// Their numbers, from 1, in order; empty when there are none.
+                lines: "integer[]",
+            )
+            scope Plugin since 1;
+
+            /// Changes some of line `i`'s fields.
+            fn "edit"(
+                /// The line's number, from 1.
+                i: "integer",
+                /// The fields to set; the others stay as they are.
+                fields: "visub.LineFields",
+            )
+            errors "When there's no line `i`, when a field isn't one lines \
+                    have, or when a value has the wrong type (`start_time \
+                    wants an integer`)."
+            example r#"local line = cx:line(i)
+        cx:edit(i, {end_time = line.end_time + 500, note = "extended"})"#
+            scope Plugin since 1;
+
+            /// Inserts a new line before line `i`.
+            ///
+            /// The new line is an empty dialogue line with the fields given.
+            /// `i` may be one past the last line, to append.
+            fn "insert"(
+                /// Where the new line goes, from 1 to `cx:count() + 1`.
+                i: "integer",
+                /// Its fields; nil for an empty line.
+                fields: "visub.LineFields?",
+            )
+            errors "When `i` is out of range, or a field is as `cx:edit` refuses."
+            example r#"local line = cx:line(i)
+cx:insert(i + 1, {
+  text = "(continued)",
+  start_time = line.end_time,
+  end_time = line.end_time + 1000,
+  style = line.style,
+})"#
+            scope Plugin since 1;
+
+            /// Removes `n` lines starting at line `i`.
+            ///
+            /// Fewer go when the document ends first; an `n` under 1 removes
+            /// one.
+            fn "remove"(
+                /// The first line to remove, from 1.
+                i: "integer",
+                /// How many; default 1.
+                n: "integer?",
+            )
+            errors "When there's no line `i`."
+            scope Plugin since 1;
+
+            /// A `[Script Info]` value.
+            fn "info"(
+                /// Its key, as written in the file: `"PlayResX"`.
+                key: "string",
+            ) -> (
+                /// The value; nil when the key isn't there.
+                value: "string?",
+            )
+            scope Plugin since 1;
+
+            /// Sets or removes a `[Script Info]` value.
+            fn "set_info"(
+                /// Its key.
+                key: "string",
+                /// The new value; nil removes the key.
+                value: "string?",
+            )
+            scope Plugin since 1;
+
+            /// The document's file.
+            fn "path"() -> (
+                /// Its path; nil for a document never saved.
+                path: "string?",
+            )
+            scope Plugin since 1;
+
+            /// Runs another command, as `:name words...` would, within this
+            /// command's undo step.
+            fn "run"(
+                /// The command's name or alias.
+                name: "string",
+                /// Its words.
+                vararg: "string",
+            )
+            errors "When the command doesn't exist or fails: the error is its \
+                    message, shown as it is if not caught."
+            example r#"cx:run("sub_delete")"#
+            scope Plugin since 1;
+
+            /// Shows `message` in the editor's footer.
+            fn "flash"(
+                /// What to show.
+                message: "string",
+            )
+            scope Plugin since 1;
+        },
+    }],
+};
 
 /// Failures told, before they're forgotten all at once.
 const FAILURES_KEPT: usize = 256;
@@ -117,6 +433,12 @@ impl Plugins {
             }
         }
         plugins
+    }
+
+    /// The state the plugins run in.
+    #[cfg(test)]
+    pub(crate) fn lua(&self) -> &Lua {
+        &self.lua
     }
 
     /// `name: error` for each plugin that didn't load.
@@ -177,46 +499,12 @@ impl Plugins {
     fn install(&self, config_dir: &Path) -> mlua::Result<()> {
         let lua = &self.lua;
         lua.set_app_data(Gathered::default());
-        let api = helpers(lua)?;
-        api.set("config_dir", config_dir.to_string_lossy().as_ref())?;
-        api.set(
-            "command",
-            lua.create_function(|lua, spec: Table| {
-                let name: String = spec.get("name")?;
-                let run: Function = spec.get("run")?;
-                let mut command = Spec::new(&name);
-                if let Some(aliases) = spec.get::<Option<Vec<String>>>("aliases")? {
-                    for alias in &aliases {
-                        command = command.alias(alias);
-                    }
-                }
-                if let Some(description) = spec.get::<Option<String>>("description")? {
-                    command = command.describe(&description);
-                }
-                if spec.get::<Option<bool>>("range")?.unwrap_or(false) {
-                    command = command.takes_range();
-                }
-                let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
-                gathered.commands.push((command, run));
-                Ok(())
-            })?,
-        )?;
-        api.set(
-            "fail",
-            lua.create_function(|_, message: String| {
-                Err::<(), _>(mlua::Error::external(Fail(message)))
-            })?,
-        )?;
-        api.set(
-            "lint",
-            lua.create_function(|lua, checker: Function| {
-                lua.app_data_mut::<Gathered>()
-                    .expect("installed")
-                    .checkers
-                    .push(checker);
-                Ok(())
-            })?,
-        )?;
+        let config_dir = config_dir.to_string_lossy();
+        let cx = InstallCx {
+            scope: Scope::Plugin,
+            config_dir: Some(&config_dir),
+        };
+        let api = api::visub_table(lua, &cx)?;
         lua.globals().set("visub", api)?;
         let next: Function = lua.load(NEXT_LINE).set_name("=visub").eval()?;
         lua.set_named_registry_value("visub.next_line", next)?;
@@ -401,10 +689,11 @@ impl UserData for LuaCx<'_, '_> {
             subs.insert(at, new);
             Ok(())
         });
-        methods.add_method_mut("remove", |_, this, (at, n): (i64, Option<usize>)| {
+        methods.add_method_mut("remove", |_, this, (at, n): (i64, Option<i64>)| {
             let subs = &mut this.document()?.subs;
             let start = Self::index(at, subs.count())?;
-            let last = (start + n.unwrap_or(1).max(1) - 1).min(subs.count() - 1);
+            let n = usize::try_from(n.unwrap_or(1).max(1)).unwrap_or(usize::MAX);
+            let last = start.saturating_add(n - 1).min(subs.count() - 1);
             subs.delete_range(start, last);
             Ok(())
         });

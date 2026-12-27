@@ -30,6 +30,7 @@ use visub_core::scripting::{
     runnable_source, source_digest,
 };
 
+use crate::api::{Alias, Class, Field, Group, Scope, lua_fields};
 use crate::engine::{self, Engine};
 use crate::line::{self, Lines, ScriptLine};
 use crate::previewing::{Background, Job};
@@ -487,6 +488,135 @@ fn style_of<'d>(
         .find(|s| s.name == name)
         .map(std::borrow::Cow::Owned)
 }
+
+/// The functions a document's `[scripts]` define for the editor to
+/// call, and what they get and return.
+pub(crate) const HOOKS: Group = Group {
+    title: "Document script hooks",
+    doc: "A document's `[scripts]` section is Lua that runs once when the \
+          scripts are trusted and again after each change to them, defining global functions. The editor calls \
+          two kinds of them: postprocess functions, which lines name, and \
+          `lint`. See the introduction for a worked example of each.",
+    aliases: &[
+        Alias {
+            name: "visub.Postprocess",
+            scope: Scope::Script,
+            since: 1,
+            doc: "A global function a line names in its `postprocess` field, \
+                  called when the document is exported or previewed. It \
+                  gets the line and the call's arguments and returns the \
+                  events that replace the line: none, one or many. An \
+                  empty list shows nothing.\n\n\
+                  A line's `postprocess: shadowed(dx=4)` calls \
+                  `shadowed(line, {dx = 4})`; a bare `postprocess: shadowed` \
+                  calls it with an empty table. It runs once per exported \
+                  language, and results are cached by what went into the \
+                  call (the line, the arguments and the code the function \
+                  can reach), so it must return the same events for the \
+                  same input: no `math.random` without a fixed seed, no \
+                  `os.time`.\n\n\
+                  When it raises an error, runs past the time limit or \
+                  returns something that isn't a list of events, the line \
+                  shows as written and the editor says `Script <name> \
+                  failed: <message>`, once per message.",
+            ty: "fun(line: visub.ScriptLine, args: visub.Args): visub.Event[]",
+        },
+        Alias {
+            name: "visub.Checker",
+            scope: Scope::Both,
+            since: 1,
+            doc: "A line checker: a document script's global `lint`, or a \
+                  function given to `visub.lint` by a plugin. The editor \
+                  calls it for each line it checks, with a context that \
+                  describes the line and its document, and lists the \
+                  problems it returns next to its own.\n\n\
+                  It runs often, after every edit, so keep it fast. One \
+                  that raises an error finds nothing for that line, and the \
+                  editor says `Line checker failed: <message>` once per \
+                  message.",
+            ty: "fun(context: visub.LintContext): visub.Problem[]",
+        },
+    ],
+    functions: &[],
+    fields: &[],
+    classes: &[
+        Class {
+            name: "visub.Args",
+            scope: Scope::Script,
+            since: 1,
+            doc: "A postprocess call's arguments, as one table: positional \
+                  ones from 1, named ones by name. `f(1.5, \"a\", dy=7)` \
+                  gives `{1.5, \"a\", dy = 7}`. The call uses Python's \
+                  literal syntax, so files written for bubblesub2 keep \
+                  working: numbers, strings in either quote, `True`, \
+                  `False`, `None` (or `true`, `false`, `nil`), and lists \
+                  or tuples of these, which become tables. `None` becomes \
+                  nil, so a named argument given as `None` reads as absent.",
+            fields: &[Field::index(
+                "[string|integer]",
+                "any",
+                "An argument: positional ones from 1, named ones by name.",
+                Scope::Script,
+            )],
+            methods: &[],
+        },
+        Class {
+            name: "visub.LintContext",
+            scope: Scope::Both,
+            since: 1,
+            doc: "What a line checker gets: the line, where it is, and its \
+                  document. Within one pass over a document the same table \
+                  serves every line, with the line's fields changed: don't \
+                  keep it, or its views, past the call.",
+            fields: lua_fields![scope Both since 1;
+                /// The line being checked.
+                line: "visub.Line",
+                /// Its number, from 1.
+                index: "integer",
+                /// The language being checked.
+                language: "string",
+                /// Every line of the document, read-only, from 1 (`#lines`,
+                /// `lines[i]`, `ipairs`).
+                lines: "visub.Line[]",
+                /// The document's `[Script Info]`, key to value.
+                script_info: "table<string, string>",
+                /// The document's styles, by name.
+                styles: "table<string, visub.Style>",
+                /// The video's scene changes, in ms, sorted; empty without a
+                /// video.
+                scene_changes_ms: "integer[]",
+                /// When each video frame starts, in ms, sorted; empty without
+                /// a video.
+                frame_times_ms: "integer[]",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.Problem",
+            scope: Scope::Both,
+            since: 1,
+            doc: "A problem a checker found, as a table: the span of the \
+                  line's text it is about, why, and optionally the text \
+                  that should replace the span. Spans are byte positions \
+                  as `string.find` returns them, so `first, last = \
+                  text:find(...)` fits as is. Positions past the text are \
+                  clamped to it.",
+            fields: lua_fields![scope Both since 1;
+                /// Where the span starts: a byte position, from 1.
+                first: "integer",
+                /// Where it ends: the position of its last byte, inclusive.
+                /// `last = first - 1` is an empty span at `first`.
+                last: "integer",
+                /// What is wrong, shown to the user.
+                message: "string",
+                /// What the span should be instead, when that is safe to
+                /// apply without looking (`:fix` applies it).
+                fix: "string?",
+            ],
+            methods: &[],
+        },
+    ],
+};
 
 /// What a `lint` gets: `context.line`, `context.lines` (a view),
 /// `context.index` (from 1), `context.language`, `context.script_info`,

@@ -1,0 +1,2 @@
+# Words the docs use that clippy would otherwise want in backticks.
+doc-valid-idents = ["LuaCATS", ".."]

@@ -1,0 +1,949 @@
+# visub Lua API
+
+<!-- Generated from crates/visub-lua/src (see api.rs); don't edit. After
+changing a doc there, run `VISUB_BLESS=1 cargo test -p visub-lua --test
+api_docs` to rewrite this file and the stubs in docs/lua/. -->
+
+This is version 1 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+
+## Contents
+
+- [Introduction](#introduction)
+  - [Document scripts](#document-scripts)
+  - [Plugins](#plugins)
+- [Standard library](#standard-library)
+- [Document script hooks](#document-script-hooks)
+- [Lines and styles](#lines-and-styles)
+- [Tag helpers](#tag-helpers)
+- [Plugin registration](#plugin-registration)
+- [Command context](#command-context)
+
+## Introduction
+
+visub runs Lua 5.4 in two places:
+
+- **Document scripts**, in a document's `[scripts]` section, travel with
+  the file. They turn lines into the events an export writes
+  (postprocess functions) and check lines (`lint`). Since the file may
+  come from someone else, they run only once you trust them
+  (`:trust_scripts`), in a sandbox with no file, process or network
+  access, under a time limit.
+- **Plugins**, files in `plugins/` under the configuration directory
+  (`~/.config/bubblesub2/plugins` on Linux), are your own code. They add
+  ex commands and line checkers, and get the standard library (all of it
+  but `debug`).
+
+Both see one global table, `visub`. The sections below list it
+function by function; each says whether it is for document scripts,
+plugins or both. Times are integers in milliseconds and line numbers
+start at 1, as Lua's lists do.
+
+For editor support, point lua-language-server at the generated stubs
+with a `.luarc.json` next to your code: `docs/lua/script/visub.lua` for
+document scripts, `docs/lua/plugin/visub.lua` for plugins (or make one
+with `visub --lua-api-docs=luacats --scope script > visub.lua`), so it
+offers only what that kind of code gets:
+
+```json
+{ "workspace.library": ["path/to/docs/lua/script"] }
+```
+
+### Document scripts
+
+A document's `[scripts]` section holds Lua that runs once when you trust
+the scripts and again after each change to them, defining global
+functions. Edit it with `:edit_scripts`.
+A document can also take scripts from the files its header includes;
+those load first.
+
+**Postprocess functions.** A line names a function in its `postprocess`
+field, with optional arguments in Python's literal syntax:
+`postprocess: shadowed` or `postprocess: shadowed(dx=4)`. When the
+document is exported (or previewed), the function is called with the
+line (a `visub.ScriptLine`) and its arguments (a `visub.Args` table), and
+the events it returns (`visub.Event` tables) replace the line. Each event
+needs only `text`; any other field it leaves out is the line's. This one
+draws a shadow under a sign:
+
+```lua
+-- A soft shadow under a sign: a dark, blurred copy of the line one
+-- layer below it, moved by dx and dy pixels (3 by default).
+---@param line visub.ScriptLine
+---@param args visub.Args
+---@return visub.Event[]
+function shadowed(line, args)
+  local dx = args.dx or 3
+  local dy = args.dy or dx
+  local tags, rest = visub.split_tags(line.text)
+  local pos = visub.tag_args(tags, "pos")
+  if not pos then
+    error("shadowed needs a \\pos", 0)
+  end
+  local x, y = tonumber(pos[1]) + dx, tonumber(pos[2]) + dy
+  local shadow = visub.without_tags(tags, "pos", "1c", "blur")
+    .. ("\\pos(%g,%g)\\1c&H000000&\\blur4"):format(x, y)
+  return {
+    {text = "{" .. shadow .. "}" .. rest, layer = line.layer},
+    {text = line.text, layer = line.layer + 1},
+  }
+end
+```
+
+A line calling it, as it appears under `[Events]`:
+
+```
+0:00:05.000 0:00:08.000 Sign
+  en: {\pos(320,40)}Kitchen
+  postprocess: shadowed(dx=4)
+```
+
+The export then writes two events: the shadow
+`{\pos(324,44)\1c&H000000&\blur4}Kitchen` on layer 0 and the line itself
+on layer 1. A line without a `\pos` raises the error, so the export keeps
+it as written and the editor shows `Script shadowed failed: shadowed
+needs a \pos`.
+
+Results are cached by what goes into the call, so a function must give
+the same events for the same line and arguments.
+
+**`lint`.** A global function named `lint` checks each line the editor
+checks, alongside its own checks and the plugins'. It gets a
+`visub.LintContext` and returns a list of `visub.Problem` tables, each
+marking a span of the line's text by byte position (as `string.find`
+returns them) and optionally giving a fix that `:fix` applies:
+
+```lua
+-- Flags doubled spaces (the fix is one space) and lines whose style
+-- the document doesn't have (no fix: the whole line is marked).
+---@param context visub.LintContext
+---@return visub.Problem[]
+function lint(context)
+  local line = context.line
+  local problems = {}
+  local from = 1
+  while true do
+    local first, last = line.text:find("  +", from)
+    if not first then break end
+    problems[#problems + 1] =
+      {first = first, last = last, message = "doubled space", fix = " "}
+    from = last + 1
+  end
+  if not context.styles[line.style] then
+    problems[#problems + 1] =
+      {first = 1, last = #line.text, message = "no style " .. line.style}
+  end
+  return problems
+end
+```
+
+### Plugins
+
+A plugin is `<config>/plugins/<name>.lua`, or a directory
+`<config>/plugins/<name>/` with an `init.lua`, whose `require` finds the
+directory's own modules first. Plugins load when the editor starts, in
+name order; a plugin that fails to load is reported and the others still
+load. Entries whose names start with `.` or `_` are skipped.
+
+A plugin registers ex commands with `visub.command` and line checkers
+with `visub.lint`. A command's `run` gets `cx` (a `visub.Cx`, its handle
+on the active document) and the words typed after the command. All its
+edits are one undo step; an error undoes them all. This one moves the
+selected lines in time:
+
+```lua
+-- <config>/plugins/nudge.lua: `:nudge 250` moves the selected lines
+-- 250 ms later, `:nudge -250` earlier; 100 ms when no number is given.
+visub.command{
+  name = "nudge",
+  description = "move the selected lines by N ms (default 100)",
+  range = true,
+  run = function(cx, args)
+    local ms = math.tointeger(tonumber(args[1] or "100"))
+    if not ms then
+      visub.fail("nudge: not a whole number of ms: " .. args[1])
+    end
+    local lines = cx:selection()
+    for _, i in ipairs(lines) do
+      local line = cx:line(i)
+      cx:edit(i, {start_time = line.start_time + ms, end_time = line.end_time + ms})
+    end
+    cx:flash(("nudged %d lines by %d ms"):format(#lines, ms))
+  end,
+}
+```
+
+`:nudge 250` moves the selected lines 250 ms later; `:3,7nudge -40`
+moves lines 3 to 7 earlier; `:nudge soon` fails with `nudge: not a whole
+number of ms: soon` and changes nothing.
+
+## Standard library
+
+Plugins are the user's own code and get Lua 5.4's standard library except `debug`; their `require` loads Lua modules only, not C ones. Document scripts come from someone else's file, so they run in a sandbox with no `io`, no `require`, no `load` and no `os.execute`. A script's globals are:
+
+- the base functions `assert`, `error`, `ipairs`, `next`, `pairs`, `rawequal`, `rawlen`, `select`, `tonumber`, `tostring`, `type`;
+- `pcall`, `xpcall`, `getmetatable`, `setmetatable`, which behave as usual except that a script can't catch the time limit's error, `getmetatable` returns nil for strings and userdata, and `setmetatable` refuses a metatable with a `__gc`;
+- the libraries `string`, `table`, `math`, `utf8`, `coroutine`, each the script's own copy (with `coroutine.resume` and `coroutine.close` guarded like `pcall`);
+- `unpack`, the same as `table.unpack`;
+- `os`, with only `clock`, `time`, `date`, `difftime`;
+- `visub`, described below.
+
+A call into a script stops with the error "still running after 30 s" once it runs past 30 seconds, and all scripts together may allocate 512 MiB. The clock is read between Lua instructions, so one long call into C (a `string.find` that backtracks for minutes) isn't stopped until it returns.
+
+## Document script hooks
+
+A document's `[scripts]` section is Lua that runs once when the scripts are trusted and again after each change to them, defining global functions. The editor calls two kinds of them: postprocess functions, which lines name, and `lint`. See the introduction for a worked example of each.
+
+### `visub.Postprocess`
+
+*For document scripts, since API 1.*
+
+```lua
+---@alias visub.Postprocess fun(line: visub.ScriptLine, args: visub.Args): visub.Event[]
+```
+
+A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
+
+A line's `postprocess: shadowed(dx=4)` calls `shadowed(line, {dx = 4})`; a bare `postprocess: shadowed` calls it with an empty table. It runs once per exported language, and results are cached by what went into the call (the line, the arguments and the code the function can reach), so it must return the same events for the same input: no `math.random` without a fixed seed, no `os.time`.
+
+When it raises an error, runs past the time limit or returns something that isn't a list of events, the line shows as written and the editor says `Script <name> failed: <message>`, once per message.
+
+### `visub.Checker`
+
+*For document scripts and plugins, since API 1.*
+
+```lua
+---@alias visub.Checker fun(context: visub.LintContext): visub.Problem[]
+```
+
+A line checker: a document script's global `lint`, or a function given to `visub.lint` by a plugin. The editor calls it for each line it checks, with a context that describes the line and its document, and lists the problems it returns next to its own.
+
+It runs often, after every edit, so keep it fast. One that raises an error finds nothing for that line, and the editor says `Line checker failed: <message>` once per message.
+
+### `visub.Args`
+
+*For document scripts, since API 1.*
+
+A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so files written for bubblesub2 keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
+
+| field | type | |
+|---|---|---|
+| `[string|integer]` | `any` | An argument: positional ones from 1, named ones by name. |
+
+### `visub.LintContext`
+
+*For document scripts and plugins, since API 1.*
+
+What a line checker gets: the line, where it is, and its document. Within one pass over a document the same table serves every line, with the line's fields changed: don't keep it, or its views, past the call.
+
+| field | type | |
+|---|---|---|
+| `line` | `visub.Line` | The line being checked. |
+| `index` | `integer` | Its number, from 1. |
+| `language` | `string` | The language being checked. |
+| `lines` | `visub.Line[]` | Every line of the document, read-only, from 1 (`#lines`, `lines[i]`, `ipairs`). |
+| `script_info` | `table<string, string>` | The document's `[Script Info]`, key to value. |
+| `styles` | `table<string, visub.Style>` | The document's styles, by name. |
+| `scene_changes_ms` | `integer[]` | The video's scene changes, in ms, sorted; empty without a video. |
+| `frame_times_ms` | `integer[]` | When each video frame starts, in ms, sorted; empty without a video. |
+
+### `visub.Problem`
+
+*For document scripts and plugins, since API 1.*
+
+A problem a checker found, as a table: the span of the line's text it is about, why, and optionally the text that should replace the span. Spans are byte positions as `string.find` returns them, so `first, last = text:find(...)` fits as is. Positions past the text are clamped to it.
+
+| field | type | |
+|---|---|---|
+| `first` | `integer` | Where the span starts: a byte position, from 1. |
+| `last` | `integer` | Where it ends: the position of its last byte, inclusive. `last = first - 1` is an empty span at `first`. |
+| `message` | `string` | What is wrong, shown to the user. |
+| `fix` | `string?` | What the span should be instead, when that is safe to apply without looking (`:fix` applies it). |
+
+## Lines and styles
+
+Lines have the field names Aegisub's Lua gives them. Times are integers in milliseconds from the start of the video, and a table that sets a time or another integer field must hold a Lua integer: `x / 2` is a float, refused even when whole, so write `x // 2` or `math.floor(x / 2)`. Text is UTF-8, with ASS override tags and `\N` line breaks as written in the file. A line is read field by field as a script asks, never copied whole into a table.
+
+### `visub.ScriptLine`
+
+*For document scripts, since API 1.*
+
+The line a postprocess function is called with, read-only. `text` is the line's text in the language being exported. It is valid only during the call: copy the values a script wants to keep.
+
+| field | type | |
+|---|---|---|
+| `text` | `string` | The text in the language being exported. |
+| `start_time` | `integer` | When it starts, in ms. |
+| `end_time` | `integer` | When it ends, in ms. |
+| `style` | `string` | Its style's name. |
+| `actor` | `string` | Its actor (speaker) name; `""` when none. |
+| `layer` | `integer` | Its layer: higher layers draw on top. |
+| `margin_l` | `integer` | Its left margin in pixels; 0 means the style's. |
+| `margin_r` | `integer` | Its right margin in pixels; 0 means the style's. |
+| `margin_v` | `integer` | Its vertical margin in pixels; 0 means the style's. |
+| `effect` | `string` | Its ASS `Effect` field; `""` when none. |
+| `language` | `string` | The language being exported, as the document's `Languages` name it: `"en"`, `"pl"`. |
+| `info` | `table<string, string>` | The document's `[Script Info]`, key to value, as written. |
+| `style_info` | `visub.Style?` | The line's style; nil when the document has no style of that name. |
+| `play_res` | `visub.PlayRes` | The script's resolution, `PlayResX` and `PlayResY` (384 by 288 when the document doesn't say). |
+
+### `visub.Event`
+
+*For document scripts, since API 1.*
+
+One line a postprocess function returns, as a table. Only `text` is needed: a field left out takes the value of the line the function was called with, so `{text = "x"}` is the line with another text. A field events don't have (such as `note`) is an error, and so is a float in an integer field (`1000.0` included).
+
+| field | type | |
+|---|---|---|
+| `text` | `string` | The event's text, with any override tags. |
+| `start_time` | `integer?` | When it starts, in ms. |
+| `end_time` | `integer?` | When it ends, in ms. |
+| `style` | `string?` | Its style's name. |
+| `actor` | `string?` | Its actor name. |
+| `layer` | `integer?` | Its layer. |
+| `margin_l` | `integer?` | Its left margin in pixels. |
+| `margin_r` | `integer?` | Its right margin in pixels. |
+| `margin_v` | `integer?` | Its vertical margin in pixels. |
+| `effect` | `string?` | Its ASS `Effect` field. |
+
+### `visub.Line`
+
+*For document scripts and plugins, since API 1.*
+
+A line of the document, read-only: what `cx:line(i)` and `context.lines[i]` give. It keeps the line as it was when read; editing the document afterwards doesn't change it. Unlike `visub.ScriptLine`, `text` is the line's text in the language being edited.
+
+| field | type | |
+|---|---|---|
+| `text` | `string` | Its text. |
+| `start_time` | `integer` | When it starts, in ms. |
+| `end_time` | `integer` | When it ends, in ms. |
+| `style` | `string` | Its style's name. |
+| `actor` | `string` | Its actor name; `""` when none. |
+| `layer` | `integer` | Its layer. |
+| `margin_l` | `integer` | Its left margin in pixels; 0 means the style's. |
+| `margin_r` | `integer` | Its right margin in pixels; 0 means the style's. |
+| `margin_v` | `integer` | Its vertical margin in pixels; 0 means the style's. |
+| `effect` | `string` | Its ASS `Effect` field. |
+| `postprocess` | `string` | The postprocess call it names, as written: `"f(dy=7)"`; `""` when none. |
+| `note` | `string` | Its translator's note; `""` when none. |
+| `comment` | `boolean` | Whether it's a comment rather than dialogue. |
+
+### `visub.LineFields`
+
+*For plugins.*
+
+The fields `cx:edit` and `cx:insert` set, as a table: any of `visub.Line`'s. A name lines don't have, or a value of the wrong type, is an error; a float in an integer field (`1000.0` included) is the wrong type.
+
+| field | type | |
+|---|---|---|
+| `text` | `string?` | Its text. |
+| `start_time` | `integer?` | When it starts, in ms. |
+| `end_time` | `integer?` | When it ends, in ms. |
+| `style` | `string?` | Its style's name. |
+| `actor` | `string?` | Its actor name. |
+| `layer` | `integer?` | Its layer. |
+| `margin_l` | `integer?` | Its left margin in pixels. |
+| `margin_r` | `integer?` | Its right margin in pixels. |
+| `margin_v` | `integer?` | Its vertical margin in pixels. |
+| `effect` | `string?` | Its ASS `Effect` field. |
+| `postprocess` | `string?` | The postprocess call it names. |
+| `note` | `string?` | Its translator's note. |
+| `comment` | `boolean?` | Whether it's a comment rather than dialogue. |
+
+### `visub.Style`
+
+*For document scripts and plugins, since API 1.*
+
+A style of the document's `[V4+ Styles]`, as a table of its fields. Colours are ASS colour strings as written (`"&H00FFFFFF"`, alpha then blue, green, red).
+
+| field | type | |
+|---|---|---|
+| `name` | `string` | Its name. |
+| `font_name` | `string` | Its font family. |
+| `font_size` | `number` | Its font size. |
+| `primary_colour` | `string` | The fill colour (`\1c`). |
+| `secondary_colour` | `string` | The karaoke colour (`\2c`). |
+| `outline_colour` | `string` | The border colour (`\3c`). |
+| `back_colour` | `string` | The shadow colour (`\4c`). |
+| `bold` | `boolean` | Bold. |
+| `italic` | `boolean` | Italic. |
+| `underline` | `boolean` | Underlined. |
+| `strike_out` | `boolean` | Struck out. |
+| `scale_x` | `number` | Horizontal scale, in percent. |
+| `scale_y` | `number` | Vertical scale, in percent. |
+| `spacing` | `number` | Extra space between letters, in pixels. |
+| `angle` | `number` | Rotation about the z axis, in degrees. |
+| `outline` | `number` | Border width, in pixels. |
+| `shadow` | `number` | Shadow distance, in pixels. |
+| `border_style` | `integer` | 1 for a border and shadow, 3 for an opaque box. |
+| `alignment` | `integer` | Numpad alignment, 1 to 9 (`\an`). |
+| `margin_l` | `integer` | Left margin, in pixels. |
+| `margin_r` | `integer` | Right margin, in pixels. |
+| `margin_v` | `integer` | Vertical margin, in pixels. |
+| `encoding` | `integer` | The font's character set, as ASS numbers it. |
+
+### `visub.PlayRes`
+
+*For document scripts, since API 1.*
+
+The script's resolution: the coordinates `\pos` and the margins are in.
+
+| field | type | |
+|---|---|---|
+| `x` | `integer` | `PlayResX`. |
+| `y` | `integer` | `PlayResY`. |
+
+## Tag helpers
+
+Functions on a line's leading override block, the `{...}` at the start of its text, for scripts and plugins alike. They read and write the block's contents as a string, without the braces.
+
+### `visub.split_tags`
+
+*For document scripts and plugins, since API 1.*
+
+```lua
+function visub.split_tags(text: string): string, string
+```
+
+Splits a text into its leading override block's contents and the
+text after the block.
+
+Only a block at the very start counts: in `Hi {\i1}there` there
+is none, and the whole text is the rest. Only the first block is
+split off; a second one right after it stays in the rest.
+
+**Parameters**
+
+- `text` (`string`): The text to split, usually `line.text`.
+
+**Returns**
+
+- `tags` (`string`): The contents of the leading `{...}`, without the braces; `""` when the text doesn't start with one.
+- `rest` (`string`): The text after the block; all of `text` when there is none.
+
+**Errors**: When `text` is neither a string nor a number (a number is taken as its decimal text).
+
+**Example**
+
+```lua
+local tags, rest = visub.split_tags("{\\pos(320,40)\\blur3}Hi")
+-- tags == "\\pos(320,40)\\blur3", rest == "Hi"
+```
+
+### `visub.tag_args`
+
+*For document scripts and plugins, since API 1.*
+
+```lua
+function visub.tag_args(tags: string, name: string): string[]?
+```
+
+The arguments of the last `\name` tag in an override block.
+
+A tag with parentheses gives its comma-separated arguments,
+trimmed: `{"320", "40"}` for `\pos(320,40)`. A tag without them
+gives its value as the one argument: `{"8"}` for `\an8`,
+`{"Arial"}` for `\fnArial`. The arguments stay strings; convert
+them with `tonumber`. When the tag appears more than once, the
+last one wins, as it does in libass.
+
+**Parameters**
+
+- `tags` (`string`): An override block's contents, as `visub.split_tags` returns them.
+- `name` (`string`): The tag's name without the backslash: `"pos"`, `"an"`, `"1c"`.
+
+**Returns**
+
+- `args` (`string[]?`): The arguments, from 1; nil when the tag isn't there.
+
+**Errors**: When `tags` or `name` is neither a string nor a number.
+
+**Example**
+
+```lua
+local tags = visub.split_tags(line.text)
+local pos = visub.tag_args(tags, "pos")
+if pos then
+  local x, y = tonumber(pos[1]), tonumber(pos[2])
+end
+```
+
+### `visub.without_tags`
+
+*For document scripts and plugins, since API 1.*
+
+```lua
+function visub.without_tags(tags: string, ...: string): string
+```
+
+An override block's contents without every tag of the given
+names.
+
+Each name drops all of its tags, with their arguments:
+`visub.without_tags("\\pos(1,2)\\blur3", "pos")` is `"\\blur3"`.
+Names that aren't there are ignored.
+
+**Parameters**
+
+- `tags` (`string`): An override block's contents.
+- `...` (`string`): The names of the tags to drop, without the backslash.
+
+**Returns**
+
+- `tags` (`string`): What is left of `tags`.
+
+**Errors**: When `tags` or a name is neither a string nor a number.
+
+**Example**
+
+```lua
+local tags, rest = visub.split_tags(line.text)
+-- the same line, moved by the caller: drop its own position
+local text = "{" .. visub.without_tags(tags, "pos", "move") .. "}" .. rest
+```
+
+### `visub.shift_times`
+
+*For document scripts and plugins, since API 1.*
+
+```lua
+function visub.shift_times(tags: string, offset: integer, duration: integer): string
+```
+
+An override block's contents fixed for an event cut out of the
+line, starting `offset` ms after the line's start.
+
+A script that splits a line into several events in time (one
+per frame, say) needs each piece's tags to pick up where the
+line was at that moment. `\t` times move back by `offset`: a
+transform already over becomes its end state, and one under
+way keeps a start before the event, which libass follows. A
+`\fad` becomes the `\fade` that keeps the line's fade at that
+point.
+
+**Parameters**
+
+- `tags` (`string`): An override block's contents.
+- `offset` (`integer`): Where the event starts, in ms after the line's start.
+- `duration` (`integer`): The whole line's duration, in ms.
+
+**Returns**
+
+- `tags` (`string`): The tags for the event.
+
+**Errors**: When `offset` or `duration` isn't an integer (a float such as `1.5` is refused too).
+
+**Example**
+
+```lua
+local tags, rest = visub.split_tags(line.text)
+local length = line.end_time - line.start_time
+local events = {}
+for offset = 0, length - 1, 1000 do
+  events[#events + 1] = {
+    text = "{" .. visub.shift_times(tags, offset, length) .. "}" .. rest,
+    start_time = line.start_time + offset,
+    end_time = math.min(line.start_time + offset + 1000, line.end_time),
+  }
+end
+return events
+```
+
+## Plugin registration
+
+A plugin's file runs once, when the editor starts; what it registers then stays for the session. These live in `visub` next to the tag helpers.
+
+### `visub.command`
+
+*For plugins.*
+
+```lua
+function visub.command(spec: visub.CommandSpec)
+```
+
+Registers an ex command.
+
+`:name args...` then calls `spec.run(cx, args)`. Whatever `run`
+changes in the document is one undo step. When `run` raises an
+error, everything it changed so far is undone and the error
+shows as `Error: <message>`; `visub.fail` shows its message as
+it is. A name another command (or plugin) already has makes the
+plugin fail to load, and the editor lists it as
+`<plugin>: command <name>: ...`.
+
+**Parameters**
+
+- `spec` (`visub.CommandSpec`): The command's name, aliases, description and `run`.
+
+**Errors**: When `spec.name` or `spec.run` is missing or of the wrong type.
+
+**Example**
+
+```lua
+visub.command{
+  name = "upper",
+  description = "upper-case the selected lines",
+  range = true,
+  run = function(cx, args)
+    for _, i in ipairs(cx:selection()) do
+      cx:edit(i, {text = cx:line(i).text:upper()})
+    end
+  end,
+}
+```
+
+### `visub.fail`
+
+*For plugins.*
+
+```lua
+function visub.fail(message: string)
+```
+
+Stops the running command and shows `message` as it is.
+
+Use it for an error the user should read, such as a bad
+argument: other errors show as `Error: <message>`, with Lua's
+position in front. Like any error in a command, it undoes what
+the command changed so far. It never returns.
+
+**Parameters**
+
+- `message` (`string`): What to show.
+
+**Errors**: Always: that is how it stops the command.
+
+**Example**
+
+```lua
+local ms = math.tointeger(tonumber(args[1]))
+if not ms then visub.fail("nudge: give a whole number of ms") end
+```
+
+### `visub.lint`
+
+*For plugins.*
+
+```lua
+function visub.lint(checker: visub.Checker)
+```
+
+Adds a line checker, which runs on every line of every document
+the editor checks.
+
+The checker gets the same context and returns the same problems
+as a document's own `lint` (see `visub.Checker`). A checker that
+raises an error, or returns something that isn't a list of
+problems, finds nothing; the editor says why once per message.
+
+**Parameters**
+
+- `checker` (`visub.Checker`): The checker.
+
+**Errors**: When `checker` isn't a function.
+
+**Example**
+
+```lua
+visub.lint(function(context)
+  local text = context.line.text
+  local first, last = text:find("%.%.%.")
+  if not first then return {} end
+  return {{first = first, last = last, message = "use an ellipsis", fix = "…"}}
+end)
+```
+
+### `visub.config_dir`
+
+*For plugins.*
+
+```lua
+visub.config_dir: string
+```
+
+The editor's configuration directory, where `plugins/` is: the
+place for a plugin's own settings files.
+
+### `visub.CommandSpec`
+
+*For plugins.*
+
+What `visub.command` registers.
+
+| field | type | |
+|---|---|---|
+| `name` | `string` | The command's name, typed after `:`. |
+| `run` | `fun(cx: visub.Cx, args: visub.CommandArgs)` | Runs the command; `args` holds the words typed after the name. |
+| `aliases` | `string[]?` | Other names the command answers to. |
+| `description` | `string?` | One line for the command list and completion. |
+| `range` | `boolean?` | Whether it takes a range (`:3,7name`): the lines in it are selected while it runs, so `cx:selection()` is the range. Without it a range is an error. Default false. |
+
+### `visub.CommandArgs`
+
+*For plugins.*
+
+What a command's `run` gets after `cx`: the words typed after its name, `args[1]` onwards, split as a shell would (quotes keep spaces). `:upper a 'b c'` gives `{"a", "b c"}`.
+
+| field | type | |
+|---|---|---|
+| `[integer]` | `string` | A word, from 1. |
+| `count` | `integer?` | The count the command was run with, as a key binding passes one; nil when there is none (a command typed after `:` has none). |
+
+## Command context
+
+A command's `run` gets `cx`, its handle on the editor and the active document. It is valid only while `run` runs: keep the values its methods return, not `cx` itself. Lines are numbered from 1, as Lua's lists are; the editor shows them the same way. The methods that read or change the document raise `No document open` when there is none; `run` and `flash` work without one, and `lines` raises on its first step.
+
+### `visub.Cx`
+
+*For plugins.*
+
+A command's handle on the editor (see above).
+
+#### `visub.Cx:count`
+
+*For plugins.*
+
+```lua
+function visub.Cx:count(): integer
+```
+
+How many lines the document has.
+
+**Returns**
+
+- `n` (`integer`): The number of lines.
+
+#### `visub.Cx:line`
+
+*For plugins.*
+
+```lua
+function visub.Cx:line(i: integer): visub.Line?
+```
+
+Line `i`, as it is now.
+
+The view keeps the line as it was read: after `cx:edit(i, ...)`
+read it again for the new values.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+
+**Returns**
+
+- `line` (`visub.Line?`): The line; nil when there's no line `i`.
+
+#### `visub.Cx:lines`
+
+*For plugins.*
+
+```lua
+function visub.Cx:lines(): (fun(cx: visub.Cx, i: integer): integer?, visub.Line?), visub.Cx, integer
+```
+
+Every line, for a generic `for`, without copying them.
+
+**Returns**
+
+- `next` (`fun(cx: visub.Cx, i: integer): integer?, visub.Line?`): The iterator function.
+- `cx` (`visub.Cx`): Its state, `cx`.
+- `start` (`integer`): Its start, 0.
+
+**Example**
+
+```lua
+for i, line in cx:lines() do
+  if line.text == "" then cx:flash(("line %d is empty"):format(i)) end
+end
+```
+
+#### `visub.Cx:current`
+
+*For plugins.*
+
+```lua
+function visub.Cx:current(): integer?
+```
+
+The line the cursor is on.
+
+**Returns**
+
+- `i` (`integer?`): Its number, from 1; nil when the document has no lines.
+
+#### `visub.Cx:selection`
+
+*For plugins.*
+
+```lua
+function visub.Cx:selection(): integer[]
+```
+
+The lines the command works on: the selection, the range of
+`:A,Bname`, or the current line when nothing is selected.
+
+**Returns**
+
+- `lines` (`integer[]`): Their numbers, from 1, in order; empty when there are none.
+
+#### `visub.Cx:edit`
+
+*For plugins.*
+
+```lua
+function visub.Cx:edit(i: integer, fields: visub.LineFields)
+```
+
+Changes some of line `i`'s fields.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+- `fields` (`visub.LineFields`): The fields to set; the others stay as they are.
+
+**Errors**: When there's no line `i`, when a field isn't one lines have, or when a value has the wrong type (`start_time wants an integer`).
+
+**Example**
+
+```lua
+local line = cx:line(i)
+cx:edit(i, {end_time = line.end_time + 500, note = "extended"})
+```
+
+#### `visub.Cx:insert`
+
+*For plugins.*
+
+```lua
+function visub.Cx:insert(i: integer, fields: visub.LineFields?)
+```
+
+Inserts a new line before line `i`.
+
+The new line is an empty dialogue line with the fields given.
+`i` may be one past the last line, to append.
+
+**Parameters**
+
+- `i` (`integer`): Where the new line goes, from 1 to `cx:count() + 1`.
+- `fields` (`visub.LineFields?`): Its fields; nil for an empty line.
+
+**Errors**: When `i` is out of range, or a field is as `cx:edit` refuses.
+
+**Example**
+
+```lua
+local line = cx:line(i)
+cx:insert(i + 1, {
+  text = "(continued)",
+  start_time = line.end_time,
+  end_time = line.end_time + 1000,
+  style = line.style,
+})
+```
+
+#### `visub.Cx:remove`
+
+*For plugins.*
+
+```lua
+function visub.Cx:remove(i: integer, n: integer?)
+```
+
+Removes `n` lines starting at line `i`.
+
+Fewer go when the document ends first; an `n` under 1 removes
+one.
+
+**Parameters**
+
+- `i` (`integer`): The first line to remove, from 1.
+- `n` (`integer?`): How many; default 1.
+
+**Errors**: When there's no line `i`.
+
+#### `visub.Cx:info`
+
+*For plugins.*
+
+```lua
+function visub.Cx:info(key: string): string?
+```
+
+A `[Script Info]` value.
+
+**Parameters**
+
+- `key` (`string`): Its key, as written in the file: `"PlayResX"`.
+
+**Returns**
+
+- `value` (`string?`): The value; nil when the key isn't there.
+
+#### `visub.Cx:set_info`
+
+*For plugins.*
+
+```lua
+function visub.Cx:set_info(key: string, value: string?)
+```
+
+Sets or removes a `[Script Info]` value.
+
+**Parameters**
+
+- `key` (`string`): Its key.
+- `value` (`string?`): The new value; nil removes the key.
+
+#### `visub.Cx:path`
+
+*For plugins.*
+
+```lua
+function visub.Cx:path(): string?
+```
+
+The document's file.
+
+**Returns**
+
+- `path` (`string?`): Its path; nil for a document never saved.
+
+#### `visub.Cx:run`
+
+*For plugins.*
+
+```lua
+function visub.Cx:run(name: string, ...: string)
+```
+
+Runs another command, as `:name words...` would, within this
+command's undo step.
+
+**Parameters**
+
+- `name` (`string`): The command's name or alias.
+- `...` (`string`): Its words.
+
+**Errors**: When the command doesn't exist or fails: the error is its message, shown as it is if not caught.
+
+**Example**
+
+```lua
+cx:run("sub_delete")
+```
+
+#### `visub.Cx:flash`
+
+*For plugins.*
+
+```lua
+function visub.Cx:flash(message: string)
+```
+
+Shows `message` in the editor's footer.
+
+**Parameters**
+
+- `message` (`string`): What to show.
+

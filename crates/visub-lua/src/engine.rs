@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 use mlua::{Function, HookTriggers, IntoLuaMulti, Lua, Result, Table, Value, Variadic, VmState};
 use visub_core::scripting::{self, Call, Literal};
 
+use crate::api::{self, Group, InstallCx, lua_api};
+
 /// How long a script may run, as Python's `SLOW_CALL_SECONDS`.
 pub const TIME_LIMIT: Duration = Duration::from_secs(30);
 /// What the Lua state may allocate, every namespace in it included.
@@ -42,22 +44,17 @@ const HOOK_EVERY: u32 = 10_000;
 /// Namespaces kept: one per version of the scripts an edit made.
 pub(crate) const KEPT: usize = 16;
 
-const BASE: &[&str] = &[
-    "assert",
-    "error",
-    "ipairs",
-    "next",
-    "pairs",
-    "rawequal",
-    "rawlen",
-    "select",
-    "setmetatable",
-    "tonumber",
-    "tostring",
-    "type",
+/// The base functions a script gets as they are.
+pub(crate) const BASE: &[&str] = &[
+    "assert", "error", "ipairs", "next", "pairs", "rawequal", "rawlen", "select", "tonumber",
+    "tostring", "type",
 ];
-const LIBRARIES: &[&str] = &["string", "table", "math", "utf8", "coroutine"];
-const OS: &[&str] = &["clock", "time", "date", "difftime"];
+/// The libraries a script gets a copy of.
+pub(crate) const LIBRARIES: &[&str] = &["string", "table", "math", "utf8", "coroutine"];
+/// What a script's `os` keeps.
+pub(crate) const OS: &[&str] = &["clock", "time", "date", "difftime"];
+/// The base functions a script gets wrapped by [`GUARDS`].
+pub(crate) const GUARDED: &[&str] = &["pcall", "xpcall", "getmetatable", "setmetatable"];
 
 pub struct Engine {
     lua: Lua,
@@ -174,7 +171,7 @@ impl Engine {
     }
 
     /// A fresh table of what scripts may use.
-    fn sandbox(&self) -> Result<Table> {
+    pub(crate) fn sandbox(&self) -> Result<Table> {
         let lua = &self.lua;
         let globals = lua.globals();
         let env = lua.create_table()?;
@@ -207,7 +204,7 @@ impl Engine {
         env.set("os", safe_os)?;
         let unpack: Value = globals.get::<Table>("table")?.get("unpack")?;
         env.set("unpack", unpack)?;
-        env.set("visub", helpers(lua)?)?;
+        env.set("visub", api::visub_table(lua, &InstallCx::SCRIPT)?)?;
         Ok(env)
     }
 }
@@ -270,42 +267,158 @@ impl Default for Engine {
     }
 }
 
-/// The `visub` table of tag helpers (core's `scripting` helpers).
-pub(crate) fn helpers(lua: &Lua) -> Result<Table> {
-    let table = lua.create_table()?;
-    table.set(
-        "split_tags",
-        lua.create_function(|_, text: mlua::String| {
-            let text = text.to_str()?;
-            let (tags, rest) = scripting::split_tags(&text);
-            Ok((tags.to_owned(), rest.to_owned()))
-        })?,
-    )?;
-    table.set(
-        "tag_args",
-        lua.create_function(|lua, (tags, name): (mlua::String, mlua::String)| {
-            let tags = tags.to_str()?;
-            match scripting::tag_args(&tags, &name.to_str()?) {
-                Some(args) => lua.create_sequence_from(args).map(Value::Table),
-                None => Ok(Value::Nil),
-            }
-        })?,
-    )?;
-    table.set(
-        "without_tags",
-        lua.create_function(|_, (tags, names): (mlua::String, Variadic<String>)| {
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            Ok(scripting::without_tags(&tags.to_str()?, &names).into_owned())
-        })?,
-    )?;
-    table.set(
-        "shift_times",
-        lua.create_function(|_, (tags, offset, duration): (mlua::String, i64, i64)| {
-            Ok(scripting::shift_times(&tags.to_str()?, offset, duration))
-        })?,
-    )?;
-    Ok(table)
-}
+/// The tag helpers, in `visub` for scripts and plugins alike (core's
+/// `scripting` helpers).
+pub(crate) const TAG_HELPERS: Group = Group {
+    title: "Tag helpers",
+    doc: "Functions on a line's leading override block, the `{...}` at the \
+          start of its text, for scripts and plugins alike. They read and \
+          write the block's contents as a string, without the braces.",
+    aliases: &[],
+    fields: &[],
+    classes: &[],
+    functions: lua_api! {
+        /// Splits a text into its leading override block's contents and the
+        /// text after the block.
+        ///
+        /// Only a block at the very start counts: in `Hi {\i1}there` there
+        /// is none, and the whole text is the rest. Only the first block is
+        /// split off; a second one right after it stays in the rest.
+        fn "visub.split_tags"(
+            /// The text to split, usually `line.text`.
+            text: "string",
+        ) -> (
+            /// The contents of the leading `{...}`, without the braces; `""`
+            /// when the text doesn't start with one.
+            tags: "string",
+            /// The text after the block; all of `text` when there is none.
+            rest: "string",
+        )
+        errors "When `text` is neither a string nor a number (a number \
+               is taken as its decimal text)."
+        example r#"local tags, rest = visub.split_tags("{\\pos(320,40)\\blur3}Hi")
+    -- tags == "\\pos(320,40)\\blur3", rest == "Hi""#
+        scope Both since 1
+        = |lua, _| {
+            let split = lua.create_function(|_, text: mlua::String| {
+                let text = text.to_str()?;
+                let (tags, rest) = scripting::split_tags(&text);
+                Ok((tags.to_owned(), rest.to_owned()))
+            })?;
+            Ok(Value::Function(split))
+        };
+
+        /// The arguments of the last `\name` tag in an override block.
+        ///
+        /// A tag with parentheses gives its comma-separated arguments,
+        /// trimmed: `{"320", "40"}` for `\pos(320,40)`. A tag without them
+        /// gives its value as the one argument: `{"8"}` for `\an8`,
+        /// `{"Arial"}` for `\fnArial`. The arguments stay strings; convert
+        /// them with `tonumber`. When the tag appears more than once, the
+        /// last one wins, as it does in libass.
+        fn "visub.tag_args"(
+            /// An override block's contents, as `visub.split_tags` returns
+            /// them.
+            tags: "string",
+            /// The tag's name without the backslash: `"pos"`, `"an"`, `"1c"`.
+            name: "string",
+        ) -> (
+            /// The arguments, from 1; nil when the tag isn't there.
+            args: "string[]?",
+        )
+        errors "When `tags` or `name` is neither a string nor a number."
+        example r#"local tags = visub.split_tags(line.text)
+local pos = visub.tag_args(tags, "pos")
+if pos then
+  local x, y = tonumber(pos[1]), tonumber(pos[2])
+end"#
+        scope Both since 1
+        = |lua, _| {
+            let args = lua.create_function(|lua, (tags, name): (mlua::String, mlua::String)| {
+                let tags = tags.to_str()?;
+                match scripting::tag_args(&tags, &name.to_str()?) {
+                    Some(args) => lua.create_sequence_from(args).map(Value::Table),
+                    None => Ok(Value::Nil),
+                }
+            })?;
+            Ok(Value::Function(args))
+        };
+
+        /// An override block's contents without every tag of the given
+        /// names.
+        ///
+        /// Each name drops all of its tags, with their arguments:
+        /// `visub.without_tags("\\pos(1,2)\\blur3", "pos")` is `"\\blur3"`.
+        /// Names that aren't there are ignored.
+        fn "visub.without_tags"(
+            /// An override block's contents.
+            tags: "string",
+            /// The names of the tags to drop, without the backslash.
+            vararg: "string",
+        ) -> (
+            /// What is left of `tags`.
+            tags: "string",
+        )
+        errors "When `tags` or a name is neither a string nor a number."
+        example r#"local tags, rest = visub.split_tags(line.text)
+-- the same line, moved by the caller: drop its own position
+local text = "{" .. visub.without_tags(tags, "pos", "move") .. "}" .. rest"#
+        scope Both since 1
+        = |lua, _| {
+            let without = lua.create_function(
+                |_, (tags, names): (mlua::String, Variadic<String>)| {
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    Ok(scripting::without_tags(&tags.to_str()?, &names).into_owned())
+                },
+            )?;
+            Ok(Value::Function(without))
+        };
+
+        /// An override block's contents fixed for an event cut out of the
+        /// line, starting `offset` ms after the line's start.
+        ///
+        /// A script that splits a line into several events in time (one
+        /// per frame, say) needs each piece's tags to pick up where the
+        /// line was at that moment. `\t` times move back by `offset`: a
+        /// transform already over becomes its end state, and one under
+        /// way keeps a start before the event, which libass follows. A
+        /// `\fad` becomes the `\fade` that keeps the line's fade at that
+        /// point.
+        fn "visub.shift_times"(
+            /// An override block's contents.
+            tags: "string",
+            /// Where the event starts, in ms after the line's start.
+            offset: "integer",
+            /// The whole line's duration, in ms.
+            duration: "integer",
+        ) -> (
+            /// The tags for the event.
+            tags: "string",
+        )
+        errors "When `offset` or `duration` isn't an integer (a float such \
+                as `1.5` is refused too)."
+        example r#"local tags, rest = visub.split_tags(line.text)
+local length = line.end_time - line.start_time
+local events = {}
+for offset = 0, length - 1, 1000 do
+  events[#events + 1] = {
+    text = "{" .. visub.shift_times(tags, offset, length) .. "}" .. rest,
+    start_time = line.start_time + offset,
+    end_time = math.min(line.start_time + offset + 1000, line.end_time),
+  }
+end
+return events"#
+        scope Both since 1
+        = |lua, _| {
+            let shift = lua.create_function(
+                |_, (tags, offset, duration): (mlua::String, i64, i64)| {
+                    Ok(scripting::shift_times(&tags.to_str()?, offset, duration))
+                },
+            )?;
+            Ok(Value::Function(shift))
+        };
+    },
+};
 
 /// A postprocess call's arguments, as the one table a function gets:
 /// positional ones from 1, named ones by name.
@@ -346,5 +459,26 @@ pub(crate) fn message(error: &mlua::Error) -> String {
             .map_or(text.as_str(), |(message, _)| message)
             .to_owned(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_guarded_globals_are_the_guards() {
+        let engine = Engine::default();
+        let mut guarded: Vec<String> = engine
+            .guards
+            .pairs::<String, Value>()
+            .map(|pair| pair.unwrap().0)
+            .filter(|name| !matches!(name.as_str(), "resume" | "close"))
+            .collect();
+        guarded.sort();
+        let mut documented: Vec<&str> = GUARDED.to_vec();
+        documented.sort_unstable();
+        assert_eq!(guarded, documented);
+        assert!(BASE.iter().all(|name| !GUARDED.contains(name)));
     }
 }

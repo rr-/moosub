@@ -1,0 +1,3 @@
+0:00:05.000 0:00:08.000 Sign
+  en: {\pos(320,40)}Kitchen
+  postprocess: shadowed(dx=4)

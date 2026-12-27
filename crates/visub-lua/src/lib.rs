@@ -7,6 +7,7 @@
 //! holds the Lua state (vendored Lua 5.4 through mlua), so core stays
 //! free of C.
 
+pub mod api;
 mod engine;
 mod line;
 pub mod plugins;

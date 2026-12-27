@@ -13,6 +13,252 @@ use mlua::{IntoLua as _, Lua, MetaMethod, Result, Table, UserData, UserDataMetho
 use visub_core::document::subtitle::{LineKind, SubtitleLine};
 use visub_core::document::{AssStyle, OrderedMap};
 
+use crate::api::{Class, Group, Scope, lua_fields};
+
+/// Lines, events and styles as scripts and plugins see them.
+pub(crate) const LINES: Group = Group {
+    title: "Lines and styles",
+    doc: "Lines have the field names Aegisub's Lua gives them. Times are \
+          integers in milliseconds from the start of the video, and a \
+          table that sets a time or another integer field must hold a Lua \
+          integer: `x / 2` is a float, refused even when whole, so write \
+          `x // 2` or `math.floor(x / 2)`. Text is \
+          UTF-8, with ASS override tags and `\\N` line breaks as written in \
+          the file. A line is read field by field as a script asks, never \
+          copied whole into a table.",
+    aliases: &[],
+    functions: &[],
+    fields: &[],
+    classes: &[
+        Class {
+            name: "visub.ScriptLine",
+            scope: Scope::Script,
+            since: 1,
+            doc: "The line a postprocess function is called with, read-only. \
+                  `text` is the line's text in the language being exported. \
+                  It is valid only during the call: copy the values a \
+                  script wants to keep.",
+            fields: lua_fields![scope Script since 1;
+                /// The text in the language being exported.
+                text: "string",
+                /// When it starts, in ms.
+                start_time: "integer",
+                /// When it ends, in ms.
+                end_time: "integer",
+                /// Its style's name.
+                style: "string",
+                /// Its actor (speaker) name; `""` when none.
+                actor: "string",
+                /// Its layer: higher layers draw on top.
+                layer: "integer",
+                /// Its left margin in pixels; 0 means the style's.
+                margin_l: "integer",
+                /// Its right margin in pixels; 0 means the style's.
+                margin_r: "integer",
+                /// Its vertical margin in pixels; 0 means the style's.
+                margin_v: "integer",
+                /// Its ASS `Effect` field; `""` when none.
+                effect: "string",
+                /// The language being exported, as the document's `Languages`
+                /// name it: `"en"`, `"pl"`.
+                language: "string",
+                /// The document's `[Script Info]`, key to value, as written.
+                info: "table<string, string>",
+                /// The line's style; nil when the document has no style of
+                /// that name.
+                style_info: "visub.Style?",
+                /// The script's resolution, `PlayResX` and `PlayResY`
+                /// (384 by 288 when the document doesn't say).
+                play_res: "visub.PlayRes",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.Event",
+            scope: Scope::Script,
+            since: 1,
+            doc: "One line a postprocess function returns, as a table. Only \
+                  `text` is needed: a field left out takes the value of \
+                  the line the function was called with, so `{text = \
+                  \"x\"}` is the line with another text. A field events \
+                  don't have (such as `note`) is an error, and so is a \
+                  float in an integer field (`1000.0` included).",
+            fields: lua_fields![scope Script since 1;
+                /// The event's text, with any override tags.
+                text: "string",
+                /// When it starts, in ms.
+                start_time: "integer?",
+                /// When it ends, in ms.
+                end_time: "integer?",
+                /// Its style's name.
+                style: "string?",
+                /// Its actor name.
+                actor: "string?",
+                /// Its layer.
+                layer: "integer?",
+                /// Its left margin in pixels.
+                margin_l: "integer?",
+                /// Its right margin in pixels.
+                margin_r: "integer?",
+                /// Its vertical margin in pixels.
+                margin_v: "integer?",
+                /// Its ASS `Effect` field.
+                effect: "string?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.Line",
+            scope: Scope::Both,
+            since: 1,
+            doc: "A line of the document, read-only: what `cx:line(i)` and \
+                  `context.lines[i]` give. It keeps the line as it was when \
+                  read; editing the document afterwards doesn't change it. \
+                  Unlike `visub.ScriptLine`, `text` is the line's text in \
+                  the language being edited.",
+            fields: lua_fields![scope Both since 1;
+                /// Its text.
+                text: "string",
+                /// When it starts, in ms.
+                start_time: "integer",
+                /// When it ends, in ms.
+                end_time: "integer",
+                /// Its style's name.
+                style: "string",
+                /// Its actor name; `""` when none.
+                actor: "string",
+                /// Its layer.
+                layer: "integer",
+                /// Its left margin in pixels; 0 means the style's.
+                margin_l: "integer",
+                /// Its right margin in pixels; 0 means the style's.
+                margin_r: "integer",
+                /// Its vertical margin in pixels; 0 means the style's.
+                margin_v: "integer",
+                /// Its ASS `Effect` field.
+                effect: "string",
+                /// The postprocess call it names, as written: `"f(dy=7)"`;
+                /// `""` when none.
+                postprocess: "string",
+                /// Its translator's note; `""` when none.
+                note: "string",
+                /// Whether it's a comment rather than dialogue.
+                comment: "boolean",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.LineFields",
+            scope: Scope::Plugin,
+            since: 1,
+            doc: "The fields `cx:edit` and `cx:insert` set, as a table: any \
+                  of `visub.Line`'s. A name lines don't have, or a value of \
+                  the wrong type, is an error; a float in an integer field \
+                  (`1000.0` included) is the wrong type.",
+            fields: lua_fields![scope Plugin since 1;
+                /// Its text.
+                text: "string?",
+                /// When it starts, in ms.
+                start_time: "integer?",
+                /// When it ends, in ms.
+                end_time: "integer?",
+                /// Its style's name.
+                style: "string?",
+                /// Its actor name.
+                actor: "string?",
+                /// Its layer.
+                layer: "integer?",
+                /// Its left margin in pixels.
+                margin_l: "integer?",
+                /// Its right margin in pixels.
+                margin_r: "integer?",
+                /// Its vertical margin in pixels.
+                margin_v: "integer?",
+                /// Its ASS `Effect` field.
+                effect: "string?",
+                /// The postprocess call it names.
+                postprocess: "string?",
+                /// Its translator's note.
+                note: "string?",
+                /// Whether it's a comment rather than dialogue.
+                comment: "boolean?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.Style",
+            scope: Scope::Both,
+            since: 1,
+            doc: "A style of the document's `[V4+ Styles]`, as a table of \
+                  its fields. Colours are ASS colour strings as written \
+                  (`\"&H00FFFFFF\"`, alpha then blue, green, red).",
+            fields: lua_fields![scope Both since 1;
+                /// Its name.
+                name: "string",
+                /// Its font family.
+                font_name: "string",
+                /// Its font size.
+                font_size: "number",
+                /// The fill colour (`\1c`).
+                primary_colour: "string",
+                /// The karaoke colour (`\2c`).
+                secondary_colour: "string",
+                /// The border colour (`\3c`).
+                outline_colour: "string",
+                /// The shadow colour (`\4c`).
+                back_colour: "string",
+                /// Bold.
+                bold: "boolean",
+                /// Italic.
+                italic: "boolean",
+                /// Underlined.
+                underline: "boolean",
+                /// Struck out.
+                strike_out: "boolean",
+                /// Horizontal scale, in percent.
+                scale_x: "number",
+                /// Vertical scale, in percent.
+                scale_y: "number",
+                /// Extra space between letters, in pixels.
+                spacing: "number",
+                /// Rotation about the z axis, in degrees.
+                angle: "number",
+                /// Border width, in pixels.
+                outline: "number",
+                /// Shadow distance, in pixels.
+                shadow: "number",
+                /// 1 for a border and shadow, 3 for an opaque box.
+                border_style: "integer",
+                /// Numpad alignment, 1 to 9 (`\an`).
+                alignment: "integer",
+                /// Left margin, in pixels.
+                margin_l: "integer",
+                /// Right margin, in pixels.
+                margin_r: "integer",
+                /// Vertical margin, in pixels.
+                margin_v: "integer",
+                /// The font's character set, as ASS numbers it.
+                encoding: "integer",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "visub.PlayRes",
+            scope: Scope::Script,
+            since: 1,
+            doc: "The script's resolution: the coordinates `\\pos` and the \
+                  margins are in.",
+            fields: lua_fields![scope Script since 1;
+                /// `PlayResX`.
+                x: "integer",
+                /// `PlayResY`.
+                y: "integer",
+            ],
+            methods: &[],
+        },
+    ],
+};
+
 /// `PlayResX` and `PlayResY` when the Script Info doesn't say.
 const DEFAULT_PLAY_RES: (i64, i64) = (384, 288);
 
@@ -67,6 +313,25 @@ impl UserData for ScriptLine<'_> {
     }
 }
 
+/// Every field a line answers to, the list [`field`] and [`set`] are
+/// written against: a name outside it reads as nil and can't be set,
+/// whatever their matches say.
+pub(crate) const LINE_FIELDS: &[&str] = &[
+    "text",
+    "start_time",
+    "end_time",
+    "style",
+    "actor",
+    "layer",
+    "margin_l",
+    "margin_r",
+    "margin_v",
+    "effect",
+    "postprocess",
+    "note",
+    "comment",
+];
+
 /// The fields a script reads and an event sets, Python's `Event`: what
 /// the cache keys and keeps, so a fresh result and a stored one agree.
 const EVENT_FIELDS: &[&str] = &[
@@ -85,6 +350,9 @@ const EVENT_FIELDS: &[&str] = &[
 /// A field of `line` by its Lua name; nil for a name lines don't have.
 /// Plugins read all of them; scripts only [`EVENT_FIELDS`].
 pub(crate) fn field(lua: &Lua, line: &SubtitleLine, key: &str) -> Result<Value> {
+    if !LINE_FIELDS.contains(&key) {
+        return Ok(Value::Nil);
+    }
     match key {
         "text" => line.text.as_str().into_lua(lua),
         "start_time" => line.start_time_ms.into_lua(lua),
@@ -158,6 +426,10 @@ pub(crate) fn apply(line: &mut SubtitleLine, fields: &Table) -> std::result::Res
 }
 
 fn set(line: &mut SubtitleLine, key: &str, value: &Value) -> std::result::Result<(), &'static str> {
+    const UNKNOWN: &str = "nothing: lines have no such field";
+    if !LINE_FIELDS.contains(&key) {
+        return Err(UNKNOWN);
+    }
     let text = |value: &Value| {
         value
             .as_string()
@@ -192,7 +464,7 @@ fn set(line: &mut SubtitleLine, key: &str, value: &Value) -> std::result::Result
                 LineKind::Dialogue
             };
         }
-        _ => return Err("nothing: lines have no such field"),
+        _ => return Err(UNKNOWN),
     }
     Ok(())
 }
