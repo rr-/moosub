@@ -13,10 +13,11 @@
 //! one at or before the target. Speed keeps the pitch (ffmpeg's `atempo`,
 //! as mpv's `scaletempo`), and volume follows mpv's cubic curve.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -80,18 +81,31 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 /// The player thread's half of the event channel: wakes the frontend
 /// after each event, so it polls (and paints a new frame, which comes
 /// with a [`PlayerEvent::Position`]) without polling on a timer.
+///
+/// Each event goes with the number of seeks the thread had taken in by
+/// then, so the frontend can tell a position from before its last seek.
 struct Reporter {
-    events: Sender<PlayerEvent>,
+    events: Sender<(u64, PlayerEvent)>,
     wake: Option<Waker>,
+    /// The seeks the frontend has sent, counted as it sends them.
+    seeks_sent: Arc<AtomicU64>,
+    /// The seeks the thread has taken from its inbox.
+    seeks_taken: Cell<u64>,
 }
 
 impl Reporter {
-    fn send(&self, event: PlayerEvent) -> Result<(), mpsc::SendError<PlayerEvent>> {
-        self.events.send(event)?;
+    fn send(&self, event: PlayerEvent) -> Result<(), mpsc::SendError<(u64, PlayerEvent)>> {
+        self.events.send((self.seeks_taken.get(), event))?;
         if let Some(wake) = &self.wake {
             wake();
         }
         Ok(())
+    }
+
+    /// Whether a newer seek waits in the inbox: the one in hand would
+    /// only be replaced by it, so it need not be decoded.
+    fn superseded(&self) -> bool {
+        self.seeks_sent.load(Ordering::Acquire) > self.seeks_taken.get()
     }
 }
 
@@ -115,8 +129,12 @@ pub struct FfmpegPlayer {
     /// Asks a thread still opening the file to give up.
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    events: Receiver<PlayerEvent>,
+    events: Receiver<(u64, PlayerEvent)>,
     shown: Arc<Mutex<Option<Arc<VideoFrame>>>>,
+    /// The seeks sent, shared with the thread so it drops one a newer
+    /// one has replaced.
+    seeks: Arc<AtomicU64>,
+    seeks_sent: u64,
     position_ms: Option<i64>,
     paused: bool,
     subtitles: Option<Arc<str>>,
@@ -154,9 +172,12 @@ impl FfmpegPlayer {
     fn start(path: &Path, options: PlayerOptions, wake: Option<Waker>) -> Result<Self, MediaError> {
         let (commands, inbox) = mpsc::channel();
         let (events_in, events) = mpsc::channel();
+        let seeks = Arc::new(AtomicU64::new(0));
         let outbox = Reporter {
             events: events_in,
             wake,
+            seeks_sent: Arc::clone(&seeks),
+            seeks_taken: Cell::new(0),
         };
         let shown = Arc::new(Mutex::new(None));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -182,6 +203,8 @@ impl FfmpegPlayer {
             thread: Some(thread),
             events,
             shown,
+            seeks,
+            seeks_sent: 0,
             position_ms: None,
             paused: true,
             subtitles: None,
@@ -224,6 +247,14 @@ impl Player for FfmpegPlayer {
             // painting's business, not the decoder's
             PlayerCommand::FontsDir(dir) => self.fonts_dir = dir,
             PlayerCommand::VideoCrop(crop) => self.crop = crop,
+            PlayerCommand::Seek(ms) => {
+                // the playhead moves now; the frame there comes when it
+                // is decoded, with its position event
+                self.position_ms = Some(ms.max(0));
+                self.seeks_sent += 1;
+                self.seeks.store(self.seeks_sent, Ordering::Release);
+                self.send(Message::Command(command));
+            }
             command => self.send(Message::Command(command)),
         }
     }
@@ -233,7 +264,11 @@ impl Player for FfmpegPlayer {
     }
 
     fn poll_events(&mut self, out: &mut Outbox<PlayerEvent>) {
-        while let Ok(event) = self.events.try_recv() {
+        while let Ok((seeks, event)) = self.events.try_recv() {
+            if seeks < self.seeks_sent && matches!(event, PlayerEvent::Position(_)) {
+                // from before the last seek: the playhead is past it
+                continue;
+            }
             match event {
                 PlayerEvent::Position(ms) => self.position_ms = Some(ms),
                 PlayerEvent::Paused(paused) => self.paused = paused,
@@ -305,6 +340,9 @@ fn run(
         match message {
             Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             Ok(Message::Command(command)) => {
+                if let PlayerCommand::Seek(_) = command {
+                    events.seeks_taken.set(events.seeks_taken.get() + 1);
+                }
                 engine.apply(&command, events, shown);
                 continue;
             }
@@ -572,7 +610,14 @@ impl Engine {
 
     /// Jump to `ms`: show the last frame at or before it and restart the
     /// audio there.
+    ///
+    /// Nothing happens if a newer seek has been sent, and the video's
+    /// decoding stops as soon as one is: holding a key that seeks
+    /// decodes only where it lands.
     fn seek(&mut self, ms: i64, events: &Reporter, shown: &Mutex<Option<Arc<VideoFrame>>>) {
+        if events.superseded() {
+            return;
+        }
         self.generation += 1;
         self.queue.clear();
         self.eof_sent = false;
@@ -584,7 +629,7 @@ impl Engine {
                 .partition_point(|&t| t <= ms)
                 .saturating_sub(1);
             if let Some(&pts) = index.pts.get(at) {
-                match video.seek(pts) {
+                match video.seek_until(pts, &|| events.superseded()) {
                     Ok(true) => {
                         let frame_ms = video
                             .last_pts()
@@ -602,6 +647,8 @@ impl Engine {
                         }
                     }
                     Ok(false) => self.video_done = true,
+                    // the newer seek takes over from here
+                    Err(ff::Error::Exit) => return,
                     Err(error) => {
                         self.video_done = true;
                         let _ = events.send(PlayerEvent::Error(decode_error(error)));

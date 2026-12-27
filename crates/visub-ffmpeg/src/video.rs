@@ -150,6 +150,17 @@ impl VideoDecoder {
     /// Decode the frame whose timestamp is `target`, or the first after
     /// it when there is none; `false` when the stream ends first.
     pub(crate) fn seek(&mut self, target: i64) -> Result<bool, ff::Error> {
+        self.seek_until(target, &|| false)
+    }
+
+    /// As [`seek`](Self::seek), giving up with [`ff::Error::Exit`] (as
+    /// an interrupted ffmpeg call does) once `cancelled` says so, checked
+    /// between frames.
+    pub(crate) fn seek_until(
+        &mut self,
+        target: i64,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, ff::Error> {
         if self.last_pts == Some(target) {
             return Ok(true);
         }
@@ -160,12 +171,17 @@ impl VideoDecoder {
                 .is_some_and(|last| last < target && key.is_none_or(|key| key <= last));
         let margin = ms_to_pts(SKIP_MARGIN_MS, self.index.time_base);
         self.skip_before = Some(target.saturating_sub(margin));
-        let found = self.decode_to(target, forward);
+        let found = self.decode_to(target, forward, cancelled);
         self.skip_before = None;
         found
     }
 
-    fn decode_to(&mut self, target: i64, forward: bool) -> Result<bool, ff::Error> {
+    fn decode_to(
+        &mut self,
+        target: i64,
+        forward: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, ff::Error> {
         let mut back = 0;
         let mut jumped = !forward;
         if jumped {
@@ -174,6 +190,9 @@ impl VideoDecoder {
         loop {
             let mut first = jumped;
             loop {
+                if cancelled() {
+                    return Err(ff::Error::Exit);
+                }
                 if !self.next_frame()? {
                     return Ok(false);
                 }

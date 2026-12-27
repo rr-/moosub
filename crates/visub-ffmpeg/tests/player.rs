@@ -169,6 +169,60 @@ fn a_range_end_pauses_there_with_sound() {
 }
 
 #[test]
+fn a_seek_moves_the_playhead_at_once_and_drops_older_positions() {
+    let Some(path) = common::clip() else { return };
+    let mut player = started(&path);
+    player.apply(PlayerCommand::Paused(false));
+    wait_for(
+        &mut player,
+        |e| matches!(e, PlayerEvent::Position(ms) if *ms > 200),
+    );
+    let begun = Instant::now();
+    player.apply(PlayerCommand::Seek(1500));
+    assert!(
+        begun.elapsed() < Duration::from_millis(20),
+        "the seek waited"
+    );
+    assert_eq!(player.position_ms(), Some(1500));
+    player.apply(PlayerCommand::Paused(true));
+    let seen = wait_for(&mut player, |e| *e == PlayerEvent::Paused(true));
+    let positions = positions(&seen);
+    assert_eq!(positions.first(), Some(&1500), "{positions:?}");
+    assert!(positions.iter().all(|&ms| ms >= 1500), "{positions:?}");
+}
+
+#[test]
+fn a_burst_of_seeks_lands_on_the_last() {
+    let Some(path) = common::clip() else { return };
+    let mut player = started(&path);
+    let targets: Vec<i64> = (0..10).map(|step| 1900 - step * 150).collect();
+    for &ms in &targets {
+        player.apply(PlayerCommand::Seek(ms));
+    }
+    let last = *targets.last().unwrap();
+    assert_eq!(player.position_ms(), Some(last));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut outbox = Outbox::new();
+    let mut seen = Vec::new();
+    let there = |player: &FfmpegPlayer| {
+        player
+            .frame()
+            .is_some_and(|frame| (last - 42..=last).contains(&frame.pts_ms))
+    };
+    while !there(&player) {
+        assert!(Instant::now() < deadline, "never got there: {seen:?}");
+        player.poll_events(&mut outbox);
+        seen.extend(outbox.as_slice().iter().cloned());
+        outbox.clear();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    player.poll_events(&mut outbox);
+    seen.extend(outbox.as_slice().iter().cloned());
+    // the seeks replaced on the way are not reported
+    assert!(positions(&seen).iter().all(|&ms| ms == last), "{seen:?}");
+}
+
+#[test]
 fn settings_are_echoed_back() {
     let Some(path) = common::clip() else { return };
     let mut player = started(&path);
