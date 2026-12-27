@@ -90,6 +90,19 @@ fn load_jobs(fonts: &FontSetup, jobs: &Receiver<Job>, done: &Sender<Loaded>, wak
     }
 }
 
+/// Starts the loader thread; `None`, warned, if it did not start.
+fn spawn_loader(
+    fonts: &FontSetup,
+    wake: &Arc<dyn Fn() + Send + Sync>,
+) -> Option<Worker<Job, Loaded>> {
+    let (fonts, wake) = (fonts.clone(), Arc::clone(wake));
+    Worker::spawn("video-subs", move |jobs, done| {
+        load_jobs(&fonts, &jobs, &done, &*wake);
+    })
+    .map_err(|error| log::warn!("no subtitles over the video: {error}"))
+    .ok()
+}
+
 /// What libass last drew from, and the renderer.
 pub(crate) struct Subs {
     renderer: Option<AssRenderer>,
@@ -98,10 +111,16 @@ pub(crate) struct Subs {
     seq: u64,
     /// The loader thread, joined with this; `None` if it did not start.
     loader: Option<Worker<Job, Loaded>>,
+    /// What a new loader starts with.
+    fonts: FontSetup,
+    wake: Arc<dyn Fn() + Send + Sync>,
     text: Option<Arc<str>>,
     fonts_dir: Option<Arc<str>>,
     size: Option<(RenderSize, Margins)>,
     rendered_ms: Option<i64>,
+    /// The loader died on the current script: the next update reports a
+    /// change, so the atlas is emptied.
+    lost: bool,
     shared: SharedSubs,
 }
 
@@ -129,24 +148,36 @@ impl Subs {
     pub(crate) fn new(
         shared: SharedSubs,
         fonts: FontSetup,
-        wake: impl Fn() + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        let loader = Worker::spawn("video-subs", move |jobs, done| {
-            load_jobs(&fonts, &jobs, &done, &wake);
-        })
-        .map_err(|error| log::warn!("no subtitles over the video: {error}"))
-        .ok();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let loader = spawn_loader(&fonts, &wake);
         Self {
             renderer: None,
             script: ScriptMatrix::Missing,
             seq: 0,
             loader,
+            fonts,
+            wake,
             text: None,
             fonts_dir: None,
             size: None,
             rendered_ms: None,
+            lost: false,
             shared,
         }
+    }
+
+    /// If the loader panicked, starts another and returns the message,
+    /// once. The script it died on is not asked for again (that would
+    /// panic again, at every repaint); the next script is.
+    pub(crate) fn take_panic(&mut self) -> Option<String> {
+        let message = self.loader.as_ref().and_then(Worker::take_panic)?;
+        self.loader = spawn_loader(&self.fonts, &self.wake);
+        self.renderer = None;
+        self.script = ScriptMatrix::Missing;
+        self.lost = true;
+        Some(message)
     }
 
     /// Brings the atlas up to date for `frame`, whose `source` part is
@@ -166,7 +197,7 @@ impl Subs {
             storage: (source.width, source.height),
         };
         let margins = place.margins();
-        let mut dirty = false;
+        let mut dirty = std::mem::take(&mut self.lost);
         if self.size != Some((size, margins)) {
             self.size = Some((size, margins));
             if let Some(renderer) = &mut self.renderer {
@@ -257,5 +288,79 @@ impl Subs {
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool};
+
+    use crate::video::gpu::SubFrame;
+
+    use super::*;
+
+    #[test]
+    fn a_panicking_loader_is_reported_once_and_started_again() {
+        let mut subs = Subs::new(
+            Arc::new(Mutex::new(SubFrame::default())),
+            FontSetup::default(),
+            || {},
+        );
+        subs.loader = Worker::spawn("test-loader", |_, _| panic!("boom")).ok();
+        let start = Instant::now();
+        while !subs.loader.as_ref().unwrap().is_finished()
+            && start.elapsed() < Duration::from_secs(5)
+        {
+            thread::yield_now();
+        }
+        assert_eq!(subs.take_panic().as_deref(), Some("boom"));
+        assert_eq!(subs.take_panic(), None);
+        assert!(!subs.loader.as_ref().unwrap().is_finished());
+    }
+
+    /// Gives `subs` the same script `times` times, after each waiting
+    /// for the loader to die; how many panics it took.
+    fn panics_over(subs: &mut Subs, times: usize) -> usize {
+        let text: Arc<str> = Arc::from("[Script Info]\n");
+        let pool = FramePool::new(1);
+        let layout = FrameLayout {
+            width: 16,
+            height: 16,
+            bits: 8,
+            chroma_shift: (1, 1),
+        };
+        let place = Placement {
+            frame: (16, 16),
+            picture: [0, 0, 16, 16],
+        };
+        let frame = pool.frame(layout, ColorInfo::default(), 0, 0);
+        let mut panics = 0;
+        for _ in 0..times {
+            subs.update(Some(&text), None, &frame, Source::of(16, 16, None), place);
+            let start = Instant::now();
+            while !subs.loader.as_ref().unwrap().is_finished()
+                && start.elapsed() < Duration::from_millis(300)
+            {
+                thread::yield_now();
+            }
+            panics += usize::from(subs.take_panic().is_some());
+        }
+        panics
+    }
+
+    #[test]
+    fn a_script_that_kills_the_loader_is_not_asked_again() {
+        // the wake runs in the loader after each job: it panics on all
+        let mut subs = Subs::new(
+            Arc::new(Mutex::new(SubFrame::default())),
+            FontSetup::default(),
+            || panic!("boom"),
+        );
+        assert_eq!(panics_over(&mut subs, 3), 1);
+        assert!(subs.renderer.is_none());
     }
 }

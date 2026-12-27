@@ -80,6 +80,12 @@ impl Pane for Video {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
         let area = ui.max_rect();
         ui.painter().rect_filled(area, 0.0, cx.colors.video_bg);
+        if let Some(message) = self.subs.take_panic() {
+            cx.session
+                .core
+                .editor
+                .flash(format!("The subtitles' loader stopped: {message}"));
+        }
         let media = &cx.session.core.editor.services.media;
         let Some(shown) = media.shown() else {
             return;

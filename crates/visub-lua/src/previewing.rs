@@ -58,6 +58,8 @@ struct State {
     /// Whether a reload is posted and not run yet.
     reload_posted: bool,
     closed: bool,
+    /// The key of the job the worker is running.
+    running: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -146,6 +148,7 @@ impl Background {
     /// Asks for `key`'s result: queues `job()` unless it is queued
     /// already. Whether its job failed (the line then shows as written).
     pub(crate) fn want(&mut self, key: &str, job: impl FnOnce() -> Job, jobs: &Jobs) -> bool {
+        self.poll(jobs);
         if !self.wanted.contains(key) {
             self.wanted.insert(key.to_owned());
         }
@@ -163,6 +166,32 @@ impl Background {
             self.shared.ready.notify_one();
         }
         false
+    }
+
+    /// If the worker panicked, flashes it once, marks the job it died on
+    /// as failed, drops the queue and lets the next job start a new one.
+    pub(crate) fn poll(&mut self, jobs: &Jobs) {
+        let Some(message) = self.worker.as_ref().and_then(Worker::take_panic) else {
+            return;
+        };
+        self.worker = None;
+        self.started = false;
+        {
+            let mut state = self.shared.lock();
+            if let Some(key) = state.running.take() {
+                state.failed.insert(key);
+            }
+            // the old worker's drop closed the state
+            state.closed = false;
+            state.jobs.clear();
+            state.queued.clear();
+            state.batch_done = 0;
+            state.batch_total = 0;
+        }
+        log_failure(
+            &jobs.poster(),
+            format!("The scripts' worker stopped: {message}"),
+        );
     }
 
     fn start_worker(&mut self, jobs: &Jobs) {
@@ -208,6 +237,7 @@ fn work(shared: &Arc<Shared>, cache_dir: Option<PathBuf>, poster: &Poster) {
             };
             announce(&mut state, &mut progress, &poster.progress);
             let wanted = state.wanted.contains(&job.key);
+            state.running = Some(job.key.clone());
             (job, wanted)
         };
         let lines = if wanted { runner.run_job(&job) } else { None };
@@ -215,6 +245,7 @@ fn work(shared: &Arc<Shared>, cache_dir: Option<PathBuf>, poster: &Poster) {
         let reload = {
             let mut state = shared.lock();
             state.queued.remove(&job.key);
+            state.running = None;
             state.batch_done += 1;
             if wanted {
                 match lines {
@@ -275,4 +306,44 @@ fn log_failure(poster: &Poster, message: String) {
         core.editor.flash(message);
         Ok(())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use visub_core::jobs::run_posted;
+    use visub_core::session::Core;
+
+    use super::*;
+
+    #[test]
+    fn a_panicking_worker_is_flashed_once_and_started_again() {
+        let mut core = Core::default();
+        core.editor.flash_log = Some(Vec::new());
+        let mut background = Background::new(None);
+        let worker = Worker::spawn("test-scripts", |_, _| panic!("boom")).unwrap();
+        background.worker = Some(worker);
+        background.started = true;
+        background.shared.lock().running = Some("key".to_owned());
+        background.shared.lock().queued.insert("key".to_owned());
+        let start = Instant::now();
+        while !background.worker.as_ref().unwrap().is_finished()
+            && start.elapsed() < Duration::from_secs(5)
+        {
+            thread::yield_now();
+        }
+        let jobs = &core.editor.services.jobs;
+        background.poll(jobs);
+        background.poll(jobs);
+        run_posted(&mut core);
+        let flashes = core.editor.flash_log.clone().unwrap();
+        assert_eq!(flashes.len(), 1, "{flashes:?}");
+        assert!(flashes[0].contains("boom"), "{flashes:?}");
+        assert!(!background.started && background.worker.is_none());
+        let state = background.shared.lock();
+        assert!(state.failed.contains("key") && state.queued.is_empty());
+        assert!(!state.closed);
+    }
 }

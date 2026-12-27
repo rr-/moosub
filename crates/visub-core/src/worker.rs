@@ -7,11 +7,14 @@
 //! disconnects the request channel, runs the closer for a thread that
 //! blocks on something else, and joins it, for a grace period: a thread
 //! still busy after that is detached with a warning, so quitting never
-//! waits on it. A panic in the body is caught and logged.
+//! waits on it. A panic in the body is caught and logged, and its
+//! message waits for [`Worker::take_panic`], so the owner can say so
+//! and start a new worker.
 
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -29,6 +32,8 @@ pub struct Worker<Req, Res> {
     closer: Option<Closer>,
     name: String,
     grace: Duration,
+    /// The message of the body's panic, until the owner takes it.
+    panicked: Arc<Mutex<Option<String>>>,
 }
 
 impl<Req: Send + 'static, Res: Send + 'static> Worker<Req, Res> {
@@ -42,6 +47,8 @@ impl<Req: Send + 'static, Res: Send + 'static> Worker<Req, Res> {
         let (requests, request_rx) = mpsc::channel();
         let (result_tx, results) = mpsc::channel();
         let owner = name.to_owned();
+        let panicked = Arc::new(Mutex::new(None));
+        let record = Arc::clone(&panicked);
         let handle = thread::Builder::new()
             .name(name.to_owned())
             .spawn(move || {
@@ -53,6 +60,7 @@ impl<Req: Send + 'static, Res: Send + 'static> Worker<Req, Res> {
                         .or_else(|| payload.downcast_ref::<String>().cloned())
                         .unwrap_or_else(|| "panicked".to_owned());
                     log::warn!("worker {owner} panicked: {message}");
+                    *record.lock().unwrap_or_else(PoisonError::into_inner) = Some(message);
                 }
             })?;
         Ok(Self {
@@ -62,6 +70,7 @@ impl<Req: Send + 'static, Res: Send + 'static> Worker<Req, Res> {
             closer: None,
             name: name.to_owned(),
             grace: GRACE,
+            panicked,
         })
     }
 
@@ -95,6 +104,15 @@ impl<Req: Send + 'static, Res: Send + 'static> Worker<Req, Res> {
     /// Waits for the next result; `None` once the thread has returned.
     pub fn recv(&self) -> Option<Res> {
         self.results.recv().ok()
+    }
+
+    /// The message of the body's panic, once: the first call after it
+    /// panicked has it, later ones have `None`.
+    pub fn take_panic(&self) -> Option<String> {
+        self.panicked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// Whether the thread has returned (it ended or it panicked).
@@ -237,5 +255,7 @@ mod tests {
             thread::yield_now();
         }
         assert!(worker.is_finished());
+        assert_eq!(worker.take_panic().as_deref(), Some("boom"));
+        assert_eq!(worker.take_panic(), None);
     }
 }
