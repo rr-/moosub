@@ -22,6 +22,7 @@ use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::FieldEdit;
+use crate::include_snap::CutSource;
 use crate::jobs::Jobs;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
@@ -256,6 +257,9 @@ pub struct Editor {
     /// (commands don't see the history): what the whole-document problem
     /// checkers' cached answers go stale with.
     pub content_version: u64,
+    /// Where the video's scene cuts come from, for `:snap`; set by a
+    /// frontend that has a media backend.
+    pub cuts: Option<Box<dyn CutSource>>,
     /// The spell checker of the active document's language, made on first
     /// use; a cell for the same reason.
     pub spell: RefCell<SpellState>,

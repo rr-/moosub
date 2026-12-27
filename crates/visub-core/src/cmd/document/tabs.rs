@@ -3,8 +3,7 @@
 //!
 //! Differences from Python: a refusal (the last tab, unsaved changes, a
 //! file that cannot be read, a line that includes nothing) is an error
-//! for the caller to flash. `:snap` needs the video's scene cuts and is
-//! not ported yet.
+//! for the caller to flash. (`:snap` is in its own module.)
 
 use std::fs;
 use std::path::Path;
