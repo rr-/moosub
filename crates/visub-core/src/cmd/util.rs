@@ -16,14 +16,16 @@ pub(crate) enum Edge {
 /// the next line's start) goes along when it was on the same frame,
 /// unless that would turn the neighbour inside out.
 ///
-/// Differences from Python: there is no video in the core yet, so "the
-/// same frame" is the same millisecond, as Python has it without video.
+/// `frames` are the video's frame times (the editor's
+/// `media.frame_times()`; empty with no video, where "the same frame"
+/// is the same millisecond).
 pub(crate) fn set_boundary(
     subs: &mut SubsNamespace,
     index: usize,
     edge: Edge,
     target_ms: i64,
     autoglue: bool,
+    frames: &[i64],
 ) {
     let line = subs.line(index);
     let old_ms = match edge {
@@ -37,10 +39,16 @@ pub(crate) fn set_boundary(
     if autoglue && let Some(neighbour) = neighbour {
         let other = subs.line(neighbour);
         match edge {
-            Edge::Start if other.end_time_ms == old_ms && target_ms >= other.start_time_ms => {
+            Edge::Start
+                if same_frame(frames, other.end_time_ms, old_ms)
+                    && target_ms >= other.start_time_ms =>
+            {
                 subs.line_mut(neighbour).end_time_ms = target_ms;
             }
-            Edge::End if other.start_time_ms == old_ms && target_ms <= other.end_time_ms => {
+            Edge::End
+                if same_frame(frames, other.start_time_ms, old_ms)
+                    && target_ms <= other.end_time_ms =>
+            {
                 subs.line_mut(neighbour).start_time_ms = target_ms;
             }
             Edge::Start | Edge::End => {}
@@ -51,6 +59,19 @@ pub(crate) fn set_boundary(
         Edge::Start => line.start_time_ms = target_ms,
         Edge::End => line.end_time_ms = target_ms,
     }
+}
+
+/// Whether two boundaries take effect on the same frame: the first frame
+/// at or after each (the last one past the end), or the same millisecond.
+fn same_frame(frames: &[i64], a_ms: i64, b_ms: i64) -> bool {
+    if a_ms == b_ms {
+        return true;
+    }
+    let next = |ms: i64| {
+        let at = frames.partition_point(|&frame| frame < ms);
+        frames.get(at).or(frames.last())
+    };
+    next(a_ms).is_some() && next(a_ms) == next(b_ms)
 }
 
 /// A command's refusal, flashed as it is.
@@ -111,11 +132,34 @@ mod tests {
         ];
         for (edge, target, autoglue, expected) in cases {
             let mut subs = glued();
-            set_boundary(&mut subs, 1, edge, target, autoglue);
+            set_boundary(&mut subs, 1, edge, target, autoglue, &[]);
             assert_eq!(times(&subs), expected, "{edge:?} {target} {autoglue}");
         }
         let mut subs = glued();
-        set_boundary(&mut subs, 0, Edge::End, 1100, true);
+        set_boundary(&mut subs, 0, Edge::End, 1100, true, &[]);
         assert_eq!(times(&subs), [(0, 1100), (1100, 2000), (2500, 3000)]);
+    }
+
+    #[test]
+    fn a_neighbour_on_the_same_frame_goes_along() {
+        // frames every 100 ms: 990 and 1000 are both shown by the 1000 frame
+        let frames: Vec<i64> = (0..40).map(|frame| frame * 100).collect();
+        let mut subs = glued();
+        subs.line_mut(0).end_time_ms = 990;
+        set_boundary(&mut subs, 1, Edge::Start, 900, true, &frames);
+        assert_eq!(times(&subs)[..2], [(0, 900), (900, 2000)]);
+        // a frame apart: left alone
+        let mut subs = glued();
+        subs.line_mut(0).end_time_ms = 890;
+        set_boundary(&mut subs, 1, Edge::Start, 900, true, &frames);
+        assert_eq!(times(&subs)[..2], [(0, 890), (900, 2000)]);
+    }
+
+    #[test]
+    fn the_frame_after_the_last_is_the_last() {
+        let frames = [0, 100, 200];
+        assert!(same_frame(&frames, 250, 900), "both past the end");
+        assert!(!same_frame(&frames, 50, 250));
+        assert!(!same_frame(&[], 50, 60), "no video, no frames");
     }
 }

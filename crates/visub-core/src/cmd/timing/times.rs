@@ -282,12 +282,13 @@ fn set_time(
         plan.push((start, end));
     }
     let autoglue = editor.settings.timing_autoglue;
+    let frames = editor.media.frame_times();
     for (index, (start, end)) in (first..).zip(plan) {
         if start != subs.line(index).start_time_ms {
-            set_boundary(subs, index, Edge::Start, start, autoglue);
+            set_boundary(subs, index, Edge::Start, start, autoglue, frames);
         }
         if end != subs.line(index).end_time_ms {
-            set_boundary(subs, index, Edge::End, end, autoglue);
+            set_boundary(subs, index, Edge::End, end, autoglue, frames);
         }
     }
     editor.flash(format!("{name} set on {} lines", last - first + 1));
