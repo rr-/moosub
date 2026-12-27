@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{Editor, Overlay};
 use crate::settings::{
     Settings, SettingsError, Value, is_bool_setting, iter_setting_names, needs_restart,
@@ -22,7 +22,17 @@ fn failed(error: SettingsError) -> CommandError {
     CommandError::Failed(error.to_string())
 }
 
+#[derive(Default)]
 pub(super) struct Set;
+
+command!(
+    Set,
+    AsEdit,
+    "set",
+    "show or change settings, as vim's :set: alone lists the changed \
+     ones, `all` every one; X turns an on/off one on, noX off, X! or \
+     invX toggles, X? shows, X& resets, X=value or X value sets"
+);
 
 impl ParseArgs for Set {
     type Args<'a> = Argv<'a>;
@@ -251,14 +261,7 @@ impl Edit for Theme {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("set").describe(
-            "show or change settings, as vim's :set: alone lists the changed \
-                 ones, `all` every one; X turns an on/off one on, noX off, X! or \
-                 invX toggles, X? shows, X& resets, X=value or X value sets",
-        ),
-        Handler::edit(Set),
-    )])?;
+    registry.add::<Set>()?;
     registry.add::<Unset>()?;
     registry.add::<Theme>()?;
     registry.add::<Themes>()?;

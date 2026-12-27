@@ -4,15 +4,31 @@
 //! undo yet.
 
 use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
-    no_args,
+    Argv, CommandError, CommandResult, Cx, ParseArgs, Registry, Top, TopLevel, no_args,
 };
 
-pub(super) struct Undo {
-    pub(super) redo: bool,
-}
+/// `undo`, or `redo` when `REDO`.
+#[derive(Default)]
+pub(super) struct Undo<const REDO: bool>;
 
-impl ParseArgs for Undo {
+command!(
+    Undo<false>,
+    AsTopLevel,
+    "undo",
+    "undo the last change (count times)",
+    aliases(&["u"]),
+    requires_count
+);
+command!(
+    Undo<true>,
+    AsTopLevel,
+    "redo",
+    "redo the last undone change (count times)",
+    aliases(&["red"]),
+    requires_count
+);
+
+impl<const REDO: bool> ParseArgs for Undo<REDO> {
     type Args<'a> = ();
 
     fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
@@ -20,19 +36,19 @@ impl ParseArgs for Undo {
     }
 }
 
-impl TopLevel for Undo {
+impl<const REDO: bool> TopLevel for Undo<REDO> {
     fn run(&self, top: Top<'_>, count: Option<u32>, (): ()) -> CommandResult {
         let Some(open) = top.core.documents.active_mut() else {
             return Ok(());
         };
         for _ in 0..count.unwrap_or(1) {
-            let moved = if self.redo {
+            let moved = if REDO {
                 open.history.redo(&mut open.document)
             } else {
                 open.history.undo(&mut open.document)
             };
             if !moved {
-                top.core.editor.flash(if self.redo {
+                top.core.editor.flash(if REDO {
                     "Already at newest change"
                 } else {
                     "Already at oldest change"
@@ -47,29 +63,16 @@ impl TopLevel for Undo {
     /// happens once, at the top, or not at all.
     fn run_nested(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> Option<CommandResult> {
         let step = cx.in_command();
-        let refused = if self.redo { step.redo() } else { step.undo() };
+        let refused = if REDO { step.redo() } else { step.undo() };
         Some(refused.map(drop).map_err(CommandError::Undo))
     }
 }
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("undo")
-                .alias("u")
-                .requires_count()
-                .describe("undo the last change (count times)"),
-            Handler::top_level(Undo { redo: false }),
-        ),
-        (
-            Spec::new("redo")
-                .alias("red")
-                .requires_count()
-                .describe("redo the last undone change (count times)"),
-            Handler::top_level(Undo { redo: true }),
-        ),
-    ])
+    registry.add::<Undo<false>>()?;
+    registry.add::<Undo<true>>()?;
+    Ok(())
 }
 
 #[cfg(test)]

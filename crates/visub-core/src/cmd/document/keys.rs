@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{Editor, Overlay};
 use crate::keymap::{Binding, Mode, parse_binding_fields, tokenize_keys};
 
@@ -49,7 +49,16 @@ fn push_words<'a>(out: &mut String, words: impl IntoIterator<Item = &'a str>) {
 }
 
 /// `:bind <mode> <keys> <target> [args...]`.
+#[derive(Default)]
 pub(super) struct Bind;
+
+command!(
+    Bind,
+    AsEdit,
+    "bind",
+    "add or replace a keybinding at runtime (same syntax as \
+     bindings.txt), saved to the user's bindings.txt"
+);
 
 impl ParseArgs for Bind {
     type Args<'a> = Argv<'a>;
@@ -308,13 +317,7 @@ impl Edit for Help {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("bind").describe(
-            "add or replace a keybinding at runtime (same syntax as \
-                 bindings.txt), saved to the user's bindings.txt",
-        ),
-        Handler::edit(Bind),
-    )])?;
+    registry.add::<Bind>()?;
     registry.add::<Unbind>()?;
     registry.add::<ReloadBindings>()?;
     registry.add::<Bindings>()?;

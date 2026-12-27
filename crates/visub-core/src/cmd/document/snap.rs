@@ -7,13 +7,20 @@
 
 use std::fmt::Write;
 
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, no_args};
 use crate::include_snap::snap;
 use crate::includes::{IncludeCache, format_snap, format_time};
 
+#[derive(Default)]
 struct Snap;
+
+command!(
+    Snap,
+    AsEdit,
+    "snap",
+    "line the current line's included lines up with this video's scene cuts, where \
+     they're a frame or two off the included file's"
+);
 
 impl ParseArgs for Snap {
     type Args<'a> = ();
@@ -74,13 +81,7 @@ impl Edit for Snap {
 }
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("snap").describe(
-            "line the current line's included lines up with this video's scene cuts, where \
-             they're a frame or two off the included file's",
-        ),
-        Handler::edit(Snap),
-    )])
+    registry.add::<Snap>().map(drop)
 }
 
 #[cfg(test)]

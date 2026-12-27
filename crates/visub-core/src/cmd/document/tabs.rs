@@ -8,9 +8,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Handler, ParseArgs, Registry, Spec, Top, TopLevel, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, ParseArgs, Registry, Top, TopLevel, no_args};
 use crate::document::Document;
 use crate::includes;
 use crate::session::Core;
@@ -106,11 +104,23 @@ impl TopLevel for CloseTab {
 
 /// `gt` and `gT`: the next or previous tab, cycling. A count on `gt`
 /// names the tab (from 1), as vim's `{n}gt`; on `gT` it is the steps back.
-pub(super) struct SwitchTab {
-    pub(super) back: bool,
-}
+#[derive(Default)]
+pub(super) struct SwitchTab<const BACK: bool>;
 
-impl ParseArgs for SwitchTab {
+command!(
+    SwitchTab<false>,
+    AsTopLevel,
+    "next_tab",
+    "switch to the next tab, or to tab count (from 1)"
+);
+command!(
+    SwitchTab<true>,
+    AsTopLevel,
+    "prev_tab",
+    "switch to the previous tab (count tabs back)"
+);
+
+impl<const BACK: bool> ParseArgs for SwitchTab<BACK> {
     type Args<'a> = ();
 
     fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
@@ -118,7 +128,7 @@ impl ParseArgs for SwitchTab {
     }
 }
 
-impl TopLevel for SwitchTab {
+impl<const BACK: bool> TopLevel for SwitchTab<BACK> {
     fn run(&self, top: Top<'_>, count: Option<u32>, (): ()) -> CommandResult {
         let documents = &mut top.core.documents;
         let len = documents.len();
@@ -127,7 +137,7 @@ impl TopLevel for SwitchTab {
         }
         let active = documents.active_index().unwrap_or(0);
         let count = count.map(|count| usize::try_from(count).unwrap_or(usize::MAX));
-        let index = match (self.back, count) {
+        let index = match (BACK, count) {
             (false, Some(count)) if (1..=len).contains(&count) => count - 1,
             (false, Some(_)) => return Ok(()),
             (false, None) => (active + 1) % len,
@@ -191,16 +201,8 @@ impl TopLevel for OpenInclude {
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<NewTab>()?;
     registry.add::<CloseTab>()?;
-    registry.register_all([
-        (
-            Spec::new("next_tab").describe("switch to the next tab, or to tab count (from 1)"),
-            Handler::top_level(SwitchTab { back: false }),
-        ),
-        (
-            Spec::new("prev_tab").describe("switch to the previous tab (count tabs back)"),
-            Handler::top_level(SwitchTab { back: true }),
-        ),
-    ])?;
+    registry.add::<SwitchTab<false>>()?;
+    registry.add::<SwitchTab<true>>()?;
     registry.add::<OpenInclude>()?;
     Ok(())
 }
