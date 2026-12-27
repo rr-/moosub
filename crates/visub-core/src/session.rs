@@ -36,6 +36,7 @@ use crate::settings::{SettingChanged, SettingsStore};
 use crate::state::VimMode;
 use crate::theme::react_to_theme_change;
 use crate::undo::UndoHistory;
+use crate::{playback_follow, viewport_sync};
 
 const UNDOLEVELS: &str = "undolevels";
 
@@ -324,15 +325,23 @@ impl Buses {
     }
 
     fn install_announcers(&mut self) {
-        self.subs
-            .subscribe(|core, _| core.editor.changes.notify(Topic::CURSOR));
+        self.subs.subscribe(|core, _| {
+            core.editor.changes.notify(Topic::CURSOR);
+            follow_cursor(core);
+        });
         self.session.subscribe(|core, event| {
             core.editor.changes.notify(event.topics());
             let topics = core.editor.media.follow(*event, &core.documents);
             core.editor.changes.notify(topics);
+            follow_cursor(core);
         });
         self.settings.subscribe(|core, event| {
             core.editor.changes.notify(Topic::SETTINGS);
+            if event.name == "scrolloff"
+                && let Some(open) = core.documents.active()
+            {
+                viewport_sync::sync(&mut core.editor, &open.document);
+            }
             if event.name == UNDOLEVELS {
                 let levels = core.undolevels();
                 for open in &mut core.documents.open {
@@ -357,6 +366,15 @@ impl Buses {
                 core.editor.flash(message);
             }
         });
+    }
+}
+
+/// What Python's `ActiveDocumentSubscription` users do: the viewport
+/// scrolls to the current line, and playback seeks to it.
+fn follow_cursor(core: &mut Core) {
+    if let Some(open) = core.documents.active() {
+        viewport_sync::sync(&mut core.editor, &open.document);
+        playback_follow::apply(&mut core.editor, &open.document);
     }
 }
 

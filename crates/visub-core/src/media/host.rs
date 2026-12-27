@@ -117,6 +117,7 @@ pub trait MediaHost {
 pub struct Media {
     pub playback: Playback,
     host: Option<Box<dyn MediaHost>>,
+    follow_suspended: u32,
 }
 
 impl fmt::Debug for Media {
@@ -124,6 +125,7 @@ impl fmt::Debug for Media {
         f.debug_struct("Media")
             .field("playback", &self.playback)
             .field("host", &self.host.is_some())
+            .field("follow_suspended", &self.follow_suspended)
             .finish()
     }
 }
@@ -155,6 +157,19 @@ impl Media {
         (&mut self.playback, target)
     }
 
+    /// Whether line changes must not seek (see [`crate::playback_follow`]).
+    pub const fn follow_suspended(&self) -> bool {
+        self.follow_suspended > 0
+    }
+
+    pub const fn suspend_follow(&mut self) {
+        self.follow_suspended += 1;
+    }
+
+    pub const fn resume_follow(&mut self) {
+        self.follow_suspended = self.follow_suspended.saturating_sub(1);
+    }
+
     /// The active video's frame times; empty with no video.
     pub fn frame_times(&self) -> &[i64] {
         self.host().map_or(&[], MediaHost::frame_times)
@@ -169,6 +184,23 @@ impl Media {
     pub fn seek(&mut self, ms: i64, pause: bool) -> bool {
         let (playback, target) = self.playback_with_target();
         playback.seek(target, ms, pause)
+    }
+
+    /// `document`'s `Video File` or `Audio File` changed (its entries
+    /// refreshed): open the media afresh.
+    pub fn reload(&mut self, document: &Document) -> Topic {
+        match self.host.as_deref_mut() {
+            Some(host) => host.reload(&mut self.playback, document),
+            None => Topic::NONE,
+        }
+    }
+
+    /// `document`'s `Audio Track` changed.
+    pub fn set_audio_track(&mut self, document: &Document) -> Topic {
+        match self.host.as_deref_mut() {
+            Some(host) => host.set_audio_track(&mut self.playback, document),
+            None => Topic::NONE,
+        }
     }
 
     /// Passes a session event on to the backend.
@@ -350,7 +382,9 @@ pub(crate) mod fakes {
 
     use super::{AudioView, Hub, Screenshot, VideoView};
     use crate::document::Document;
-    use crate::media::backend::{FrameFormat, MediaBackend, MediaSource, PlayerCommand};
+    use crate::media::backend::{
+        AudioTrackInfo, FrameFormat, MediaBackend, MediaSource, PlayerCommand,
+    };
     use crate::media::managers::{AudioManager, DocumentAudio, DocumentVideo, VideoManager};
     use crate::media::playback::{PlaybackTarget, PlayerSession};
     use crate::test_support::fake_media::{FakeBackend, FakePlayer, FakeSource};
@@ -501,6 +535,14 @@ pub(crate) mod fakes {
 
     /// A hub whose sessions log into `log`; the video is ready.
     pub(crate) fn hub(log: &Shared) -> Hub<FakeAudio, FakeVideo> {
+        hub_with_tracks(log, Vec::new())
+    }
+
+    /// As [`hub`], with `tracks` as every file's audio streams.
+    pub(crate) fn hub_with_tracks(
+        log: &Shared,
+        tracks: Vec<AudioTrackInfo>,
+    ) -> Hub<FakeAudio, FakeVideo> {
         let for_video = Rc::clone(log);
         let video = VideoManager::new(move |path: &Path, _: &Document| {
             for_video
@@ -525,7 +567,7 @@ pub(crate) mod fakes {
                 source: RefCell::new(FakeBackend::default().open(path).expect("the fake opens")),
             }
         });
-        Hub::new(audio, video, |_| Vec::new())
+        Hub::new(audio, video, move |_| tracks.clone())
     }
 }
 
@@ -598,11 +640,16 @@ mod tests {
             .script_info
             .insert("Video File", "b.mkv".to_owned());
         active.document.refresh_video_entries();
-        let host = media.host_mut().unwrap();
-        let mut playback = Playback::new();
-        host.reload(&mut playback, &documents.active().unwrap().document);
+        media.reload(&documents.active().unwrap().document);
         assert!(log.borrow().videos_opened[1].ends_with("b.mkv"));
-        assert!(host.video_path().unwrap().ends_with("b.mkv"));
+        assert!(
+            media
+                .host()
+                .unwrap()
+                .video_path()
+                .unwrap()
+                .ends_with("b.mkv")
+        );
         media.follow(SessionEvent::DocumentEvicted(key), &documents);
         assert_eq!(
             log.borrow().stopped,
@@ -620,9 +667,7 @@ mod tests {
         assert_eq!(media.playback.audio_track(), None, "none remembered");
         let document = &mut documents.active_mut().unwrap().document;
         document.script_info.insert("Audio Track", "2".to_owned());
-        let Media { playback, host } = &mut media;
-        let host = host.as_mut().unwrap();
-        host.set_audio_track(playback, &documents.active().unwrap().document);
+        media.set_audio_track(&documents.active().unwrap().document);
         assert_eq!(media.playback.audio_track(), Some(2));
     }
 }

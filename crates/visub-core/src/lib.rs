@@ -31,6 +31,7 @@ pub mod list_popup;
 pub mod media;
 pub mod media_entries;
 pub mod overlay;
+pub mod playback_follow;
 pub mod progress;
 pub mod pytext;
 pub mod recovery;
@@ -44,6 +45,7 @@ pub mod timeparse;
 pub mod undo;
 pub mod usage_log;
 pub mod view_memory;
+pub mod viewport_sync;
 
 #[cfg(test)]
 mod test_support;
