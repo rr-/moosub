@@ -29,7 +29,7 @@ impl Input<'_> {
     /// `StylesListState.handle_key`.
     pub(super) fn styles_list_key(&mut self, key: &str) -> CommandResult {
         let scrolloff = usize::try_from(self.core.editor.settings.scrolloff).unwrap_or(0);
-        let Some(overlay) = self.core.editor.overlay.as_mut() else {
+        let Some(overlay) = self.core.editor.modal.overlay.as_mut() else {
             return Ok(());
         };
         let count = overlay.rows.len();
@@ -102,7 +102,7 @@ impl Input<'_> {
             edit,
             entry: None,
         })));
-        overlay.parent = editor.overlay.take().map(Box::new);
+        overlay.parent = editor.modal.overlay.take().map(Box::new);
         editor.enter_overlay_mode(overlay);
     }
 
@@ -143,7 +143,7 @@ impl Input<'_> {
     pub(super) fn style_page_key(&mut self, key: &str) -> CommandResult {
         let scrolloff = usize::try_from(self.core.editor.settings.scrolloff).unwrap_or(0);
         let editor = &mut self.core.editor;
-        let Some(overlay) = editor.overlay.as_mut() else {
+        let Some(overlay) = editor.modal.overlay.as_mut() else {
             return Ok(());
         };
         let count = Field::ORDER.len();
@@ -172,7 +172,7 @@ impl Input<'_> {
             }
             _ => {}
         }
-        let Some(overlay) = self.core.editor.overlay.as_mut() else {
+        let Some(overlay) = self.core.editor.modal.overlay.as_mut() else {
             return Ok(());
         };
         let step = u32::try_from(overlay.list.take_pending_count()).unwrap_or(u32::MAX);
@@ -247,6 +247,7 @@ mod tests {
     fn page(core: &Core) -> &EditPage {
         match core
             .editor
+            .modal
             .overlay
             .as_ref()
             .unwrap()
@@ -264,7 +265,7 @@ mod tests {
         let (mut core, registry) = open_list(&["A", "B", "C"]);
         press(&mut core, &registry, "j J").unwrap();
         assert_eq!(names(&core), ["A", "C", "B"]);
-        let overlay = core.editor.overlay.as_ref().unwrap();
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
         assert_eq!(
             (overlay.rows.clone(), overlay.list.selected_index),
             (names(&core), 2)
@@ -273,12 +274,30 @@ mod tests {
         assert_eq!(names(&core), ["B", "A", "C"]);
         press(&mut core, &registry, "D").unwrap();
         assert_eq!(names(&core), ["B", "B (copy)", "A", "C"]);
-        assert_eq!(core.editor.overlay.as_ref().unwrap().list.selected_index, 1);
+        assert_eq!(
+            core.editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .selected_index,
+            1
+        );
         press(&mut core, &registry, "x").unwrap();
         assert_eq!(names(&core), ["B", "A", "C"]);
         press(&mut core, &registry, "a").unwrap();
         assert_eq!(names(&core).len(), 4);
-        assert_eq!(core.editor.overlay.as_ref().unwrap().list.selected_index, 3);
+        assert_eq!(
+            core.editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .selected_index,
+            3
+        );
     }
 
     #[test]
@@ -305,7 +324,10 @@ mod tests {
         assert!(!core.editor.takes_text());
         press(&mut core, &registry, "r <c-u> N e w <enter>").unwrap();
         assert_eq!(names(&core), ["A", "New"]);
-        assert_eq!(core.editor.overlay.as_ref().unwrap().rows, ["A", "New"]);
+        assert_eq!(
+            core.editor.modal.overlay.as_ref().unwrap().rows,
+            ["A", "New"]
+        );
         core.editor.type_text("x");
         assert_eq!(names(&core), ["A", "New"]);
     }
@@ -323,7 +345,10 @@ mod tests {
     fn enter_opens_the_edit_page_and_w_commits_it_in_one_undo_step() {
         let (mut core, registry) = open_list(&["A", "B"]);
         press(&mut core, &registry, "j <enter>").unwrap();
-        assert_eq!(core.editor.overlay.as_ref().unwrap().title, "Edit style: B");
+        assert_eq!(
+            core.editor.modal.overlay.as_ref().unwrap().title,
+            "Edit style: B"
+        );
         // font_size: <c-a> with a count, then typed text on bold's field
         press(&mut core, &registry, "j 5 <c-a> j <c-a>").unwrap();
         assert_eq!(page(&core).edit.working_copy.bold, -1);
@@ -331,7 +356,7 @@ mod tests {
         let before = core.documents.active().unwrap().document.styles[1].clone();
         assert_eq!(before.bold, 0);
         press(&mut core, &registry, "w").unwrap();
-        assert_eq!(core.editor.overlay.as_ref().unwrap().title, "Styles");
+        assert_eq!(core.editor.modal.overlay.as_ref().unwrap().title, "Styles");
         let after = &core.documents.active().unwrap().document.styles[1];
         assert_eq!(after.bold, -1);
         assert!((after.font_size - before.font_size - 5.0).abs() < 1e-9);
@@ -349,13 +374,13 @@ mod tests {
         press(&mut core, &registry, "<enter> <c-u> V e r d a n a <enter>").unwrap();
         assert_eq!(page(&core).edit.working_copy.font_name, "Verdana");
         press(&mut core, &registry, "<esc>").unwrap();
-        assert_eq!(core.editor.overlay.as_ref().unwrap().title, "Styles");
+        assert_eq!(core.editor.modal.overlay.as_ref().unwrap().title, "Styles");
         assert_ne!(
             core.documents.active().unwrap().document.styles[0].font_name,
             "Verdana"
         );
         press(&mut core, &registry, "<esc>").unwrap();
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
     }
 
     #[test]
@@ -363,7 +388,13 @@ mod tests {
         let (mut core, registry) = open_list(&["A"]);
         press(&mut core, &registry, "<enter> <s-tab>").unwrap();
         assert_eq!(
-            core.editor.overlay.as_ref().unwrap().list.selected_index,
+            core.editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .selected_index,
             20
         );
         press(&mut core, &registry, "<tab> 6 j").unwrap();

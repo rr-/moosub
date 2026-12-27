@@ -573,7 +573,7 @@ impl Session {
         if self.changed_paths.is_empty() {
             return;
         }
-        let list_may_open = self.core.editor.mode == VimMode::Normal;
+        let list_may_open = self.core.editor.modal.mode == VimMode::Normal;
         for path in self.changed_paths.drain(..) {
             for open in &mut self.core.documents.open {
                 let viewer = Viewer {

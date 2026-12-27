@@ -96,7 +96,7 @@ impl Edit for WordCommand {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        let Some(edit) = &editor.field_edit else {
+        let Some(edit) = &editor.modal.field_edit else {
             return Ok(());
         };
         let Some(word) = inner_word(edit.buffer(), edit.cursor()).map(str::to_owned) else {
@@ -396,7 +396,7 @@ mod tests {
     fn edit_text(core: &mut Core, cursor: usize) {
         let subs = &core.documents.active().unwrap().document.subs;
         let text = subs.line(subs.current_sub().unwrap()).text.clone();
-        core.editor.field_edit = Some(FieldEdit::new(
+        core.editor.modal.field_edit = Some(FieldEdit::new(
             FieldName::Text,
             subs.current_sub().unwrap(),
             text,
@@ -405,7 +405,7 @@ mod tests {
     }
 
     fn cursor(core: &Core) -> usize {
-        core.editor.field_edit.as_ref().unwrap().cursor()
+        core.editor.modal.field_edit.as_ref().unwrap().cursor()
     }
 
     fn current(core: &Core) -> usize {

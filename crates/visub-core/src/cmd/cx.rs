@@ -175,8 +175,8 @@ fn navigate(
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> Result<bool, CommandError> {
-    let mode = editor.mode;
-    match editor.field_edit.as_mut() {
+    let mode = editor.modal.mode;
+    match editor.modal.field_edit.as_mut() {
         Some(edit) => command.navigate_dyn(name, edit, mode, count, argv),
         None => Ok(false),
     }

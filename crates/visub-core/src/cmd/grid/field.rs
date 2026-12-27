@@ -67,7 +67,7 @@ impl Edit for StartFieldEdit {
         else {
             return Ok(());
         };
-        editor.field_edit = Some(edit);
+        editor.modal.field_edit = Some(edit);
         editor.enter_text_insert_mode();
         if start.normal {
             editor.set_mode(VimMode::TextNormal);
@@ -86,8 +86,8 @@ mod tests {
     fn it_edits_the_current_line_from_its_end() {
         let (mut core, registry) = setup(2);
         ex::execute(&mut core, &registry, "start_field_edit text").unwrap();
-        assert_eq!(core.editor.mode, VimMode::TextInsert);
-        let edit = core.editor.field_edit.as_ref().unwrap();
+        assert_eq!(core.editor.modal.mode, VimMode::TextInsert);
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
         assert_eq!((edit.buffer(), edit.cursor()), ("0", 1));
     }
 
@@ -96,10 +96,10 @@ mod tests {
         let (mut core, registry) = setup(1);
         let line = "start_field_edit text --cursor=start --normal";
         ex::execute(&mut core, &registry, line).unwrap();
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
-        assert_eq!(core.editor.field_edit.as_ref().unwrap().cursor(), 0);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.field_edit.as_ref().unwrap().cursor(), 0);
         ex::execute(&mut core, &registry, "start_field_edit text --clear").unwrap();
-        assert_eq!(core.editor.field_edit.as_ref().unwrap().buffer(), "");
+        assert_eq!(core.editor.modal.field_edit.as_ref().unwrap().buffer(), "");
     }
 
     #[test]
@@ -107,6 +107,6 @@ mod tests {
         let (mut core, registry) = setup(1);
         assert!(ex::execute(&mut core, &registry, "start_field_edit colour").is_err());
         assert!(ex::execute(&mut core, &registry, "start_field_edit --foo text").is_err());
-        assert!(core.editor.field_edit.is_none());
+        assert!(core.editor.modal.field_edit.is_none());
     }
 }

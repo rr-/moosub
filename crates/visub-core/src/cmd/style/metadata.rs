@@ -66,7 +66,13 @@ no_args!(SetFields);
 /// nothing when no metadata popup is open.
 impl Edit for SetFields {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let working_copy = match cx.editor().overlay.as_ref().and_then(|o| o.popup.as_ref()) {
+        let working_copy = match cx
+            .editor()
+            .modal
+            .overlay
+            .as_ref()
+            .and_then(|o| o.popup.as_ref())
+        {
             Some(PopupState::MetadataEdit(page)) => page.working_copy.clone(),
             _ => return Ok(()),
         };
@@ -89,7 +95,7 @@ mod tests {
     use crate::metadata_page::{FIELD_ORDER, MetadataPage};
 
     fn page(core: &Core) -> &MetadataPage {
-        match core.editor.overlay.as_ref().unwrap().popup.as_ref() {
+        match core.editor.modal.overlay.as_ref().unwrap().popup.as_ref() {
             Some(PopupState::MetadataEdit(page)) => page,
             _ => panic!("no metadata popup"),
         }
@@ -102,11 +108,14 @@ mod tests {
         info.insert("Title", "Example".to_owned());
         info.insert("Video File", "01.mp4".to_owned());
         ex(&mut core, &registry, "metadata");
-        assert_eq!(core.editor.mode, VimMode::Overlay);
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
         let open = core.documents.active().unwrap();
         assert_eq!(page(&core).working_copy, open.document.script_info);
         assert_eq!(page(&core).document, open.key);
-        assert_eq!(core.editor.overlay.as_ref().unwrap().title, "Script Info");
+        assert_eq!(
+            core.editor.modal.overlay.as_ref().unwrap().title,
+            "Script Info"
+        );
     }
 
     #[test]
@@ -120,7 +129,7 @@ mod tests {
         let mut expected = FIELD_ORDER.to_vec();
         expected.extend(["Audio File", "Video File"]);
         assert_eq!(page(&core).field_names(), expected);
-        assert_eq!(core.editor.overlay.as_ref().unwrap().rows, expected);
+        assert_eq!(core.editor.modal.overlay.as_ref().unwrap().rows, expected);
     }
 
     #[test]
@@ -134,7 +143,7 @@ mod tests {
         let (mut core, registry) = setup(0);
         core.documents.close(0).unwrap();
         ex(&mut core, &registry, "metadata");
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
         assert_eq!(core.editor.flash.as_deref(), Some("No document open"));
     }
 }

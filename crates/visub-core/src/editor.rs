@@ -207,8 +207,9 @@ impl Overlay {
     }
 }
 
+/// The modal UI state: where the keys go and what they have typed so far.
 #[derive(Debug, Default)]
-pub struct Editor {
+pub struct Modal {
     pub mode: VimMode,
     pub input: InputState,
     /// Where `finish_operator` returns to (timing mode keeps its own).
@@ -218,11 +219,18 @@ pub struct Editor {
     pub command_line: Option<CommandLineState>,
     /// The text being typed into a line's field (Python's `field_edit`).
     pub field_edit: Option<FieldEdit>,
+    pub overlay: Option<Overlay>,
+}
+
+#[derive(Debug, Default)]
+pub struct Editor {
+    /// What the keyboard is in the middle of: the mode, the pending keys,
+    /// the command line, the field being typed into, the popup.
+    pub modal: Modal,
     /// The unnamed yank register.
     pub clipboard: Clipboard,
     pub command_history: Vec<String>,
     pub flash: Option<String>,
-    pub overlay: Option<Overlay>,
     /// The installed font families, for the frontend to fill in: the
     /// style edit popup's `<c-a>`/`<c-x>` cycle the font name through them.
     pub installed_fonts: Vec<String>,
@@ -309,26 +317,26 @@ impl Editor {
     /// `enter_text_insert_mode` does: closing the prompt and any popup and
     /// dropping half-typed keys.
     pub fn enter_text_insert_mode(&mut self) {
-        self.command_line = None;
-        self.overlay = None;
-        self.input.clear();
+        self.modal.command_line = None;
+        self.modal.overlay = None;
+        self.modal.input.clear();
         self.set_mode(VimMode::TextInsert);
     }
 
     /// Shows `overlay` over the grid, as its own mode.
     pub fn enter_overlay_mode(&mut self, overlay: Overlay) {
-        self.input.clear();
-        self.overlay = Some(overlay);
+        self.modal.input.clear();
+        self.modal.overlay = Some(overlay);
         self.set_mode(VimMode::Overlay);
     }
 
     /// Closes the popup: back to the one it was opened from if there is
     /// one, else to normal mode.
     pub fn exit_overlay_mode(&mut self) {
-        self.input.clear();
-        match self.overlay.take().and_then(|overlay| overlay.parent) {
+        self.modal.input.clear();
+        match self.modal.overlay.take().and_then(|overlay| overlay.parent) {
             Some(parent) => {
-                self.overlay = Some(*parent);
+                self.modal.overlay = Some(*parent);
                 self.set_mode(VimMode::Overlay);
             }
             None => self.set_mode(VimMode::Normal),
@@ -336,8 +344,8 @@ impl Editor {
     }
 
     pub fn set_mode(&mut self, mode: VimMode) {
-        if self.mode != mode {
-            self.mode = mode;
+        if self.modal.mode != mode {
+            self.modal.mode = mode;
             self.changes.notify(Topic::MODE | Topic::OVERLAY);
         }
     }
@@ -346,43 +354,43 @@ impl Editor {
     /// operator-pending mode for where the operator started; `false` when
     /// nothing was pending.
     pub fn cancel_pending_input(&mut self) -> bool {
-        let input = &self.input;
-        let pending = self.mode == VimMode::OpPending
+        let input = &self.modal.input;
+        let pending = self.modal.mode == VimMode::OpPending
             || input.count.is_some()
             || input.mid_count.is_some()
             || !input.keys.is_empty();
-        self.input.clear();
-        if self.mode == VimMode::OpPending {
-            self.set_mode(self.operator_return);
+        self.modal.input.clear();
+        if self.modal.mode == VimMode::OpPending {
+            self.set_mode(self.modal.operator_return);
         }
         pending
     }
 
     pub fn start_operator(&mut self, command: CommandId, count: Option<u32>, keys: &[String]) {
-        self.operator_return = if self.mode == VimMode::Timing {
+        self.modal.operator_return = if self.modal.mode == VimMode::Timing {
             VimMode::Timing
         } else {
             VimMode::Normal
         };
-        self.input.operator.command = Some(command);
-        self.input.operator.count = count;
-        self.input.operator.trigger.copy_from(keys);
+        self.modal.input.operator.command = Some(command);
+        self.modal.input.operator.count = count;
+        self.modal.input.operator.trigger.copy_from(keys);
         self.set_mode(VimMode::OpPending);
     }
 
     pub fn finish_operator(&mut self) {
-        self.input.clear();
-        if self.mode == VimMode::OpPending {
-            self.set_mode(self.operator_return);
+        self.modal.input.clear();
+        if self.modal.mode == VimMode::OpPending {
+            self.set_mode(self.modal.operator_return);
         }
     }
 
     /// Whether typing goes into text now (a field in insert mode, the
     /// command line): when an input method should be on.
     pub fn takes_text(&self) -> bool {
-        match self.mode {
+        match self.modal.mode {
             VimMode::TextInsert | VimMode::CommandLine => true,
-            VimMode::Overlay => self.overlay.as_ref().is_some_and(Overlay::takes_text),
+            VimMode::Overlay => self.modal.overlay.as_ref().is_some_and(Overlay::takes_text),
             _ => false,
         }
     }
@@ -394,37 +402,38 @@ impl Editor {
         if text.is_empty() || !self.takes_text() {
             return;
         }
-        if self.mode == VimMode::CommandLine {
-            if let Some(line) = self.command_line.as_mut() {
+        if self.modal.mode == VimMode::CommandLine {
+            if let Some(line) = self.modal.command_line.as_mut() {
                 line.insert_text(text);
             }
-        } else if self.mode == VimMode::Overlay {
+        } else if self.modal.mode == VimMode::Overlay {
             let entry = self
+                .modal
                 .overlay
                 .as_mut()
                 .and_then(|o| o.popup.as_mut()?.entry_mut());
             if let Some(line) = entry {
                 line.insert_text(text);
             }
-        } else if let Some(edit) = self.field_edit.as_mut() {
+        } else if let Some(edit) = self.modal.field_edit.as_mut() {
             edit.insert_text(text);
         }
         self.changes.notify(Topic::OVERLAY);
     }
 
     pub fn enter_command_line(&mut self) {
-        if self.mode != VimMode::CommandLine {
-            self.command_line_return = self.mode;
+        if self.modal.mode != VimMode::CommandLine {
+            self.modal.command_line_return = self.modal.mode;
         }
-        self.input.clear();
-        self.command_line = Some(CommandLineState::default());
+        self.modal.input.clear();
+        self.modal.command_line = Some(CommandLineState::default());
         self.set_mode(VimMode::CommandLine);
     }
 
     /// Closes the prompt and hands back what was typed.
     pub fn leave_command_line(&mut self) -> Option<String> {
-        let line = self.command_line.take()?;
-        self.set_mode(self.command_line_return);
+        let line = self.modal.command_line.take()?;
+        self.set_mode(self.modal.command_line_return);
         Some(line.into_buffer())
     }
 
@@ -440,7 +449,7 @@ impl Editor {
     /// Steps through the history entries that start with what was typed
     /// before stepping (`older` goes back).
     pub fn step_history(&mut self, older: bool) {
-        let Some(line) = self.command_line.as_mut() else {
+        let Some(line) = self.modal.command_line.as_mut() else {
             return;
         };
         if line.history_index.is_none() {
@@ -504,11 +513,11 @@ mod tests {
         let mut editor = Editor::default();
         editor.set_mode(VimMode::Timing);
         editor.start_operator(CommandId::for_tests(3), Some(2), &["d".to_owned()]);
-        assert_eq!(editor.mode, VimMode::OpPending);
-        assert_eq!(editor.input.operator.trigger, *["d"].as_slice());
+        assert_eq!(editor.modal.mode, VimMode::OpPending);
+        assert_eq!(editor.modal.input.operator.trigger, *["d"].as_slice());
         editor.finish_operator();
-        assert_eq!(editor.mode, VimMode::Timing);
-        assert_eq!(editor.input.operator.command, None);
+        assert_eq!(editor.modal.mode, VimMode::Timing);
+        assert_eq!(editor.modal.input.operator.command, None);
     }
 
     #[test]
@@ -516,9 +525,14 @@ mod tests {
         let mut editor = Editor::default();
         editor.set_mode(VimMode::Visual);
         editor.enter_command_line();
-        editor.command_line.as_mut().unwrap().insert_text("set");
+        editor
+            .modal
+            .command_line
+            .as_mut()
+            .unwrap()
+            .insert_text("set");
         assert_eq!(editor.leave_command_line().as_deref(), Some("set"));
-        assert_eq!(editor.mode, VimMode::Visual);
+        assert_eq!(editor.modal.mode, VimMode::Visual);
         assert_eq!(editor.leave_command_line(), None);
     }
 
@@ -530,16 +544,30 @@ mod tests {
         }
         assert_eq!(editor.command_history, ["undo", "set b", "set a"]);
         editor.enter_command_line();
-        editor.command_line.as_mut().unwrap().insert_text("set");
+        editor
+            .modal
+            .command_line
+            .as_mut()
+            .unwrap()
+            .insert_text("set");
         editor.step_history(true);
-        assert_eq!(editor.command_line.as_ref().unwrap().buffer(), "set a");
+        assert_eq!(
+            editor.modal.command_line.as_ref().unwrap().buffer(),
+            "set a"
+        );
         editor.step_history(true);
-        assert_eq!(editor.command_line.as_ref().unwrap().buffer(), "set b");
+        assert_eq!(
+            editor.modal.command_line.as_ref().unwrap().buffer(),
+            "set b"
+        );
         editor.step_history(true);
-        assert_eq!(editor.command_line.as_ref().unwrap().buffer(), "set b");
+        assert_eq!(
+            editor.modal.command_line.as_ref().unwrap().buffer(),
+            "set b"
+        );
         editor.step_history(false);
         editor.step_history(false);
-        assert_eq!(editor.command_line.as_ref().unwrap().buffer(), "set");
+        assert_eq!(editor.modal.command_line.as_ref().unwrap().buffer(), "set");
     }
 
     #[test]

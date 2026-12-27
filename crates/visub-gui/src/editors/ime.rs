@@ -55,7 +55,7 @@ impl Seat {
         if !core.editor.takes_text() {
             return None;
         }
-        Some(if core.editor.mode == VimMode::CommandLine {
+        Some(if core.editor.modal.mode == VimMode::CommandLine {
             Self::CommandLine
         } else {
             Self::FieldEditor
@@ -259,7 +259,14 @@ mod tests {
         assert_eq!(fixture.field_editor.preedit, "");
         fixture.frame(vec![Event::Ime(ImeEvent::Commit("魔法".to_owned()))]);
         assert_eq!(fixture.command_line.preedit, "");
-        let prompt = fixture.session.core.editor.command_line.as_ref().unwrap();
+        let prompt = fixture
+            .session
+            .core
+            .editor
+            .modal
+            .command_line
+            .as_ref()
+            .unwrap();
         assert_eq!(prompt.render(), ":魔法");
     }
 

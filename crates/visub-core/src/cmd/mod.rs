@@ -53,7 +53,7 @@
 //! are separate kinds: a [`Motion`] returns a line index and an
 //! [`Operator`] acts on a [`Span`] of lines, while a [`FieldMotion`]
 //! returns a byte range inside the field being edited
-//! ([`Editor::field_edit`](crate::editor::Editor::field_edit)) and a
+//! ([`Modal::field_edit`](crate::editor::Modal::field_edit)) and a
 //! [`FieldOperator`] acts on one. The keymap sees them as motions and
 //! operators all the same. [`apply_field_operator`] runs an operator on
 //! a motion's range (Python's `FieldEditController.apply_operator`),
@@ -796,7 +796,7 @@ pub fn motion_range(
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> Result<Option<Range<usize>>, CommandError> {
-    let Some(edit) = core.editor.field_edit.as_ref() else {
+    let Some(edit) = core.editor.modal.field_edit.as_ref() else {
         return Ok(None);
     };
     let entry = registry.entry(motion);
@@ -832,7 +832,7 @@ pub fn apply_field_operator(
     let Some(range) = motion_range(core, registry, motion, Some(operator), count, argv)? else {
         return Ok(false);
     };
-    if let Some(edit) = core.editor.field_edit.as_mut() {
+    if let Some(edit) = core.editor.modal.field_edit.as_mut() {
         let entry = registry.entry(motion);
         entry.handler.field_spanned(&entry.spec.name, edit, argv)?;
     }
@@ -1176,7 +1176,7 @@ mod tests {
             (): (),
         ) -> CommandResult {
             let (document, editor, _) = cx.parts();
-            let (Some(document), Some(edit)) = (document, editor.field_edit.as_mut()) else {
+            let (Some(document), Some(edit)) = (document, editor.modal.field_edit.as_mut()) else {
                 return Err(CommandError::Failed("no field".to_owned()));
             };
             let upper = edit.buffer()[range.clone()].to_uppercase();
@@ -1237,7 +1237,7 @@ mod tests {
         let mut edit = FieldEdit::start(subs, FieldName::Text, true, CursorAt::End).unwrap();
         edit.insert_text("abc");
         edit.set_cursor(1);
-        core.editor.field_edit = Some(edit);
+        core.editor.modal.field_edit = Some(edit);
         (core, registry)
     }
 
@@ -1256,7 +1256,7 @@ mod tests {
             Ok(true)
         );
         assert_eq!(testing::texts(&core), ["ABC"]);
-        let last_find = core.editor.field_edit.as_ref().unwrap().last_find;
+        let last_find = core.editor.modal.field_edit.as_ref().unwrap().last_find;
         assert_eq!(last_find.map(|find| find.character), Some('r'));
         testing::ex(&mut core, &registry, "undo");
         assert_eq!(testing::texts(&core), ["0"]);
@@ -1267,11 +1267,19 @@ mod tests {
         let (mut core, registry) = field_setup();
         let [rest, shout] = ["rest", "shout"].map(|name| registry.resolve(name).unwrap());
         assert_eq!(run(&mut core, &registry, shout, None, Argv::NONE), Ok(()));
-        core.editor.field_edit.as_mut().unwrap().set_buffer("");
+        core.editor
+            .modal
+            .field_edit
+            .as_mut()
+            .unwrap()
+            .set_buffer("");
         let applied = apply_field_operator(&mut core, &registry, shout, rest, None, Argv::NONE);
         assert_eq!(applied, Ok(false));
         assert_eq!(testing::texts(&core), ["0"]);
-        assert_eq!(core.editor.field_edit.as_ref().unwrap().last_find, None);
+        assert_eq!(
+            core.editor.modal.field_edit.as_ref().unwrap().last_find,
+            None
+        );
         assert_eq!(
             motion_target(&mut core, &registry, rest, None, Argv::NONE),
             Ok(None)
@@ -1295,7 +1303,12 @@ mod tests {
     fn a_motions_range_is_clamped_to_the_buffer_and_its_characters() {
         let (mut core, registry) = field_setup();
         let [wild, shout] = ["wild", "shout"].map(|name| registry.resolve(name).unwrap());
-        core.editor.field_edit.as_mut().unwrap().set_buffer("añc");
+        core.editor
+            .modal
+            .field_edit
+            .as_mut()
+            .unwrap()
+            .set_buffer("añc");
         let range = motion_range(&core, &registry, wild, Some(shout), None, Argv::NONE);
         assert_eq!(range, Ok(Some(1..4)));
         let applied = apply_field_operator(&mut core, &registry, shout, wild, None, Argv::NONE);
@@ -1307,15 +1320,15 @@ mod tests {
     fn a_field_motion_moves_the_cursor_only_if_it_navigates() {
         let (mut core, registry) = field_setup();
         let rest = registry.resolve("rest").unwrap();
-        core.editor.mode = VimMode::TextVisual;
+        core.editor.modal.mode = VimMode::TextVisual;
         assert_eq!(
             navigate(&mut core, &registry, rest, None, Argv::NONE),
             Ok(false)
         );
         assert_eq!(run(&mut core, &registry, rest, None, Argv::NONE), Ok(()));
-        let edit = core.editor.field_edit.as_ref().unwrap();
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
         assert_eq!((edit.visual_anchor(), edit.cursor()), (None, 1));
-        core.editor.field_edit = None;
+        core.editor.modal.field_edit = None;
         assert_eq!(
             navigate(&mut core, &registry, rest, None, Argv::NONE),
             Ok(false)

@@ -240,7 +240,7 @@ impl Edit for Fix {
             editor.flash("nothing to fix");
             return Ok(());
         }
-        editor.field_edit = None;
+        editor.modal.field_edit = None;
         let lines = new_texts.len();
         for (index, text) in new_texts {
             document.subs.line_mut(index).text = text;
@@ -341,11 +341,11 @@ mod tests {
     fn edit_text(core: &mut Core) {
         let subs = &core.documents.active().unwrap().document.subs;
         let text = subs.line(0).text.clone();
-        core.editor.field_edit = Some(FieldEdit::new(FieldName::Text, 0, text, 0));
+        core.editor.modal.field_edit = Some(FieldEdit::new(FieldName::Text, 0, text, 0));
     }
 
     fn cursor(core: &Core) -> usize {
-        core.editor.field_edit.as_ref().unwrap().cursor()
+        core.editor.modal.field_edit.as_ref().unwrap().cursor()
     }
 
     #[test]
@@ -410,7 +410,7 @@ mod tests {
     fn lint_lists_problems_with_their_lines_and_fixes() {
         let (mut core, registry) = machine(&["ok", "ok", "x... y"]);
         ex(&mut core, &registry, "lint");
-        let overlay = core.editor.overlay.as_ref().unwrap();
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
         assert_eq!(overlay.title, "Problems (1)");
         assert!(overlay.rows[0].starts_with("   3  bad ellipsis  [fix]  x... y"));
     }
@@ -435,7 +435,7 @@ mod tests {
             .register_line_checker("cuts", Rc::new(CutCount));
         core.editor.services.media.set_scene_cuts(&[500, 900]);
         ex(&mut core, &registry, "lint");
-        let rows = &core.editor.overlay.as_ref().unwrap().rows;
+        let rows = &core.editor.modal.overlay.as_ref().unwrap().rows;
         assert!(rows.iter().any(|row| row.contains("2 cuts")), "{rows:?}");
     }
 
@@ -443,7 +443,7 @@ mod tests {
     fn lint_without_problems_has_an_empty_row() {
         let (mut core, registry) = machine(&["ok"]);
         ex(&mut core, &registry, "lint");
-        let overlay = core.editor.overlay.as_ref().unwrap();
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
         assert_eq!(overlay.title, "Problems (0)");
         assert_eq!(overlay.rows, ["no problems"]);
     }

@@ -47,8 +47,8 @@ fn big_session() -> (Session, Registry) {
     let subs = &mut session.core.documents.active_mut().unwrap().document.subs;
     let mut edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End).unwrap();
     edit.set_cursor(0);
-    session.core.editor.field_edit = Some(edit);
-    session.core.editor.mode = VimMode::TextNormal;
+    session.core.editor.modal.field_edit = Some(edit);
+    session.core.editor.modal.mode = VimMode::TextNormal;
     session.pump().unwrap();
     (session, registry)
 }

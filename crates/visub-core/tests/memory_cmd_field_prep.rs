@@ -61,7 +61,7 @@ impl ParseArgs for Delete {
 impl FieldOperator for Delete {
     fn run(&self, cx: &mut Cx<'_>, range: Range<usize>, _: Option<u32>, (): ()) -> CommandResult {
         let (document, editor, _) = cx.parts();
-        if let (Some(document), Some(edit)) = (document, editor.field_edit.as_mut()) {
+        if let (Some(document), Some(edit)) = (document, editor.modal.field_edit.as_mut()) {
             edit.replace_range(range, "");
             edit.commit(&mut document.subs);
         }
@@ -98,7 +98,7 @@ fn open_field(session: &mut Session) {
     let subs = &mut session.core.documents.active_mut().unwrap().document.subs;
     let mut edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End).unwrap();
     edit.set_cursor(0);
-    session.core.editor.field_edit = Some(edit);
+    session.core.editor.modal.field_edit = Some(edit);
 }
 
 #[test]

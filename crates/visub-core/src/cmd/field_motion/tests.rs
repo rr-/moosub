@@ -48,8 +48,8 @@ fn setup(text: &str, cursor: usize) -> (Core, Registry) {
     let mut edit = FieldEdit::start(subs, FieldName::Text, true, CursorAt::End).unwrap();
     edit.insert_text(text);
     edit.set_cursor(cursor);
-    core.editor.field_edit = Some(edit);
-    core.editor.mode = VimMode::TextNormal;
+    core.editor.modal.field_edit = Some(edit);
+    core.editor.modal.mode = VimMode::TextNormal;
     (core, registry)
 }
 
@@ -58,11 +58,11 @@ fn id(registry: &Registry, name: &str) -> CommandId {
 }
 
 fn edit(core: &mut Core) -> &mut FieldEdit {
-    core.editor.field_edit.as_mut().unwrap()
+    core.editor.modal.field_edit.as_mut().unwrap()
 }
 
 fn cursor(core: &Core) -> usize {
-    core.editor.field_edit.as_ref().unwrap().cursor()
+    core.editor.modal.field_edit.as_ref().unwrap().cursor()
 }
 
 /// The range `motion` (with `words`) spans for `operator`.
@@ -89,7 +89,14 @@ fn cut(
     motion: &str,
     words: &[&str],
 ) -> String {
-    let mut text = core.editor.field_edit.as_ref().unwrap().buffer().to_owned();
+    let mut text = core
+        .editor
+        .modal
+        .field_edit
+        .as_ref()
+        .unwrap()
+        .buffer()
+        .to_owned();
     if let Some(spanned) = range(core, registry, operator, count, motion, words) {
         text.replace_range(spanned, "");
     }
@@ -171,7 +178,7 @@ fn up_and_down_move_between_rows_keeping_the_column() {
 fn end_lands_on_the_last_character_in_normal_mode() {
     let (mut core, registry) = setup("abc\ndef", 0);
     assert_eq!(go(&mut core, &registry, None, "end", &[]), 2);
-    core.editor.mode = VimMode::TextInsert;
+    core.editor.modal.mode = VimMode::TextInsert;
     assert_eq!(go(&mut core, &registry, None, "end", &[]), 3);
     assert_eq!(go(&mut core, &registry, None, "home", &[]), 0);
 }
@@ -185,7 +192,7 @@ fn char_moves_stay_on_the_line() {
     assert_eq!(cursor(&core), 2);
     edit(&mut core).set_cursor(4);
     assert_eq!(go(&mut core, &registry, None, "char", &["-1"]), 4);
-    core.editor.mode = VimMode::TextInsert;
+    core.editor.modal.mode = VimMode::TextInsert;
     edit(&mut core).set_cursor(0);
     assert_eq!(go(&mut core, &registry, Some(4), "char", &["1"]), 3);
 }
@@ -334,10 +341,10 @@ fn word_ends_move_forward_and_span_the_last_character() {
 #[test]
 fn insert_mode_words_cross_punctuation() {
     let (mut core, registry) = setup("a,b c", 0);
-    core.editor.mode = VimMode::TextInsert;
+    core.editor.modal.mode = VimMode::TextInsert;
     assert_eq!(go(&mut core, &registry, None, "word", &["1"]), 3);
     assert_eq!(go(&mut core, &registry, None, "word", &["-1"]), 0);
-    core.editor.mode = VimMode::TextNormal;
+    core.editor.modal.mode = VimMode::TextNormal;
     assert_eq!(go(&mut core, &registry, None, "word", &["1"]), 1);
 }
 
@@ -570,7 +577,7 @@ fn a_text_object_selects_in_visual_mode_and_jumps_otherwise() {
     let (mut core, registry) = setup("foo bar baz", 5);
     assert_eq!(go(&mut core, &registry, None, "inner_word", &[]), 4);
     assert_eq!(edit(&mut core).selection(), None);
-    core.editor.mode = VimMode::TextVisual;
+    core.editor.modal.mode = VimMode::TextVisual;
     assert_eq!(go(&mut core, &registry, None, "around_word", &[]), 7);
     assert_eq!(edit(&mut core).selection(), Some(4..8));
 }

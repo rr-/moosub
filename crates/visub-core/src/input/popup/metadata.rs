@@ -26,7 +26,7 @@ impl Input<'_> {
     /// `MetadataEditState.handle_key`, when nothing is being typed.
     pub(super) fn metadata_key(&mut self, key: &str) -> CommandResult {
         let scrolloff = usize::try_from(self.core.editor.settings.scrolloff).unwrap_or(0);
-        let Some(overlay) = self.core.editor.overlay.as_mut() else {
+        let Some(overlay) = self.core.editor.modal.overlay.as_mut() else {
             return Ok(());
         };
         let count = overlay.rows.len().max(1);
@@ -45,7 +45,7 @@ impl Input<'_> {
         let at = self.selected();
         let editor = &mut self.core.editor;
         let Some(PopupState::MetadataEdit(page)) =
-            editor.overlay.as_mut().and_then(|o| o.popup.as_mut())
+            editor.modal.overlay.as_mut().and_then(|o| o.popup.as_mut())
         else {
             return Ok(());
         };
@@ -139,7 +139,7 @@ mod tests {
     }
 
     fn page(core: &Core) -> &MetadataPage {
-        match core.editor.overlay.as_ref().unwrap().popup.as_ref() {
+        match core.editor.modal.overlay.as_ref().unwrap().popup.as_ref() {
             Some(PopupState::MetadataEdit(page)) => page,
             _ => panic!("no metadata popup"),
         }
@@ -175,7 +175,7 @@ mod tests {
     fn esc_closes_without_changing_the_document() {
         let (mut core, registry) = open(&[("Title", "Example")]);
         press(&mut core, &registry, &["<enter>", "x", "<enter>", "<esc>"]).unwrap();
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
         assert_eq!(info(&mut core), [pair("Title", "Example")]);
     }
 
@@ -185,7 +185,7 @@ mod tests {
         press(&mut core, &registry, &["<enter>", "<c-u>"]).unwrap();
         type_chars(&mut core, &registry, "New title");
         press(&mut core, &registry, &["<enter>", "w"]).unwrap();
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
         assert_eq!(info(&mut core), [pair("Title", "New title")]);
         ex(&mut core, &registry, "undo");
         assert_eq!(info(&mut core), [pair("Title", "Old title")]);
@@ -202,7 +202,7 @@ mod tests {
         let (name, line) = page(&core).entry.as_ref().unwrap();
         assert_eq!((name.as_str(), line.buffer()), ("Custom Key", ""));
         assert_eq!(page(&core).value("Custom Key"), "");
-        let overlay = core.editor.overlay.as_ref().unwrap();
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
         assert_eq!(overlay.rows.last().unwrap(), "Custom Key");
         assert_eq!(overlay.list.selected_index, FIELD_ORDER.len());
         type_chars(&mut core, &registry, "value");
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(page(&core).value("Title"), "Example");
         press(&mut core, &registry, &["G", "d"]).unwrap();
         assert_eq!(page(&core).working_copy.get("Video File"), None);
-        let overlay = core.editor.overlay.as_ref().unwrap();
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
         assert_eq!(overlay.rows, FIELD_ORDER);
         assert_eq!(overlay.list.selected_index, FIELD_ORDER.len() - 1);
     }
@@ -258,13 +258,21 @@ mod tests {
         press(&mut core, &registry, &["<enter>", "<c-u>", "z", "<esc>"]).unwrap();
         assert_eq!(page(&core).entry, None);
         assert_eq!(page(&core).value("Title"), "Example");
-        assert_eq!(core.editor.mode, VimMode::Overlay);
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
     }
 
     #[test]
     fn tab_wraps_and_j_k_move() {
         let (mut core, registry) = open(&[]);
-        let selected = |core: &Core| core.editor.overlay.as_ref().unwrap().list.selected_index;
+        let selected = |core: &Core| {
+            core.editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .selected_index
+        };
         press(&mut core, &registry, &["<s-tab>"]).unwrap();
         assert_eq!(selected(&core), FIELD_ORDER.len() - 1);
         press(&mut core, &registry, &["<tab>", "j", "j", "k"]).unwrap();
@@ -293,7 +301,7 @@ mod tests {
             core.editor.flash.as_deref(),
             Some("Document changed, edit discarded")
         );
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
         core.documents.set_active(Some(0)).unwrap();
         assert!(info(&mut core).is_empty());
     }

@@ -10,7 +10,7 @@ use crate::cmd::field_base::spec;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, FieldOperator, Handler, ParseArgs, Registry, Spec,
 };
-use crate::editor::Editor;
+use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
@@ -75,7 +75,10 @@ struct Cut(VimMode);
 impl FieldOperator for Cut {
     fn run(&self, cx: &mut Cx<'_>, range: Range<usize>, _: Option<u32>, (): ()) -> CommandResult {
         let Editor {
-            field_edit: Some(edit),
+            modal: Modal {
+                field_edit: Some(edit),
+                ..
+            },
             clipboard,
             ..
         } = cx.editor_mut()
@@ -107,6 +110,7 @@ impl FieldOperator for Yank {
     fn run(&self, cx: &mut Cx<'_>, range: Range<usize>, _: Option<u32>, (): ()) -> CommandResult {
         let editor = cx.editor_mut();
         let Some(text) = editor
+            .modal
             .field_edit
             .as_ref()
             .and_then(|edit| text_in(edit, range))
@@ -140,7 +144,7 @@ impl Case {
 /// Changes `range` to `case`, the cursor on its start as in vim, and
 /// writes it back (`_change_case`).
 fn change_case(cx: &mut Cx<'_>, range: Range<usize>, case: Case) -> CommandResult {
-    let Some(edit) = cx.editor_mut().field_edit.as_mut() else {
+    let Some(edit) = cx.editor_mut().modal.field_edit.as_mut() else {
         return Ok(());
     };
     let Some(changed) = text_in(edit, range.clone()).map(|text| case.apply(text)) else {
@@ -198,7 +202,7 @@ impl ParseArgs for CaseLine {
 
 impl Edit for CaseLine {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, case: Case) -> CommandResult {
-        let Some(edit) = cx.editor().field_edit.as_ref() else {
+        let Some(edit) = cx.editor().modal.field_edit.as_ref() else {
             return Ok(());
         };
         let below = usize::try_from(count.unwrap_or(1).max(1) - 1).unwrap_or(usize::MAX);
@@ -233,7 +237,7 @@ mod tests {
         assert_eq!(state(&core), ("bar", 0));
         assert_eq!(clipboard(&core), ("foo ", false));
         assert_eq!(text(&core), "bar");
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         undo(&mut core, &registry);
         assert_eq!(text(&core), "foo bar");
     }
@@ -244,7 +248,7 @@ mod tests {
         operate(&mut core, &registry, "field_change", 4..7);
         assert_eq!(state(&core), ("foo ", 4));
         assert_eq!(clipboard(&core), ("bar", false));
-        assert_eq!(core.editor.mode, VimMode::TextInsert);
+        assert_eq!(core.editor.modal.mode, VimMode::TextInsert);
         assert_eq!(text(&core), "foo bar");
     }
 
@@ -300,6 +304,6 @@ mod tests {
         let (mut core, registry) = setup("", 0);
         run(&mut core, &registry, "field_case_line", &["upper"]);
         assert_eq!(state(&core), ("", 0));
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
     }
 }

@@ -1,7 +1,7 @@
 //! `:set`, `:unset` and `:themes`: ports of
 //! `bubblesub2/commands/set_commands.py` and `theme_commands.py`.
 //!
-//! Differences from Python: the lists go to [`Editor::overlay`] as plain
+//! Differences from Python: the lists go to [`Editor::modal`] as plain
 //! rows; `<enter>` in `:themes` runs `:theme` with the selected row's
 //! name.
 
@@ -244,6 +244,7 @@ impl Edit for Theme {
         }
         editor.settings.set_by_name("theme", name).map_err(failed)?;
         if let Some(overlay) = editor
+            .modal
             .overlay
             .as_mut()
             .filter(|overlay| overlay.enter == Some("theme"))
@@ -338,10 +339,10 @@ mod tests {
     fn themes_lists_the_bundled_ones_marking_the_current() {
         let (mut core, registry) = setup(1);
         ex(&mut core, &registry, "themes");
-        let overlay = core.editor.overlay.clone().unwrap();
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.title, "Themes");
         assert_eq!(overlay.rows, ["* dark", "  light"]);
-        assert_eq!(core.editor.mode, VimMode::Overlay);
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
     }
 
     #[test]
@@ -354,13 +355,13 @@ mod tests {
         );
         ex(&mut core, &registry, "set scrolloff=7");
         ex(&mut core, &registry, "set");
-        let overlay = core.editor.overlay.clone().unwrap();
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(
             (overlay.title.as_str(), overlay.rows.as_slice()),
             ("Changed settings", ["scrolloff=7".to_owned()].as_slice())
         );
-        assert_eq!(core.editor.mode, VimMode::Overlay);
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
         ex(&mut core, &registry, "set all");
-        assert!(core.editor.overlay.as_ref().unwrap().rows.len() > 10);
+        assert!(core.editor.modal.overlay.as_ref().unwrap().rows.len() > 10);
     }
 }

@@ -110,7 +110,7 @@ start until the IME worker lays out its text and hands the real caret.
 | `grid.rs` | `grid.py`, `models.py` | the subtitle grid; hosts the field editor in the current row |
 | `editors/field.rs` | `field_editor.py` | the inline text editor |
 | `editors/ime.rs` | `ime.py` | the input method: preedit and candidate window, for the field editor and the command line (done; the field editor's caret is its worker's) |
-| `editors/text_list.rs` | `text_list_popup.py` | the overlay popup (help, lists), open while `editor.overlay` is set |
+| `editors/text_list.rs` | `text_list_popup.py` | the overlay popup (help, lists), open while `editor.modal.overlay` is set |
 | `editors/metadata.rs` | `metadata_editor.py` | the `:metadata` popup |
 | `styles.rs` | `styles_editor.py`, `style_preview.py` | the `:styles` popup and its preview strip (`extra_height`) |
 | `video.rs` | `video.py` | the video (from `media.shown()`, YUV on wgpu) and its subtitles; the window draws the border |

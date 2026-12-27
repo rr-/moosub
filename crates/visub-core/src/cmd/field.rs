@@ -194,8 +194,8 @@ mod testing {
         let subs = &mut core.documents.active_mut().unwrap().document.subs;
         field.set(subs.line_mut(0), text);
         let edit = FieldEdit::new(field, 0, text.to_owned(), cursor);
-        core.editor.field_edit = Some(edit);
-        core.editor.mode = VimMode::TextNormal;
+        core.editor.modal.field_edit = Some(edit);
+        core.editor.modal.mode = VimMode::TextNormal;
         (core, registry)
     }
 
@@ -227,11 +227,11 @@ mod testing {
     }
 
     pub(super) fn edit(core: &Core) -> &FieldEdit {
-        core.editor.field_edit.as_ref().unwrap()
+        core.editor.modal.field_edit.as_ref().unwrap()
     }
 
     pub(super) fn edit_mut(core: &mut Core) -> &mut FieldEdit {
-        core.editor.field_edit.as_mut().unwrap()
+        core.editor.modal.field_edit.as_mut().unwrap()
     }
 
     /// The buffer and the cursor.

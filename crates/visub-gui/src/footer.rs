@@ -92,10 +92,10 @@ impl FooterText {
     /// is composing on the command line.
     pub(crate) fn update(&mut self, core: &Core, preedit: &str) {
         let editor = &core.editor;
-        self.mode = Some(editor.mode);
+        self.mode = Some(editor.modal.mode);
         self.message.clear();
         self.caret = None;
-        if let Some(command_line) = &editor.command_line {
+        if let Some(command_line) = &editor.modal.command_line {
             // the prompt and buffer, not `render()`'s new string
             let buffer = command_line.buffer();
             let (before, after) = buffer.split_at(command_line.cursor());
@@ -108,7 +108,7 @@ impl FooterText {
         } else if let Some(flash) = editor.flash.as_deref().filter(|f| !f.is_empty()) {
             self.message.push_str(flash);
         } else {
-            let input = &editor.input;
+            let input = &editor.modal.input;
             if input.operator.command.is_some() {
                 if let Some(count) = input.operator.count {
                     let _ = write!(self.message, "{count}");

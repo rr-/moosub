@@ -84,7 +84,7 @@ impl Edit for EnterMode {
         match mode {
             VimMode::CommandLine => editor.enter_command_line(),
             VimMode::Visual => {
-                editor.input.clear();
+                editor.modal.input.clear();
                 if let Some(subs) = document.map(|document| &mut document.subs)
                     && subs.count() > 0
                 {
@@ -95,9 +95,9 @@ impl Edit for EnterMode {
                 editor.set_mode(VimMode::Visual);
             }
             mode => {
-                editor.input.clear();
-                editor.command_line = None;
-                editor.overlay = None;
+                editor.modal.input.clear();
+                editor.modal.command_line = None;
+                editor.modal.overlay = None;
                 editor.set_mode(mode);
             }
         }

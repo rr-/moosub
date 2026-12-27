@@ -429,8 +429,8 @@ mod tests {
         ex(&mut core, &registry, "bind normal j relative 1");
         ex(&mut core, &registry, "bind visual Z undo | redo");
         ex(&mut core, &registry, "bindings");
-        assert_eq!(core.editor.mode, VimMode::Overlay);
-        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.title, "Bindings");
         assert_eq!(
             overlay.rows,
@@ -447,8 +447,8 @@ mod tests {
     fn help_alone_lists_the_ex_commands() {
         let (mut core, registry) = setup(1);
         ex(&mut core, &registry, "help");
-        assert_eq!(core.editor.mode, VimMode::Overlay);
-        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.title, "Help: all commands");
         let rows = &overlay.rows;
         assert!(rows.iter().any(|row| row.starts_with("themes ")));
@@ -467,7 +467,7 @@ mod tests {
         for (line, message) in cases {
             let (mut core, registry) = setup(1);
             ex(&mut core, &registry, line);
-            assert_ne!(core.editor.mode, VimMode::Overlay, "{line}");
+            assert_ne!(core.editor.modal.mode, VimMode::Overlay, "{line}");
             assert_eq!(core.editor.flash.as_deref(), Some(message), "{line}");
         }
     }
@@ -478,7 +478,7 @@ mod tests {
         ex(&mut core, &registry, "bind normal Z undo");
         ex(&mut core, &registry, "bind normal Y undo | redo");
         ex(&mut core, &registry, "help u");
-        let overlay = core.editor.overlay.clone().unwrap();
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.title, "Help: undo");
         assert_eq!(overlay.rows[0], "usage: undo");
         assert!(overlay.rows.iter().any(|row| row == "aliases: u"));
@@ -487,7 +487,7 @@ mod tests {
             ["keys: normal Y", "      normal Z"]
         );
         ex(&mut core, &registry, "help help");
-        let overlay = core.editor.overlay.clone().unwrap();
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.rows.last().unwrap(), "keys: (none)");
     }
 }

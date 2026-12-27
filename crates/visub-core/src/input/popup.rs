@@ -45,7 +45,7 @@ fn entry_key(line: &mut CommandLineState, key: &str) -> Entry {
 impl Input<'_> {
     /// Takes `key` for the open popup, unless it has no state.
     pub(super) fn popup_key(&mut self, key: &str) -> Option<CommandResult> {
-        let popup = self.core.editor.overlay.as_mut()?.popup.as_mut()?;
+        let popup = self.core.editor.modal.overlay.as_mut()?.popup.as_mut()?;
         if let Some(line) = popup.entry_mut() {
             let commit = match entry_key(line, key) {
                 Entry::Typing => return Some(Ok(())),
@@ -69,12 +69,12 @@ impl Input<'_> {
 
     /// The open popup's state.
     fn popup_mut(&mut self) -> Option<&mut PopupState> {
-        self.core.editor.overlay.as_mut()?.popup.as_mut()
+        self.core.editor.modal.overlay.as_mut()?.popup.as_mut()
     }
 
     /// The selected row, kept in range.
     fn selected(&self) -> Option<usize> {
-        let overlay = self.core.editor.overlay.as_ref()?;
+        let overlay = self.core.editor.modal.overlay.as_ref()?;
         let count = overlay.rows.len();
         (count > 0).then(|| overlay.list.selected_index.min(count - 1))
     }
@@ -83,7 +83,7 @@ impl Input<'_> {
     /// (the current row when `None`), kept in range and in view.
     fn set_rows(&mut self, rows: Vec<String>, select: Option<usize>) {
         let scrolloff = usize::try_from(self.core.editor.settings.scrolloff).unwrap_or(0);
-        let Some(overlay) = self.core.editor.overlay.as_mut() else {
+        let Some(overlay) = self.core.editor.modal.overlay.as_mut() else {
             return;
         };
         overlay.rows = rows;

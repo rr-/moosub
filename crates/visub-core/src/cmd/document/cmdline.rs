@@ -143,12 +143,12 @@ impl Edit for CmdlineEdit {
                 }
             }
             Self::MoveHome | Self::MoveEnd | Self::DeleteToStart => {
-                if let Some(line) = editor.command_line.as_mut() {
+                if let Some(line) = editor.modal.command_line.as_mut() {
                     self.edit(line);
                 }
             }
             _ => {
-                if let Some(line) = editor.command_line.as_mut() {
+                if let Some(line) = editor.modal.command_line.as_mut() {
                     for _ in 0..times {
                         self.edit(line);
                     }
@@ -178,7 +178,7 @@ impl Edit for CmdlineComplete {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (_, editor, registry) = cx.parts();
         // out of the editor for the while, so the candidates can read it
-        let Some(mut line) = editor.command_line.take() else {
+        let Some(mut line) = editor.modal.command_line.take() else {
             return Ok(());
         };
         line.complete(|command| match command {
@@ -192,7 +192,7 @@ impl Edit for CmdlineComplete {
                 .filter(|entry| entry.spec.ex_visible)
                 .map_or_else(Vec::new, |entry| entry.handler.arg_candidates(editor)),
         });
-        editor.command_line = Some(line);
+        editor.modal.command_line = Some(line);
         Ok(())
     }
 }
@@ -272,7 +272,7 @@ mod tests {
         keys: &[&str],
     ) -> CommandResult {
         core.editor.enter_command_line();
-        let line = core.editor.command_line.as_mut().unwrap();
+        let line = core.editor.modal.command_line.as_mut().unwrap();
         line.insert_text(text);
         for key in keys {
             let id = registry.resolve(key).unwrap();
@@ -282,7 +282,7 @@ mod tests {
     }
 
     fn prompt(core: &Core) -> &str {
-        core.editor.command_line.as_ref().unwrap().buffer()
+        core.editor.modal.command_line.as_ref().unwrap().buffer()
     }
 
     #[test]
@@ -328,6 +328,7 @@ mod tests {
         )
         .unwrap();
         core.editor
+            .modal
             .command_line
             .as_mut()
             .unwrap()
@@ -341,7 +342,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(texts(&core), ["1"]);
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
         assert_eq!(core.editor.command_history, ["1d "]);
         assert!(
             registry

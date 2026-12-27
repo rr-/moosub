@@ -319,7 +319,7 @@ impl Operator for SubDelete {
             Span::Doubled if subs.selection.is_some() => {
                 let indices = subs.target_indices();
                 subs.delete_indices(indices);
-                if editor.mode == VimMode::Visual {
+                if editor.modal.mode == VimMode::Visual {
                     editor.set_mode(VimMode::Normal);
                 }
             }
@@ -788,7 +788,7 @@ mod tests {
             m.set_current(2);
             m.press("T");
             m.press(key);
-            assert_eq!(m.core.editor.mode, VimMode::Timing, "{key}");
+            assert_eq!(m.core.editor.modal.mode, VimMode::Timing, "{key}");
             assert_eq!(m.current(), Some(expected), "{key}");
         }
     }
@@ -853,7 +853,7 @@ mod tests {
             m.press(keys);
             assert_eq!(texts(&m.core), expected_texts, "{keys} from {current}");
             assert_eq!(m.times(), expected_times, "{keys} from {current}");
-            assert_eq!(m.core.editor.mode, VimMode::Normal);
+            assert_eq!(m.core.editor.modal.mode, VimMode::Normal);
         }
     }
 

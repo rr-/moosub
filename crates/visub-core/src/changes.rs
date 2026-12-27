@@ -183,7 +183,7 @@ fn files_fingerprint(core: &Core) -> u64 {
 impl Snapshot {
     pub fn take(core: &Core) -> Self {
         let editor = &core.editor;
-        let input = &editor.input;
+        let input = &editor.modal.input;
         let open = core.documents.active();
         let subs = open.map(|open| &open.document.subs);
         Self {
@@ -196,7 +196,7 @@ impl Snapshot {
                 .map(|selection| (selection.anchor, selection.active, selection.len())),
             karaoke_boundary: editor.karaoke_boundary,
             viewport: editor.viewport,
-            mode: editor.mode,
+            mode: editor.modal.mode,
             pending: hashed((
                 input.keys.as_slice().len(),
                 input.count,
@@ -205,7 +205,7 @@ impl Snapshot {
                 input.operator.count,
                 input.operator.trigger.as_slice().len(),
             )),
-            modal: editor.mode != VimMode::Normal,
+            modal: editor.modal.mode != VimMode::Normal,
             search: hashed(&editor.search.query),
             view: open.map_or(0, |open| {
                 hashed((&open.document.view, column_keys(&open.document)))
@@ -368,7 +368,7 @@ mod tests {
     fn a_pending_key_announces_the_mode_not_the_overlay() {
         let (mut core, _registry) = crate::cmd::testing::setup(5);
         let before = Snapshot::take(&core);
-        core.editor.input.keys.push("g");
+        core.editor.modal.input.keys.push("g");
         assert_eq!(before.topics_to(&Snapshot::take(&core)), Topic::MODE);
     }
 }

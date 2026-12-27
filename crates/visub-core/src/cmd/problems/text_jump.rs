@@ -84,7 +84,7 @@ fn find(
     field: FieldName,
 ) -> Landing {
     let subs = &document.subs;
-    let edit = editor.field_edit.as_ref();
+    let edit = editor.modal.field_edit.as_ref();
     if let Some(edit) = edit.filter(|edit| edit.field == field) {
         let matches = finder.in_text(editor, document, edit.buffer());
         let cursor = edit.cursor();
@@ -147,7 +147,7 @@ pub(super) fn jump_in_text(
             return Ok(());
         }
         let field = field
-            .or_else(|| editor.field_edit.as_ref().map(|edit| edit.field))
+            .or_else(|| editor.modal.field_edit.as_ref().map(|edit| edit.field))
             .unwrap_or(FieldName::Text);
         (find(editor, document, finder, backward, field), field)
     };
@@ -155,7 +155,7 @@ pub(super) fn jump_in_text(
     match landing {
         Landing::Here { cursor, message } => {
             let editor = cx.editor_mut();
-            if let Some(edit) = &mut editor.field_edit {
+            if let Some(edit) = &mut editor.modal.field_edit {
                 edit.set_cursor(cursor);
             }
             flash(editor, message);
@@ -169,6 +169,7 @@ pub(super) fn jump_in_text(
             let in_place = wrapped
                 && cx
                     .editor()
+                    .modal
                     .field_edit
                     .as_ref()
                     .is_some_and(|edit| edit.field == field);
@@ -176,7 +177,7 @@ pub(super) fn jump_in_text(
                 open_on_line(cx, index, field)?;
             }
             let editor = cx.editor_mut();
-            if let Some(edit) = &mut editor.field_edit {
+            if let Some(edit) = &mut editor.modal.field_edit {
                 edit.set_cursor(cursor.min(last_character(edit.buffer())));
             }
             let message = if wrapped && message.is_none() {
@@ -258,7 +259,7 @@ mod tests {
             .unwrap();
         let id = registry.resolve("jump_past").unwrap();
         run(&mut core, &registry, id, None, Argv::Strs(&[])).unwrap();
-        let edit = core.editor.field_edit.as_ref().unwrap();
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
         assert_eq!(edit.cursor(), last_character(edit.buffer()));
     }
 }

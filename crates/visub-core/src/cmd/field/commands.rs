@@ -11,7 +11,7 @@ use crate::cmd::field::helpers::{
 use crate::cmd::field::{Plain, commit_to, cut, flash_yanked, one_flag, visible_spec};
 use crate::cmd::field_base::{commit, spec};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
-use crate::editor::Editor;
+use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
@@ -171,7 +171,7 @@ impl ParseArgs for EnterInsert {
 impl Edit for EnterInsert {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, at: InsertAt) -> CommandResult {
         let editor = cx.editor_mut();
-        let Some(edit) = editor.field_edit.as_mut() else {
+        let Some(edit) = editor.modal.field_edit.as_mut() else {
             return Ok(());
         };
         let (start, end) = edit.line_bounds(edit.cursor());
@@ -193,7 +193,10 @@ impl Edit for EnterInsert {
 /// none (`_delete_character_range`).
 fn delete_characters(editor: &mut Editor, count: usize, backward: bool) -> bool {
     let Editor {
-        field_edit: Some(edit),
+        modal: Modal {
+            field_edit: Some(edit),
+            ..
+        },
         clipboard,
         ..
     } = editor
@@ -215,14 +218,14 @@ fn delete_characters(editor: &mut Editor, count: usize, backward: bool) -> bool 
 }
 
 fn enter_field_visual(editor: &mut Editor, _: usize) {
-    if let Some(edit) = editor.field_edit.as_mut() {
+    if let Some(edit) = editor.modal.field_edit.as_mut() {
         edit.set_visual_anchor(Some(edit.cursor()));
         editor.set_mode(VimMode::TextVisual);
     }
 }
 
 fn exit_field_visual(editor: &mut Editor, _: usize) {
-    if let Some(edit) = editor.field_edit.as_mut() {
+    if let Some(edit) = editor.modal.field_edit.as_mut() {
         edit.set_visual_anchor(None);
         edit.pending_replace_visual = false;
         editor.set_mode(VimMode::TextNormal);
@@ -230,7 +233,7 @@ fn exit_field_visual(editor: &mut Editor, _: usize) {
 }
 
 fn exit_to_text_normal(cx: &mut Cx<'_>, _: usize) -> CommandResult {
-    let Some(edit) = cx.editor_mut().field_edit.as_mut() else {
+    let Some(edit) = cx.editor_mut().modal.field_edit.as_mut() else {
         return Ok(());
     };
     let (start, _) = edit.line_bounds(edit.cursor());
@@ -243,10 +246,10 @@ fn exit_to_text_normal(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 fn leave_for_grid(cx: &mut Cx<'_>) -> CommandResult {
     let committed = commit(cx);
     let editor = cx.editor_mut();
-    editor.field_edit = None;
-    editor.input.clear();
-    editor.command_line = None;
-    editor.overlay = None;
+    editor.modal.field_edit = None;
+    editor.modal.input.clear();
+    editor.modal.command_line = None;
+    editor.modal.overlay = None;
     editor.set_mode(VimMode::Normal);
     committed
 }
@@ -256,7 +259,7 @@ fn exit_to_grid(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 }
 
 fn abort_edit(cx: &mut Cx<'_>, _: usize) -> CommandResult {
-    if let Some(edit) = cx.editor_mut().field_edit.as_mut() {
+    if let Some(edit) = cx.editor_mut().modal.field_edit.as_mut() {
         edit.revert();
     }
     leave_for_grid(cx)
@@ -267,7 +270,10 @@ fn abort_edit(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 /// clipboard when anything went; no write-back, as insert mode's keys.
 fn delete_in_insert(editor: &mut Editor, range_of: impl Fn(&FieldEdit) -> std::ops::Range<usize>) {
     let Editor {
-        field_edit: Some(edit),
+        modal: Modal {
+            field_edit: Some(edit),
+            ..
+        },
         clipboard,
         ..
     } = editor
@@ -304,14 +310,14 @@ fn delete_and_commit(cx: &mut Cx<'_>, count: usize, backward: bool) -> CommandRe
     if !delete_characters(cx.editor_mut(), count, backward) {
         return Ok(());
     }
-    if let Some(edit) = cx.editor_mut().field_edit.as_mut() {
+    if let Some(edit) = cx.editor_mut().modal.field_edit.as_mut() {
         edit.clamp_cursor_for_normal_mode();
     }
     commit_to(cx, VimMode::TextNormal)
 }
 
 fn start_replace_character(editor: &mut Editor, count: usize) {
-    if let Some(edit) = editor.field_edit.as_mut() {
+    if let Some(edit) = editor.modal.field_edit.as_mut() {
         edit.pending_replace_count = Some(u32::try_from(count).unwrap_or(u32::MAX));
     }
 }
@@ -319,6 +325,7 @@ fn start_replace_character(editor: &mut Editor, count: usize) {
 fn toggle_case_command(cx: &mut Cx<'_>, count: usize) -> CommandResult {
     let toggled = cx
         .editor_mut()
+        .modal
         .field_edit
         .as_mut()
         .is_some_and(|edit| toggle_case(edit, count));
@@ -331,7 +338,7 @@ fn toggle_case_command(cx: &mut Cx<'_>, count: usize) -> CommandResult {
 
 fn delete_previous_word(editor: &mut Editor, count: usize) {
     // insert mode's <c-w> stops only at blanks, normal mode's at classes
-    let blank = editor.mode == VimMode::TextInsert;
+    let blank = editor.modal.mode == VimMode::TextInsert;
     delete_in_insert(editor, |edit| {
         let cursor = edit.cursor();
         let start = (0..count).fold(cursor, |at, _| {
@@ -356,7 +363,10 @@ fn delete_to_start(editor: &mut Editor, _: usize) {
 
 fn delete_line(cx: &mut Cx<'_>, count: usize) -> CommandResult {
     let Editor {
-        field_edit: Some(edit),
+        modal: Modal {
+            field_edit: Some(edit),
+            ..
+        },
         clipboard,
         ..
     } = cx.editor_mut()
@@ -370,7 +380,7 @@ fn delete_line(cx: &mut Cx<'_>, count: usize) -> CommandResult {
 }
 
 fn field_yank_line(editor: &mut Editor, count: usize) {
-    let Some(edit) = editor.field_edit.as_ref() else {
+    let Some(edit) = editor.modal.field_edit.as_ref() else {
         return;
     };
     let text = linewise_text(edit, count);
@@ -388,7 +398,10 @@ fn cut_then(
     mode: VimMode,
 ) -> CommandResult {
     let Editor {
-        field_edit: Some(edit),
+        modal: Modal {
+            field_edit: Some(edit),
+            ..
+        },
         clipboard,
         ..
     } = cx.editor_mut()
@@ -446,7 +459,10 @@ impl ParseArgs for FieldPaste {
 impl Edit for FieldPaste {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
         let Editor {
-            field_edit: Some(edit),
+            modal: Modal {
+                field_edit: Some(edit),
+                ..
+            },
             clipboard,
             ..
         } = cx.editor_mut()
@@ -502,7 +518,7 @@ mod tests {
             let (mut core, registry) = setup(before, cursor);
             run(&mut core, &registry, "enter_insert", &[flag]);
             assert_eq!(state(&core), (after, at), "{flag}");
-            assert_eq!(core.editor.mode, VimMode::TextInsert);
+            assert_eq!(core.editor.modal.mode, VimMode::TextInsert);
         }
     }
 
@@ -510,12 +526,12 @@ mod tests {
     fn leaving_insert_mode_steps_back_within_the_line_and_commits() {
         // test_exit_insert_mode_moves_cursor_left and its multiline case
         let (mut core, registry) = setup("ab\ncd", 3);
-        core.editor.mode = VimMode::TextInsert;
+        core.editor.modal.mode = VimMode::TextInsert;
         edit_mut(&mut core).insert_text("x");
         run(&mut core, &registry, "exit_to_text_normal", &[]);
         assert_eq!(state(&core), ("ab\nxcd", 3));
         assert_eq!(text(&core), "ab\nxcd");
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         edit_mut(&mut core).set_cursor(3);
         run(&mut core, &registry, "exit_to_text_normal", &[]);
         assert_eq!(state(&core).1, 3);
@@ -529,15 +545,15 @@ mod tests {
         edit_mut(&mut core).insert_text(" new");
         run(&mut core, &registry, "exit_to_grid", &[]);
         assert_eq!(text(&core), "old new");
-        assert!(core.editor.field_edit.is_none());
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert!(core.editor.modal.field_edit.is_none());
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
 
         let (mut core, registry) = setup("old", 3);
-        core.editor.mode = VimMode::TextInsert;
+        core.editor.modal.mode = VimMode::TextInsert;
         edit_mut(&mut core).insert_text(" new");
         run(&mut core, &registry, "abort_edit", &[]);
         assert_eq!(text(&core), "old");
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
     }
 
     #[test]
@@ -571,7 +587,7 @@ mod tests {
         ];
         for (name, count, before, cursor, after, at, cut) in cases {
             let (mut core, registry) = setup(before, cursor);
-            core.editor.mode = VimMode::TextNormal;
+            core.editor.modal.mode = VimMode::TextNormal;
             run_counted(&mut core, &registry, name, Some(count), &[]);
             assert_eq!(state(&core), (after, at), "{name} {before}");
             assert_eq!(clipboard(&core).0, cut, "{name} {before}");
@@ -582,7 +598,7 @@ mod tests {
     #[test]
     fn insert_mode_c_w_stops_only_at_blanks() {
         let (mut core, registry) = setup("say foo.bar", 11);
-        core.editor.mode = VimMode::TextInsert;
+        core.editor.modal.mode = VimMode::TextInsert;
         run(&mut core, &registry, "delete_previous_word", &[]);
         assert_eq!(state(&core), ("say ", 4));
     }
@@ -605,9 +621,9 @@ mod tests {
         }
         // nothing to delete: nothing happens
         let (mut core, registry) = setup("ab", 0);
-        core.editor.mode = VimMode::TextInsert;
+        core.editor.modal.mode = VimMode::TextInsert;
         run(&mut core, &registry, "delete_previous_character", &[]);
-        assert_eq!(core.editor.mode, VimMode::TextInsert);
+        assert_eq!(core.editor.modal.mode, VimMode::TextInsert);
     }
 
     #[test]
@@ -701,7 +717,7 @@ mod tests {
             run(&mut core, &registry, name, &[]);
             assert_eq!(state(&core).0, after, "{name}");
             assert_eq!(clipboard(&core), (cut, false), "{name}");
-            assert_eq!(core.editor.mode, mode, "{name}");
+            assert_eq!(core.editor.modal.mode, mode, "{name}");
             // only text normal mode writes back at once
             let written = if mode == VimMode::TextNormal {
                 after
@@ -765,11 +781,11 @@ mod tests {
         // test_text_visual_exit_clears_anchor_without_mutating_buffer
         let (mut core, registry) = setup("foo bar", 4);
         run(&mut core, &registry, "enter_field_visual", &[]);
-        assert_eq!(core.editor.mode, VimMode::TextVisual);
+        assert_eq!(core.editor.modal.mode, VimMode::TextVisual);
         assert_eq!(edit(&core).visual_anchor(), Some(4));
         edit_mut(&mut core).pending_replace_visual = true;
         run(&mut core, &registry, "exit_field_visual", &[]);
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         assert_eq!(edit(&core).visual_anchor(), None);
         assert!(!edit(&core).pending_replace_visual);
         assert_eq!(text(&core), "foo bar");
@@ -781,6 +797,6 @@ mod tests {
         let id = registry.resolve("enter_insert").unwrap();
         let result = crate::cmd::run(&mut core, &registry, id, None, Argv::NONE);
         assert!(result.is_err());
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
     }
 }

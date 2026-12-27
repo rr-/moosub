@@ -289,7 +289,7 @@ impl Window {
 /// edits a copy of the active document's, which the switch would lose.
 fn switch_tab(cx: &mut PaneCx<'_>, index: usize) {
     let core = cx.core_mut();
-    if core.editor.mode == VimMode::Overlay {
+    if core.editor.modal.mode == VimMode::Overlay {
         core.editor.flash(TABS_REFUSED);
     } else if let Err(error) = core.documents.set_active(Some(index)) {
         core.editor.flash(error.to_string());

@@ -133,8 +133,8 @@ mod tests {
     fn actors_are_listed_in_speaking_order_with_counts() {
         let (mut core, registry) = cast(&["Mako", "Guy", "Mako", "", "Mako's Dad"]);
         ex(&mut core, &registry, "actors");
-        assert_eq!(core.editor.mode, VimMode::Overlay);
-        let overlay = core.editor.overlay.clone().unwrap();
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.title, "Actors");
         assert_eq!(overlay.rows, ["Mako (2)", "Guy (1)", "Mako's Dad (1)"]);
     }

@@ -4,7 +4,7 @@
 //! (`list` and `edit` for the styles).
 //!
 //! Differences from Python: `:actors` still shows its rows in
-//! [`Editor::overlay`] as plain text, and the commands a popup
+//! [`Editor::modal`] as plain text, and the commands a popup
 //! runs on its selected row (`style_delete`, `style_move`...) take it as
 //! `--index` (the styles popups' keys pass it). The styles popups are
 //! ported: their state is [`PopupState`](crate::overlay::PopupState)

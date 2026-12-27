@@ -64,8 +64,8 @@ fn big_session() -> (Session, Registry) {
     let mut edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End).unwrap();
     assert!(edit.line_count() > 100, "the field spans many rows");
     edit.set_cursor(edit.buffer().len() / 2 + 3);
-    session.core.editor.field_edit = Some(edit);
-    session.core.editor.mode = VimMode::TextNormal;
+    session.core.editor.modal.field_edit = Some(edit);
+    session.core.editor.modal.mode = VimMode::TextNormal;
     (session, registry)
 }
 
@@ -75,9 +75,14 @@ fn moving_by_a_field_motion_allocates_nothing() {
     for &(name, words) in MOTIONS {
         let motion = registry.resolve(name).unwrap();
         let go = |core: &mut Core| {
-            let at = core.editor.field_edit.as_ref().unwrap().cursor();
+            let at = core.editor.modal.field_edit.as_ref().unwrap().cursor();
             cmd::navigate(core, &registry, motion, None, Argv::Strs(words)).unwrap();
-            core.editor.field_edit.as_mut().unwrap().set_cursor(at);
+            core.editor
+                .modal
+                .field_edit
+                .as_mut()
+                .unwrap()
+                .set_cursor(at);
         };
         go(&mut session.core);
         let ((), usage) = common::measure(|| go(&mut session.core));

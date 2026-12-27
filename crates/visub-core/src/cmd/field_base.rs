@@ -65,6 +65,7 @@ pub(super) fn parts<'c>(
     let (document, editor, _) = cx.parts();
     let document = document.ok_or(CommandError::NoDocument)?;
     Ok(editor
+        .modal
         .field_edit
         .as_mut()
         .map(|edit| (edit, &mut document.subs)))
@@ -77,6 +78,7 @@ pub(super) fn commit(cx: &mut Cx<'_>) -> CommandResult {
     let (document, editor, _) = cx.parts();
     let document = document.ok_or(CommandError::NoDocument)?;
     if editor
+        .modal
         .field_edit
         .as_mut()
         .is_some_and(|edit| edit.commit(&mut document.subs))
@@ -93,7 +95,10 @@ pub(super) fn commit(cx: &mut Cx<'_>) -> CommandResult {
 /// step. Only normal mode follows the current line, as in Python: in any
 /// other mode the line changes and the edit stays where it was.
 pub(super) fn open_on_line(cx: &mut Cx<'_>, index: usize, field: FieldName) -> CommandResult {
-    let following = matches!(cx.editor().mode, VimMode::Normal | VimMode::TextNormal);
+    let following = matches!(
+        cx.editor().modal.mode,
+        VimMode::Normal | VimMode::TextNormal
+    );
     if following {
         commit(cx)?;
     }
@@ -102,10 +107,10 @@ pub(super) fn open_on_line(cx: &mut Cx<'_>, index: usize, field: FieldName) -> C
     subs.set_current(Some(index));
     if following && !subs.is_empty() {
         let at = subs.current_sub().unwrap_or(0);
-        match &mut editor.field_edit {
+        match &mut editor.modal.field_edit {
             Some(edit) => edit.reopen(subs, field, at),
             None => {
-                editor.field_edit = Some(FieldEdit::new(
+                editor.modal.field_edit = Some(FieldEdit::new(
                     field,
                     at,
                     field.get(subs.line(at)).to_owned(),
@@ -124,7 +129,7 @@ pub(super) fn open_on_line(cx: &mut Cx<'_>, index: usize, field: FieldName) -> C
 /// replaced; a visual replace leaves the mode all the same.
 pub(crate) fn replace_pending(core: &mut Core, character: char) -> bool {
     let editor = &mut core.editor;
-    let Some(edit) = editor.field_edit.as_mut() else {
+    let Some(edit) = editor.modal.field_edit.as_mut() else {
         return false;
     };
     let visual = edit.pending_replace_visual;
@@ -187,7 +192,7 @@ mod tests {
         let mut edit = FieldEdit::start(subs, FieldName::Text, true, CursorAt::End).unwrap();
         edit.insert_text(text);
         edit.set_cursor(cursor);
-        core.editor.field_edit = Some(edit);
+        core.editor.modal.field_edit = Some(edit);
     }
 
     #[test]
@@ -221,19 +226,19 @@ mod tests {
             .register(Spec::new("open").hidden(), Handler::edit(Open))
             .unwrap();
         edit_line(&mut core, "typed", 2);
-        core.editor.mode = VimMode::TextNormal;
+        core.editor.modal.mode = VimMode::TextNormal;
         open(&mut core, &registry, &["2", "note"]);
         let subs = &core.documents.active().unwrap().document.subs;
         assert_eq!(
             (subs.current_sub(), subs.line(0).text.as_str()),
             (Some(2), "typed")
         );
-        let edit = core.editor.field_edit.as_ref().unwrap();
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
         assert_eq!(
             (edit.field, edit.subtitle_index, edit.buffer()),
             (FieldName::Note, 2, "")
         );
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         testing::ex(&mut core, &registry, "undo");
         assert_eq!(testing::texts(&core), ["0", "1", "2"]);
     }
@@ -245,11 +250,11 @@ mod tests {
             .register(Spec::new("open").hidden(), Handler::edit(Open))
             .unwrap();
         edit_line(&mut core, "typed", 2);
-        core.editor.mode = VimMode::TextInsert;
+        core.editor.modal.mode = VimMode::TextInsert;
         open(&mut core, &registry, &["1", "text"]);
         let subs = &core.documents.active().unwrap().document.subs;
         assert_eq!(subs.current_sub(), Some(1));
-        let edit = core.editor.field_edit.as_ref().unwrap();
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
         assert_eq!((edit.subtitle_index, edit.buffer()), (0, "typed"));
     }
 
@@ -265,8 +270,9 @@ mod tests {
     fn a_replace_writes_back_in_one_undo_step() {
         let (mut core, registry) = testing::setup(1);
         edit_line(&mut core, "abcd", 1);
-        core.editor.mode = VimMode::TextNormal;
+        core.editor.modal.mode = VimMode::TextNormal;
         core.editor
+            .modal
             .field_edit
             .as_mut()
             .unwrap()
@@ -281,14 +287,15 @@ mod tests {
     fn a_visual_replace_leaves_visual_mode_even_when_it_replaces_nothing() {
         let (mut core, _) = testing::setup(1);
         edit_line(&mut core, "", 0);
-        core.editor.mode = VimMode::TextVisual;
+        core.editor.modal.mode = VimMode::TextVisual;
         core.editor
+            .modal
             .field_edit
             .as_mut()
             .unwrap()
             .pending_replace_visual = true;
         assert!(!replace_pending(&mut core, 'x'));
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         assert!(!replace_pending(&mut core, 'x'));
     }
 }

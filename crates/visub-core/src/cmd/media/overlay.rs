@@ -35,9 +35,9 @@ mod tests {
     fn it_closes_the_popup_and_goes_back_to_normal_mode() {
         let mut m = Machine::new(1);
         m.ex("themes");
-        assert_eq!(m.core.editor.mode, VimMode::Overlay);
+        assert_eq!(m.core.editor.modal.mode, VimMode::Overlay);
         m.ex("close_overlay");
-        assert_eq!(m.core.editor.mode, VimMode::Normal);
-        assert!(m.core.editor.overlay.is_none());
+        assert_eq!(m.core.editor.modal.mode, VimMode::Normal);
+        assert!(m.core.editor.modal.overlay.is_none());
     }
 }

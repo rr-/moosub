@@ -358,7 +358,7 @@ impl Edit for SetFields {
 
 /// The style the open edit popup edits, and where it is.
 fn popup_working_copy(editor: &Editor) -> Option<(usize, AssStyle)> {
-    match editor.overlay.as_ref()?.popup.as_ref()? {
+    match editor.modal.overlay.as_ref()?.popup.as_ref()? {
         PopupState::StyleEdit(page) => Some((page.index, page.edit.working_copy.clone())),
         _ => None,
     }
@@ -440,10 +440,10 @@ mod tests {
     fn styles_lists_the_style_names() {
         let (mut core, registry) = with_styles(0, &["Default", "Alt"]);
         ex(&mut core, &registry, "styles");
-        let overlay = core.editor.overlay.clone().unwrap();
+        let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.title, "Styles");
         assert_eq!(overlay.rows, ["Default", "Alt"]);
-        assert_eq!(core.editor.mode, VimMode::Overlay);
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
     }
 
     #[test]
@@ -481,7 +481,7 @@ mod tests {
         let (mut core, registry) = setup(0);
         core.documents.close(0).unwrap();
         ex(&mut core, &registry, "styles");
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
         assert_eq!(core.editor.flash.as_deref(), Some("No document open"));
     }
 

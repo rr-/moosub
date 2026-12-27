@@ -175,11 +175,11 @@ fn a_click_in_text_normal_mode_takes_the_edit_along() {
     let core = &mut fixture.session.core;
     let subs = &mut core.documents.active_mut().unwrap().document.subs;
     let edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End);
-    core.editor.field_edit = edit;
-    core.editor.mode = VimMode::TextNormal;
+    core.editor.modal.field_edit = edit;
+    core.editor.modal.mode = VimMode::TextNormal;
     fixture.frame(Vec::new());
     fixture.click(3, Modifiers::NONE);
-    let edit = fixture.core().editor.field_edit.as_ref().unwrap();
+    let edit = fixture.core().editor.modal.field_edit.as_ref().unwrap();
     assert_eq!((edit.subtitle_index, edit.buffer()), (3, "line 3"));
     // the editor sits over row 3's text cell, which no galley paints
     let text = fixture
@@ -203,7 +203,7 @@ fn entering_an_edit_lays_out_only_its_row() {
     let core = &mut fixture.session.core;
     let subs = &mut core.documents.active_mut().unwrap().document.subs;
     subs.set_current(Some(0));
-    core.editor.field_edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End);
+    core.editor.modal.field_edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End);
     fixture.frame(Vec::new());
     fixture.frame(Vec::new());
     assert!(fixture.grid.rows[0].cells[COLUMN_TEXT].galley.is_none());

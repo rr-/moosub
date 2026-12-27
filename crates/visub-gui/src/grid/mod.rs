@@ -686,7 +686,7 @@ fn remap(
 
 /// The field edit the grid shows, if any.
 fn editing_of(core: &Core) -> Option<Editing> {
-    let edit = core.editor.field_edit.as_ref()?;
+    let edit = core.editor.modal.field_edit.as_ref()?;
     let subs = &core.documents.active()?.document.subs;
     subs.current_sub()?;
     Some(Editing {

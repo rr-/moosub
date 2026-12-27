@@ -85,8 +85,8 @@ impl<const SELECT: bool> Edit for GotoNumber<SELECT> {
         }
         // A click takes text normal mode's edit along (Python's
         // `sync_merged_edit`).
-        if cx.editor().mode == VimMode::TextNormal
-            && let Some(field) = cx.editor().field_edit.as_ref().map(|edit| edit.field)
+        if cx.editor().modal.mode == VimMode::TextNormal
+            && let Some(field) = cx.editor().modal.field_edit.as_ref().map(|edit| edit.field)
         {
             open_on_line(cx, index, field)?;
         }
@@ -219,13 +219,13 @@ mod tests {
         let (mut core, registry) = setup(3);
         let mut edit = FieldEdit::start(subs(&mut core), FieldName::Text, false, CursorAt::End);
         edit.as_mut().unwrap().insert_text("typed");
-        core.editor.field_edit = edit;
-        core.editor.mode = VimMode::TextNormal;
+        core.editor.modal.field_edit = edit;
+        core.editor.modal.mode = VimMode::TextNormal;
         ex(&mut core, &registry, "select_subtitle_number 3");
         assert_eq!(subs(&mut core).line(0).text, "0typed");
-        let edit = core.editor.field_edit.as_ref().unwrap();
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
         assert_eq!((edit.subtitle_index, edit.buffer()), (2, "2"));
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
     }
 
     #[test]

@@ -25,7 +25,7 @@
 //! `tests/memory_cmd.rs`).
 //!
 //! Differences from Python: the dispatch state lives in the editor
-//! ([`Editor::input`](crate::editor::Editor::input)), the keymap is the
+//! ([`Modal::input`](crate::editor::Modal::input)), the keymap is the
 //! editor's ([`Editor::keymap`](crate::editor::Editor::keymap)) and the
 //! registry is passed in, so there is no `KeyDispatcher` object; the
 //! glue commands `move`, `move_visual`, `start_operator` and
@@ -115,7 +115,7 @@ fn clear_partial(input: &mut InputState) {
 
 impl Input<'_> {
     fn key(&mut self, key: &str) -> CommandResult {
-        let mode = self.core.editor.mode;
+        let mode = self.core.editor.modal.mode;
         match mode {
             VimMode::CommandLine => return self.command_line(key),
             VimMode::Overlay => return self.overlay(key),
@@ -154,7 +154,7 @@ impl Input<'_> {
     /// A binding of mode `any` for this single key, unless the mode binds
     /// the key itself.
     fn global(&mut self, key: &str) -> Option<CommandResult> {
-        let mode = self.core.editor.mode.keymap_mode();
+        let mode = self.core.editor.modal.mode.keymap_mode();
         let keymap = self.keymap;
         let Some(Binding::Command {
             mode: Mode::Any,
@@ -165,7 +165,7 @@ impl Input<'_> {
         else {
             return None;
         };
-        let input = &mut self.core.editor.input;
+        let input = &mut self.core.editor.modal.input;
         let count = input.take_count();
         input.keys.clear();
         Some(self.run(target, count, args))
@@ -176,13 +176,13 @@ impl Input<'_> {
         if let Some(Binding::Command { target, args, .. }) =
             keymap.get_exact(Mode::CommandLine, &[key])
         {
-            let input = &mut self.core.editor.input;
+            let input = &mut self.core.editor.modal.input;
             let count = input.take_count();
             input.keys.clear();
             return self.run(target, count, args);
         }
         if is_char(key) {
-            if let Some(line) = self.core.editor.command_line.as_mut() {
+            if let Some(line) = self.core.editor.modal.command_line.as_mut() {
                 line.insert_text(key);
             }
             return Ok(());
@@ -200,13 +200,13 @@ impl Input<'_> {
         let keymap = self.keymap;
         if let Some(Binding::Command { target, args, .. }) = keymap.get_exact(Mode::Overlay, &[key])
         {
-            let count = self.core.editor.input.take_count();
-            self.core.editor.input.keys.clear();
+            let count = self.core.editor.modal.input.take_count();
+            self.core.editor.modal.input.keys.clear();
             return self.run(target, count, args);
         }
         let editor = &mut self.core.editor;
         let scrolloff = usize::try_from(editor.settings.scrolloff).unwrap_or(0);
-        let Some(overlay) = editor.overlay.as_mut() else {
+        let Some(overlay) = editor.modal.overlay.as_mut() else {
             return Ok(());
         };
         if overlay.list.handle_filter_key(key) {
@@ -242,7 +242,7 @@ impl Input<'_> {
             return self.binding(binding);
         }
         let editor = &mut self.core.editor;
-        let Some(edit) = editor.field_edit.as_mut() else {
+        let Some(edit) = editor.modal.field_edit.as_mut() else {
             return self.global(key).unwrap_or(Ok(()));
         };
         if key == "<enter>" {
@@ -263,11 +263,11 @@ impl Input<'_> {
     fn text_normal(&mut self, key: &str) -> CommandResult {
         let editor = &mut self.core.editor;
         editor.changes.notify(Topic::OVERLAY);
-        let Some(edit) = editor.field_edit.as_mut() else {
+        let Some(edit) = editor.modal.field_edit.as_mut() else {
             return Ok(());
         };
         if key == "<esc>" && edit.cancel_pending() {
-            editor.input.clear();
+            editor.modal.input.clear();
             return Ok(());
         }
         if let Some(character) = single_char(key) {
@@ -277,7 +277,7 @@ impl Input<'_> {
             if self.find_for_operator(character)? {
                 return Ok(());
             }
-            if let Some(edit) = self.core.editor.field_edit.as_mut()
+            if let Some(edit) = self.core.editor.modal.field_edit.as_mut()
                 && edit.handle_find(character)
             {
                 return Ok(());
@@ -287,9 +287,9 @@ impl Input<'_> {
             return Ok(());
         }
         let keymap = self.keymap;
-        let input = &mut self.core.editor.input;
+        let input = &mut self.core.editor.modal.input;
         input.keys.push(key);
-        let mode = self.core.editor.mode.keymap_mode();
+        let mode = self.core.editor.modal.mode.keymap_mode();
         if input.operator.command.is_some() {
             return self.text_operator(mode);
         }
@@ -307,18 +307,19 @@ impl Input<'_> {
     /// operator runs up to it. `false` when no operator waits on a find.
     fn find_for_operator(&mut self, character: char) -> Result<bool, CommandError> {
         let editor = &mut self.core.editor;
-        let Some(operator) = editor.input.operator.command else {
+        let Some(operator) = editor.modal.input.operator.command else {
             return Ok(false);
         };
         let Some((motion, find_count, direction)) = editor
+            .modal
             .field_edit
             .as_mut()
             .and_then(FieldEdit::take_pending_find)
         else {
             return Ok(false);
         };
-        let count = resolve_count(editor.input.operator.count, Some(find_count));
-        editor.input.clear();
+        let count = resolve_count(editor.modal.input.operator.count, Some(find_count));
+        editor.modal.input.clear();
         let motion = self.resolve(motion)?;
         let mut buffer = [0; 4];
         let words = [direction, &*character.encode_utf8(&mut buffer)];
@@ -337,7 +338,7 @@ impl Input<'_> {
     /// motion to run it on, or a prefix of one.
     fn text_operator(&mut self, mode: Mode) -> CommandResult {
         let keymap = self.keymap;
-        let input = &mut self.core.editor.input;
+        let input = &mut self.core.editor.modal.input;
         let Some(operator) = input.operator.command else {
             return Ok(());
         };
@@ -389,13 +390,14 @@ impl Input<'_> {
         cmd::navigate(self.core, self.registry, motion, count, argv)?;
         let editor = &mut self.core.editor;
         if editor
+            .modal
             .field_edit
             .as_ref()
             .is_some_and(FieldEdit::has_pending_find)
         {
-            editor.input.operator.command = Some(operator);
+            editor.modal.input.operator.command = Some(operator);
         } else {
-            editor.input.operator.trigger.clear();
+            editor.modal.input.operator.trigger.clear();
         }
         Ok(())
     }
@@ -407,10 +409,10 @@ impl Input<'_> {
         }
         let keymap = self.keymap;
         let editor = &mut self.core.editor;
-        editor.input.keys.push(key);
-        let keys = editor.input.keys.as_slice();
-        if editor.mode == VimMode::OpPending {
-            if editor.input.operator.trigger.as_slice() == keys {
+        editor.modal.input.keys.push(key);
+        let keys = editor.modal.input.keys.as_slice();
+        if editor.modal.mode == VimMode::OpPending {
+            if editor.modal.input.operator.trigger.as_slice() == keys {
                 return self.doubled_operator();
             }
             match keymap.get(Mode::Normal, keys) {
@@ -424,7 +426,7 @@ impl Input<'_> {
                 _ => {}
             }
         } else {
-            let mode = editor.mode.keymap_mode();
+            let mode = editor.modal.mode.keymap_mode();
             if let Some(binding) = keymap.get(mode, keys) {
                 return self.binding(binding);
             }
@@ -432,14 +434,14 @@ impl Input<'_> {
                 return Ok(());
             }
         }
-        clear_partial(&mut self.core.editor.input);
+        clear_partial(&mut self.core.editor.modal.input);
         self.count(key);
         Ok(())
     }
 
     /// A count typed before any key of a binding.
     fn count(&mut self, key: &str) -> bool {
-        let input = &mut self.core.editor.input;
+        let input = &mut self.core.editor.modal.input;
         match digit(key) {
             Some(digit) if input.keys.is_empty() => input.push_digit(digit, false),
             _ => false,
@@ -453,11 +455,11 @@ impl Input<'_> {
         let Some(digit) = digit(key) else {
             return false;
         };
-        let input = &mut editor.input;
+        let input = &mut editor.modal.input;
         if input.keys.is_empty() || (digit == 0 && input.mid_count.is_none()) {
             return false;
         }
-        let mode = editor.mode.keymap_mode();
+        let mode = editor.modal.mode.keymap_mode();
         input.keys.push(key);
         let keys = input.keys.as_slice();
         let bound = self.keymap.get(mode, keys).is_some() || self.keymap.is_prefix(mode, keys);
@@ -466,7 +468,7 @@ impl Input<'_> {
     }
 
     fn binding(&mut self, binding: &Binding) -> CommandResult {
-        let input = &mut self.core.editor.input;
+        let input = &mut self.core.editor.modal.input;
         let count = input.take_count();
         input.keys.clear();
         match binding {
@@ -482,7 +484,7 @@ impl Input<'_> {
                 args,
                 ..
             } => {
-                let mode = self.core.editor.mode;
+                let mode = self.core.editor.modal.mode;
                 if mode == VimMode::Visual {
                     return self.move_visual(target, count, args);
                 }
@@ -501,14 +503,14 @@ impl Input<'_> {
             } => {
                 let id = self.resolve(target)?;
                 let editor = &mut self.core.editor;
-                if !is_text(editor.mode) {
+                if !is_text(editor.modal.mode) {
                     editor.start_operator(id, count, keys);
                 } else if self.registry.entry(id).handler.is_field_operator() {
                     // the field's modes stay while the operator waits
-                    if let Some(edit) = editor.field_edit.as_mut() {
+                    if let Some(edit) = editor.modal.field_edit.as_mut() {
                         edit.clear_pending_for_operator();
                     }
-                    let operator = &mut editor.input.operator;
+                    let operator = &mut editor.modal.input.operator;
                     operator.command = Some(id);
                     operator.count = count;
                     operator.trigger.copy_from(keys);
@@ -540,7 +542,7 @@ impl Input<'_> {
     /// The operator's own keys again (`dd`): it runs on the current lines,
     /// with the count typed before it.
     fn doubled_operator(&mut self) -> CommandResult {
-        let operator = &self.core.editor.input.operator;
+        let operator = &self.core.editor.modal.input.operator;
         let (Some(id), count) = (operator.command, operator.count) else {
             self.core.editor.finish_operator();
             return Ok(());
@@ -557,7 +559,7 @@ impl Input<'_> {
 
     /// The pending operator up to where the motion `target` goes.
     fn apply_operator(&mut self, target: &str, args: &[String]) -> CommandResult {
-        let input = &mut self.core.editor.input;
+        let input = &mut self.core.editor.modal.input;
         let motion_count = input.take_count();
         let (operator, operator_count) = (input.operator.command, input.operator.count);
         let count = resolve_count(operator_count, motion_count);
@@ -646,12 +648,13 @@ mod tests {
         }
 
         fn mode(&self) -> VimMode {
-            self.core.editor.mode
+            self.core.editor.modal.mode
         }
 
         fn prompt(&self) -> String {
             self.core
                 .editor
+                .modal
                 .command_line
                 .as_ref()
                 .unwrap()
@@ -752,11 +755,11 @@ mod tests {
         let mut m = Machine::new(2);
         let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
         let edit = FieldEdit::start(subs, FieldName::Text, false, CursorAt::End).unwrap();
-        m.core.editor.field_edit = Some(edit);
-        m.core.editor.mode = VimMode::TextInsert;
+        m.core.editor.modal.field_edit = Some(edit);
+        m.core.editor.modal.mode = VimMode::TextInsert;
         assert!(m.core.editor.takes_text());
         m.core.editor.type_text("魔法の");
-        let edit = m.core.editor.field_edit.as_ref().unwrap();
+        let edit = m.core.editor.modal.field_edit.as_ref().unwrap();
         assert_eq!(edit.buffer(), "line 0魔法の");
         m.press("<esc>");
         assert!(!m.core.editor.takes_text());
@@ -786,7 +789,7 @@ mod tests {
         assert_eq!(m.mode(), VimMode::CommandLine);
         m.press("u n <esc>");
         assert_eq!(m.mode(), VimMode::Normal);
-        assert!(m.core.editor.command_line.is_none());
+        assert!(m.core.editor.modal.command_line.is_none());
     }
 
     #[test]
@@ -886,14 +889,14 @@ mod tests {
             }
             let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
             subs.line_mut(0).text = text.to_owned();
-            m.core.editor.field_edit =
+            m.core.editor.modal.field_edit =
                 Some(FieldEdit::new(FieldName::Text, 0, text.to_owned(), cursor));
-            m.core.editor.mode = VimMode::TextNormal;
+            m.core.editor.modal.mode = VimMode::TextNormal;
             m
         }
 
         fn field(&self) -> (&str, usize) {
-            let edit = self.core.editor.field_edit.as_ref().unwrap();
+            let edit = self.core.editor.modal.field_edit.as_ref().unwrap();
             (edit.buffer(), edit.cursor())
         }
     }
@@ -964,7 +967,7 @@ mod tests {
         let mut m = Machine::editing("abc", 0);
         m.press("d <f12> L");
         assert_eq!(m.field(), ("abc", 1));
-        assert_eq!(m.core.editor.input.operator.command, None);
+        assert_eq!(m.core.editor.modal.input.operator.command, None);
     }
 
     #[test]
@@ -972,7 +975,7 @@ mod tests {
         let mut m = Machine::editing("abc", 0);
         m.press("x <esc>");
         assert_eq!(m.mode(), VimMode::Normal);
-        assert!(m.core.editor.field_edit.is_none());
+        assert!(m.core.editor.modal.field_edit.is_none());
         assert_eq!(m.texts(), ["bc"]);
     }
 
@@ -994,7 +997,7 @@ mod tests {
     }
 
     fn selected(m: &Machine) -> String {
-        let overlay = m.core.editor.overlay.as_ref().unwrap();
+        let overlay = m.core.editor.modal.overlay.as_ref().unwrap();
         overlay.rows[overlay.selected_row().unwrap()].clone()
     }
 
@@ -1002,26 +1005,61 @@ mod tests {
     fn a_popup_moves_its_selection_with_counts_and_scrolls_after_it() {
         let mut m = Machine::new(1);
         open_popup(&mut m, "themes");
-        let rows = m.core.editor.overlay.as_ref().unwrap().rows.len();
+        let rows = m.core.editor.modal.overlay.as_ref().unwrap().rows.len();
         assert!(rows > 1, "the bundled themes");
-        m.core.editor.overlay.as_mut().unwrap().list.visible_rows = 1;
+        m.core
+            .editor
+            .modal
+            .overlay
+            .as_mut()
+            .unwrap()
+            .list
+            .visible_rows = 1;
         m.press("j");
         assert_eq!(
-            m.core.editor.overlay.as_ref().unwrap().list.selected_index,
+            m.core
+                .editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .selected_index,
             1
         );
         assert_eq!(
-            m.core.editor.overlay.as_ref().unwrap().list.viewport_offset,
+            m.core
+                .editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .viewport_offset,
             1
         );
         m.press("G");
         assert_eq!(
-            m.core.editor.overlay.as_ref().unwrap().list.selected_index,
+            m.core
+                .editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .selected_index,
             rows - 1
         );
         m.press("g g");
         assert_eq!(
-            m.core.editor.overlay.as_ref().unwrap().list.selected_index,
+            m.core
+                .editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .selected_index,
             0
         );
     }
@@ -1030,7 +1068,7 @@ mod tests {
     fn slash_filters_a_popup_and_escape_clears_it_before_closing_it() {
         let mut m = Machine::new(1);
         open_popup(&mut m, "themes");
-        let all = m.core.editor.overlay.as_ref().unwrap().rows.clone();
+        let all = m.core.editor.modal.overlay.as_ref().unwrap().rows.clone();
         let wanted = all
             .last()
             .unwrap()
@@ -1058,6 +1096,7 @@ mod tests {
         assert!(
             m.core
                 .editor
+                .modal
                 .overlay
                 .as_ref()
                 .unwrap()
@@ -1067,7 +1106,7 @@ mod tests {
         );
         m.press("<esc>");
         assert_eq!(m.mode(), VimMode::Normal);
-        assert!(m.core.editor.overlay.is_none());
+        assert!(m.core.editor.modal.overlay.is_none());
     }
 
     #[test]
@@ -1075,7 +1114,7 @@ mod tests {
         let mut m = Machine::new(1);
         open_popup(&mut m, "themes");
         let other = {
-            let overlay = m.core.editor.overlay.as_ref().unwrap();
+            let overlay = m.core.editor.modal.overlay.as_ref().unwrap();
             overlay
                 .rows
                 .iter()
@@ -1093,6 +1132,7 @@ mod tests {
         let marked: Vec<&str> = m
             .core
             .editor
+            .modal
             .overlay
             .as_ref()
             .unwrap()
@@ -1119,16 +1159,19 @@ mod tests {
     fn closing_a_nested_popup_goes_back_to_its_parent() {
         let mut m = Machine::new(1);
         open_popup(&mut m, "themes");
-        let parent = m.core.editor.overlay.take().unwrap();
+        let parent = m.core.editor.modal.overlay.take().unwrap();
         let mut child = crate::editor::Overlay::new("Child".to_owned(), vec!["x".to_owned()]);
         child.parent = Some(Box::new(parent));
         m.core.editor.enter_overlay_mode(child);
         m.press("q");
         assert_eq!(m.mode(), VimMode::Overlay);
-        assert_eq!(m.core.editor.overlay.as_ref().unwrap().title, "Themes");
+        assert_eq!(
+            m.core.editor.modal.overlay.as_ref().unwrap().title,
+            "Themes"
+        );
         m.press("<esc>");
         assert_eq!(m.mode(), VimMode::Normal);
-        assert!(m.core.editor.overlay.is_none());
+        assert!(m.core.editor.modal.overlay.is_none());
     }
 
     #[test]

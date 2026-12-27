@@ -37,7 +37,7 @@ const CURSOR_GLYPH: char = '\u{2588}';
 
 /// The open metadata popup's state and list, if it is open.
 fn metadata_page(core: &Core) -> Option<(&Overlay, &MetadataPage)> {
-    let overlay = core.editor.overlay.as_ref()?;
+    let overlay = core.editor.modal.overlay.as_ref()?;
     match overlay.popup.as_ref()? {
         PopupState::MetadataEdit(page) => Some((overlay, page)),
         _ => None,
@@ -253,7 +253,7 @@ impl Pane for MetadataEditor {
         // tell the core how many rows fit, so its pages and scrolloff match
         let fit = rows_that_fit(content.height(), galleys.row_height);
         let scrolloff = usize::try_from(cx.core().editor.settings.scrolloff).unwrap_or(0);
-        let Some(overlay) = cx.core_mut().editor.overlay.as_mut() else {
+        let Some(overlay) = cx.core_mut().editor.modal.overlay.as_mut() else {
             return;
         };
         if overlay.list.visible_rows != fit {
@@ -353,7 +353,7 @@ mod tests {
         }
 
         fn overlay(&self) -> &Overlay {
-            self.session.core.editor.overlay.as_ref().unwrap()
+            self.session.core.editor.modal.overlay.as_ref().unwrap()
         }
     }
 

@@ -83,7 +83,15 @@ fn a_list_holds_its_rows_and_replaces_the_last() {
     let ((), usage) = common::measure(|| run(&mut session, &registry, "help"));
     // a row per command, so the budget grows as commands are ported;
     // the list it replaces is freed
-    let rows = session.core.editor.overlay.as_ref().unwrap().rows.len();
+    let rows = session
+        .core
+        .editor
+        .modal
+        .overlay
+        .as_ref()
+        .unwrap()
+        .rows
+        .len();
     assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
     // measured 128 for 32 rows: the row, the name list and the lookups
     assert!(usage.allocations <= 4 * rows + 16, "{rows} {usage:?}");

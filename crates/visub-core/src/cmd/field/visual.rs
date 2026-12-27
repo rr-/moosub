@@ -8,7 +8,7 @@ use crate::cmd::field::helpers::toggle_case_range;
 use crate::cmd::field::{Plain, commit_to, cut, flash_yanked, text_in, visible_spec};
 use crate::cmd::field_base::spec;
 use crate::cmd::{CommandResult, Cx, Handler, Spec};
-use crate::editor::Editor;
+use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
@@ -66,7 +66,7 @@ pub(super) fn all() -> [(Spec, Handler); 7] {
 
 /// Back to text normal mode, the selection gone (`_exit_visual`).
 fn exit(editor: &mut Editor) {
-    if let Some(edit) = editor.field_edit.as_mut() {
+    if let Some(edit) = editor.modal.field_edit.as_mut() {
         edit.set_visual_anchor(None);
     }
     editor.set_mode(VimMode::TextNormal);
@@ -75,13 +75,20 @@ fn exit(editor: &mut Editor) {
 /// The selection and the edit and clipboard to change it with; ends
 /// visual mode when there is none.
 fn selected(editor: &mut Editor) -> Option<(&mut FieldEdit, &mut Clipboard, Range<usize>)> {
-    let range = editor.field_edit.as_ref().and_then(FieldEdit::selection);
+    let range = editor
+        .modal
+        .field_edit
+        .as_ref()
+        .and_then(FieldEdit::selection);
     let Some(range) = range else {
         exit(editor);
         return None;
     };
     let Editor {
-        field_edit: Some(edit),
+        modal: Modal {
+            field_edit: Some(edit),
+            ..
+        },
         clipboard,
         ..
     } = editor
@@ -152,7 +159,7 @@ fn toggle_case(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 }
 
 fn swap_ends(editor: &mut Editor, _: usize) {
-    let Some(edit) = editor.field_edit.as_mut() else {
+    let Some(edit) = editor.modal.field_edit.as_mut() else {
         return;
     };
     let Some(anchor) = edit.visual_anchor() else {
@@ -163,7 +170,7 @@ fn swap_ends(editor: &mut Editor, _: usize) {
 }
 
 fn start_replace(editor: &mut Editor, _: usize) {
-    if let Some(edit) = editor.field_edit.as_mut() {
+    if let Some(edit) = editor.modal.field_edit.as_mut() {
         edit.pending_replace_visual = true;
     }
 }
@@ -187,7 +194,7 @@ mod tests {
     }
 
     fn assert_normal(core: &crate::session::Core) {
-        assert_eq!(core.editor.mode, VimMode::TextNormal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         assert_eq!(edit(core).visual_anchor(), None);
     }
 
@@ -221,7 +228,7 @@ mod tests {
         let (mut core, registry) = visual("foo bar", 4, 6);
         run(&mut core, &registry, "field_visual_change", &[]);
         assert_eq!(state(&core), ("foo ", 4));
-        assert_eq!(core.editor.mode, VimMode::TextInsert);
+        assert_eq!(core.editor.modal.mode, VimMode::TextInsert);
         assert_eq!(edit(&core).visual_anchor(), None);
         assert_eq!(text(&core), "foo bar");
     }
@@ -259,7 +266,7 @@ mod tests {
         run(&mut core, &registry, "swap_visual_ends", &[]);
         assert_eq!(edit(&core).visual_anchor(), Some(5));
         assert_eq!(state(&core).1, 1);
-        assert_eq!(core.editor.mode, VimMode::TextVisual);
+        assert_eq!(core.editor.modal.mode, VimMode::TextVisual);
     }
 
     #[test]

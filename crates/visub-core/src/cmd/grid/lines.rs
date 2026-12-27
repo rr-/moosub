@@ -88,7 +88,7 @@ impl Edit for SubInsert {
             let line = subs.line_mut(index);
             (line.start_time_ms, line.end_time_ms) = (start, end);
         }
-        if cx.editor().mode == VimMode::Timing {
+        if cx.editor().modal.mode == VimMode::Timing {
             return Ok(());
         }
         cx.run("enter_mode", None, Argv::Strs(&["normal"]))
@@ -524,10 +524,10 @@ mod tests {
         let (mut core, registry) = setup(1);
         core.editor.set_mode(VimMode::Timing);
         ex(&mut core, &registry, "sub_insert --after");
-        assert_eq!(core.editor.mode, VimMode::Timing);
+        assert_eq!(core.editor.modal.mode, VimMode::Timing);
         core.editor.set_mode(VimMode::Visual);
         ex(&mut core, &registry, "sub_insert --after");
-        assert_eq!(core.editor.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
     }
 
     // test_grid_commands.py

@@ -401,8 +401,8 @@ impl Pane for FieldEditor {
     }
 
     fn refresh(&mut self, _topics: Topic, core: &Core) {
-        let changed = if let Some(edit) = core.editor.field_edit.as_ref() {
-            self.view.update(edit, core.editor.mode, core)
+        let changed = if let Some(edit) = core.editor.modal.field_edit.as_ref() {
+            self.view.update(edit, core.editor.modal.mode, core)
         } else {
             self.scroll_x = 0.0;
             self.view.hide()
@@ -739,7 +739,7 @@ mod tests {
         let mut fixture = Fixture::new("ab");
         fixture.press(&["e"]);
         assert_eq!(
-            fixture.session.core.editor.mode,
+            fixture.session.core.editor.modal.mode,
             VimMode::TextInsert,
             "{:?}",
             fixture.session.core.editor.flash
@@ -761,7 +761,14 @@ mod tests {
         assert_eq!(fixture.editor.preedit, "");
         // painted in the commit's frame, not one frame of neither
         assert_eq!(fixture.layout().galley.text(), "ab日本");
-        let edit = fixture.session.core.editor.field_edit.as_ref().unwrap();
+        let edit = fixture
+            .session
+            .core
+            .editor
+            .modal
+            .field_edit
+            .as_ref()
+            .unwrap();
         assert_eq!(edit.buffer(), "ab日本");
         fixture.frame(300.0, Vec::new());
         assert!(fixture.layout().preedit_width.abs() < f32::EPSILON);

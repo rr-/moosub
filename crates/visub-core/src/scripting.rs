@@ -218,8 +218,9 @@ impl TrustStore {
 /// only says so. What a frontend does when untrusted scripts would have
 /// run.
 pub fn ask_to_trust(editor: &mut Editor) {
-    let busy = !matches!(editor.mode, VimMode::Normal | VimMode::TextNormal)
+    let busy = !matches!(editor.modal.mode, VimMode::Normal | VimMode::TextNormal)
         || editor
+            .modal
             .field_edit
             .as_ref()
             .is_some_and(|edit| edit.buffer() != edit.original_buffer());
@@ -228,7 +229,7 @@ pub fn ask_to_trust(editor: &mut Editor) {
         return;
     }
     editor.enter_command_line();
-    if let Some(line) = editor.command_line.as_mut() {
+    if let Some(line) = editor.modal.command_line.as_mut() {
         line.prompt = TRUST_SCRIPTS_PROMPT;
         line.set_buffer("trust_scripts");
     }
@@ -339,8 +340,8 @@ mod tests {
     fn untrusted_scripts_ask_on_the_command_line() {
         let mut editor = Editor::default();
         ask_to_trust(&mut editor);
-        assert_eq!(editor.mode, VimMode::CommandLine);
-        let line = editor.command_line.as_ref().unwrap();
+        assert_eq!(editor.modal.mode, VimMode::CommandLine);
+        let line = editor.modal.command_line.as_ref().unwrap();
         assert_eq!(line.buffer(), "trust_scripts");
         assert_eq!(line.prompt, TRUST_SCRIPTS_PROMPT);
     }
@@ -350,7 +351,7 @@ mod tests {
         let mut editor = Editor::default();
         editor.set_mode(VimMode::Visual);
         ask_to_trust(&mut editor);
-        assert_eq!(editor.mode, VimMode::Visual);
+        assert_eq!(editor.modal.mode, VimMode::Visual);
         assert_eq!(editor.flash.as_deref(), Some(UNTRUSTED_SCRIPTS_MESSAGE));
     }
 }

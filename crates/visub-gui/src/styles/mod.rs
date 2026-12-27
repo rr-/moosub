@@ -48,7 +48,7 @@ enum Page {
 }
 
 fn page(core: &Core) -> Option<Page> {
-    match core.editor.overlay.as_ref()?.popup.as_ref()? {
+    match core.editor.modal.overlay.as_ref()?.popup.as_ref()? {
         PopupState::StylesList { .. } => Some(Page::List),
         PopupState::StyleEdit(_) => Some(Page::Edit),
         PopupState::MetadataEdit(_) => None,
@@ -131,7 +131,7 @@ impl StylesEditor {
         }
         editor.installed_fonts = families.to_vec();
         if let Some(PopupState::StyleEdit(page)) =
-            editor.overlay.as_mut().and_then(|o| o.popup.as_mut())
+            editor.modal.overlay.as_mut().and_then(|o| o.popup.as_mut())
         {
             page.edit
                 .available_fonts
@@ -142,7 +142,7 @@ impl StylesEditor {
     fn edit_page(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
         let colors = cx.colors;
         let editor = &cx.session.core.editor;
-        let Some(overlay) = editor.overlay.as_ref() else {
+        let Some(overlay) = editor.modal.overlay.as_ref() else {
             return;
         };
         let Some(PopupState::StyleEdit(page)) = overlay.popup.as_ref() else {
@@ -326,7 +326,7 @@ impl Click {
 
     fn apply(self, cx: &mut PaneCx<'_>) {
         if let Some(at) = self.selected
-            && let Some(overlay) = cx.core_mut().editor.overlay.as_mut()
+            && let Some(overlay) = cx.core_mut().editor.modal.overlay.as_mut()
             && overlay.popup.as_ref().is_some_and(|p| p.entry().is_none())
         {
             overlay.list.selected_index = at;
@@ -344,7 +344,7 @@ impl Click {
 /// Tells the core how many rows the page shows (its page keys and
 /// scrolling use it).
 fn set_visible_rows(cx: &mut PaneCx<'_>, fit: usize) {
-    if let Some(overlay) = cx.core_mut().editor.overlay.as_mut()
+    if let Some(overlay) = cx.core_mut().editor.modal.overlay.as_mut()
         && overlay.list.visible_rows != fit
     {
         overlay.list.visible_rows = fit;
@@ -369,7 +369,7 @@ fn paint_cursor(ui: &Ui, colors: &ThemedColors, rect: Rect, x: f32, text: &str, 
 
 fn list_page(ui: &mut Ui, cx: &mut PaneCx<'_>) {
     let colors = cx.colors;
-    let Some(overlay) = cx.session.core.editor.overlay.as_ref() else {
+    let Some(overlay) = cx.session.core.editor.modal.overlay.as_ref() else {
         return;
     };
     let Some(PopupState::StylesList { rename }) = overlay.popup.as_ref() else {

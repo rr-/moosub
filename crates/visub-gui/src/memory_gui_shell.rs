@@ -266,7 +266,8 @@ fn edit_page_frame_allocations(fonts: usize) -> usize {
     press(&mut session.core, &registry, "<enter>");
     let editor = &mut session.core.editor;
     editor.installed_fonts = (0..fonts).map(|n| format!("Family {n}")).collect();
-    let Some(PopupState::StyleEdit(page)) = editor.overlay.as_mut().and_then(|o| o.popup.as_mut())
+    let Some(PopupState::StyleEdit(page)) =
+        editor.modal.overlay.as_mut().and_then(|o| o.popup.as_mut())
     else {
         panic!("the edit page did not open");
     };

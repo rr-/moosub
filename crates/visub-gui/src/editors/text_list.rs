@@ -202,7 +202,7 @@ impl Pane for TextListPopup {
     }
 
     fn refresh(&mut self, _topics: Topic, core: &Core) {
-        if self.view.update(core.editor.overlay.as_ref()) {
+        if self.view.update(core.editor.modal.overlay.as_ref()) {
             self.galleys = None;
         }
     }
@@ -210,7 +210,7 @@ impl Pane for TextListPopup {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
         let colors = cx.colors;
         let rect = ui.max_rect();
-        let Some(overlay) = cx.core().editor.overlay.as_ref() else {
+        let Some(overlay) = cx.core().editor.modal.overlay.as_ref() else {
             return;
         };
         if !self
@@ -261,7 +261,7 @@ impl Pane for TextListPopup {
                 content.height(),
             )
         });
-        let Some(overlay) = cx.core_mut().editor.overlay.as_mut() else {
+        let Some(overlay) = cx.core_mut().editor.modal.overlay.as_mut() else {
             return;
         };
         if overlay.list.visible_rows != fit || skip > 0 {
@@ -275,7 +275,7 @@ impl Pane for TextListPopup {
 
 impl Popup for TextListPopup {
     fn is_open(&self, core: &Core) -> bool {
-        core.editor.overlay.is_some()
+        core.editor.modal.overlay.is_some()
     }
 }
 
@@ -350,7 +350,15 @@ mod tests {
         }
 
         fn list(&self) -> &visub_core::list_popup::ListPopup {
-            &self.session.core.editor.overlay.as_ref().unwrap().list
+            &self
+                .session
+                .core
+                .editor
+                .modal
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
         }
     }
 

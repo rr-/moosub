@@ -771,7 +771,7 @@ impl Pane for Audio {
         self.pts_ms = core.editor.services.media.position_ms();
         let settings = &core.editor.settings;
         self.delay_ms = settings.audio_delay;
-        self.timing = core.editor.mode == VimMode::Timing;
+        self.timing = core.editor.modal.mode == VimMode::Timing;
         self.time_selection = core.editor.time_selection;
         let Some(open) = active else {
             self.current = None;
