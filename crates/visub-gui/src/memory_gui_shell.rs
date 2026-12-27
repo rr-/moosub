@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use std::sync::Arc;
 
-use eframe::egui::Context;
+use eframe::egui::{Context, Event, RawInput, Rect, pos2};
 use visub_core::app_setup::load_bundled_keymap;
 use visub_core::changes::Topic;
 use visub_core::cmd::{Registry, builtin};
@@ -24,10 +24,11 @@ use visub_core::document::{Document, SubsNamespace};
 use visub_core::session::{Core, Session};
 use visub_core::settings::{Settings, SettingsStore};
 
+use crate::colors::ThemedColors;
 use crate::footer::FooterText;
 use crate::grid::Grid;
 use crate::keys::press;
-use crate::pane::{Pane, PaneSetup, Repaint};
+use crate::pane::{Pane, PaneCx, PaneSetup, Repaint};
 use crate::window::Window;
 
 thread_local! {
@@ -170,3 +171,65 @@ fn a_multilingual_grid_refreshes_with_one_allocation() {
     // between refreshes; a refresh runs on a change, not every frame
     assert_eq!(used, 1);
 }
+
+/// The allocations of the grid's own part of a frame with `events`.
+fn grid_frame(
+    session: &mut Session,
+    registry: &Registry,
+    grid: &mut Grid,
+    ctx: &Context,
+    events: Vec<Event>,
+) -> usize {
+    let colors = ThemedColors::new(&session.core.editor.settings.palette.ui);
+    let input = RawInput {
+        events,
+        screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(900.0, 900.0))),
+        ..RawInput::default()
+    };
+    let repaint = Repaint::new(ctx.clone());
+    let mut used = 0;
+    let mut output = ctx.run_ui(input, |ui| {
+        let mut cx = PaneCx {
+            session,
+            registry,
+            colors: &colors,
+            repaint: &repaint,
+        };
+        used = allocations(|| grid.ui(ui, &mut cx));
+    });
+    output.textures_delta.clear();
+    used
+}
+
+#[test]
+fn a_steady_grid_frame_lays_nothing_out() {
+    let (mut session, registry, mut grid) = grid_session(Document::default());
+    let ctx = Context::default();
+    grid.refresh(Topic::ALL, &session.core);
+    let first = grid_frame(&mut session, &registry, &mut grid, &ctx, Vec::new());
+    let mut steady = 0;
+    for _ in 0..3 {
+        grid.refresh(Topic::ALL, &session.core);
+        steady = grid_frame(&mut session, &registry, &mut grid, &ctx, Vec::new());
+    }
+    // laying out the 41 rows' cells takes thousands; painting them none
+    assert!(first > 1000, "{first}");
+    assert_eq!(steady, 0);
+    // hovering a marked line's `#` shows its tooltip, which allocates
+    let over_number = Event::PointerMoved(pos2(10.0, 30.0));
+    let mut hovered = 0;
+    for _ in 0..3 {
+        hovered = grid_frame(
+            &mut session,
+            &registry,
+            &mut grid,
+            &ctx,
+            vec![over_number.clone()],
+        );
+    }
+    assert!(hovered <= HOVERED_FRAME_BUDGET, "{hovered}");
+}
+
+/// What hovering a marked `#` may allocate in a frame: the tooltip's
+/// text and egui's area for it, never a row's layout.
+const HOVERED_FRAME_BUDGET: usize = 8;
