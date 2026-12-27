@@ -1,0 +1,26 @@
+[package]
+name = "visub-gui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "visub-gui"
+path = "src/main.rs"
+
+[dependencies]
+arboard = { version = "3", default-features = false }
+eframe = { version = "0.38", default-features = false, features = [
+  "clipboard",
+  "default_fonts",
+  "wayland",
+  "wgpu",
+  "x11",
+] }
+log = "0.4"
+visub-cli = { path = "../visub-cli" }
+visub-core = { path = "../visub-core" }
+
+[lints]
+workspace = true

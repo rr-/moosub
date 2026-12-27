@@ -1,0 +1,190 @@
+//! `visub-gui`: the editor's desktop window, egui's port of the Qt
+//! frontend `bubblesub2_qt`. This module is `bubblesub2_qt/__main__.py`:
+//! the arguments, the logger and the editor's start-up wiring, shared
+//! with `visub` through [`visub_cli::setup`].
+//!
+//! Not ported: the history file and the usage log, which the core has
+//! not got yet.
+
+mod app;
+mod audio;
+mod clipboard_sync;
+mod colors;
+mod dpi;
+mod editors;
+mod fonts;
+mod footer;
+mod grid;
+mod keys;
+mod layout;
+mod palette;
+mod pane;
+mod styles;
+mod video;
+mod window;
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use eframe::egui::ViewportBuilder;
+use visub_cli::setup;
+use visub_core::app_setup::{
+    SettingsAutosave, load_bundled_keymap, load_persisted_keymap, wire_recovery,
+};
+use visub_core::config::Paths;
+use visub_core::view_memory;
+
+use crate::app::VisubApp;
+
+const USAGE: &str = "usage: visub-gui [-v] [FILE...]
+
+  -v, --verbose  log debug output to stderr
+  -h, --help     show this help";
+
+/// Logs to stderr: warnings and worse, everything with `-v`.
+#[derive(Debug)]
+struct StderrLogger;
+
+impl log::Log for StderrLogger {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= log::max_level()
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            eprintln!("{} {} {}", record.level(), record.target(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+/// The parsed command line: the files to open and `-v`.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Args {
+    files: Vec<PathBuf>,
+    verbose: bool,
+}
+
+/// `None` for `-h` or an unknown option (the usage is printed).
+fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<Args> {
+    let mut parsed = Args::default();
+    let mut options = true;
+    for arg in args {
+        match arg.to_str() {
+            Some("--") if options => options = false,
+            Some("-v" | "--verbose") if options => parsed.verbose = true,
+            Some(flag) if options && flag.starts_with('-') && flag != "-" => return None,
+            _ => parsed.files.push(arg.into()),
+        }
+    }
+    Some(parsed)
+}
+
+fn main() -> ExitCode {
+    let Some(args) = parse_args(std::env::args_os().skip(1)) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    log::set_max_level(if args.verbose {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Warn
+    });
+    if log::set_logger(&StderrLogger).is_err() {
+        eprintln!("a logger is already set");
+    }
+    let paths = Paths::discover();
+    let options = setup::Options {
+        paths: paths.clone(),
+        plugins: true,
+        video: false,
+    };
+    let mut opened = match setup::open(&args.files, options) {
+        Ok(opened) => opened,
+        Err(error) => {
+            eprintln!("visub-gui: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let failures = opened.take_failures();
+    let headless = &mut opened.headless;
+    let core = &mut headless.session.core;
+    // after the plugins: the user's bindings may name their commands
+    let (keymap, skipped) = load_bundled_keymap(&headless.registry);
+    core.editor.keymap = Rc::new(keymap);
+    for line in skipped {
+        log::debug!("bundled binding skipped: {line}");
+    }
+    if !failures.is_empty() {
+        core.editor
+            .flash(format!("plugin failed: {}", failures.join("; ")));
+    }
+    let autosave = paths.as_ref().map(|paths| {
+        for warning in load_persisted_keymap(&mut core.editor, paths, &headless.registry) {
+            log::warn!("bindings: {warning}");
+        }
+        for index in 0..core.documents.len() {
+            if let Some(open) = core.documents.get_mut(index) {
+                view_memory::restore(&mut open.document, paths);
+            }
+        }
+        wire_recovery(core, paths);
+        SettingsAutosave::new(paths)
+    });
+    let exit_code = Rc::new(Cell::new(0));
+    let native = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_title("visub")
+            .with_inner_size([1400.0, 900.0]),
+        // Ctrl+C, X and V are the editor's keys, not egui's
+        clipboard_shortcuts: false,
+        ..eframe::NativeOptions::default()
+    };
+    let exit = Rc::clone(&exit_code);
+    let result = eframe::run_native(
+        "visub",
+        native,
+        Box::new(move |cc| {
+            fonts::install(&cc.egui_ctx);
+            Ok(Box::new(VisubApp::new(
+                &cc.egui_ctx,
+                opened,
+                autosave,
+                exit,
+            )))
+        }),
+    );
+    if let Err(error) = result {
+        eprintln!("visub-gui: {error}");
+        return ExitCode::FAILURE;
+    }
+    u8::try_from(exit_code.get()).map_or(ExitCode::FAILURE, ExitCode::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Option<Args> {
+        parse_args(args.iter().map(Into::into))
+    }
+
+    #[test]
+    fn files_and_verbose_parse() {
+        let args = parse(&["-v", "a.bsub", "--", "-b.bsub"]).unwrap();
+        assert!(args.verbose);
+        assert_eq!(
+            args.files,
+            [PathBuf::from("a.bsub"), PathBuf::from("-b.bsub")]
+        );
+    }
+
+    #[test]
+    fn help_and_unknown_options_show_the_usage() {
+        assert_eq!(parse(&["-h"]), None);
+        assert_eq!(parse(&["--frobnicate"]), None);
+    }
+}
