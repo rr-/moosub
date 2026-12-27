@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::Command;
 use std::sync::Arc;
 
@@ -63,17 +64,95 @@ impl FontFile {
         FontRef::from_index(&self.data, self.index).expect("checked when it was found")
     }
 
-    /// Whether the face says it is bold and italic (OS/2 `fsSelection`),
-    /// neither without that table.
+    /// Whether the face says it is bold and italic.
     fn style(&self) -> (bool, bool) {
-        self.face().os2().map_or((false, false), |os2| {
-            let flags = os2.fs_selection();
-            (
-                flags.contains(SelectionFlags::BOLD),
-                flags.contains(SelectionFlags::ITALIC),
-            )
-        })
+        face_style(&self.face())
     }
+}
+
+/// Whether `face` says it is bold and italic (OS/2 `fsSelection`),
+/// neither without that table.
+fn face_style(face: &FontRef<'_>) -> (bool, bool) {
+    face.os2().map_or((false, false), |os2| {
+        let flags = os2.fs_selection();
+        (
+            flags.contains(SelectionFlags::BOLD),
+            flags.contains(SelectionFlags::ITALIC),
+        )
+    })
+}
+
+/// One face of an installed font file, as the Windows family index
+/// keeps it.
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FaceRecord {
+    path: PathBuf,
+    bold: bool,
+    italic: bool,
+}
+
+/// The record that fits `bold` and `italic` best: the exact style, else
+/// the one differing in the fewest respects (earliest path on a tie).
+/// Windows keeps each style of a family in its own file, so this is what
+/// fontconfig's style matching does for `fc_match` there.
+#[cfg(any(windows, test))]
+fn best_face(records: &[FaceRecord], bold: bool, italic: bool) -> Option<&FaceRecord> {
+    records
+        .iter()
+        .min_by_key(|record| u8::from(record.bold != bold) + u8::from(record.italic != italic))
+}
+
+/// Every family name of `face`, lowercased: family, full and typographic
+/// names in all languages.
+#[cfg(windows)]
+fn lowercase_names(face: &FontRef<'_>) -> Vec<String> {
+    [
+        StringId::FAMILY_NAME,
+        StringId::FULL_NAME,
+        StringId::TYPOGRAPHIC_FAMILY_NAME,
+    ]
+    .into_iter()
+    .flat_map(|id| face.localized_strings(id))
+    .map(|name| name.to_string().to_lowercase())
+    .collect()
+}
+
+/// Lowercased family name -> its faces, from one pass over the font
+/// files under `dirs` (paths sorted, so ties resolve the same way each
+/// run).
+#[cfg(windows)]
+fn index_families(dirs: &[PathBuf]) -> HashMap<String, Vec<FaceRecord>> {
+    let mut paths = Vec::new();
+    for dir in dirs {
+        font_files(dir, &mut paths);
+    }
+    paths.sort();
+    let mut index: HashMap<String, Vec<FaceRecord>> = HashMap::new();
+    for path in paths {
+        let Ok(data) = fs::read(&path) else {
+            continue;
+        };
+        let count = match FileRef::new(&data) {
+            Ok(FileRef::Collection(collection)) => collection.len(),
+            Ok(FileRef::Font(_)) => 1,
+            Err(_) => 0,
+        };
+        for face in (0..count).filter_map(|i| FontRef::from_index(&data, i).ok()) {
+            let (bold, italic) = face_style(&face);
+            let mut names = lowercase_names(&face);
+            names.sort_unstable();
+            names.dedup();
+            for name in names {
+                index.entry(name).or_default().push(FaceRecord {
+                    path: path.clone(),
+                    bold,
+                    italic,
+                });
+            }
+        }
+    }
+    index
 }
 
 const FONT_SUFFIXES: [&str; 4] = ["ttf", "otf", "ttc", "otc"];
@@ -132,11 +211,13 @@ fn font_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// What finds a font file when the directory has none: fontconfig's
-/// `fc-match` in practice, a stand-in in tests.
+/// `fc-match` (a scan of the system's font folders on Windows) in
+/// practice, a stand-in in tests.
 pub type FontMatcher = fn(&str, bool, bool) -> Option<PathBuf>;
 
 /// The file `fc-match` gives for `family` in the style asked for; it
 /// always answers, with a stand-in when the family isn't installed.
+#[cfg(not(windows))]
 pub fn fc_match(family: &str, bold: bool, italic: bool) -> Option<PathBuf> {
     let style = match (bold, italic) {
         (false, false) => String::new(),
@@ -150,6 +231,59 @@ pub fn fc_match(family: &str, bold: bool, italic: bool) -> Option<PathBuf> {
         .ok()?;
     let path = String::from_utf8(output.stdout).ok()?;
     (output.status.success() && !path.is_empty()).then(|| PathBuf::from(path))
+}
+
+/// Windows has no fontconfig: the file of the installed face of `family`
+/// that fits the style best, `None` when no font has the family (unlike
+/// `fc-match`, which always answers). The system's font folders are
+/// indexed once, on the first lookup.
+#[cfg(windows)]
+pub fn fc_match(family: &str, bold: bool, italic: bool) -> Option<PathBuf> {
+    static INDEX: std::sync::OnceLock<HashMap<String, Vec<FaceRecord>>> =
+        std::sync::OnceLock::new();
+    let index = INDEX.get_or_init(|| index_families(&system_font_dirs()));
+    let records = index.get(&family.to_lowercase())?;
+    best_face(records, bold, italic).map(|record| record.path.clone())
+}
+
+/// Where Windows keeps fonts: the system's, and the current user's.
+#[cfg(windows)]
+pub fn system_font_dirs() -> Vec<PathBuf> {
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    let windir = var("WINDIR").unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+    let mut dirs = vec![windir.join("Fonts")];
+    if let Some(local) = var("LOCALAPPDATA") {
+        dirs.push(local.join("Microsoft").join("Windows").join("Fonts"));
+    }
+    dirs
+}
+
+/// The family names of every face in the font files under `dirs`
+/// (name ID 1 and the typographic family), sorted, each once.
+pub fn family_names(dirs: &[PathBuf]) -> Vec<String> {
+    let mut paths = Vec::new();
+    for dir in dirs {
+        font_files(dir, &mut paths);
+    }
+    let mut names = Vec::new();
+    for path in paths {
+        let Ok(data) = fs::read(&path) else {
+            continue;
+        };
+        let count = match FileRef::new(&data) {
+            Ok(FileRef::Collection(collection)) => collection.len(),
+            Ok(FileRef::Font(_)) => 1,
+            Err(_) => 0,
+        };
+        for face in (0..count).filter_map(|index| FontRef::from_index(&data, index).ok()) {
+            for id in [StringId::FAMILY_NAME, StringId::TYPOGRAPHIC_FAMILY_NAME] {
+                names.extend(face.localized_strings(id).map(|name| name.to_string()));
+            }
+        }
+    }
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// Finds fonts by family, in the fonts directory first, then through
@@ -251,5 +385,52 @@ mod tests {
             .find("No Such Font Anywhere", false, false)
             .unwrap_err();
         assert_eq!(error.to_string(), "Font not found: No Such Font Anywhere");
+    }
+
+    fn record(name: &str, bold: bool, italic: bool) -> FaceRecord {
+        FaceRecord {
+            path: PathBuf::from(name),
+            bold,
+            italic,
+        }
+    }
+
+    #[test]
+    fn the_best_face_fits_the_style_asked_for() {
+        let arial = [
+            record("arial.ttf", false, false),
+            record("arialbd.ttf", true, false),
+            record("ariali.ttf", false, true),
+            record("arialbi.ttf", true, true),
+        ];
+        for (bold, italic, file) in [
+            (false, false, "arial.ttf"),
+            (true, false, "arialbd.ttf"),
+            (false, true, "ariali.ttf"),
+            (true, true, "arialbi.ttf"),
+        ] {
+            let best = best_face(&arial, bold, italic).unwrap();
+            assert_eq!(
+                best.path,
+                PathBuf::from(file),
+                "bold {bold} italic {italic}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_style_falls_back_to_the_nearest_face() {
+        // no bold italic: either one beats the regular, earliest wins
+        let family = [
+            record("a.ttf", false, false),
+            record("b.ttf", true, false),
+            record("c.ttf", false, true),
+        ];
+        let best = best_face(&family, true, true).unwrap();
+        assert_eq!(best.path, PathBuf::from("b.ttf"));
+        let only_regular = [record("a.ttf", false, false)];
+        let best = best_face(&only_regular, true, false).unwrap();
+        assert_eq!(best.path, PathBuf::from("a.ttf"));
+        assert_eq!(best_face(&[], false, false), None);
     }
 }

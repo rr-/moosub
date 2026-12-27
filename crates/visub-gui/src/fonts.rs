@@ -3,6 +3,7 @@
 //! so fontconfig is asked first; a few usual paths are the fallback
 //! where it is missing (Windows, a bare container).
 
+#[cfg(not(windows))]
 use std::process::Command;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
@@ -13,13 +14,16 @@ const CJK_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/noto/NotoSansJP-Regular.otf",
     "/usr/share/fonts/TTF/ipag.ttf",
     "C:\\Windows\\Fonts\\YuGothR.ttc",
+    "C:\\Windows\\Fonts\\meiryo.ttc",
     "C:\\Windows\\Fonts\\msgothic.ttc",
 ];
 
 /// Hiragana "a" and the fullwidth asterisk of `TAG_GLYPH`: a font that
 /// lacks either is fontconfig's stand-in, not a CJK font.
+#[cfg(not(windows))]
 const PROBE_CHARSET: &str = "3042 ff0a";
 
+#[cfg(not(windows))]
 fn fontconfig(program: &str, args: &[&str]) -> Vec<String> {
     let Ok(out) = Command::new(program).args(args).output() else {
         return Vec::new();
@@ -33,6 +37,7 @@ fn fontconfig(program: &str, args: &[&str]) -> Vec<String> {
 
 /// The best match when it really covers the probe characters, else the
 /// first font that does.
+#[cfg(not(windows))]
 fn pick(best: Option<&str>, covering: &[String]) -> Option<String> {
     best.filter(|file| covering.iter().any(|c| c == file))
         .map(str::to_owned)
@@ -40,11 +45,18 @@ fn pick(best: Option<&str>, covering: &[String]) -> Option<String> {
 }
 
 /// A Japanese-capable font file according to fontconfig.
+#[cfg(not(windows))]
 fn fontconfig_font() -> Option<String> {
     let pattern = format!(":lang=ja:charset={PROBE_CHARSET}");
     let covering = fontconfig("fc-list", &["-f", "%{file}\n", &pattern]);
     let best = fontconfig("fc-match", &["-f", "%{file}", ":lang=ja"]);
     pick(best.first().map(String::as_str), &covering)
+}
+
+/// Windows has no fontconfig: its candidates below are tried.
+#[cfg(windows)]
+fn fontconfig_font() -> Option<String> {
+    None
 }
 
 /// The size of the text in the grid, the editors, the footer and the
@@ -73,7 +85,7 @@ pub(crate) fn install(ctx: &Context) {
     ctx.set_fonts(fonts);
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::pick;
 

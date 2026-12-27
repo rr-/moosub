@@ -1,16 +1,23 @@
 //! The installed font families, for the font field's picker and its
 //! cycling (Python's `_installed_font_families`: sorted, found once).
-//! Qt asked its font database; here fontconfig's `fc-list` answers, on
-//! a thread, so opening the popup never waits for it.
+//! Qt asked its font database; here fontconfig's `fc-list` answers (the
+//! font folders' name tables on Windows), on a thread, so opening the popup never waits for it.
 
+#[cfg(not(windows))]
 use std::process::Command;
 
 use visub_core::worker::Worker;
+#[cfg(windows)]
+use visub_render::fonts;
 
 use crate::pane::Repaint;
 
 /// The family names `fc-list` printed: one line per face, each a comma
 /// separated list of the names a family goes by. Sorted, each once.
+#[cfg_attr(
+    all(windows, not(test)),
+    expect(dead_code, reason = "fc-list is not run on Windows")
+)]
 pub(super) fn parse(listing: &str) -> Vec<String> {
     let mut names: Vec<String> = listing
         .lines()
@@ -22,6 +29,36 @@ pub(super) fn parse(listing: &str) -> Vec<String> {
     names.sort_unstable();
     names.dedup();
     names
+}
+
+/// The installed families: `fc-list`'s, or none where it is missing (the
+/// text field still works).
+#[cfg(not(windows))]
+fn installed() -> Vec<String> {
+    let listing = match Command::new("fc-list")
+        .args(["--format", "%{family}\\n"])
+        .output()
+    {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        }
+        Ok(output) => {
+            log::warn!("fc-list failed: {}", output.status);
+            String::new()
+        }
+        Err(error) => {
+            log::warn!("fc-list did not run: {error}");
+            String::new()
+        }
+    };
+    parse(&listing)
+}
+
+/// The installed families: Windows has no fontconfig, so the font
+/// folders' name tables answer.
+#[cfg(windows)]
+fn installed() -> Vec<String> {
+    fonts::family_names(&fonts::system_font_dirs())
 }
 
 /// Asks for the families once, on first use.
@@ -40,24 +77,7 @@ impl Families {
             self.asked = true;
             let wake = repaint.waker();
             let started = Worker::spawn("font-families", move |_, tx| {
-                // no fc-list: an empty list, the text field still works
-                let listing = match Command::new("fc-list")
-                    .args(["--format", "%{family}\\n"])
-                    .output()
-                {
-                    Ok(output) if output.status.success() => {
-                        String::from_utf8_lossy(&output.stdout).into_owned()
-                    }
-                    Ok(output) => {
-                        log::warn!("fc-list failed: {}", output.status);
-                        String::new()
-                    }
-                    Err(error) => {
-                        log::warn!("fc-list did not run: {error}");
-                        String::new()
-                    }
-                };
-                if tx.send(parse(&listing)).is_ok() {
+                if tx.send(installed()).is_ok() {
                     wake();
                 }
             });
