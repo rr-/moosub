@@ -13,7 +13,7 @@ use crate::editor::Editor;
 /// Resets the waveform's scroll, and if `playback_follow` is on, seeks to
 /// the current line's start, keeping the paused state.
 pub fn apply(editor: &mut Editor, document: &Document) {
-    if editor.services.media.follow_suspended() {
+    if editor.services.media.take_follow_skip() || editor.services.media.follow_suspended() {
         return;
     }
     if editor.settings.waveform_scroll_offset_ms != 0 {
@@ -135,6 +135,16 @@ mod tests {
         resume(&mut rig.session.core.editor);
         go(&mut rig, 0);
         assert_eq!(rig.log.borrow().seeks(), [0]);
+    }
+
+    #[test]
+    fn a_skipped_line_change_does_not_seek_and_the_next_one_does() {
+        let mut rig = rig();
+        rig.session.core.editor.services.media.skip_next_follow();
+        go(&mut rig, 2);
+        assert!(rig.log.borrow().seeks().is_empty());
+        go(&mut rig, 1);
+        assert_eq!(rig.log.borrow().seeks(), [1000]);
     }
 
     #[test]

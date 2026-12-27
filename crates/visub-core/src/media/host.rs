@@ -216,6 +216,8 @@ pub struct Media {
     pub playback: Playback,
     host: Option<Box<dyn MediaHost>>,
     follow_suspended: u32,
+    /// The next line change must not seek (see [`Media::skip_next_follow`]).
+    skip_follow: bool,
     /// The `autobreak` setting, for the next backend installed.
     autobreak: bool,
     /// Announces [`SessionEvent::MediaChanged`] to the session's
@@ -235,6 +237,7 @@ impl fmt::Debug for Media {
             .field("playback", &self.playback)
             .field("host", &self.host.is_some())
             .field("follow_suspended", &self.follow_suspended)
+            .field("skip_follow", &self.skip_follow)
             .field("autobreak", &self.autobreak)
             .field("video_band", &self.video_band)
             .field("scene_cuts", &self.scene_cuts.len())
@@ -317,6 +320,19 @@ impl Media {
 
     pub const fn resume_follow(&mut self) {
         self.follow_suspended = self.follow_suspended.saturating_sub(1);
+    }
+
+    /// The line change a command just made must not seek: Python's
+    /// `with editor.without_playback_follow(): subs.set_current(...)`,
+    /// whose event is delivered after the command, at the next pump.
+    pub const fn skip_next_follow(&mut self) {
+        self.skip_follow = true;
+    }
+
+    /// Whether a line change is to be let be, once
+    /// ([`skip_next_follow`](Self::skip_next_follow)).
+    pub const fn take_follow_skip(&mut self) -> bool {
+        std::mem::replace(&mut self.skip_follow, false)
     }
 
     /// The active video's frame times; empty with no video.
