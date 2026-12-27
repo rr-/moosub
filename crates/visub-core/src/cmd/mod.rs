@@ -155,7 +155,7 @@ use std::ops::Range;
 
 use crate::changes::Topic;
 use crate::cmd::cx::Target;
-use crate::document::Document;
+use crate::document::{Document, SubsNamespace};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::keymap::{CommandCatalog, CommandKind};
@@ -410,6 +410,21 @@ pub trait FieldMotion: ParseArgs {
     ) -> bool {
         let _ = (edit, mode, count, args);
         false
+    }
+
+    /// [`navigate`](Self::navigate) with the document's lines at hand,
+    /// for a motion that goes on into another subtitle (`flow`). The
+    /// default leaves them alone.
+    fn navigate_lines(
+        &self,
+        edit: &mut FieldEdit,
+        subs: &mut SubsNamespace,
+        mode: VimMode,
+        count: Option<u32>,
+        args: Self::Args<'_>,
+    ) -> bool {
+        let _ = subs;
+        self.navigate(edit, mode, count, args)
     }
 }
 
@@ -898,9 +913,13 @@ pub fn navigate(
     let entry = registry.entry(id);
     core.editor.changes.notify(Topic::OVERLAY);
     let count = entry.spec.count(count);
+    let subs = core
+        .documents
+        .active_mut()
+        .map(|open| &mut open.document.subs);
     entry
         .handler
-        .navigate(&entry.spec.name, &mut core.editor, count, argv)
+        .navigate(&entry.spec.name, &mut core.editor, subs, count, argv)
 }
 
 /// Where motion `id` goes in the active document, without moving the

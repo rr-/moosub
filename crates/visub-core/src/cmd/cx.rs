@@ -19,7 +19,7 @@ use crate::cmd::{
     Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, MAX_DEPTH,
     Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_target, parsed,
 };
-use crate::document::Document;
+use crate::document::{Document, SubsNamespace};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::keymap::CommandKind;
@@ -120,6 +120,32 @@ impl<'a> Cx<'a> {
     }
 
     pub fn run_id(&mut self, id: CommandId, count: Option<u32>, argv: Argv<'_>) -> CommandResult {
+        self.run_id_on(id, Span::Doubled, count, argv)
+    }
+
+    /// Runs command `name` as [`run`](Self::run) does, an operator on
+    /// `span` rather than doubled.
+    pub fn run_on(
+        &mut self,
+        name: &str,
+        span: Span,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> CommandResult {
+        let id = self
+            .registry
+            .resolve(name)
+            .ok_or_else(|| CommandError::Unknown(name.to_owned()))?;
+        self.run_id_on(id, span, count, argv)
+    }
+
+    fn run_id_on(
+        &mut self,
+        id: CommandId,
+        span: Span,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> CommandResult {
         let entry = self.registry.entry(id);
         let name = &*entry.spec.name;
         if self.depth >= MAX_DEPTH {
@@ -129,7 +155,7 @@ impl<'a> Cx<'a> {
         self.depth += 1;
         let result = match &entry.handler.erased {
             Erased::Edit(command) => command.run_dyn(name, self, count, argv),
-            Erased::Operator(command) => command.run_dyn(name, self, Span::Doubled, count, argv),
+            Erased::Operator(command) => command.run_dyn(name, self, span, count, argv),
             Erased::Motion(command) => {
                 let (document, editor, _) = self.parts();
                 match document {
@@ -149,7 +175,9 @@ impl<'a> Cx<'a> {
                 }
             }
             Erased::FieldMotion(command) => {
-                navigate(&**command, name, self.editor, count, argv).map(drop)
+                let (document, editor, _) = self.parts();
+                let subs = document.map(|document| &mut document.subs);
+                navigate(&**command, name, editor, subs, count, argv).map(drop)
             }
             Erased::FieldOperator(_) => Ok(()),
             Erased::TopLevel(command) => command.run_nested_dyn(name, self, count, argv),
@@ -173,12 +201,13 @@ fn navigate(
     command: &dyn DynFieldMotion,
     name: &str,
     editor: &mut Editor,
+    subs: Option<&mut SubsNamespace>,
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> Result<bool, CommandError> {
     let mode = editor.modal.mode;
     match editor.modal.field_edit.as_mut() {
-        Some(edit) => command.navigate_dyn(name, edit, mode, count, argv),
+        Some(edit) => command.navigate_dyn(name, edit, subs, mode, count, argv),
         None => Ok(false),
     }
 }
@@ -215,7 +244,11 @@ fn dispatch_unannounced(
             command.run_dyn(name, Top { core, registry }, count, argv)
         }
         (Erased::FieldMotion(command), _) => {
-            navigate(&**command, name, &mut core.editor, count, argv).map(drop)
+            let subs = core
+                .documents
+                .active_mut()
+                .map(|open| &mut open.document.subs);
+            navigate(&**command, name, &mut core.editor, subs, count, argv).map(drop)
         }
         (Erased::FieldOperator(_), Target::Span(_)) | (Erased::Operator(_), Target::Chars(_)) => {
             Ok(())
@@ -368,6 +401,7 @@ trait DynFieldMotion {
         &self,
         name: &str,
         edit: &mut FieldEdit,
+        subs: Option<&mut SubsNamespace>,
         mode: VimMode,
         count: Option<u32>,
         argv: Argv<'_>,
@@ -403,12 +437,16 @@ impl<T: FieldMotion> DynFieldMotion for T {
         &self,
         name: &str,
         edit: &mut FieldEdit,
+        subs: Option<&mut SubsNamespace>,
         mode: VimMode,
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<bool, CommandError> {
         let args = parsed(self, name, argv)?;
-        Ok(self.navigate(edit, mode, count, args))
+        Ok(match subs {
+            Some(subs) => self.navigate_lines(edit, subs, mode, count, args),
+            None => self.navigate(edit, mode, count, args),
+        })
     }
 }
 
@@ -651,11 +689,12 @@ impl Handler {
         &self,
         name: &str,
         editor: &mut Editor,
+        subs: Option<&mut SubsNamespace>,
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<bool, CommandError> {
         match &self.erased {
-            Erased::FieldMotion(command) => navigate(&**command, name, editor, count, argv),
+            Erased::FieldMotion(command) => navigate(&**command, name, editor, subs, count, argv),
             _ => Ok(false),
         }
     }

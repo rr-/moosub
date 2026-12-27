@@ -11,6 +11,7 @@
 //! - `moves`: `char`, `home`, `end`, `word`, `big_word`, `word_end`,
 //!   `big_word_end`, `up`, `down` and `line`
 //! - `objects`: the word, delimiter and quote text objects
+//! - `flow`: `flow`, from `merged_commands.py`
 //! - `find`: `find`, `till`, `repeat_find`, `repeat_find_opposite` and
 //!   `matching_delimiter`
 //!
@@ -20,6 +21,7 @@
 //! are the problem and spellcheck commands.
 
 mod find;
+mod flow;
 mod moves;
 mod objects;
 mod scan;
@@ -34,7 +36,8 @@ use crate::cmd::{Argv, CommandError, Registry};
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     moves::register(registry)?;
     objects::register(registry)?;
-    find::register(registry)
+    find::register(registry)?;
+    flow::register(registry)
 }
 
 /// The count as a number of repeats; field commands always get one.

@@ -53,7 +53,7 @@ fn to_target(edit: &FieldEdit, target: usize) -> Option<Range<usize>> {
 /// Whole rows `a` to `b` (either order, clamped), linewise: with the
 /// newline after them, or the one before when they end the buffer
 /// (`range_line_delta`, `range_current_line`).
-fn rows(edit: &FieldEdit, a: usize, b: usize) -> Range<usize> {
+pub(super) fn rows(edit: &FieldEdit, a: usize, b: usize) -> Range<usize> {
     let last = edit.line_count() - 1;
     let (top, bottom) = (a.min(b).min(last), a.max(b).min(last));
     let start = edit.offset_for_row_col(top, 0);
