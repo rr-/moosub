@@ -6,6 +6,12 @@
 //! the current row's field rect, as Python's grid hosts the editor
 //! widget; the stub shows it in a fixed strip at the top.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the grid's painting uses it, next")
+)]
+mod text;
+
 use eframe::egui::{Rect, Ui, vec2};
 use visub_core::changes::Topic;
 use visub_core::session::Core;
