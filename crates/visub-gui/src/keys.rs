@@ -20,6 +20,12 @@
 //! Differences from Python: tokens are built in a small inline buffer,
 //! not a string, so a key press allocates nothing; Ctrl with a digit or
 //! punctuation is `<c-1>`, `<c-,>` from egui's key, as Qt's key code gave.
+//! Qt's table named Space, `-` and `/` the same whatever the modifiers
+//! (`" "`, `"-"`, `"/"`); here a Ctrl or Alt chord on them is one like
+//! any other (`<c-space>`, `<a-space>`, `<c-->`, `<c-/>`). Alt+Shift on a
+//! digit or punctuation names the unshifted key (`<a-s-3>`), where Qt
+//! named the shifted character (`<a-s-#>`): egui's key event has no
+//! layout's shifted text.
 
 use std::fmt;
 use std::ops::Deref;
@@ -139,8 +145,9 @@ fn chord_symbol(key: Key) -> Option<&'static str> {
 }
 
 /// The token typed text gives: one character, `<` spelled `<lt>`; `None`
-/// for longer text (an input method's, which the field editor commits)
-/// or while a Ctrl or Alt chord holds the key.
+/// for longer text (pasted by the platform; dropped, as an input method's
+/// text arrives as [`Event::Ime`], which `editors::ime` takes) or while a
+/// Ctrl or Alt chord holds the key.
 pub(crate) fn text_token(text: &str, modifiers: Modifiers) -> Option<KeyToken> {
     if modifiers.ctrl != modifiers.alt {
         return None;
