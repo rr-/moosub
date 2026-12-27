@@ -17,9 +17,7 @@ use regex::Regex;
 
 use crate::cmd::timing::Media;
 use crate::cmd::util::failed;
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, no_args};
 use crate::document::languages::{arrange_keeping_text, merged_contents, tail_fields};
 use crate::document::{SubsNamespace, SubtitleLine};
 use crate::editor::Editor;
@@ -29,58 +27,16 @@ use crate::karaoke::{
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    let edit = |name, description, handler| (Spec::new(name).describe(description), handler);
-    registry.register_all([
-        edit(
-            "sub_split_karaoke",
-            "split the selected subtitles on their karaoke (\\k) tags",
-            Handler::edit(SplitKaraoke),
-        ),
-        (
-            Spec::new("sub_merge_karaoke")
-                .takes_range()
-                .describe("merge the selected subtitles, adding karaoke tags between them"),
-            Handler::edit(MergeKaraoke),
-        ),
-        edit(
-            "karaoke_next_boundary",
-            "pick the current subtitle's next karaoke syllable boundary",
-            Handler::edit(PickBoundary { step: 1 }),
-        ),
-        edit(
-            "karaoke_previous_boundary",
-            "pick the current subtitle's previous karaoke syllable boundary",
-            Handler::edit(PickBoundary { step: -1 }),
-        ),
-        edit(
-            "karaoke_set_boundary",
-            "move a karaoke syllable boundary of the current subtitle to the current pts",
-            Handler::edit(SetBoundary),
-        ),
-        edit(
-            "karaoke_shift_boundary",
-            "move the picked karaoke syllable boundary, or the one nearest the playhead, \
-             by frames or time",
-            Handler::edit(ShiftBoundary),
-        ),
-        edit(
-            "karaoke_play_syllable",
-            "play one karaoke syllable of the current subtitle: the one after the picked \
-             boundary, or the first",
-            Handler::edit(PlaySyllable),
-        ),
-        edit(
-            "karaoke_split_syllable",
-            "split the current subtitle's karaoke syllable under the playhead at the playhead",
-            Handler::edit(SplitSyllable),
-        ),
-        edit(
-            "karaoke_join_syllable",
-            "join a karaoke syllable of the current subtitle with the next one: the one \
-             after the picked boundary, or the one under the playhead",
-            Handler::edit(JoinSyllable),
-        ),
-    ])
+    registry.add::<SplitKaraoke>()?;
+    registry.add::<MergeKaraoke>()?;
+    registry.add::<PickBoundary<false>>()?;
+    registry.add::<PickBoundary<true>>()?;
+    registry.add::<SetBoundary>()?;
+    registry.add::<ShiftBoundary>()?;
+    registry.add::<PlaySyllable>()?;
+    registry.add::<SplitSyllable>()?;
+    registry.add::<JoinSyllable>()?;
+    Ok(())
 }
 
 /// The active document's lines and the editor, or why there are none.
@@ -92,26 +48,10 @@ fn subs_and_editor<'c>(
     Ok((&mut document.subs, editor))
 }
 
-/// A command that takes no words.
-macro_rules! no_words {
-    ($($command:ty),*) => {$(
-        impl ParseArgs for $command {
-            type Args<'a> = ();
-
-            fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-                no_args(argv)
-            }
-        }
-    )*};
-}
-
-no_words!(
-    SplitKaraoke,
-    MergeKaraoke,
-    PickBoundary,
-    SplitSyllable,
-    JoinSyllable
-);
+no_args!(SplitKaraoke);
+no_args!(MergeKaraoke);
+no_args!(SplitSyllable);
+no_args!(JoinSyllable);
 
 static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([^}]*)\}").expect("a regex"));
 static TAG: LazyLock<Regex> =
@@ -179,7 +119,15 @@ fn centiseconds(ms: i64) -> i64 {
     }
 }
 
+#[derive(Default)]
 struct SplitKaraoke;
+
+command!(
+    SplitKaraoke,
+    AsEdit,
+    "sub_split_karaoke",
+    "split the selected subtitles on their karaoke (\\k) tags"
+);
 
 impl Edit for SplitKaraoke {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -233,7 +181,16 @@ impl Edit for SplitKaraoke {
     }
 }
 
+#[derive(Default)]
 struct MergeKaraoke;
+
+command!(
+    MergeKaraoke,
+    AsEdit,
+    "sub_merge_karaoke",
+    "merge the selected subtitles, adding karaoke tags between them",
+    takes_range
+);
 
 impl Edit for MergeKaraoke {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -390,21 +347,45 @@ fn selected_boundary(editor: &Editor, subs: &SubsNamespace) -> Option<usize> {
 }
 
 /// `karaoke_next_boundary` and `karaoke_previous_boundary`.
-struct PickBoundary {
-    step: i64,
+#[derive(Default)]
+struct PickBoundary<const BACK: bool>;
+
+command!(
+    PickBoundary<false>,
+    AsEdit,
+    "karaoke_next_boundary",
+    "pick the current subtitle's next karaoke syllable boundary"
+);
+command!(
+    PickBoundary<true>,
+    AsEdit,
+    "karaoke_previous_boundary",
+    "pick the current subtitle's previous karaoke syllable boundary"
+);
+
+impl<const BACK: bool> ParseArgs for PickBoundary<BACK> {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
+        no_args(argv)
+    }
 }
 
-impl Edit for PickBoundary {
+impl<const BACK: bool> PickBoundary<BACK> {
+    const STEP: i64 = if BACK { -1 } else { 1 };
+}
+
+impl<const BACK: bool> Edit for PickBoundary<BACK> {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, (): ()) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
         let current = Current::boundaries(subs)?;
         let last = current.syllables.len() - 2;
         let boundary = match selected_boundary(editor, subs) {
-            None if self.step > 0 => 0,
+            None if Self::STEP > 0 => 0,
             None => last,
             Some(picked) => {
                 let moved = i64::try_from(picked).unwrap_or(i64::MAX)
-                    + self.step * i64::from(count.unwrap_or(1));
+                    + Self::STEP * i64::from(count.unwrap_or(1));
                 usize::try_from(moved.max(0)).map_or(last, |moved| moved.min(last))
             }
         };
@@ -436,7 +417,15 @@ fn int_value<'a>(
         .map_err(|_| format!("argument {name}: invalid int value: '{value}'"))
 }
 
+#[derive(Default)]
 struct SetBoundary;
+
+command!(
+    SetBoundary,
+    AsEdit,
+    "karaoke_set_boundary",
+    "move a karaoke syllable boundary of the current subtitle to the current pts"
+);
 
 impl ParseArgs for SetBoundary {
     type Args<'a> = SetBoundaryArgs;
@@ -495,7 +484,16 @@ enum Unit {
     Ms,
 }
 
+#[derive(Default)]
 struct ShiftBoundary;
+
+command!(
+    ShiftBoundary,
+    AsEdit,
+    "karaoke_shift_boundary",
+    "move the picked karaoke syllable boundary, or the one nearest the playhead, \
+     by frames or time"
+);
 
 impl ParseArgs for ShiftBoundary {
     type Args<'a> = (i64, Unit);
@@ -582,7 +580,15 @@ fn shift_boundary(
     Ok(())
 }
 
+#[derive(Default)]
 struct SplitSyllable;
+
+command!(
+    SplitSyllable,
+    AsEdit,
+    "karaoke_split_syllable",
+    "split the current subtitle's karaoke syllable under the playhead at the playhead"
+);
 
 impl Edit for SplitSyllable {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -609,7 +615,16 @@ fn split_at_playhead(
     Ok(())
 }
 
+#[derive(Default)]
 struct JoinSyllable;
+
+command!(
+    JoinSyllable,
+    AsEdit,
+    "karaoke_join_syllable",
+    "join a karaoke syllable of the current subtitle with the next one: the one \
+     after the picked boundary, or the one under the playhead"
+);
 
 impl Edit for JoinSyllable {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -634,7 +649,16 @@ fn join_next(subs: &mut SubsNamespace, editor: &mut Editor, media: Media<'_>) ->
 
 /// `karaoke_play_syllable [N]`: plays syllable N (1 being the first) of
 /// the current line, or the one after the picked boundary, or the first.
+#[derive(Default)]
 struct PlaySyllable;
+
+command!(
+    PlaySyllable,
+    AsEdit,
+    "karaoke_play_syllable",
+    "play one karaoke syllable of the current subtitle: the one after the picked \
+     boundary, or the first"
+);
 
 impl ParseArgs for PlaySyllable {
     type Args<'a> = Option<i64>;

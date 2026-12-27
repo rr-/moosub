@@ -30,20 +30,9 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Handler::edit(SetTime(which)),
         )
     };
+    registry.add::<Shift>()?;
+    registry.add::<Stretch>()?;
     registry.register_all([
-        (
-            Spec::new("shift")
-                .takes_range()
-                .describe("move the lines' start and end together (:shift +300ms)"),
-            Handler::edit(Shift),
-        ),
-        (
-            Spec::new("stretch").takes_range().describe(
-                "rescale the lines' times so they span T1 to T2; relative edges move \
-                 the first start and last end (:stretch 1:00 2:00, :stretch -1f +4f)",
-            ),
-            Handler::edit(Stretch),
-        ),
         set(
             "start",
             Which::Start,
@@ -79,7 +68,16 @@ fn no_frames(name: &str) -> impl Fn(NoFrameTimesError) -> CommandError + '_ {
     move |error| failed(format!("{name}: {error}"))
 }
 
+#[derive(Default)]
 struct Shift;
+
+command!(
+    Shift,
+    AsEdit,
+    "shift",
+    "move the lines' start and end together (:shift +300ms)",
+    takes_range
+);
 
 impl ParseArgs for Shift {
     type Args<'a> = TimeArg;
@@ -134,7 +132,17 @@ fn shift(
     Ok(())
 }
 
+#[derive(Default)]
 struct Stretch;
+
+command!(
+    Stretch,
+    AsEdit,
+    "stretch",
+    "rescale the lines' times so they span T1 to T2; relative edges move \
+     the first start and last end (:stretch 1:00 2:00, :stretch -1f +4f)",
+    takes_range
+);
 
 impl ParseArgs for Stretch {
     type Args<'a> = [TimeArg; 2];
