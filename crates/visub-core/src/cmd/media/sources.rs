@@ -25,14 +25,8 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Spec::new("audio").describe("show, set, or clear the document's remembered audio file"),
             Handler::edit(Source::Audio),
         ),
-        (
-            Spec::new("audio_track").describe(
-                "choose the media's audio track (1-based) for playback and the spectrogram; \
-                 without a number, list the tracks; - clears the choice",
-            ),
-            Handler::edit(AudioTrack),
-        ),
-    ])
+    ])?;
+    registry.add::<AudioTrack>().map(drop)
 }
 
 /// `:video [PATH|-]` or `:audio [PATH|-]`.
@@ -87,7 +81,16 @@ impl Edit for Source {
 }
 
 /// `:audio_track [N|-]`.
+#[derive(Default)]
 struct AudioTrack;
+
+command!(
+    AudioTrack,
+    AsEdit,
+    "audio_track",
+    "choose the media's audio track (1-based) for playback and the spectrogram; \
+     without a number, list the tracks; - clears the choice"
+);
 
 impl ParseArgs for AudioTrack {
     type Args<'a> = Option<&'a str>;

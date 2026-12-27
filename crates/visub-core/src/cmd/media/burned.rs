@@ -6,19 +6,23 @@ use std::fmt::Write as _;
 use crate::bsub_format::valid_language;
 use crate::burned::{NONE, burned_languages, parse_field};
 use crate::cmd::util::failed;
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("burned").takes_range().describe(
-            "show or set the languages the lines' text is on screen in \
-                 (ja, ja en); - for none, auto for the document's Burned In",
-        ),
-        Handler::edit(Burned),
-    )])
+    registry.add::<Burned>().map(drop)
 }
 
+#[derive(Default)]
 struct Burned;
+
+command!(
+    Burned,
+    AsEdit,
+    "burned",
+    "show or set the languages the lines' text is on screen in \
+     (ja, ja en); - for none, auto for the document's Burned In",
+    takes_range
+);
 
 impl ParseArgs for Burned {
     type Args<'a> = Argv<'a>;
