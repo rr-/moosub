@@ -698,8 +698,14 @@ fn write_style_row<S: AsRef<str>>(
 /// `style` as a `Style:` line in the standard column order.
 pub fn style_line(style: &AssStyle) -> String {
     let mut out = String::new();
-    let _ = write_style_row(&mut out, &DEFAULT_STYLE_FORMAT, style);
+    let _ = write_style_line(&mut out, style);
     out
+}
+
+/// [`style_line`] written into `out`, for a caller that reuses one
+/// buffer across many styles (no newline after it).
+pub fn write_style_line(out: &mut impl Write, style: &AssStyle) -> fmt::Result {
+    write_style_row(out, &DEFAULT_STYLE_FORMAT, style)
 }
 
 fn write_format_row<S: AsRef<str>>(out: &mut impl Write, format: &[S]) -> fmt::Result {
