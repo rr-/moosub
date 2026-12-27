@@ -717,6 +717,7 @@ pub fn motion_target(
     if entry.handler.kind() != CommandKind::Motion {
         return Ok(None);
     }
+    core.sync_content_version();
     let open = core.documents.active().ok_or(CommandError::NoDocument)?;
     let count = entry.spec.count(count);
     Ok(entry.handler.target(

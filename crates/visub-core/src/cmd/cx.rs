@@ -191,6 +191,7 @@ pub(super) fn dispatch(
     let name = &*entry.spec.name;
     let count = entry.spec.count(count);
     core.editor.changes.notify(Topic::INPUT);
+    core.sync_content_version();
     match (&entry.handler.erased, target) {
         (Erased::TopLevel(command), _) => {
             command.run_dyn(name, Top { core, registry }, count, argv)

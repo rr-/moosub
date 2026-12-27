@@ -13,6 +13,7 @@
 //! operator holds its registry id. The flash is a field here and
 //! [`Editor::flash`] queues [`Topic::FLASH`], as Python's `flash` emits.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::changes::{ChangeBus, Topic};
@@ -25,7 +26,9 @@ use crate::jobs::Jobs;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
 use crate::media::host::Media;
+use crate::problems::Problems;
 use crate::settings::SettingsStore;
+use crate::spellcheck::SpellState;
 use crate::state::{SearchState, ViewportState, VimMode, as_time_selection};
 
 /// Keys typed so far, as tokens. Clearing keeps each slot's string, so
@@ -245,6 +248,17 @@ pub struct Editor {
     /// `time_selection`); ordered, never empty. Set with
     /// [`select_time`](Self::select_time).
     pub time_selection: Option<(i64, i64)>,
+    /// The problem checkers and their caches. Behind a cell because the
+    /// grid motions that jump between problems only borrow the editor.
+    pub problems: RefCell<Problems>,
+    /// The active document's `UndoHistory::content_version` mixed with its
+    /// key (so no two documents share one), as of the last command run
+    /// (commands don't see the history): what the whole-document problem
+    /// checkers' cached answers go stale with.
+    pub content_version: u64,
+    /// The spell checker of the active document's language, made on first
+    /// use; a cell for the same reason.
+    pub spell: RefCell<SpellState>,
 }
 
 impl Editor {

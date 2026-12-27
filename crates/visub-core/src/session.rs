@@ -19,6 +19,8 @@
 //! deliveries together, where Python would recurse until
 //! `RecursionError`. Media and the field editor are not ported yet.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -275,6 +277,18 @@ impl Core {
         usize::try_from(self.editor.settings.undolevels).unwrap_or(1)
     }
 
+    /// Tells the editor the active document's content version, for the
+    /// problem checkers' caches (see [`Editor::content_version`]).
+    pub fn sync_content_version(&mut self) {
+        // the document's key too: two documents (or a file closed and
+        // opened again) can have the same count of edits
+        self.editor.content_version = self.documents.active().map_or(0, |open| {
+            let mut hasher = DefaultHasher::new();
+            (open.key, open.history.content_version()).hash(&mut hasher);
+            hasher.finish()
+        });
+    }
+
     /// Opens `document` with the configured undo levels.
     pub fn open(&mut self, document: Document) -> usize {
         let levels = self.undolevels();
@@ -362,6 +376,8 @@ impl Buses {
                 let delay_ms = core.editor.settings.audio_delay;
                 core.editor.media.set_audio_delay_ms(delay_ms);
             }
+            // as Python drops its problems memo on any setting
+            core.editor.problems.borrow_mut().invalidate();
             if event.name == UNDOLEVELS {
                 let levels = core.undolevels();
                 for open in &mut core.documents.open {
@@ -651,6 +667,40 @@ mod tests {
             });
         }
         assert_eq!(open.history.undo_len(), 1);
+    }
+
+    #[test]
+    fn a_setting_change_forgets_the_problem_caches() {
+        let mut session = session();
+        session.core.open(Document::new());
+        session.pump().unwrap();
+        let problems = &session.core.editor.problems;
+        problems.borrow_mut().text_problems("a", "en");
+        problems.borrow_mut().text_problems("a", "en");
+        assert_eq!(problems.borrow().stats().text_hits, 1);
+        session
+            .core
+            .editor
+            .settings
+            .set_by_name(UNDOLEVELS, "3")
+            .unwrap();
+        session.pump().unwrap();
+        let problems = &session.core.editor.problems;
+        problems.borrow_mut().text_problems("a", "en");
+        assert_eq!(problems.borrow().stats().text_misses, 2);
+    }
+
+    #[test]
+    fn two_documents_never_share_a_content_version() {
+        let mut core = session().core;
+        let first = core.open(Document::new());
+        core.documents.set_active(Some(first)).unwrap();
+        core.sync_content_version();
+        let one = core.editor.content_version;
+        let second = core.open(Document::new());
+        core.documents.set_active(Some(second)).unwrap();
+        core.sync_content_version();
+        assert_ne!(core.editor.content_version, one);
     }
 
     #[test]
