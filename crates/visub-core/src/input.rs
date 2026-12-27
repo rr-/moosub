@@ -60,6 +60,8 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     input.key(key)
 }
 
+mod popup;
+
 struct Input<'a> {
     core: &'a mut Core,
     registry: &'a Registry,
@@ -186,6 +188,9 @@ impl Input<'_> {
     }
 
     fn overlay(&mut self, key: &str) -> CommandResult {
+        if let Some(result) = self.popup_key(key) {
+            return result;
+        }
         let keymap = self.keymap;
         if let Some(Binding::Command { target, args, .. }) = keymap.get_exact(Mode::Overlay, &[key])
         {

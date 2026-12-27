@@ -1,19 +1,20 @@
 //! The style list's commands: port of the command half of
 //! `style_commands.py` (`:styles`, `style_add`, `style_delete`...).
 //!
-//! Differences from Python: the row a command acts on is `--index` only
-//! (see [the parent module](super)), so `style_add` appends and the
-//! others refuse without one; there is no popup selection to follow.
+//! Differences from Python: the row a command acts on is `--index` only,
+//! so `style_add` appends and the others refuse without one; the popup's
+//! keys (`input::popup`) pass its selection as `--index`.
 
 use std::sync::Arc;
 
-use crate::ass::parse_style_line;
-use crate::cmd::style::show_list;
+use crate::ass::{parse_style_line, style_line};
+use crate::cmd::style_popup::PopupState;
 use crate::cmd::util::failed;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
 };
 use crate::document::{AssStyle, Document};
+use crate::editor::{Editor, Overlay};
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([
@@ -35,12 +36,22 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Handler::edit(Duplicate),
         ),
         (
+            Spec::new("style_yank").describe("yank a style's definition (as an ASS Style: line)"),
+            Handler::edit(Yank),
+        ),
+        (
+            Spec::new("style_paste").describe(
+                "give a style the yanked definition (or a copied ASS Style: line), keeping its name",
+            ),
+            Handler::edit(Paste),
+        ),
+        (
             Spec::new("style_move").describe("move a style up/down by a relative offset"),
             Handler::edit(Move),
         ),
         (
             Spec::new("style_set_fields")
-                .describe("replace a style by a Style: line (the style edit popup's commit)"),
+                .describe("replace a style by a Style: line, or by the edit popup's working copy"),
             Handler::edit(SetFields),
         ),
         (
@@ -60,6 +71,15 @@ struct Words<'a> {
 }
 
 fn parse_words<'a>(argv: Argv<'a>, positional: Option<&str>) -> Result<Words<'a>, String> {
+    parse_words_with(argv, positional, true)
+}
+
+/// [`parse_words`], the positional word optional unless `required`.
+fn parse_words_with<'a>(
+    argv: Argv<'a>,
+    positional: Option<&str>,
+    required: bool,
+) -> Result<Words<'a>, String> {
     let mut words = Words::default();
     let mut iter = argv.iter();
     while let Some(word) = iter.next() {
@@ -80,7 +100,7 @@ fn parse_words<'a>(argv: Argv<'a>, positional: Option<&str>) -> Result<Words<'a>
         }
     }
     match (positional, words.positional) {
-        (Some(name), None) => Err(format!("needs {name}")),
+        (Some(name), None) if required => Err(format!("needs {name}")),
         _ => Ok(words),
     }
 }
@@ -131,7 +151,9 @@ impl Edit for Styles {
             .iter()
             .map(|style| style.name.clone())
             .collect();
-        show_list(cx.editor_mut(), "Styles", rows);
+        let mut overlay = Overlay::new("Styles".to_owned(), rows);
+        overlay.popup = Some(PopupState::StylesList { rename: None });
+        cx.editor_mut().enter_overlay_mode(overlay);
         Ok(())
     }
 }
@@ -206,6 +228,57 @@ impl Edit for Duplicate {
     }
 }
 
+struct Yank;
+
+impl ParseArgs for Yank {
+    type Args<'a> = Option<i64>;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+        parse_index(argv)
+    }
+}
+
+impl Edit for Yank {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, index: Option<i64>) -> CommandResult {
+        let document = cx.document()?;
+        let index = resolve_index(document, index)?;
+        let style = &document.styles[index];
+        let (line, name) = (style_line(style), style.name.clone());
+        let editor = cx.editor_mut();
+        editor.clipboard.set_text(&line, false);
+        editor.flash(format!("yanked style {name}"));
+        Ok(())
+    }
+}
+
+struct Paste;
+
+impl ParseArgs for Paste {
+    type Args<'a> = Option<i64>;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<i64>, String> {
+        parse_index(argv)
+    }
+}
+
+impl Edit for Paste {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, index: Option<i64>) -> CommandResult {
+        let (document, editor, _) = cx.parts();
+        let document = document.ok_or_else(|| failed("No document open"))?;
+        let index = resolve_index(document, index)?;
+        let pasted = parse_style_line(editor.clipboard.text())
+            .ok_or_else(|| failed("clipboard has no style"))?;
+        let target = document.styles[index].name.clone();
+        let message = format!("pasted {} onto {target}", pasted.name);
+        document.styles[index] = AssStyle {
+            name: target,
+            ..pasted
+        };
+        editor.flash(message);
+        Ok(())
+    }
+}
+
 struct Move;
 
 impl ParseArgs for Move {
@@ -248,7 +321,7 @@ impl ParseArgs for SetFields {
     type Args<'a> = Words<'a>;
 
     fn parse<'a>(&self, argv: Argv<'a>) -> Result<Words<'a>, String> {
-        parse_words(argv, Some("a Style line"))
+        parse_words_with(argv, Some("a Style line"), false)
     }
 }
 
@@ -257,13 +330,30 @@ impl ParseArgs for SetFields {
 /// `style_rename` renames, updating the lines.
 impl Edit for SetFields {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, words: Words<'_>) -> CommandResult {
-        let line = words.positional.unwrap_or_default();
-        let mut style = parse_style_line(line).ok_or_else(|| failed("Not a Style line"))?;
+        let (mut style, explicit) = if let Some(line) = words.positional {
+            (
+                parse_style_line(line).ok_or_else(|| failed("Not a Style line"))?,
+                words.index,
+            )
+        } else {
+            // no line: commit the edit popup's working copy, as Python does
+            let (index, style) = popup_working_copy(cx.editor_mut())
+                .ok_or_else(|| failed("No style edit popup is open"))?;
+            (style, i64::try_from(index).ok())
+        };
         let document = cx.document()?;
-        let index = resolve_index(document, words.index)?;
+        let index = resolve_index(document, explicit)?;
         style.name.clone_from(&document.styles[index].name);
         document.styles[index] = style;
         Ok(())
+    }
+}
+
+/// The style the open edit popup edits, and where it is.
+fn popup_working_copy(editor: &Editor) -> Option<(usize, AssStyle)> {
+    match editor.overlay.as_ref()?.popup.as_ref()? {
+        PopupState::StyleEdit(page) => Some((page.index, page.edit.working_copy.clone())),
+        PopupState::StylesList { .. } => None,
     }
 }
 
@@ -347,7 +437,7 @@ mod tests {
         let mut edited = document(&mut core).styles[1].clone();
         edited.font_name = "Comic Sans".to_owned();
         edited.name = "Ignored".to_owned();
-        let line = crate::ass::style_line(&edited).replace('\'', "'\\''");
+        let line = style_line(&edited).replace('\'', "'\\''");
         ex(
             &mut core,
             &registry,

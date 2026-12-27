@@ -20,6 +20,7 @@ use crate::autobreak::MeasurerSlot;
 use crate::changes::{ChangeBus, Topic};
 use crate::clipboard::Clipboard;
 use crate::cmd::CommandId;
+use crate::cmd::style_popup::PopupState;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::FieldEdit;
@@ -164,7 +165,7 @@ pub struct CycleMemo {
 /// A list shown over the grid until a key dismisses it (`:set` without
 /// arguments). Rows are plain text; the frontend draws them, the
 /// visible ones in [`ListPopup::visible`] from `list.viewport_offset`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Overlay {
     pub title: String,
     pub rows: Vec<String>,
@@ -176,6 +177,8 @@ pub struct Overlay {
     pub enter: Option<&'static str>,
     /// The popup this one was opened from, back to which closing it goes.
     pub parent: Option<Box<Overlay>>,
+    /// What a popup keeps besides its rows; its keys are `input::popup`'s.
+    pub popup: Option<PopupState>,
 }
 
 impl Overlay {
@@ -186,7 +189,15 @@ impl Overlay {
             list: ListPopup::default_const(),
             enter: None,
             parent: None,
+            popup: None,
         }
+    }
+
+    /// Whether a line is being typed into (a rename, a field's text).
+    pub fn takes_text(&self) -> bool {
+        self.popup
+            .as_ref()
+            .is_some_and(|popup| popup.entry().is_some())
     }
 
     /// Runs `command` with the selected row on `<enter>`.
@@ -218,6 +229,9 @@ pub struct Editor {
     pub command_history: Vec<String>,
     pub flash: Option<String>,
     pub overlay: Option<Overlay>,
+    /// The installed font families, for the frontend to fill in: the
+    /// style edit popup's `<c-a>`/`<c-x>` cycle the font name through them.
+    pub installed_fonts: Vec<String>,
     pub viewport: ViewportState,
     pub search: SearchState,
     pub quit_requested: bool,
@@ -376,7 +390,11 @@ impl Editor {
     /// Whether typing goes into text now (a field in insert mode, the
     /// command line): when an input method should be on.
     pub fn takes_text(&self) -> bool {
-        matches!(self.mode, VimMode::TextInsert | VimMode::CommandLine)
+        match self.mode {
+            VimMode::TextInsert | VimMode::CommandLine => true,
+            VimMode::Overlay => self.overlay.as_ref().is_some_and(Overlay::takes_text),
+            _ => false,
+        }
     }
 
     /// Text typed through an input method, a whole conversion at once
@@ -388,6 +406,14 @@ impl Editor {
         }
         if self.mode == VimMode::CommandLine {
             if let Some(line) = self.command_line.as_mut() {
+                line.insert_text(text);
+            }
+        } else if self.mode == VimMode::Overlay {
+            let entry = self
+                .overlay
+                .as_mut()
+                .and_then(|o| o.popup.as_mut()?.entry_mut());
+            if let Some(line) = entry {
                 line.insert_text(text);
             }
         } else if let Some(edit) = self.field_edit.as_mut() {

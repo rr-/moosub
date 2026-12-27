@@ -110,13 +110,14 @@ mod problems;
 mod scripts;
 mod style;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod timing;
 mod util;
 
 pub use crate::cmd::cx::{Cx, Handler};
 pub use crate::cmd::scripts::{finish_edit, scripts_to_edit};
 pub use crate::cmd::style::edit as style_edit;
+pub use crate::cmd::style::popup as style_popup;
 
 use std::borrow::Cow;
 use std::collections::HashMap;

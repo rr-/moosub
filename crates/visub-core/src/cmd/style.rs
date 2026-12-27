@@ -3,21 +3,19 @@
 //! `actor_commands.py` and `language_commands.py`, one submodule each
 //! (`list` and `edit` for the styles).
 //!
-//! Differences from Python: there are no interactive popups yet, so
-//! `:styles`, `:actors` and `:metadata` show their rows in
-//! [`Editor::overlay`] as plain text, and the commands the popups run on
-//! their selected row (`style_delete`, `style_move`...) take it as
-//! `--index` only. What the popups do in place (renaming an actor or a
-//! style on its row, the style and Script Info edit popups with their
-//! `style_set_fields` and `metadata_set_fields`) waits for them; the
-//! style edit popup's field logic is ported, in `edit`. Yanking and
-//! pasting a style wait for a clipboard.
+//! Differences from Python: `:actors` and `:metadata` still show their
+//! rows in [`Editor::overlay`] as plain text, and the commands a popup
+//! runs on its selected row (`style_delete`, `style_move`...) take it as
+//! `--index` (the styles popups' keys pass it). The styles popups are
+//! ported: their state is `popup`, the field logic `edit`, their keys are
+//! in `input::popup`.
 
 mod actor;
 pub mod edit;
 mod language;
 mod list;
 mod metadata;
+pub mod popup;
 
 use crate::cmd::{CommandError, Registry};
 use crate::editor::{Editor, Overlay};
