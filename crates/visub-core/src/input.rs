@@ -193,10 +193,32 @@ impl Input<'_> {
             self.core.editor.input.keys.clear();
             return self.run(target, count, args);
         }
-        if matches!(key, "<esc>" | "q") {
-            let editor = &mut self.core.editor;
-            editor.overlay = None;
-            editor.set_mode(VimMode::Normal);
+        let editor = &mut self.core.editor;
+        let scrolloff = usize::try_from(editor.settings.scrolloff).unwrap_or(0);
+        let Some(overlay) = editor.overlay.as_mut() else {
+            return Ok(());
+        };
+        if overlay.list.handle_filter_key(key) {
+            return Ok(());
+        }
+        let rows = overlay.list.visible_count(&overlay.rows);
+        if overlay.list.handle_navigation_key(key, rows) {
+            overlay.list.scroll_to_selected(rows, scrolloff);
+            return Ok(());
+        }
+        match key {
+            "<enter>" => {
+                let command = overlay.enter;
+                let word = overlay
+                    .selected_row()
+                    .and_then(|row| overlay.rows[row].split_whitespace().next_back());
+                if let (Some(command), Some(word)) = (command, word) {
+                    let args = [word.to_owned()];
+                    return self.run(command, None, &args);
+                }
+            }
+            "<esc>" | "q" => editor.exit_overlay_mode(),
+            _ => {}
         }
         Ok(())
     }
@@ -922,5 +944,148 @@ mod tests {
         m.press("v L r z");
         assert_eq!(m.field(), ("azz", 1));
         assert_eq!(m.mode(), VimMode::TextNormal);
+    }
+
+    fn open_popup(m: &mut Machine, name: &str) {
+        cmd::ex::execute(&mut m.core, &m.registry, name).unwrap();
+        assert_eq!(m.mode(), VimMode::Overlay, "{name}");
+    }
+
+    fn selected(m: &Machine) -> String {
+        let overlay = m.core.editor.overlay.as_ref().unwrap();
+        overlay.rows[overlay.selected_row().unwrap()].clone()
+    }
+
+    #[test]
+    fn a_popup_moves_its_selection_with_counts_and_scrolls_after_it() {
+        let mut m = Machine::new(1);
+        open_popup(&mut m, "themes");
+        let rows = m.core.editor.overlay.as_ref().unwrap().rows.len();
+        assert!(rows > 1, "the bundled themes");
+        m.core.editor.overlay.as_mut().unwrap().list.visible_rows = 1;
+        m.press("j");
+        assert_eq!(
+            m.core.editor.overlay.as_ref().unwrap().list.selected_index,
+            1
+        );
+        assert_eq!(
+            m.core.editor.overlay.as_ref().unwrap().list.viewport_offset,
+            1
+        );
+        m.press("G");
+        assert_eq!(
+            m.core.editor.overlay.as_ref().unwrap().list.selected_index,
+            rows - 1
+        );
+        m.press("g g");
+        assert_eq!(
+            m.core.editor.overlay.as_ref().unwrap().list.selected_index,
+            0
+        );
+    }
+
+    #[test]
+    fn slash_filters_a_popup_and_escape_clears_it_before_closing_it() {
+        let mut m = Machine::new(1);
+        open_popup(&mut m, "themes");
+        let all = m.core.editor.overlay.as_ref().unwrap().rows.clone();
+        let wanted = all
+            .last()
+            .unwrap()
+            .trim_start_matches(['*', ' '])
+            .to_owned();
+        let typed: Vec<String> = wanted.chars().map(String::from).collect();
+        m.press("/");
+        for key in &typed {
+            m.press(key);
+        }
+        assert!(selected(&m).ends_with(&wanted));
+        m.press("<enter>");
+        m.press("q");
+        assert_eq!(
+            m.mode(),
+            VimMode::Normal,
+            "q closes once the filter is typed"
+        );
+
+        open_popup(&mut m, "themes");
+        m.press("/ q");
+        assert_eq!(m.mode(), VimMode::Overlay, "q is text while filtering");
+        m.press("<esc>");
+        assert_eq!(m.mode(), VimMode::Overlay, "escape cleared the filter");
+        assert!(
+            m.core
+                .editor
+                .overlay
+                .as_ref()
+                .unwrap()
+                .list
+                .filter_text
+                .is_empty()
+        );
+        m.press("<esc>");
+        assert_eq!(m.mode(), VimMode::Normal);
+        assert!(m.core.editor.overlay.is_none());
+    }
+
+    #[test]
+    fn enter_applies_selected_theme_and_stays_open() {
+        let mut m = Machine::new(1);
+        open_popup(&mut m, "themes");
+        let other = {
+            let overlay = m.core.editor.overlay.as_ref().unwrap();
+            overlay
+                .rows
+                .iter()
+                .map(|row| row.trim_start_matches(['*', ' ']).to_owned())
+                .find(|name| *name != m.core.editor.settings.theme)
+                .unwrap()
+        };
+        m.press("/");
+        for key in other.chars() {
+            m.press(&key.to_string());
+        }
+        m.press("<enter> <enter>");
+        assert_eq!(m.mode(), VimMode::Overlay);
+        assert_eq!(m.core.editor.settings.theme, other);
+        let marked: Vec<&str> = m
+            .core
+            .editor
+            .overlay
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .filter(|row| row.starts_with('*'))
+            .map(|row| &row[2..])
+            .collect();
+        assert_eq!(marked, [other.as_str()]);
+        // the first `<esc>` clears the filter, the second is the popup's
+        m.press("<esc> <esc>");
+        assert_eq!(m.mode(), VimMode::Normal);
+    }
+
+    #[test]
+    fn enter_in_a_popup_with_no_action_does_nothing() {
+        let mut m = Machine::new(1);
+        open_popup(&mut m, "set all");
+        m.press("<enter>");
+        assert_eq!(m.mode(), VimMode::Overlay);
+    }
+
+    #[test]
+    fn closing_a_nested_popup_goes_back_to_its_parent() {
+        let mut m = Machine::new(1);
+        open_popup(&mut m, "themes");
+        let parent = m.core.editor.overlay.take().unwrap();
+        let mut child = crate::editor::Overlay::new("Child".to_owned(), vec!["x".to_owned()]);
+        child.parent = Some(Box::new(parent));
+        m.core.editor.enter_overlay_mode(child);
+        m.press("q");
+        assert_eq!(m.mode(), VimMode::Overlay);
+        assert_eq!(m.core.editor.overlay.as_ref().unwrap().title, "Themes");
+        m.press("<esc>");
+        assert_eq!(m.mode(), VimMode::Normal);
+        assert!(m.core.editor.overlay.is_none());
     }
 }

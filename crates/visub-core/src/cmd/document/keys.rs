@@ -2,8 +2,7 @@
 //! of `bubblesub2/commands/keybinding_commands.py`,
 //! `bindings_commands.py` and `help_commands.py`.
 //!
-//! Differences from Python: the popups are plain [`Overlay`] rows, and
-//! overlay keys are not ported yet, so `/` does not filter them and
+//! Differences from Python: the popups are plain [`Overlay`] rows, so
 //! `<enter>` does not open a command's help from them. There is no
 //! argparse, so a command's help is its name, description, aliases and
 //! keys, with no usage line of its arguments. `:help` completes no
@@ -17,15 +16,13 @@ use crate::cmd::{
 };
 use crate::editor::{Editor, Overlay};
 use crate::keymap::{Binding, Mode, parse_binding_fields, tokenize_keys};
-use crate::state::VimMode;
 
 /// The width of the bindings list's mode column, and of its keys column.
 const MODE_COLUMN_WIDTH: usize = 14;
 const KEYS_COLUMN_WIDTH: usize = 10;
 
 fn show(editor: &mut Editor, title: String, rows: Vec<String>) {
-    editor.overlay = Some(Overlay { title, rows });
-    editor.set_mode(VimMode::Overlay);
+    editor.enter_overlay_mode(Overlay::new(title, rows));
 }
 
 /// The keymap's bindings, by mode then keys.

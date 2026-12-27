@@ -25,7 +25,6 @@ mod metadata;
 
 use crate::cmd::{CommandError, Registry};
 use crate::editor::{Editor, Overlay};
-use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -37,9 +36,5 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 
 /// Shows `rows` over the grid under `title`, as the popups' lists.
 fn show_list(editor: &mut Editor, title: &str, rows: Vec<String>) {
-    editor.overlay = Some(Overlay {
-        title: title.to_owned(),
-        rows,
-    });
-    editor.set_mode(VimMode::Overlay);
+    editor.enter_overlay_mode(Overlay::new(title.to_owned(), rows));
 }

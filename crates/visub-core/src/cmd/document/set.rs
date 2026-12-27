@@ -2,8 +2,8 @@
 //! `bubblesub2/commands/set_commands.py` and `theme_commands.py`.
 //!
 //! Differences from Python: the lists go to [`Editor::overlay`] as plain
-//! rows, and overlay keys are not ported yet, so `<enter>` in `:themes`
-//! does not apply the selected theme (`:theme <name>` does).
+//! rows; `<enter>` in `:themes` runs `:theme` with the selected row's
+//! name.
 
 use std::borrow::Cow;
 
@@ -14,7 +14,6 @@ use crate::editor::{Editor, Overlay};
 use crate::settings::{
     Settings, SettingsError, Value, is_bool_setting, iter_setting_names, needs_restart,
 };
-use crate::state::VimMode;
 use crate::theme::theme_names;
 
 #[expect(
@@ -61,11 +60,7 @@ impl Set {
         let rows = names
             .filter_map(|name| editor.settings.format(name).ok())
             .collect();
-        editor.overlay = Some(Overlay {
-            title: title.to_owned(),
-            rows,
-        });
-        editor.set_mode(VimMode::Overlay);
+        editor.enter_overlay_mode(Overlay::new(title.to_owned(), rows));
     }
 
     fn apply(editor: &mut Editor, arg: &str) -> CommandResult {
@@ -195,11 +190,50 @@ impl Edit for Themes {
                 format!("{mark} {name}")
             })
             .collect();
-        editor.overlay = Some(Overlay {
-            title: "Themes".to_owned(),
-            rows,
-        });
-        editor.set_mode(VimMode::Overlay);
+        editor.enter_overlay_mode(Overlay::new("Themes".to_owned(), rows).on_enter("theme"));
+        Ok(())
+    }
+}
+
+/// `:theme [NAME]`: shows or switches the theme (what `:themes` runs on
+/// enter).
+pub(super) struct Theme;
+
+impl ParseArgs for Theme {
+    type Args<'a> = Option<&'a str>;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, String> {
+        match (argv.get(0), argv.len()) {
+            (name, 0 | 1) => Ok(name),
+            _ => Err("Usage: theme <name>".to_owned()),
+        }
+    }
+}
+
+impl Edit for Theme {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, name: Option<&str>) -> CommandResult {
+        let editor = cx.editor_mut();
+        let Some(name) = name else {
+            let shown = format!("Theme: {}", editor.settings.theme);
+            editor.flash(shown);
+            return Ok(());
+        };
+        if !theme_names().any(|known| known == name) {
+            return Err(CommandError::Failed(format!("Unknown theme: {name}")));
+        }
+        editor.settings.set_by_name("theme", name).map_err(failed)?;
+        if let Some(overlay) = editor
+            .overlay
+            .as_mut()
+            .filter(|overlay| overlay.enter == Some("theme"))
+        {
+            // the `*` follows the theme in an open `:themes` popup
+            for row in &mut overlay.rows {
+                let mark = if row[2..] == *name { "*" } else { " " };
+                row.replace_range(..1, mark);
+            }
+        }
+        editor.flash(format!("Theme: {name}"));
         Ok(())
     }
 }
@@ -220,6 +254,10 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Handler::edit(Unset),
         ),
         (
+            Spec::new("theme").describe("show or change the active theme"),
+            Handler::edit(Theme),
+        ),
+        (
             Spec::new("themes").describe("list themes, applying the selected one on enter"),
             Handler::edit(Themes),
         ),
@@ -231,6 +269,7 @@ mod tests {
     use super::*;
     use crate::cmd::testing::{ex, setup};
     use crate::session::Core;
+    use crate::state::VimMode;
 
     // test_vim_cmdline.py, the :set forms
 

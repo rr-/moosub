@@ -23,6 +23,7 @@ use crate::document::LineId;
 use crate::field_edit::FieldEdit;
 use crate::jobs::Jobs;
 use crate::keymap::{Keymap, UserBindings};
+use crate::list_popup::ListPopup;
 use crate::media::host::Media;
 use crate::settings::SettingsStore;
 use crate::state::{SearchState, ViewportState, VimMode, as_time_selection};
@@ -156,11 +157,44 @@ pub struct CycleMemo {
 }
 
 /// A list shown over the grid until a key dismisses it (`:set` without
-/// arguments). Rows are plain text; the frontend draws them.
+/// arguments). Rows are plain text; the frontend draws them, the
+/// visible ones in [`ListPopup::visible`] from `list.viewport_offset`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Overlay {
     pub title: String,
     pub rows: Vec<String>,
+    /// The selection, scroll position and filter.
+    pub list: ListPopup,
+    /// The command `<enter>` runs with the last word of the selected row
+    /// (`theme`, for the themes): the popup stays open, as Python's does,
+    /// so several can be tried in a row.
+    pub enter: Option<&'static str>,
+    /// The popup this one was opened from, back to which closing it goes.
+    pub parent: Option<Box<Overlay>>,
+}
+
+impl Overlay {
+    pub const fn new(title: String, rows: Vec<String>) -> Self {
+        Self {
+            title,
+            rows,
+            list: ListPopup::default_const(),
+            enter: None,
+            parent: None,
+        }
+    }
+
+    /// Runs `command` with the selected row on `<enter>`.
+    #[must_use]
+    pub const fn on_enter(mut self, command: &'static str) -> Self {
+        self.enter = Some(command);
+        self
+    }
+
+    /// The index in `rows` of the selected row, if the filter leaves one.
+    pub fn selected_row(&self) -> Option<usize> {
+        self.list.selected_row(&self.rows)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -252,6 +286,26 @@ impl Editor {
         if selection != self.time_selection {
             self.time_selection = selection;
             self.changes.notify(Topic::CURSOR);
+        }
+    }
+
+    /// Shows `overlay` over the grid, as its own mode.
+    pub fn enter_overlay_mode(&mut self, overlay: Overlay) {
+        self.input.clear();
+        self.overlay = Some(overlay);
+        self.set_mode(VimMode::Overlay);
+    }
+
+    /// Closes the popup: back to the one it was opened from if there is
+    /// one, else to normal mode.
+    pub fn exit_overlay_mode(&mut self) {
+        self.input.clear();
+        match self.overlay.take().and_then(|overlay| overlay.parent) {
+            Some(parent) => {
+                self.overlay = Some(*parent);
+                self.set_mode(VimMode::Overlay);
+            }
+            None => self.set_mode(VimMode::Normal),
         }
     }
 

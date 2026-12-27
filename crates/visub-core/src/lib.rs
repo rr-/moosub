@@ -27,6 +27,7 @@ pub mod input;
 pub mod jobs;
 pub mod karaoke;
 pub mod keymap;
+pub mod list_popup;
 pub mod media;
 pub mod media_entries;
 pub mod overlay;
