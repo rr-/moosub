@@ -26,10 +26,6 @@ pub(super) fn spec(name: &str, description: &str) -> Spec {
 
 /// Whether a direction word (`1`, `-1`) goes backward. No word goes
 /// forward.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the field and field_motion modules are its users")
-)]
 pub(super) fn backward(word: Option<&str>) -> Result<bool, String> {
     match word {
         None | Some("1") => Ok(false),
@@ -41,10 +37,6 @@ pub(super) fn backward(word: Option<&str>) -> Result<bool, String> {
 /// A text object's [`FieldMotion::navigate`](crate::cmd::FieldMotion::navigate)
 /// (Python's `_navigate_text_object`): in text visual mode it selects
 /// `range`, else it goes to its start; `false` for no range.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the field and field_motion modules are its users")
-)]
 pub(super) fn navigate_text_object(
     edit: &mut FieldEdit,
     mode: VimMode,

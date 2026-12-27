@@ -1,0 +1,263 @@
+//! Finding a character on the line (`f`, `F`, `t`, `T`, `;`, `,`) and
+//! the bracket matching the one under the cursor (`%`).
+
+use std::ops::Range;
+
+use crate::cmd::field_motion::{no_words, one_char};
+use crate::cmd::{Argv, FieldMotion, Handler, ParseArgs, Spec, field_base};
+use crate::field_edit::{FieldEdit, FindKind, LastFind, PendingFind};
+use crate::state::VimMode;
+
+pub(super) fn commands() -> [(Spec, Handler); 5] {
+    let spec = field_base::spec;
+    [
+        (
+            spec(
+                "find",
+                "move the cursor to the next occurrence of a character on the line",
+            ),
+            Handler::field_motion(Find { till: false }),
+        ),
+        (
+            spec(
+                "till",
+                "move the cursor just before the next occurrence of a character",
+            ),
+            Handler::field_motion(Find { till: true }),
+        ),
+        (
+            spec("repeat_find", "repeat the last find/till motion"),
+            Handler::field_motion(RepeatFind { opposite: false }),
+        ),
+        (
+            spec(
+                "repeat_find_opposite",
+                "repeat the last find/till motion in the opposite direction",
+            ),
+            Handler::field_motion(RepeatFind { opposite: true }),
+        ),
+        (
+            spec(
+                "matching_delimiter",
+                "move the cursor to the matching bracket/quote",
+            ),
+            Handler::field_motion(MatchingDelimiter),
+        ),
+    ]
+}
+
+/// From the cursor to the `count`th `character` on its line, the found
+/// one in unless `till`; `None` when it is not there (`_range_find`).
+fn find_range(
+    edit: &FieldEdit,
+    character: char,
+    backward: bool,
+    till: bool,
+    count: Option<u32>,
+) -> Option<Range<usize>> {
+    let target = edit.find_character(character, backward, count.unwrap_or(1))?;
+    let cursor = edit.cursor();
+    Some(match (backward, till) {
+        (true, true) => edit.next_boundary(target)..edit.next_boundary(cursor),
+        (true, false) => target..edit.next_boundary(cursor),
+        (false, true) => cursor..target,
+        (false, false) => cursor..edit.next_boundary(target),
+    })
+}
+
+/// `f`, `F`, `t` and `T`. On its own it waits for the character; an
+/// operator gets the character as its second word (`find 1 x`).
+struct Find {
+    till: bool,
+}
+
+/// [`Find`]'s words: the direction and the character, if typed yet.
+#[derive(Debug, Clone, Copy)]
+struct FindArgs {
+    backward: bool,
+    character: Option<char>,
+}
+
+impl ParseArgs for Find {
+    type Args<'a> = FindArgs;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<FindArgs, String> {
+        let character = match (argv.get(1), argv.len()) {
+            (_, 0..=1) => None,
+            (Some(word), 2) => Some(one_char(word)?),
+            _ => return Err("expected a direction and a character".to_owned()),
+        };
+        let backward = match argv.get(0) {
+            Some(word) => field_base::backward(Some(word))?,
+            None => return Err("expected a direction, 1 or -1".to_owned()),
+        };
+        Ok(FindArgs {
+            backward,
+            character,
+        })
+    }
+}
+
+impl FieldMotion for Find {
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        count: Option<u32>,
+        args: FindArgs,
+    ) -> Option<Range<usize>> {
+        find_range(edit, args.character?, args.backward, self.till, count)
+    }
+
+    /// `dfx` makes `x` the last find, for `;` and `,`.
+    fn spanned(&self, edit: &mut FieldEdit, args: FindArgs) {
+        if let Some(character) = args.character {
+            edit.last_find = Some(LastFind {
+                character,
+                backward: args.backward,
+                till: self.till,
+            });
+        }
+    }
+
+    /// Waits for the character to find
+    /// ([`FieldEdit::handle_find`] finds it).
+    fn navigate(
+        &self,
+        edit: &mut FieldEdit,
+        _: VimMode,
+        count: Option<u32>,
+        args: FindArgs,
+    ) -> bool {
+        let kind = match (self.till, args.backward) {
+            (false, false) => FindKind::Find,
+            (false, true) => FindKind::FindBackward,
+            (true, false) => FindKind::Till,
+            (true, true) => FindKind::TillBackward,
+        };
+        edit.pending_find = Some(PendingFind {
+            kind,
+            count: count.unwrap_or(1),
+        });
+        true
+    }
+}
+
+/// `;` and `,`: the last find again, the same way or the other.
+struct RepeatFind {
+    opposite: bool,
+}
+
+/// `%`: the bracket matching the one under the cursor.
+struct MatchingDelimiter;
+
+no_words!(RepeatFind, MatchingDelimiter);
+
+impl RepeatFind {
+    /// The last find, and whether this one goes back.
+    fn last(&self, edit: &FieldEdit) -> Option<(LastFind, bool)> {
+        let last = edit.last_find?;
+        Some((last, last.backward ^ self.opposite))
+    }
+}
+
+impl FieldMotion for RepeatFind {
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        count: Option<u32>,
+        (): (),
+    ) -> Option<Range<usize>> {
+        let (last, backward) = self.last(edit)?;
+        find_range(edit, last.character, backward, last.till, count)
+    }
+
+    /// As Python's does, `,` turns the last find around, so a `;` after
+    /// it goes the new way.
+    fn navigate(&self, edit: &mut FieldEdit, _: VimMode, count: Option<u32>, (): ()) -> bool {
+        let Some((last, backward)) = self.last(edit) else {
+            return false;
+        };
+        let Some(target) = edit.find_character(last.character, backward, count.unwrap_or(1)) else {
+            return false;
+        };
+        edit.last_find = Some(LastFind { backward, ..last });
+        let cursor = match (last.till, backward) {
+            (true, true) => edit.next_boundary(target),
+            (true, false) => edit.prev_boundary(target),
+            (false, _) => target,
+        };
+        edit.set_cursor(cursor);
+        true
+    }
+}
+
+/// Where the bracket matching the one at the cursor is, nested pairs
+/// skipped (`find_matching_delimiter_index`); `None` off a bracket or
+/// when it is unmatched.
+fn matching_delimiter(edit: &FieldEdit) -> Option<usize> {
+    let (text, cursor) = (edit.buffer(), edit.cursor());
+    let current = edit.char_at(cursor)?;
+    let (other, forward) = match current {
+        '(' => (')', true),
+        '[' => (']', true),
+        '{' => ('}', true),
+        ')' => ('(', false),
+        ']' => ('[', false),
+        '}' => ('{', false),
+        _ => return None,
+    };
+    let mut depth = 0_usize;
+    let mut matches = |&(_, character): &(usize, char)| {
+        if character == current {
+            depth += 1;
+        } else if character == other {
+            if depth == 0 {
+                return true;
+            }
+            depth -= 1;
+        }
+        false
+    };
+    if forward {
+        let after = edit.next_boundary(cursor);
+        text[after..]
+            .char_indices()
+            .find(&mut matches)
+            .map(|(at, _)| after + at)
+    } else {
+        text[..cursor]
+            .char_indices()
+            .rev()
+            .find(&mut matches)
+            .map(|(at, _)| at)
+    }
+}
+
+impl FieldMotion for MatchingDelimiter {
+    /// Both brackets in.
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        _: Option<u32>,
+        (): (),
+    ) -> Option<Range<usize>> {
+        let target = matching_delimiter(edit)?;
+        let cursor = edit.cursor();
+        Some(if target < cursor {
+            target..edit.next_boundary(cursor)
+        } else {
+            cursor..edit.next_boundary(target)
+        })
+    }
+
+    fn navigate(&self, edit: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
+        let Some(target) = matching_delimiter(edit) else {
+            return false;
+        };
+        edit.set_cursor(target);
+        true
+    }
+}
