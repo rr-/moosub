@@ -201,6 +201,9 @@ pub struct Editor {
     pub jobs: Jobs,
     /// What the process exits with once the frontend has quit (`:cquit`).
     pub exit_code: i32,
+    /// While set, every message flashed is also kept here, oldest first:
+    /// the headless runner's record of what a command said.
+    pub flash_log: Option<Vec<String>>,
 }
 
 impl Editor {
@@ -212,7 +215,13 @@ impl Editor {
     }
 
     pub fn flash(&mut self, message: impl Into<String>) {
-        self.flash = Some(message.into());
+        let message = message.into();
+        if let Some(log) = &mut self.flash_log
+            && !message.is_empty()
+        {
+            log.push(message.clone());
+        }
+        self.flash = Some(message);
         self.changes.notify(Topic::FLASH);
     }
 
