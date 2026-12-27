@@ -1,5 +1,6 @@
 //! Lua for visub: the scripts a document carries in its `[scripts]`
-//! section (port of `bubblesub2/scripting.py`).
+//! section (port of `bubblesub2/scripting.py`) and the user's plugins
+//! (port of `bubblesub2/plugins.py` and `bubblesub2/api.py`).
 //!
 //! Core keeps what needs no engine: the trust store, a postprocess
 //! call's parsing, the tag helpers and the on-disk cache. This crate
@@ -8,8 +9,10 @@
 
 mod engine;
 mod line;
+pub mod plugins;
 pub mod reach;
 pub mod runner;
 
 pub use engine::{Engine, TIME_LIMIT};
+pub use plugins::Plugins;
 pub use runner::{LintInput, LintProblem, RunnerHost, ScriptEvent, ScriptRunner};

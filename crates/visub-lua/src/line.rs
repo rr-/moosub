@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use mlua::{IntoLua as _, Lua, MetaMethod, Result, UserData, UserDataMethods, Value};
+use mlua::{IntoLua as _, Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value};
 use visub_core::document::subtitle::{LineKind, SubtitleLine};
 use visub_core::document::{AssStyle, Document};
 
@@ -146,6 +146,16 @@ pub(crate) fn style_table(lua: &Lua, style: &AssStyle) -> Result<Value> {
     Ok(Value::Table(table))
 }
 
+/// Sets the fields `fields` names on `line`; an error names a field lines
+/// don't have or a value of the wrong type.
+pub(crate) fn apply(line: &mut SubtitleLine, fields: &Table) -> std::result::Result<(), String> {
+    for pair in fields.pairs::<String, Value>() {
+        let (key, value) = pair.map_err(|e| e.to_string())?;
+        set(line, &key, &value).map_err(|wanted| format!("{key} wants {wanted}"))?;
+    }
+    Ok(())
+}
+
 fn set(line: &mut SubtitleLine, key: &str, value: &Value) -> std::result::Result<(), &'static str> {
     let text = |value: &Value| {
         value
@@ -248,7 +258,7 @@ pub(crate) fn events(
     Ok(events)
 }
 
-fn has_text(table: &mlua::Table) -> bool {
+fn has_text(table: &Table) -> bool {
     !matches!(table.raw_get::<Value>("text"), Ok(Value::Nil) | Err(_))
 }
 
