@@ -29,13 +29,14 @@ use std::rc::Rc;
 
 use visub_core::app_setup::PluginHost;
 use visub_core::autobreak::TextMeasurer;
+use visub_core::cmd::Registry;
 use visub_core::config::Paths;
 use visub_core::headless::{self, Headless, HeadlessError};
 use visub_core::media::host::Media;
 use visub_core::problems::DocumentLinter;
 use visub_core::script_cache::{self, ScriptCache};
 use visub_core::scripting::TrustStore;
-use visub_core::session::Core;
+use visub_core::session::{Core, Session};
 use visub_ffmpeg::Waker;
 use visub_lua::{Background, ScriptRunner};
 
@@ -94,7 +95,7 @@ pub enum SceneCuts {
 /// [`Headless`]) and the Lua runtimes that keep checking its lines.
 #[derive(Debug)]
 pub struct App {
-    pub headless: Headless,
+    headless: Headless,
     plugins: Option<LuaPlugins>,
     linter: Rc<ScriptLinter>,
 }
@@ -173,6 +174,36 @@ impl App {
 
     pub fn core_mut(&mut self) -> &mut Core {
         self.headless.core_mut()
+    }
+
+    /// The session: the core, its buses and the job queue.
+    pub const fn session(&self) -> &Session {
+        &self.headless.session
+    }
+
+    pub const fn session_mut(&mut self) -> &mut Session {
+        &mut self.headless.session
+    }
+
+    /// The commands the editor and its plugins registered.
+    pub const fn registry(&self) -> &Registry {
+        &self.headless.registry
+    }
+
+    /// The session and the registry together, for a caller that runs
+    /// commands: they are two fields, so it can borrow both.
+    pub const fn session_and_registry(&mut self) -> (&mut Session, &Registry) {
+        (&mut self.headless.session, &self.headless.registry)
+    }
+
+    /// One message per plugin that failed to load.
+    pub fn plugin_errors(&self) -> &[String] {
+        &self.headless.plugin_errors
+    }
+
+    /// The editor without its Lua runtimes, for `run`'s printing.
+    pub(crate) fn headless_mut(&mut self) -> &mut Headless {
+        &mut self.headless
     }
 
     /// The media the active document opened.

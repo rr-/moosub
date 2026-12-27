@@ -124,17 +124,18 @@ fn main() -> ExitCode {
         }
     };
     let failures = app.take_failures();
-    let headless = &mut app.headless;
-    let core = &mut headless.session.core;
+    let plugin_errors = app.plugin_errors().to_vec();
+    let (session, registry) = app.session_and_registry();
+    let core = &mut session.core;
     // after the plugins: the user's bindings may name their commands
-    let (keymap, skipped) = load_bundled_keymap(&headless.registry);
+    let (keymap, skipped) = load_bundled_keymap(registry);
     core.editor.keymap = Arc::new(keymap);
     for line in skipped {
         log::debug!("bundled binding skipped: {line}");
     }
     // Python's run printed them; the window flashes them
     let errors = [
-        ("plugin failed to load", &headless.plugin_errors),
+        ("plugin failed to load", &plugin_errors),
         ("check failed", &failures),
     ];
     let flash: Vec<String> = errors
@@ -146,7 +147,7 @@ fn main() -> ExitCode {
         core.editor.flash(flash.join("; "));
     }
     let autosave = paths.as_ref().map(|paths| {
-        for warning in load_persisted_keymap(&mut core.editor, paths, &headless.registry) {
+        for warning in load_persisted_keymap(&mut core.editor, paths, registry) {
             log::warn!("bindings: {warning}");
         }
         for index in 0..core.documents.len() {

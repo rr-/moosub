@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use visub_app::{App, Options, SceneCuts};
 use visub_core::cmd::ex;
-use visub_core::headless::Headless;
 use visub_core::media::video_frame::{ColorInfo, FrameLayout, FramePool, VideoFrame};
+use visub_core::session::Session;
 use visub_render::libass::FontSetup;
 
 use crate::video::geometry::{Placement, Source};
@@ -53,11 +53,11 @@ fn clip(dir: &Path) -> Option<std::path::PathBuf> {
 
 /// Pumps the session until the player shows subtitles that `done`
 /// accepts; those subtitles.
-fn shown_subtitles(headless: &mut Headless, done: impl Fn(&str) -> bool) -> Option<Arc<str>> {
+fn shown_subtitles(session: &mut Session, done: impl Fn(&str) -> bool) -> Option<Arc<str>> {
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
-        headless.session.pump().expect("no runaway");
-        let media = &headless.session.core.editor.services.media;
+        session.pump().expect("no runaway");
+        let media = &session.core.editor.services.media;
         if let Some(text) = media.shown().and_then(|shown| shown.subtitles)
             && done(text)
         {
@@ -116,12 +116,12 @@ fn a_postprocess_line_reaches_the_panes_libass_track() {
         player: Some(Arc::new(|| {})),
     };
     let mut app = App::open(&[bsub], options).unwrap();
-    let headless = &mut app.headless;
+    let (session, registry) = app.session_and_registry();
     let command = format!("video {}", clip.display());
-    ex::execute(&mut headless.session.core, &headless.registry, &command).unwrap();
+    ex::execute(&mut session.core, registry, &command).unwrap();
     // the raw line first, then the script's event once the background
     // worker made it
-    let text = shown_subtitles(headless, |text| text.contains("\\p1"))
+    let text = shown_subtitles(session, |text| text.contains("\\p1"))
         .expect("the script's event reaches the player");
     assert!(!text.contains(",raw"), "{text}");
     let [scripted, raw] = images_at(&text, [2500, 500]);

@@ -73,7 +73,7 @@ impl VisubApp {
         exit_code: Rc<Cell<i32>>,
     ) -> Self {
         let repaint = Repaint::new(ctx.clone());
-        let session = &mut app.headless.session;
+        let session = app.session_mut();
         wire_wakers(session, &repaint);
         let settings = &session.core.editor.settings;
         let colors = ThemedColors::new(&settings.palette.ui);
@@ -112,7 +112,7 @@ impl VisubApp {
     }
 
     fn session(&mut self) -> &mut Session {
-        &mut self.app.headless.session
+        self.app.session_mut()
     }
 
     /// Refuses the window manager's close while a document has unsaved
@@ -166,12 +166,11 @@ impl eframe::App for VisubApp {
             .events
             .iter()
             .any(|e| matches!(e, Event::WindowFocused(true)));
-        let headless = &mut self.app.headless;
-        let core = &mut headless.session.core;
+        let (session, registry) = self.app.session_and_registry();
+        let core = &mut session.core;
         if focused {
             self.clipboard.pull(&mut core.editor.clipboard);
         }
-        let registry = &headless.registry;
         take_keys(&mut raw_input.events, &mut self.held, |token| {
             press(core, registry, &token);
         });
@@ -183,7 +182,7 @@ impl eframe::App for VisubApp {
         let media = self.session().core.editor.services.media.drive();
         let topics = pump(self.session()) | media | std::mem::take(&mut self.pending);
         self.flash_failures();
-        let core = &self.app.headless.session.core;
+        let core = &self.app.session().core;
         if core.editor.quit_requested {
             self.exit_code.set(core.editor.exit_code);
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -204,7 +203,7 @@ impl eframe::App for VisubApp {
             self.clipboard.push(&core.editor.clipboard);
         }
         let wake = [
-            self.app.headless.session.next_wake(),
+            self.app.session().next_wake(),
             self.autosave.as_ref().and_then(SettingsAutosave::next_wake),
             core.editor.services.media.next_wake(),
         ];
@@ -214,23 +213,23 @@ impl eframe::App for VisubApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let headless = &mut self.app.headless;
+        let (session, registry) = self.app.session_and_registry();
         let mut cx = PaneCx {
-            session: &mut headless.session,
-            registry: &headless.registry,
+            session,
+            registry,
             colors: &self.colors,
             repaint: &self.repaint,
         };
         self.window.ui(ui, &mut cx);
         // what a click did: refreshed next frame
-        self.pending |= pump(&mut self.app.headless.session);
+        self.pending |= pump(self.app.session_mut());
         if !self.pending.is_empty() {
             self.repaint.now();
         }
     }
 
     fn on_exit(&mut self) {
-        let core = &mut self.app.headless.session.core;
+        let core = &mut self.app.session_mut().core;
         if let Some(autosave) = &mut self.autosave
             && let Err(error) = autosave.flush(&core.editor.settings)
         {

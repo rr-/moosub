@@ -183,7 +183,7 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
             player: None,
         },
     )?;
-    let bsub = &mut app.headless;
+    let bsub = app.headless_mut();
     for error in &bsub.plugin_errors {
         let _ = writeln!(err, "{PROG}: plugin failed: {error}");
     }
