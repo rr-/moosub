@@ -33,6 +33,7 @@ use crate::document::namespace::SubsEvent;
 use crate::editor::Editor;
 use crate::event_hook::{EventBus, MAX_ROUNDS, Outbox, Runaway};
 use crate::file_watch::{PathWatcher, WatchFailure};
+use crate::overlay::conflicts_overlay;
 use crate::recovery::{Recovery, RecoveryEvent, RecoverySource};
 use crate::settings::{SettingChanged, SettingId, SettingsStore};
 use crate::state::VimMode;
@@ -405,6 +406,12 @@ impl Buses {
             if let Some(message) = event.message() {
                 core.editor.flash(message);
             }
+            if matches!(event, DiskSyncEvent::Merged { list: true, .. })
+                && let Some(open) = core.documents.active()
+            {
+                let overlay = conflicts_overlay(&open.sync, &open.history);
+                core.editor.enter_overlay_mode(overlay);
+            }
         });
         self.recovery.subscribe(|core, event| {
             if let Some(message) = event.message() {
@@ -589,6 +596,13 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::ass::DumpOptions;
+    use crate::cmd::testing::ex;
+    use crate::cmd::{Registry, builtin};
+    use crate::document::SubtitleLine;
+    use crate::includes::IncludeCache;
+    use crate::input::dispatch_key;
+    use crate::subtitle_files::{load_subtitles, save_subtitles};
     use crate::test_support::TempDir;
 
     fn session() -> Session {
@@ -813,5 +827,68 @@ mod tests {
         changed.borrow_mut().push(path);
         session.pump().unwrap();
         assert_eq!(session.core.documents.len(), 1);
+    }
+
+    fn save(document: &Document, path: &Path) {
+        save_subtitles(
+            document,
+            path,
+            &mut IncludeCache::new(),
+            DumpOptions::default(),
+        )
+        .unwrap();
+    }
+
+    // test_disk_sync.py: test_conflict_keeps_yours_and_lists_it
+    #[test]
+    fn a_merge_with_a_conflict_opens_the_list_whose_keys_go_and_take() {
+        let dir = TempDir::new();
+        let path = dir.path().join("subs.ass");
+        let mut document = Document::new();
+        document
+            .subs
+            .set_lines((0..6).map(|i| SubtitleLine::with_text(&format!("line {i}"))));
+        save(&document, &path);
+        let mut session = session();
+        let watcher = FakeWatcher::default();
+        let changed = Rc::clone(&watcher.changed);
+        session.set_watcher(Box::new(watcher));
+        session.core.open(load_subtitles(&path).unwrap());
+        session.pump().unwrap();
+        let open = session.core.documents.active_mut().unwrap();
+        open.history.dispatch(&mut open.document, None, |d| {
+            d.subs.line_mut(3).text = "mine".to_owned();
+        });
+        let mut theirs = load_subtitles(&path).unwrap();
+        theirs.subs.line_mut(3).text = "theirs".to_owned();
+        save(&theirs, &path);
+        changed.borrow_mut().push(path);
+        session.pump().unwrap();
+
+        let text = |session: &Session| {
+            let subs = &session.core.documents.active().unwrap().document.subs;
+            subs.line(3).text.clone()
+        };
+        let overlay = session.core.editor.modal.overlay.as_ref().unwrap();
+        assert_eq!(overlay.rows, ["   4  text: yours mine  disk theirs"]);
+        assert_eq!(overlay.title, "Conflicts with the file on disk (1)");
+        assert_eq!(text(&session), "mine");
+        let mut registry = Registry::new();
+        builtin::register(&mut registry).unwrap();
+        dispatch_key(&mut session.core, &registry, "<enter>").unwrap();
+        assert!(session.core.editor.modal.overlay.is_none());
+        let subs = &session.core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(3));
+
+        ex(&mut session.core, &registry, "conflicts");
+        assert!(session.core.editor.modal.overlay.is_some());
+        dispatch_key(&mut session.core, &registry, "t").unwrap();
+        assert_eq!(text(&session), "theirs");
+        assert!(session.core.editor.modal.overlay.is_none());
+        ex(&mut session.core, &registry, "undo");
+        assert_eq!(text(&session), "mine");
+        ex(&mut session.core, &registry, "conflicts");
+        let overlay = session.core.editor.modal.overlay.as_ref().unwrap();
+        assert_eq!(overlay.rows, ["no conflicts"]);
     }
 }

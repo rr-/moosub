@@ -51,7 +51,7 @@ fn page(core: &Core) -> Option<Page> {
     match core.editor.modal.overlay.as_ref()?.popup.as_ref()? {
         PopupState::StylesList { .. } => Some(Page::List),
         PopupState::StyleEdit(_) => Some(Page::Edit),
-        PopupState::MetadataEdit(_) => None,
+        PopupState::MetadataEdit(_) | PopupState::Conflicts => None,
     }
 }
 

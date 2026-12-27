@@ -1,7 +1,7 @@
 //! Opening, writing and quitting: port of the file half of
 //! `bubblesub2/commands/ex_commands.py` (`:e`, `:w`, `:saveas`, `:q`,
 //! `:qa`, `:cquit`, `:wq`, `:wall`, `:xit`, `:xall`, `:recover`), plus
-//! its `:unselect` and `:nohighlight`.
+//! its `:unselect`, `:nohighlight` and `:conflicts`.
 //!
 //! Every one is top level: they ask the documents' histories whether
 //! anything is unsaved, and replace or close documents.
@@ -9,8 +9,7 @@
 //! Differences from Python: a refusal (unsaved changes, no file name, a
 //! file that exists or changed on disk) is an error for the caller to
 //! flash, as in the rest of visub. Saving gets soft breaks only from
-//! the measurer a frontend sets on the editor (see [`dump_options`]). `:conflicts` opens a popup and waits for the
-//! overlay popups.
+//! the measurer a frontend sets on the editor (see [`dump_options`]).
 
 use std::path::{Path, PathBuf};
 
@@ -22,6 +21,7 @@ use crate::cmd::{
 use crate::disk_sync::{CHANGED_ON_DISK_MESSAGE, DiskSync};
 use crate::document::Document;
 use crate::includes::IncludeCache;
+use crate::overlay::conflicts_overlay;
 use crate::session::{Core, OpenDocument};
 use crate::subtitle_files::{converts, load_subtitles, save_subtitles};
 use crate::undo::UndoHistory;
@@ -48,6 +48,7 @@ enum Action {
     ExitAll,
     Unselect,
     NoHighlight,
+    Conflicts,
 }
 
 struct File(Action);
@@ -133,6 +134,12 @@ impl TopLevel for File {
             }
             Action::NoHighlight => {
                 core.editor.search.query.clear();
+                Ok(())
+            }
+            Action::Conflicts => {
+                let open = core.documents.active().ok_or(CommandError::NoDocument)?;
+                let overlay = conflicts_overlay(&open.sync, &open.history);
+                core.editor.enter_overlay_mode(overlay);
                 Ok(())
             }
         }
@@ -495,6 +502,13 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("nohighlight").describe("clear the current search highlight"),
             file(Action::NoHighlight),
+        ),
+        (
+            Spec::new("conflicts").describe(
+                "list what the last merge of the file's changes on disk kept your side \
+                 of; enter goes to its line, t takes the disk's",
+            ),
+            file(Action::Conflicts),
         ),
     ];
     for (spec, handler) in commands {

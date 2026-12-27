@@ -5,15 +5,18 @@
 //!
 //! Python's `OverlayKind` is [`PopupState`]'s variant here: the popups
 //! that hold state (the styles list, a style's edit page, the metadata
-//! editor) are its variants, and an [`Overlay`](crate::editor::Overlay)
+//! editor, the conflicts list) are its variants, and an [`Overlay`]
 //! without one is a plain list of rows (help, bindings, themes, actors,
-//! lint, conflicts), whose keys are the list's own. The popups' keys are in
+//! lint), whose keys are the list's own. The popups' keys are in
 //! `input::popup`, one handler per variant; closing a nested popup goes
 //! back to its parent (`Overlay::parent`).
 
 use crate::command_line::CommandLineState;
+use crate::disk_sync::DiskSync;
+use crate::editor::Overlay;
 use crate::metadata_page::MetadataPage;
 use crate::style_edit::EditPage;
+use crate::undo::UndoHistory;
 
 /// The state of a popup that is more than a list of rows: Python's
 /// `OverlayState`s, by their `OverlayKind`.
@@ -26,6 +29,25 @@ pub enum PopupState {
     StyleEdit(Box<EditPage>),
     /// `metadata_edit` (`:metadata`): the rows are the field names.
     MetadataEdit(Box<MetadataPage>),
+    /// `:conflicts`: the rows are the active document's conflicts with
+    /// its file, which its [`DiskSync`] holds.
+    Conflicts,
+}
+
+/// The conflicts popup's title.
+pub fn conflicts_title(count: usize) -> String {
+    format!("Conflicts with the file on disk ({count})")
+}
+
+/// The conflicts popup (`ConflictListState`) of a document's `sync`:
+/// what the last merge of its file kept the document's side of.
+pub fn conflicts_overlay(sync: &DiskSync, history: &UndoHistory) -> Overlay {
+    let mut overlay = Overlay::new(
+        conflicts_title(sync.conflict_count()),
+        sync.conflict_rows(history),
+    );
+    overlay.popup = Some(PopupState::Conflicts);
+    overlay
 }
 
 impl PopupState {
@@ -35,6 +57,7 @@ impl PopupState {
             Self::StylesList { rename } => rename.as_ref(),
             Self::StyleEdit(page) => page.entry.as_ref().map(|(_, line)| line),
             Self::MetadataEdit(page) => page.line(),
+            Self::Conflicts => None,
         }
     }
 
@@ -46,6 +69,7 @@ impl PopupState {
                 None => None,
             },
             Self::MetadataEdit(page) => page.line_mut(),
+            Self::Conflicts => None,
         }
     }
 }
