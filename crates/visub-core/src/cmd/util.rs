@@ -155,6 +155,43 @@ pub(crate) fn play_range(
     Ok(())
 }
 
+/// Auditions the half second either side of `boundary_ms` when the
+/// `timing_preview` setting is on, then puts the playhead back: port of
+/// `grid_commands.py`'s `preview_around`. Not while playing (spotting on
+/// the fly), unless what plays is an earlier preview, whose way back is
+/// kept, so a burst of nudges returns to where the first one started.
+pub(crate) fn preview_around(editor: &mut Editor, boundary_ms: i64) {
+    if !editor.settings.timing_preview {
+        return;
+    }
+    let media = &mut editor.services.media;
+    let restore_ms = match media.playback.restore_ms() {
+        Some(ms) => Some(ms),
+        None if media.playback.paused() => media.position_ms(),
+        None => return,
+    };
+    let (playback, target) = media.playback_with_target();
+    playback.play_range(
+        target,
+        (boundary_ms - 500).max(0),
+        Some(boundary_ms + 500),
+        restore_ms,
+    );
+}
+
+/// [`preview_around`] the current line's `edge`: Python's
+/// `_maybe_preview_boundary`.
+pub(crate) fn preview_edge(editor: &mut Editor, subs: &SubsNamespace, edge: Edge) {
+    let Some(line) = subs.current_sub().and_then(|index| subs.get(index)) else {
+        return;
+    };
+    let boundary_ms = match edge {
+        Edge::Start => line.start_time_ms,
+        Edge::End => line.end_time_ms,
+    };
+    preview_around(editor, boundary_ms);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
