@@ -1,6 +1,6 @@
 //! What depends on the font, in a pinned one: libass through the core's
 //! traits (the measurer, bubblesub2's `test_autobreak` libass cases, and
-//! the renderer).
+//! the renderer) and text outlines (`test_outlines`).
 
 mod support;
 
@@ -11,10 +11,12 @@ use visub_core::ass::parse_ass;
 use visub_core::autobreak::TextMeasurer;
 use visub_core::includes::IncludeCache;
 use visub_core::media::subtitle_render::{Change, ImageKind, RenderSize, SubtitleRenderer};
+use visub_render::fonts::{FontBook, FontMatcher};
 use visub_render::measure::LibassMeasurer;
+use visub_render::outlines::{Align, Outline, OutlineOptions, text_outline};
 use visub_render::renderer::AssRenderer;
 
-use support::{FAMILY, pinned_fonts, script};
+use support::{FAMILY, pinned_font_dir, pinned_fonts, script};
 
 const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
 const SIZE: RenderSize = RenderSize {
@@ -178,4 +180,140 @@ fn bad_subtitles_and_no_track_draw_nothing() {
     renderer.clear_track();
     assert_eq!(renderer.render(1000, &mut |_| called = true), Change::None);
     assert!(!called);
+}
+
+fn book(name: &str) -> Option<FontBook> {
+    pinned_font_dir(name).map(|dir| FontBook::new(Some(dir)))
+}
+
+fn outline(book: &mut FontBook, text: &str, options: &OutlineOptions) -> Outline {
+    text_outline(book, text, FAMILY, 40.0, options).unwrap()
+}
+
+fn points(outline: &Outline) -> usize {
+    outline.contours.iter().map(Vec::len).sum()
+}
+
+fn closed_segments(outline: &Outline) -> impl Iterator<Item = f64> + '_ {
+    outline.contours.iter().flat_map(|contour| {
+        contour
+            .iter()
+            .zip(contour.iter().cycle().skip(1))
+            .map(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1))
+    })
+}
+
+#[test]
+fn text_is_as_tall_as_its_size_and_flattened() {
+    let Some(mut book) = book("outline") else {
+        return;
+    };
+    let outline = outline(&mut book, "Ab", &OutlineOptions::default());
+    assert!((outline.height - 40.0).abs() < 1e-6, "{}", outline.height);
+    assert!(
+        10.0 < outline.width && outline.width < 80.0,
+        "{}",
+        outline.width
+    );
+    for contour in &outline.contours {
+        for pair in contour.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            assert!((b.0 - a.0).hypot(b.1 - a.1) < 1.5);
+        }
+    }
+    let ys = outline.contours.iter().flatten().map(|&(_, y)| y);
+    let (low, high) = ys.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), y| {
+        (lo.min(y), hi.max(y))
+    });
+    assert!(low >= 0.0 && high <= 40.0, "{low} {high}");
+}
+
+#[test]
+fn lines_stack_and_align() {
+    let Some(mut book) = book("lines") else {
+        return;
+    };
+    let one = outline(&mut book, "Ab", &OutlineOptions::default());
+    let right = OutlineOptions {
+        align: Align::Right,
+        ..OutlineOptions::default()
+    };
+    let two = outline(&mut book, "Ab\\NAbAb", &right);
+    assert!((two.height - 80.0).abs() < 1e-6, "{}", two.height);
+    let first_line = two
+        .contours
+        .iter()
+        .flatten()
+        .filter(|&&(_, y)| y < 40.0)
+        .map(|&(x, _)| x)
+        .fold(f64::INFINITY, f64::min);
+    assert!(first_line > two.width - one.width - 1.0);
+}
+
+#[test]
+fn a_missing_font_is_said() {
+    let no_fonts: FontMatcher = |_, _, _| None;
+    let mut book = FontBook::with_matcher(None, no_fonts);
+    let error = text_outline(
+        &mut book,
+        "Ab",
+        "No Such Font Anywhere",
+        40.0,
+        &OutlineOptions::default(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("No Such Font Anywhere"));
+}
+
+#[test]
+fn fontconfigs_fallback_for_a_missing_font_is_refused() {
+    // fc-match answers every family, with some sans when it isn't installed
+    let Some(mut book) = book("fallback") else {
+        return;
+    };
+    assert!(book.find("No Such Font Anywhere", false, false).is_err());
+}
+
+#[test]
+fn a_tolerance_thins_the_outline_but_keeps_its_step() {
+    let Some(mut book) = book("tolerance") else {
+        return;
+    };
+    let step = OutlineOptions {
+        step: 2.0,
+        ..OutlineOptions::default()
+    };
+    let plain = outline(&mut book, "Mako", &step);
+    let thin = outline(
+        &mut book,
+        "Mako",
+        &OutlineOptions {
+            tolerance: 0.05,
+            ..step
+        },
+    );
+    assert!(points(&thin) <= points(&plain));
+    assert_eq!(thin.contours.len(), plain.contours.len());
+    assert!(closed_segments(&thin).all(|length| length <= 2.0 + 1e-9));
+    assert_eq!((thin.width, thin.height), (plain.width, plain.height));
+}
+
+#[test]
+fn specks_are_kept_unless_asked_not_to() {
+    // at a tolerance of 2, every glyph of 40 px text is a speck (under
+    // 40 px across)
+    let Some(mut book) = book("specks") else {
+        return;
+    };
+    let mut count = |tolerance, keep_specks| {
+        let options = OutlineOptions {
+            tolerance,
+            keep_specks,
+            ..OutlineOptions::default()
+        };
+        points(&outline(&mut book, "Mako", &options))
+    };
+    let plain = count(0.0, true);
+    assert_eq!(count(2.0, true), plain);
+    assert!(count(2.0, false) < plain);
 }

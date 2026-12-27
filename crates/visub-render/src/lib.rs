@@ -1,7 +1,8 @@
 //! Subtitle rendering for visub: libass behind the core's
 //! [`SubtitleRenderer`](visub_core::media::subtitle_render::SubtitleRenderer)
 //! and [`TextMeasurer`](visub_core::autobreak::TextMeasurer), and the
-//! images it draws painted onto frames or packed for the GPU.
+//! images it draws painted onto frames or packed for the GPU, and text
+//! as outlines for scripts.
 //!
 //! This is the FFI crate: `unsafe` is allowed here (and only here and in
 //! the counting allocator of the memory tests), each block with a
@@ -12,6 +13,8 @@
 
 pub mod atlas;
 pub mod blend;
+pub mod fonts;
 pub mod libass;
 pub mod measure;
+pub mod outlines;
 pub mod renderer;
