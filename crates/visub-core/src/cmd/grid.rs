@@ -7,7 +7,6 @@
 //!
 //! - `move`, `move_visual`, `start_operator`, `apply_operator`: the key
 //!   loop (`input.rs`) does them itself, as calls;
-//! - `unglue_next`, `timing_once`: they arm state the key loop settles;
 //! - `sub_paste`: there is no clipboard yet.
 //!
 //! What plays the video or moves its playhead ([`playhead`]) and what
@@ -20,6 +19,7 @@ mod cycle;
 mod field;
 mod lines;
 mod navigation;
+mod once;
 mod playhead;
 mod view;
 
@@ -38,6 +38,7 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     lines::register(registry)?;
     boundaries::register(registry)?;
     navigation::register(registry)?;
+    once::register(registry)?;
     playhead::register(registry)?;
     view::register(registry)?;
     registry.register_all(cycle::commands())?;

@@ -7,7 +7,7 @@
 //! Differences from Python: `--frames` steps through the loaded video's
 //! frame times (and moves nothing with no video, as Python), and
 //! `resize_sub` takes the pts as given. Autoglue is the `timing_autoglue`
-//! setting: `unglue_next` is not ported.
+//! setting, unless `unglue_next` turned it off for this command.
 
 use crate::cmd::ArgError;
 use crate::cmd::grid::args::{Words, number, words};
@@ -80,7 +80,7 @@ impl Edit for ShiftTime {
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
         let delta = args.delta.saturating_mul(i64::from(count.unwrap_or(1)));
-        let autoglue = editor.settings.timing_autoglue;
+        let autoglue = editor.autoglue();
         let frames = editor.services.media.frame_times();
         let indices = subs.target_indices();
         for &index in &indices {
@@ -147,7 +147,7 @@ impl Edit for SnapSubBoundary {
             current,
             edge,
             target,
-            editor.settings.timing_autoglue,
+            editor.autoglue(),
             editor.services.media.frame_times(),
         );
         preview_edge(editor, subs, edge);
@@ -181,7 +181,7 @@ impl Edit for ResizeSub {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (edge, pts): (Edge, i64)) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let autoglue = editor.settings.timing_autoglue;
+        let autoglue = editor.autoglue();
         let frames = editor.services.media.frame_times();
         for index in subs.target_indices() {
             set_boundary(subs, index, edge, pts, autoglue, frames);
@@ -234,7 +234,7 @@ impl Edit for SetTime {
         if indices.is_empty() {
             return Ok(());
         }
-        let autoglue = editor.settings.timing_autoglue;
+        let autoglue = editor.autoglue();
         let frames = editor.services.media.frame_times();
         for index in indices {
             set_boundary(subs, index, edge, pts, autoglue, frames);
@@ -303,7 +303,7 @@ impl<const SCENE: bool> Edit for SnapToMark<SCENE> {
         }
         let media = &editor.services.media;
         let marks = marks::<SCENE>(media)?;
-        let autoglue = editor.settings.timing_autoglue;
+        let autoglue = editor.autoglue();
         let mut moved = false;
         for index in indices {
             let boundary = edge_ms(subs.line(index), edge);

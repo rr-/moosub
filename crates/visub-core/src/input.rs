@@ -58,11 +58,23 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
         registry,
         keymap: &keymap,
     };
-    let result = input.key(key);
+    let result = if input.core.editor.modal.timing_once.is_some() && key == "<esc>" {
+        once::cancel(input.core);
+        Ok(())
+    } else {
+        let once = input.core.editor.modal.timing_once.is_some();
+        let result = input.key(key);
+        once::settle_unglued(&mut input.core.editor);
+        if once && !once::pending(&input.core.editor) {
+            once::leave(input.core);
+        }
+        result
+    };
     before.announce(input.core);
     result
 }
 
+mod once;
 mod popup;
 
 struct Input<'a> {
@@ -586,12 +598,17 @@ impl Input<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::ops::Range;
+    use std::rc::Rc;
 
     use crate::cmd::{ArgError, FieldMotion, Handler, ParseArgs, Spec, builtin};
     use crate::document::{Document, SubsNamespace, SubtitleLine};
     use crate::field_edit::{CursorAt, FieldName};
     use crate::keymap::{BUNDLED_BINDINGS, parse_binding_fields};
+    use crate::media::host::fakes::hub_with_tracks;
+    use crate::session::SessionEvent;
+    use crate::test_support::TempDir;
 
     struct Machine {
         core: Core,
@@ -1181,5 +1198,164 @@ mod tests {
         m.core.editor.changes.take();
         m.press("j");
         assert_eq!(m.core.editor.changes.take(), Topic::OVERLAY);
+    }
+
+    // test_vim_seek.py: <c-t>, one timing-mode key, then back
+
+    fn edit(m: &Machine) -> (&str, usize, usize) {
+        let edit = m.core.editor.modal.field_edit.as_ref().unwrap();
+        (edit.buffer(), edit.cursor(), edit.subtitle_index)
+    }
+
+    /// `m` with a video from the fake backend, the playhead at `pts`.
+    fn with_video(mut m: Machine, pts: i64) -> (Machine, TempDir) {
+        let dir = TempDir::new();
+        fs::write(dir.path().join("clip.mkv"), b"").unwrap();
+        let document = &mut m.core.documents.active_mut().unwrap().document;
+        document.source_path = Some(dir.path().join("episode.bsub"));
+        document
+            .script_info
+            .insert("Video File", "clip.mkv".to_owned());
+        document.refresh_video_entries();
+        let media = &mut m.core.editor.services.media;
+        media.install(Box::new(hub_with_tracks(&Rc::default(), Vec::new())));
+        media.follow(
+            SessionEvent::ActiveDocumentChanged(Some(0)),
+            &m.core.documents,
+        );
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        assert!(m.core.editor.services.media.seek(pts, true));
+        (m, dir)
+    }
+
+    fn start_times(m: &Machine) -> Vec<i64> {
+        m.subs().iter().map(|line| line.start_time_ms).collect()
+    }
+
+    #[test]
+    fn ctrl_t_runs_one_timing_key_from_text_insert() {
+        let (mut m, _dir) = with_video(Machine::new(3), 42000);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .set_current(Some(1));
+        m.press("e x <left> <c-t>");
+        assert_eq!(m.mode(), VimMode::Timing);
+        assert!(m.core.editor.modal.timing_once.is_some());
+        m.press("B");
+        assert_eq!(m.mode(), VimMode::TextInsert);
+        assert!(m.core.editor.modal.timing_once.is_none());
+        assert_eq!(edit(&m), ("line 1x", 6, 1));
+        assert_eq!(start_times(&m)[1], 42000);
+        m.press("y <esc>");
+        assert_eq!(m.texts()[1], "line 1yx");
+    }
+
+    #[test]
+    fn ctrl_t_waits_for_a_whole_chord() {
+        for (setup, mode) in [
+            ("", VimMode::TextNormal),
+            ("v", VimMode::TextVisual),
+            ("<esc> v", VimMode::Visual),
+            ("i", VimMode::TextInsert),
+        ] {
+            let (mut m, _dir) = with_video(Machine::new(3), 42000);
+            m.core
+                .documents
+                .active_mut()
+                .unwrap()
+                .document
+                .subs
+                .set_current(Some(1));
+            m.press("e <esc>");
+            if !setup.is_empty() {
+                m.press(setup);
+            }
+            m.press("<c-t> b");
+            assert!(m.core.editor.modal.timing_once.is_some(), "{setup}");
+            m.press("b");
+            assert_eq!(m.mode(), mode, "{setup}");
+            assert!(m.core.editor.modal.timing_once.is_none(), "{setup}");
+            assert_eq!(start_times(&m)[1], 42000, "{setup}");
+        }
+    }
+
+    #[test]
+    fn ctrl_t_esc_cancels_and_keeps_the_edit() {
+        let mut m = Machine::new(3);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .set_current(Some(1));
+        m.press("e x <c-t> b <esc>");
+        assert_eq!(m.mode(), VimMode::TextInsert);
+        assert!(m.core.editor.modal.timing_once.is_none());
+        assert!(m.core.editor.modal.input.keys.is_empty());
+        assert_eq!(edit(&m).0, "line 1x");
+    }
+
+    #[test]
+    fn ctrl_t_key_that_moves_lines_reopens_insert_there() {
+        let mut m = Machine::new(3);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .set_current(Some(1));
+        m.press("e x <c-t> j");
+        assert_eq!(m.mode(), VimMode::TextInsert);
+        assert_eq!(m.texts()[1], "line 1x");
+        assert_eq!(m.current(), Some(2));
+        assert_eq!(edit(&m).0, "line 2");
+        assert_eq!(edit(&m).2, 2);
+    }
+
+    #[test]
+    fn ctrl_t_does_nothing_on_the_command_line() {
+        let mut m = Machine::new(1);
+        m.press(": <c-t>");
+        assert_eq!(m.mode(), VimMode::CommandLine);
+        assert!(m.core.editor.modal.timing_once.is_none());
+    }
+
+    #[test]
+    fn backslash_unglues_only_the_next_command() {
+        let (mut m, _dir) = with_video(Machine::new(0), 800);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        subs.set_lines(
+            [(0, 1000), (1000, 2000)].map(|(start_time_ms, end_time_ms)| SubtitleLine {
+                start_time_ms,
+                end_time_ms,
+                ..SubtitleLine::default()
+            }),
+        );
+        subs.set_current(Some(1));
+        m.press("T \\");
+        assert_eq!(m.core.editor.flash.as_deref(), Some("next move won't glue"));
+        assert!(!m.core.editor.autoglue());
+        m.press("B");
+        let times = |m: &Machine| -> Vec<(i64, i64)> {
+            m.subs()
+                .iter()
+                .map(|l| (l.start_time_ms, l.end_time_ms))
+                .collect()
+        };
+        assert_eq!(times(&m), [(0, 1000), (800, 2000)]);
+        assert!(m.core.editor.autoglue());
+        assert!(m.core.editor.services.media.seek(500, true));
+        m.press("B");
+        assert_eq!(times(&m), [(0, 500), (500, 2000)]);
+        // <esc> drops a pending \
+        m.press("\\ <esc>");
+        assert!(m.core.editor.autoglue());
+        assert_eq!(m.mode(), VimMode::Timing);
     }
 }

@@ -355,7 +355,7 @@ fn set_time(
         }
         plan.push((start, end));
     }
-    let autoglue = editor.settings.timing_autoglue;
+    let autoglue = editor.autoglue();
     let frames = media.frame_times;
     for (index, (start, end)) in (first..).zip(plan) {
         if start != subs.line(index).start_time_ms {

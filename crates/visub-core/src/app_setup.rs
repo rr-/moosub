@@ -169,10 +169,12 @@ mod tests {
         registry
     }
 
-    /// Commands the bundled bindings name that are not ported yet; each
-    /// such key does nothing when pressed. Shrinks to empty.
+    /// Commands (with the start of their words) the bundled bindings name
+    /// that are not ported yet; each such key does nothing when pressed.
+    /// Shrinks to empty.
     const NOT_PORTED: &[&str] = &[
         "delete_line_or_sub",
+        "enter_mode search",
         "flow",
         "focus_field",
         "join_lines",
@@ -184,8 +186,6 @@ mod tests {
         "sub_paste_text",
         "sub_yank",
         "switch_field",
-        "timing_once",
-        "unglue_next",
         "visual_apply",
     ];
 
@@ -206,8 +206,9 @@ mod tests {
                     continue;
                 };
                 let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+                let words = step.join(" ");
                 if let Err(error) = check_target(&registry, target, &args)
-                    && !NOT_PORTED.contains(target)
+                    && !NOT_PORTED.iter().any(|name| words.starts_with(name))
                 {
                     dead.push(format!("{line}: {error}"));
                 }

@@ -220,6 +220,28 @@ pub struct Modal {
     /// The text being typed into a line's field (Python's `field_edit`).
     pub field_edit: Option<FieldEdit>,
     pub overlay: Option<Overlay>,
+    /// What `<c-t>` keeps aside while its one timing-mode key runs.
+    pub timing_once: Option<TimingOnce>,
+    /// Whether `\` turned autoglue off for the next command.
+    pub unglued: Unglued,
+}
+
+/// The mode and field edit (cursor and all) `timing_once` goes back to
+/// once its key has run (Python's `Editor._timing_once`).
+#[derive(Debug)]
+pub struct TimingOnce {
+    pub mode: VimMode,
+    pub field_edit: Option<FieldEdit>,
+}
+
+/// Where `unglue_next` (`\`) is: armed by its own key, active for the
+/// next command, then off again (Python's `Editor._unglued`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Unglued {
+    #[default]
+    Off,
+    Armed,
+    Active,
 }
 
 #[derive(Debug, Default)]
@@ -343,6 +365,12 @@ impl Editor {
         }
     }
 
+    /// Whether a boundary move takes a glued neighbour along now: the
+    /// `timing_autoglue` setting, unless `unglue_next` turned it off.
+    pub fn autoglue(&self) -> bool {
+        self.settings.timing_autoglue && self.modal.unglued == Unglued::Off
+    }
+
     pub fn set_mode(&mut self, mode: VimMode) {
         if self.modal.mode != mode {
             self.modal.mode = mode;
@@ -354,6 +382,11 @@ impl Editor {
     /// operator-pending mode for where the operator started; `false` when
     /// nothing was pending.
     pub fn cancel_pending_input(&mut self) -> bool {
+        if self.modal.unglued != Unglued::Off {
+            self.modal.unglued = Unglued::Off;
+            self.modal.input.clear();
+            return true;
+        }
         let input = &self.modal.input;
         let pending = self.modal.mode == VimMode::OpPending
             || input.count.is_some()
