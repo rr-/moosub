@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use crate::document::selection::Selection;
 use crate::document::subtitle::SubtitleLine;
-use crate::event_hook::Outbox;
+use moosub_base::event_hook::Outbox;
 
 /// What a [`SubsNamespace`] mutator records for its owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -412,7 +412,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use crate::event_hook::EventBus;
+    use moosub_base::event_hook::EventBus;
 
     fn lines(labels: &[&str]) -> Vec<SubtitleLine> {
         labels

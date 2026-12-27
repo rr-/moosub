@@ -799,16 +799,17 @@ impl std::fmt::Display for UndoError {
 
 impl std::error::Error for UndoError {}
 
-/// What a running command has of the history, made only by
-/// [`UndoHistory::dispatch_with`]: undo and redo are refused, as only the
-/// top level runs them (see the module doc).
+/// What a running command has of the history, made by
+/// [`UndoHistory::dispatch_with`] (or, with no document, as
+/// [`InCommand::NO_HISTORY`]): undo and redo are refused, as only the top
+/// level runs them (see the module doc).
 #[derive(Debug)]
 pub struct InCommand(());
 
 impl InCommand {
     /// The token of a command that runs with no document open, so with no
     /// history: it refuses the same.
-    pub(crate) const NO_HISTORY: Self = Self(());
+    pub const NO_HISTORY: Self = Self(());
 
     pub const fn undo(&self) -> Result<bool, UndoError> {
         Err(UndoError::InsideCommand)

@@ -352,7 +352,7 @@ mod tests {
 
     use super::*;
     use crate::debounce::ManualClock;
-    use crate::test_support::TempDir;
+    use crate::temp_dir::TempDir;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)

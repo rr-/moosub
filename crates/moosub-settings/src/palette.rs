@@ -8,8 +8,8 @@
 
 use std::sync::{Arc, LazyLock};
 
-use crate::pytext::splitlines;
 use crate::settings::Color;
+use moosub_base::pytext::splitlines;
 
 /// The bundled dark theme: the palette's names and defaults.
 pub(crate) const DARK: &str = include_str!("../../../themes/dark.txt");

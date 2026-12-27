@@ -18,8 +18,8 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::config::write_atomic;
 use crate::settings::Loaded;
+use moosub_base::config::write_atomic;
 
 /// How many entries of each history are kept and saved.
 pub const MAX_HISTORY_ENTRIES: usize = 200;
@@ -118,7 +118,7 @@ fn skipped(path: &Path, why: &dyn std::fmt::Display) -> Loaded<History> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TempDir;
+    use moosub_base::temp_dir::TempDir;
 
     fn history(commands: &[&str], searches: &[&str]) -> History {
         let owned = |items: &[&str]| EntryHistory {
@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn the_real_history_file_loads_as_is() {
-        let Some(paths) = crate::config::Paths::discover() else {
+        let Some(paths) = moosub_base::config::Paths::discover() else {
             return;
         };
         let path = paths.history_path();

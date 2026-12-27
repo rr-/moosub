@@ -23,8 +23,8 @@ use std::sync::Arc;
 
 use crate::document::languages::arrange;
 use crate::document::{AssStyle, Document, OrderedMap, SharedView, SubtitleLine};
-use crate::timeparse::format_time;
 use crate::undo::SharedLine;
+use moosub_base::timeparse::format_time;
 
 const EXCERPT_LENGTH: usize = 40;
 

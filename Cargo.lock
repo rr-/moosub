@@ -1793,14 +1793,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "moosub-core"
+name = "moosub-base"
 version = "0.1.0"
 dependencies = [
  "directories",
  "log",
- "lzma-rs",
  "moosub-hack",
  "notify",
+ "regex",
+]
+
+[[package]]
+name = "moosub-core"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "lzma-rs",
+ "moosub-base",
+ "moosub-document",
+ "moosub-hack",
+ "moosub-settings",
  "regex",
  "rustfft",
  "rustls",
@@ -1812,6 +1824,15 @@ dependencies = [
  "spellbook",
  "ureq",
  "vibrato",
+]
+
+[[package]]
+name = "moosub-document"
+version = "0.1.0"
+dependencies = [
+ "moosub-base",
+ "moosub-hack",
+ "regex",
 ]
 
 [[package]]
@@ -1887,6 +1908,16 @@ dependencies = [
  "moosub-core",
  "moosub-hack",
  "skrifa",
+]
+
+[[package]]
+name = "moosub-settings"
+version = "0.1.0"
+dependencies = [
+ "moosub-base",
+ "moosub-hack",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

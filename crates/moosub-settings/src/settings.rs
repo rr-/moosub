@@ -45,10 +45,10 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use crate::config::write_atomic;
-use crate::event_hook::Outbox;
 use crate::palette::{Palette, PaletteValue};
-use crate::pytext::{PyFloat, splitlines};
+use moosub_base::config::write_atomic;
+use moosub_base::event_hook::Outbox;
+use moosub_base::pytext::{PyFloat, splitlines};
 
 /// Settings that no longer exist: a saved config that still has them
 /// loads without a warning, and loses them on its next save.
@@ -991,7 +991,7 @@ pub fn parse_settings(text: &str, origin: &str) -> Loaded<Settings> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TempDir;
+    use moosub_base::temp_dir::TempDir;
 
     fn color(value: &str) -> Value {
         Value::Color(Color::parse(value).expect("a colour"))

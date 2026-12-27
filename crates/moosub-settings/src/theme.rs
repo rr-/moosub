@@ -17,11 +17,11 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use crate::config::Paths;
-use crate::pytext::splitlines;
 use crate::settings::{
     Entry, Loaded, SettingChanged, Settings, SettingsStore, Value, dump_where, entry,
 };
+use moosub_base::config::Paths;
+use moosub_base::pytext::splitlines;
 
 const BUNDLED: [(&str, &str); 2] = [
     ("dark", crate::palette::DARK),
@@ -194,9 +194,9 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::event_hook::EventBus;
     use crate::settings::Color;
-    use crate::test_support::TempDir;
+    use moosub_base::event_hook::EventBus;
+    use moosub_base::temp_dir::TempDir;
 
     fn colour(text: &str) -> Color {
         Color::parse(text).expect("a colour")
