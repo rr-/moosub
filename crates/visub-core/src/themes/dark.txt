@@ -64,6 +64,7 @@ palette.ui.video_band_loading_bg = #1e1e1e
 palette.ui.grid_comment_fg = #a0a0a0
 palette.ui.grid_chapter_fg = #ff6eb4
 palette.ui.grid_karaoke_fg = #5ec8f0
+palette.ui.grid_karaoke_fg_neighbour = #5ec8f059
 palette.ui.grid_chapter_bg = #ff6eb42e
 palette.ui.grid_karaoke_bg = #5ec8f026
 palette.ui.playhead = #50dc50c8

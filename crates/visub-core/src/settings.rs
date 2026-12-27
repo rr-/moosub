@@ -622,6 +622,8 @@ settings_group! {
     /// the text of the \[chapter\] and \[karaoke\] pseudo-actors' lines
     grid_chapter_fg: Color = color!("#ff6eb4");
     grid_karaoke_fg: Color = color!("#5ec8f0");
+    /// the karaoke boundaries of the lines next to the current one
+    grid_karaoke_fg_neighbour: Color = color!("#5ec8f059");
     grid_chapter_bg: Color = color!("#ff6eb42e");
     grid_karaoke_bg: Color = color!("#5ec8f026");
     playhead: Color = color!("#50dc50c8");
@@ -1155,13 +1157,13 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 57 + 5 + 21);
+        assert_eq!(names.len(), 25 + 58 + 5 + 21);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), names.len());
         assert_eq!(&names[..2], ["palette.term.bg", "palette.term.fg"]);
-        assert_eq!(names[25 + 57], "ui.main_splitter_sizes");
+        assert_eq!(names[25 + 58], "ui.main_splitter_sizes");
     }
 
     #[test]

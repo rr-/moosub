@@ -83,6 +83,7 @@ themed_colors!(
     grid_comment_fg,
     grid_chapter_fg,
     grid_karaoke_fg,
+    grid_karaoke_fg_neighbour,
     grid_chapter_bg,
     grid_karaoke_bg,
     playhead,
