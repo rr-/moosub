@@ -208,8 +208,9 @@ frames:mean_color_at(i, mask)  --> r, g, b
 `shifts`. The gathered F×N×3 matrix never needs to exist: `distances` and
 `projection` stream over the mask.
 
-Parity caveat: Python scales with ffmpeg's `scale` filter, which is
-bicubic by default. visub must use the same swscale flags and matrix, or
+Parity caveat: Python scales with ffmpeg's `scale` filter, with
+`flags=fast_bilinear` when it asks for a size (bicubic, the default,
+when it doesn't). visub must use the same swscale flags and matrix, or
 sampled colours drift by more than ±1.
 
 ### 2c. Small helpers
@@ -502,6 +503,22 @@ parallel with anything after it.
   grow moved it 0.4 px. The probe gained a third warp (`rim`: a coarse
   outline, normals, two waves and a `\clip` layer).
   Warm per call, Python against visub (ms, a loaded machine):
+- Round 6's result: done. `visub.video_frames` decodes in process
+  through the same libavfilter chain Python's ffmpeg command line runs
+  (crop, `scale` with `fast_bilinear` and the line's matrix, rgb24), so
+  its pixels are byte for byte the command line's; the command line
+  writes one frame past `-to`, which Python drops by its `showinfo`
+  times, and so does visub. One store of spans (384 MiB, least recently
+  used out, and a disk cache under `frames/`) serves the document's runner
+  and the preview's, so they share each decode. The Lua
+  ports of `_burned`, `sampled_color`, `dimmed` and `zoomed` match all
+  12 harness cases (02 l. 858/864/876, 03 l. 33/1872, 04 l. 33, both
+  languages). Cold, a case decodes its span in 1.2 to 2.8 s, where
+  Python's ffmpeg command takes 1.5 to 1.7 s for 02 l. 876's alone;
+  warm, `video_frames` is a lookup and whole cases take 5 to 440 ms
+  against Python's 40 to 3000 ms (8.8x overall). `zoomed` is the slow
+  one: four passes over each 640x480 frame from Lua. The run peaks at
+  371 MiB of RSS.
 
   | line | Python | visub | in the script | of it, drawing |
   |---|---|---|---|---|
@@ -541,7 +558,7 @@ measures (*X* is Python's per-call warm time).
 | 3 | Outline natives: `text_outline`, `Outline` (bounds, centroid, scaled, translated, contours, `outline_from`), native `drawing`, `warped` with the field spec. Port `_placed_outline` and `mesh_warp` | All 43 `mesh_warp` cases (e.g. 06's "Tears of Reunion") give the same events, drawings within 0.01 px, each ≥ 5× faster than *X* and under 20 ms |
 | 4 | Every command from Lua: an argument schema on each built-in command (count, range, typed words: int, string, enum, style name, path), from which the command's word parser also comes. A generator walks the registry and adds `visub.cmd.<name>{...}` per command, with its docs entry and LuaCATS stub, through the round-1 registry. A command's result (a flash message, a selection it made) comes back to the caller | Every registered command, aliases included, has a generated `visub.cmd` function; a test fails when one is missing or its stub is stale. A typo in a name or a word of the wrong type fails when the plugin loads, not when it runs. `cx:run` stays as the string form |
 | 5 (done) | `water_in` (with `reverse`, `until`, `speed`, the coarse outline) and `water_title` (normals, two layers, `\clip`) in Lua | 01 l. 33 `water_in()` and op1's two `water_title()` lines match. `water_title` ≥ 5× faster than *X*. The full per-line cost is reported |
-| 6 | `video_frames` native: visub-ffmpeg span decode with crop, scale (swscale flags matching ffmpeg's `scale`) and rgb24 bt709; shared LRU with a byte budget; disk cache; deadline checks. `Frames` and `Mask`: `near_counts`, `mask`, `eroded`, `bbox`, `mean_colors`, `mean_color_at`, `brightness`. Port `_burned`, `sampled_color`, `dimmed`, `zoomed` | 03 l. 33 `sampled_color`, 02 l. 858/864, 02 l. 876 `dimmed(blur=4)`, 03 l. 1872 and 04 l. 33 `zoomed` all match within ±1 per channel. Warm-frame calls under 30 ms. Cold decode no slower than Python's ffmpeg subprocess. The preview and the export share one decode |
+| 6 (done) | `video_frames` native: visub-ffmpeg span decode with crop, scale (swscale flags matching ffmpeg's `scale`) and rgb24 bt709; shared LRU with a byte budget; disk cache; deadline checks. `Frames` and `Mask`: `near_counts`, `mask`, `eroded`, `bbox`, `mean_colors`, `mean_color_at`, `brightness`. Port `_burned`, `sampled_color`, `dimmed`, `zoomed` | 03 l. 33 `sampled_color`, 02 l. 858/864, 02 l. 876 `dimmed(blur=4)`, 03 l. 1872 and 04 l. 33 `zoomed` all match within ±1 per channel. Warm-frame calls under 30 ms. Cold decode no slower than Python's ffmpeg subprocess. The preview and the export share one decode |
 | 7 | `distances`, `projection`, `shifts` (phase correlation with rustfft: Hann window, `_quick` sizes, sub-pixel fit). Port `sampled_fade`, `sampled_color_fade`, `follow_frame`, `faded_follow`, `water_in(colored=True)` | 02 l. 33 `sampled_color_fade(power=0.5)`, 01 l. 1262/1268 `follow_frame` (shifts within 0.05 px), 02 l. 1652/1658 and 03 l. 1815/1821 `faded_follow` match. `follow_frame` warm ≥ 3× faster than *X* |
 | 8 | The whole Mako `[scripts]` as one Lua file. Run the harness over every call site in all 48 episodes plus op1, ed1 and eyecatch1. Export all episodes to ASS through both and diff. Write a short migration note for switching common.bsub's `[scripts]` to Lua (the owner's call, not done by the worker) | 64 of 64 call sites match. A full-episode export takes ≤ Python's time cold and a fraction of it warm. A summary table goes into this doc |
 | 9 | Plugin host: `visub.job` (coroutines, progress, `--stop`, `apply` as one undo step, `document_open`), `visub.spawn` (async pipes), `tempdir`, `on_quit`, `ini`, `json`, `regex` (fancy-regex), `text_checker`, Problem `safe`, `context.document`, `font_coverage`. All declared in the registry | A sample plugin streams `sh -c` output into the footer, `--stop` kills it, the UI stays responsive (no frame over 16 ms while it runs), and its edits undo in one step |
