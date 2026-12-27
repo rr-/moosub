@@ -266,7 +266,8 @@ impl VideoView for HeadlessVideo {
 }
 
 /// A video that plays: the headless video's frames and errors, and an
-/// ffmpeg player, made when playback first needs it, for the playhead.
+/// ffmpeg player for the playhead, made on the first drive once the
+/// video is open (opening the audio device too, as mpv loaded on open).
 pub(crate) struct PlayingVideo {
     still: HeadlessVideo,
     session: PlayerSession<FfmpegPlayer>,

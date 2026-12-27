@@ -3,9 +3,8 @@
 //! learnt; a placeholder until then. The window draws its border.
 
 use eframe::egui::Ui;
-use visub_core::changes::Topic;
-
 use eframe::egui_wgpu::RenderState;
+use visub_core::changes::Topic;
 
 use crate::pane::{Pane, PaneCx, PaneSetup, placeholder};
 

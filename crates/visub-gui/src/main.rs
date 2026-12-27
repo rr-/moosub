@@ -100,7 +100,8 @@ fn main() -> ExitCode {
         eprintln!("a logger is already set");
     }
     let paths = Paths::discover();
-    // the players start before the window: they wake it once it exists
+    // the waker is made before the window: a wake before it exists is
+    // dropped, and the first frame drives the players anyway
     let window: Arc<OnceLock<egui::Context>> = Arc::default();
     let wake_window = Arc::clone(&window);
     let options = setup::Options {
