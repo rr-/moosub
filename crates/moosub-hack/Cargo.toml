@@ -1,0 +1,40 @@
+[package]
+name = "moosub-hack"
+description = "Pins the workspace's unified dependency features for every member"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# Every member depends on this crate, so building any subset (`-p
+# moosub-core`, `-p moosub-gui`) enables the same features of these
+# dependencies as `--workspace` does, and switching between them
+# recompiles nothing. Regenerate with `scripts/hack.py` when a dependency
+# changes; `scripts/hack.py --check` fails while it is stale.
+
+[dependencies]
+bitflags = { version = "2", features = ["std"] }
+bytemuck = { version = "1", features = ["derive", "extern_crate_alloc", "min_const_generics"] }
+crc32fast = "1"
+either = { version = "1", features = ["use_std"] }
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more"] }
+log = { version = "0.4", features = ["std"] }
+memchr = { version = "2", features = ["std"] }
+mio = { version = "1", features = ["log", "net", "os-ext", "os-poll"] }
+num-traits = { version = "0.2", features = ["i128", "libm", "std"] }
+once_cell = { version = "1", features = ["race", "std"] }
+regex = "1"
+regex-automata = { version = "0.4", features = ["dfa-onepass", "hybrid", "meta", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-word-boundary"] }
+regex-syntax = "0.8"
+simd-adler32 = { version = "0.3", features = ["const-generics"] }
+slab = "0.4"
+smallvec = { version = "1", features = ["const_generics", "const_new", "union"] }
+
+[build-dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn2 = { package = "syn", version = "2", features = ["full"] }
+syn = { version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
+
+[lints]
+workspace = true

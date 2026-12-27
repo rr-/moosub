@@ -14,6 +14,7 @@ name = "moosub"
 path = "src/main.rs"
 
 [dependencies]
+moosub-hack = { path = "../moosub-hack" }
 serde_json = "1"
 moosub-core = { path = "../moosub-core" }
 moosub-ffmpeg = { path = "../moosub-ffmpeg" }

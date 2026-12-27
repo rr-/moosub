@@ -138,7 +138,8 @@ fn substitute_over_every_line_reads_them_without_allocating() {
     assert!(result.is_err());
     // only the refusal's message, which the result holds
     assert!(usage.retained <= 64, "{usage:?}"); // measured 38 B
-    assert!(usage.allocations <= 160, "{usage:?}"); // measured 145
+    // with the workspace's regex features, as the app builds it
+    assert!(usage.allocations <= 230, "{usage:?}"); // measured 212
     // the peak is ex's: the range's 10k-line selection (80 KB) and the
     // undo step's copy of it
     assert!(usage.peak <= 175_000, "{usage:?}"); // measured 167895 B

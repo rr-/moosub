@@ -14,6 +14,9 @@
     reason = "the libass bindings and the terminal size ioctl are FFI"
 )]
 
+// pins the workspace's dependency features: see its Cargo.toml
+use moosub_hack as _;
+
 pub mod atlas;
 pub mod blend;
 pub mod fonts;

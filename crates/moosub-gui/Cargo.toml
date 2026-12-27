@@ -10,6 +10,7 @@ name = "moosub-gui"
 path = "src/main.rs"
 
 [dependencies]
+moosub-hack = { path = "../moosub-hack" }
 arboard = { version = "3", default-features = false }
 eframe = { version = "0.38", default-features = false, features = [
   "clipboard",

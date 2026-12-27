@@ -5,6 +5,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+moosub-hack = { version = "0.1.0", path = "../moosub-hack" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl", "unicode-gencat", "perf"] }
@@ -26,8 +27,11 @@ lzma-rs = { version = "0.3.0", optional = true }
 workspace = true
 
 [features]
+# On by default, as the app builds it, so `-p moosub-core` and the
+# workspace build the same core (see moosub-hack).
+default = ["furigana"]
 # Readings for Japanese: the vibrato analyzer and the download of its
-# dictionary (UniDic-MeCab 2.1.2, BSD-3), which moosub-core builds without.
+# dictionary (UniDic-MeCab 2.1.2, BSD-3).
 furigana = ["dep:vibrato", "dep:ureq", "dep:rustls", "dep:ruzstd", "dep:lzma-rs"]
 ruzstd = ["dep:ruzstd"]
 lzma-rs = ["dep:lzma-rs"]

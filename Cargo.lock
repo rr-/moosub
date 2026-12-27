@@ -1785,6 +1785,7 @@ version = "0.1.0"
 dependencies = [
  "moosub-core",
  "moosub-ffmpeg",
+ "moosub-hack",
  "moosub-lua",
  "moosub-render",
  "serde_json",
@@ -1798,6 +1799,7 @@ dependencies = [
  "directories",
  "log",
  "lzma-rs",
+ "moosub-hack",
  "notify",
  "regex",
  "rustfft",
@@ -1819,6 +1821,7 @@ dependencies = [
  "cpal",
  "ffmpeg-next",
  "moosub-core",
+ "moosub-hack",
  "serde_json",
 ]
 
@@ -1833,9 +1836,36 @@ dependencies = [
  "moosub-app",
  "moosub-core",
  "moosub-ffmpeg",
+ "moosub-hack",
  "moosub-render",
  "regex",
  "tempfile",
+]
+
+[[package]]
+name = "moosub-hack"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "crc32fast",
+ "either",
+ "hashbrown 0.17.2",
+ "log",
+ "memchr",
+ "mio",
+ "num-traits",
+ "once_cell",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "regex-automata",
+ "regex-syntax",
+ "simd-adler32",
+ "slab",
+ "smallvec",
+ "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1844,6 +1874,7 @@ version = "0.1.0"
 dependencies = [
  "mlua",
  "moosub-core",
+ "moosub-hack",
  "moosub-render",
  "tempfile",
 ]
@@ -1854,6 +1885,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "moosub-core",
+ "moosub-hack",
  "skrifa",
 ]
 

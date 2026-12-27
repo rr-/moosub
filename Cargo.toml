@@ -41,6 +41,17 @@ assert_is_empty = "allow"
 # The editor is installed as a release build. Workspace crates rebuild
 # incrementally in many codegen units, so an edit reinstalls in seconds,
 # not minutes; dependencies are built once and keep release's settings.
+# Line tables keep backtraces usable at a fraction of full debug info's
+# compile and link cost. Dependencies carry none and are optimized: they
+# compile once, and unoptimized they make tests slow (loading the
+# furigana dictionary took 18 s, decoding video and FFTs crawl).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
 [profile.release]
 incremental = true
 

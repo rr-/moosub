@@ -1,6 +1,9 @@
 //! moosub's editor core: documents, formats, commands and the headless
 //! session, with no UI and no media backend of its own.
 
+// pins the workspace's dependency features: see its Cargo.toml
+use moosub_hack as _;
+
 pub mod app_setup;
 pub mod ass;
 pub mod autobreak;

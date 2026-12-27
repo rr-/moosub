@@ -110,7 +110,8 @@ fn a_search_allocates_for_its_matches_not_the_document() {
     // compiling the query, one match and its position: nothing per line
     // read, so ten times the lines cost the same
     assert_eq!(usage.allocations, small.allocations, "{usage:?} {small:?}");
-    assert!(usage.allocations <= 280, "{usage:?}"); // measured 261
+    // with the workspace's regex features, as the app builds it
+    assert!(usage.allocations <= 340, "{usage:?}"); // measured 317
     assert!(usage.peak <= 16_000, "{usage:?}"); // measured 13_730 B
     assert!(usage.retained <= 64, "{usage:?}"); // measured 26 B, the flash
 }

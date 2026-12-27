@@ -7,6 +7,9 @@
 //! matches their behaviour (frame times, seek accuracy, the mono `f32`
 //! downmix), not their libraries.
 
+// pins the workspace's dependency features: see its Cargo.toml
+use moosub_hack as _;
+
 mod audio;
 mod demux;
 mod index;

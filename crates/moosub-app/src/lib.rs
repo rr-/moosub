@@ -2,6 +2,9 @@
 //! the user's plugins, the problems engine, ffmpeg media and libass
 //! measuring (see [`app`]), and the `moosub` command line (see [`cli`]).
 
+// pins the workspace's dependency features: see its Cargo.toml
+use moosub_hack as _;
+
 pub mod app;
 mod bench;
 mod checks;

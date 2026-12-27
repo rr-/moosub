@@ -7,6 +7,9 @@
 //! holds the Lua state (vendored Lua 5.4 through mlua), so core stays
 //! free of C.
 
+// pins the workspace's dependency features: see its Cargo.toml
+use moosub_hack as _;
+
 pub mod api;
 mod color;
 mod engine;

@@ -6,6 +6,9 @@
 //! Not ported: the history file and the usage log, which the core has
 //! not got yet.
 
+// pins the workspace's dependency features: see its Cargo.toml
+use moosub_hack as _;
+
 mod app;
 mod audio;
 mod clipboard_sync;
