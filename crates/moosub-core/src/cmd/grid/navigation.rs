@@ -313,7 +313,7 @@ mod tests {
         assert!(core.editor.quit_requested);
 
         let (mut core, registry) = setup(2);
-        ex(&mut core, &registry, "toggle_comment");
+        ex(&mut core, &registry, "s/^/x/");
         ex(&mut core, &registry, "request_quit");
         assert!(!core.editor.quit_requested);
         assert_eq!(

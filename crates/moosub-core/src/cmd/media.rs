@@ -1,18 +1,18 @@
-//! The media commands: ports of `bubblesub2/commands/playback_commands.py`,
-//! `media_commands.py`, `audio_commands.py`, `video_commands.py`,
+//! The media commands: ports of `bubblesub2/commands/media_commands.py`,
+//! `audio_commands.py`, `video_commands.py`,
 //! `burned_commands.py` and `overlay_commands.py`, one submodule each
 //! (`sources` for the media files, `capture` for the audio sample and
 //! the screenshot).
 //!
 //! They reach the media through [`Editor::media`](crate::editor::Editor),
 //! so they work against whatever backend was installed there (the fake
-//! one in the tests).
+//! one in the tests). The playback speed, volume and mute commands are
+//! Lua, the repo's `commands/playback.lua`.
 
 mod burned;
 mod capture;
 mod encode;
 mod overlay;
-mod playback;
 mod sources;
 
 #[cfg(test)]
@@ -23,7 +23,6 @@ use crate::cmd::{Argv, CommandError, Registry};
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    playback::register(registry)?;
     sources::register(registry)?;
     capture::register(registry)?;
     burned::register(registry)?;
@@ -39,7 +38,37 @@ fn optional_word(argv: Argv<'_>) -> Result<Option<&str>, ArgError> {
     }
 }
 
-/// The one required word of `argv`.
-fn required_word<'a>(argv: Argv<'a>, what: &str) -> Result<&'a str, ArgError> {
-    optional_word(argv)?.ok_or_else(|| ArgError::Invalid(format!("expected {what}")))
+#[cfg(test)]
+mod tests {
+    use crate::cmd::media::fixture::Machine;
+    use crate::cmd::testing;
+    use crate::media::backend::PlayerCommand;
+    use crate::session::Session;
+
+    #[test]
+    fn the_audio_delay_setting_reaches_playback() {
+        let m = Machine::new(1);
+        let mut session = Session::new(m.core);
+        testing::ex(&mut session.core, &m.registry, "set audio_delay=250");
+        session.pump().unwrap();
+        let playback = &session.core.editor.services.media.playback;
+        assert_eq!(playback.audio_delay_ms(), 250);
+        assert!(
+            m.log
+                .borrow()
+                .commands
+                .contains(&PlayerCommand::AudioDelayMs(250))
+        );
+    }
+
+    #[test]
+    fn the_autobreak_setting_reaches_the_video() {
+        let m = Machine::new(1);
+        let mut session = Session::new(m.core);
+        testing::ex(&mut session.core, &m.registry, "set autobreak=off");
+        session.pump().unwrap();
+        testing::ex(&mut session.core, &m.registry, "set autobreak=on");
+        session.pump().unwrap();
+        assert_eq!(m.log.borrow().autobreak, [false, true]);
+    }
 }

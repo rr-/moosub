@@ -1,16 +1,15 @@
 //! Memory budgets for the media commands (round "cmd-media").
 //!
-//! The playback commands and the follow-the-cursor reactions to a moving
-//! current line (the viewport scroll and the playback seek) allocate
-//! nothing of their own once warm, whatever the document's size; only the
-//! ex line's own words cost. No backend is installed here (the fakes are
+//! The follow-the-cursor reactions to a moving current line (the
+//! viewport scroll and the playback seek) allocate nothing of their own
+//! once warm, whatever the document's size (the playback commands are
+//! Lua: moosub-lua's `memory_lua.rs`). No backend is installed here (the fakes are
 //! private to the crate), so the seek itself is the no-video no-op; no
 //! test measures the seek with a backend.
 
 use crate::common;
 use crate::fixtures;
 
-use moosub_core::cmd::{Registry, builtin, ex};
 use moosub_core::document::SubtitleLine;
 use moosub_core::session::Session;
 
@@ -26,40 +25,6 @@ fn big_session() -> Session {
         }),
         0,
     )
-}
-
-fn registry() -> Registry {
-    let mut registry = Registry::new();
-    builtin::register(&mut registry).unwrap();
-    registry
-}
-
-#[test]
-fn the_playback_commands_allocate_only_their_line() {
-    let mut session = big_session();
-    let registry = registry();
-    // each line, run twice (warm-up and measured), and the playback state
-    // after both: the mute toggled back
-    let cases: [(&str, (f64, u8, bool)); 4] = [
-        ("adjust_playback_speed 0.1", (1.2, 100, false)),
-        ("adjust_volume -5", (1.2, 90, false)),
-        ("toggle_mute", (1.2, 90, false)),
-        ("reset_playback_speed", (1.0, 90, false)),
-    ];
-    for (line, expected) in cases {
-        ex::execute(&mut session.core, &registry, line).unwrap();
-        let ((), usage) =
-            common::measure(|| ex::execute(&mut session.core, &registry, line).unwrap());
-        assert!(usage.allocations <= 8, "{line}: {usage:?}"); // measured 5
-        assert!(usage.peak < 512, "{line}: {usage:?}"); // measured 136
-        assert_eq!(usage.retained, 0, "{line}: {usage:?}");
-        let playback = &session.core.editor.services.media.playback;
-        assert!((playback.speed() - expected.0).abs() < 1e-9, "{line}");
-        assert_eq!(
-            (playback.volume(), playback.muted()),
-            (expected.1, expected.2)
-        );
-    }
 }
 
 #[test]

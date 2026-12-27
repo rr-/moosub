@@ -1,5 +1,5 @@
 //! The grid's commands that add, reorder or retime whole lines:
-//! `sub_insert`, `toggle_comment`, `sub_move`, `sort_subs`, the glues,
+//! `sub_insert`, `sub_move`, `sort_subs`, the glues,
 //! `split_sub` and `new_sub_at_pts`.
 //!
 //! Differences from Python: no time is aligned to a frame. Without a
@@ -15,13 +15,12 @@ use crate::cmd::util::failed;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
 };
-use crate::document::{LineKind, SubsNamespace, SubtitleLine};
+use crate::document::{SubsNamespace, SubtitleLine};
 use crate::editor::Editor;
 use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SubInsert>()?;
-    registry.add::<ToggleComment>()?;
     registry.add::<SubMove>()?;
     registry.add::<SortSubs>()?;
     registry.register_all([
@@ -126,34 +125,6 @@ fn times_next_to(
         end = next.start_time_ms;
     }
     (start, end)
-}
-
-#[derive(Default)]
-struct ToggleComment;
-
-command!(
-    ToggleComment,
-    AsEdit,
-    "toggle_comment",
-    "toggle the comment state of the selected subtitles",
-    takes_range
-);
-
-no_args!(ToggleComment);
-
-impl Edit for ToggleComment {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let subs = &mut cx.document()?.subs;
-        for index in subs.target_indices() {
-            let line = subs.line_mut(index);
-            line.kind = if line.kind == LineKind::Comment {
-                LineKind::Dialogue
-            } else {
-                LineKind::Comment
-            };
-        }
-        Ok(())
-    }
 }
 
 /// `sub_move --above|--below`, count times.
@@ -509,7 +480,7 @@ mod tests {
     use crate::cmd::grid::testing::ex;
     use crate::cmd::media::fixture::Machine;
     use crate::cmd::testing::{setup, texts};
-    use crate::document::{LineKind, Selection, SubsNamespace, SubtitleLine};
+    use crate::document::{Selection, SubsNamespace, SubtitleLine};
     use crate::session::Core;
     use crate::state::VimMode;
 
@@ -582,24 +553,6 @@ mod tests {
     }
 
     // test_grid_commands.py
-
-    #[test]
-    fn toggle_comment_flips_the_current_line_or_the_selected_ones() {
-        let (mut core, registry) = setup(3);
-        ex(&mut core, &registry, "toggle_comment");
-        assert_eq!(subs(&mut core).line(0).kind, LineKind::Comment);
-        ex(&mut core, &registry, "toggle_comment");
-        assert_eq!(subs(&mut core).line(0).kind, LineKind::Dialogue);
-
-        subs(&mut core).selection = Some(Selection::with_indices(0, 2, [0, 2]));
-        subs(&mut core).line_mut(2).kind = LineKind::Comment;
-        ex(&mut core, &registry, "toggle_comment");
-        let kinds: Vec<LineKind> = subs(&mut core).iter().map(|l| l.kind.clone()).collect();
-        assert_eq!(
-            kinds,
-            [LineKind::Comment, LineKind::Dialogue, LineKind::Dialogue]
-        );
-    }
 
     #[test]
     fn sub_move_reorders_the_current_line() {

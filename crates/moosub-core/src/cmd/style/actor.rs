@@ -1,4 +1,5 @@
-//! Port of `actor_commands.py`: `:actors` and `actor_rename`.
+//! Port of `actor_commands.py`: `:actors`; `actor_rename` is Lua, the
+//! repo's `commands/actor_rename.lua`.
 //!
 //! Differences from Python: `:actors` shows its rows as plain text (see
 //! [the parent module](super)), so renaming happens through
@@ -6,15 +7,12 @@
 
 use std::collections::HashMap;
 
-use crate::cmd::ArgError;
 use crate::cmd::style::show_list;
-use crate::cmd::util::failed;
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
+use crate::cmd::{CommandError, CommandResult, Cx, Edit, Registry};
 use crate::document::SubsNamespace;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Actors>()?;
-    registry.add::<Rename>()?;
     Ok(())
 }
 
@@ -60,52 +58,6 @@ impl Edit for Actors {
     }
 }
 
-#[derive(Default)]
-struct Rename;
-
-command!(
-    Rename,
-    AsEdit,
-    "actor_rename",
-    "rename an actor on every line that uses it (to an existing name, merging the two)"
-);
-
-impl ParseArgs for Rename {
-    type Args<'a> = (&'a str, &'a str);
-
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<(&'a str, &'a str), ArgError> {
-        match (argv.get(0), argv.get(1), argv.get(2)) {
-            (Some(old), Some(new), None) => Ok((old, new)),
-            (_, _, Some(extra)) => Err(ArgError::Unexpected(extra.to_owned())),
-            _ => Err(ArgError::Invalid(
-                "needs the old and the new name".to_owned(),
-            )),
-        }
-    }
-}
-
-impl Edit for Rename {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (old, new): (&str, &str)) -> CommandResult {
-        let subs = &mut cx.document()?.subs;
-        let mut renamed = 0;
-        for index in 0..subs.count() {
-            if subs.line(index).actor == old {
-                // renamed to itself: counted, but not copied for nothing
-                if old != new {
-                    new.clone_into(&mut subs.line_mut(index).actor);
-                }
-                renamed += 1;
-            }
-        }
-        if renamed == 0 {
-            return Err(failed(format!("No lines by \"{old}\"")));
-        }
-        cx.editor_mut()
-            .flash(format!("{old} → {new} ({renamed} lines)"));
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,13 +77,6 @@ mod tests {
         (core, registry)
     }
 
-    fn counts(core: &mut Core) -> Vec<(String, usize)> {
-        actor_counts(subs(core))
-            .into_iter()
-            .map(|(name, count)| (name.to_owned(), count))
-            .collect()
-    }
-
     #[test]
     fn actors_are_listed_in_speaking_order_with_counts() {
         let (mut core, registry) = cast(&["Mako", "Guy", "Mako", "", "Mako's Dad"]);
@@ -140,45 +85,5 @@ mod tests {
         let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.title, "Actors");
         assert_eq!(overlay.rows, ["Mako (2)", "Guy (1)", "Mako's Dad (1)"]);
-    }
-
-    #[test]
-    fn rename_renames_every_line_and_undoes() {
-        let (mut core, registry) = cast(&["Mako", "Guy", "Guy", "Kaoru"]);
-        ex(&mut core, &registry, "actor_rename Guy Akira");
-        assert_eq!(core.editor.flash.as_deref(), Some("Guy → Akira (2 lines)"));
-        let expected = [("Mako", 1), ("Akira", 2), ("Kaoru", 1)];
-        assert_eq!(counts(&mut core), expected.map(|(n, c)| (n.to_owned(), c)));
-        ex(&mut core, &registry, "undo");
-        let expected = [("Mako", 1), ("Guy", 2), ("Kaoru", 1)];
-        assert_eq!(counts(&mut core), expected.map(|(n, c)| (n.to_owned(), c)));
-    }
-
-    #[test]
-    fn rename_merges_into_an_existing_actor() {
-        let (mut core, registry) = cast(&["Mako", "Mako-chan", "Mako"]);
-        ex(&mut core, &registry, "actor_rename Mako-chan Mako");
-        assert_eq!(counts(&mut core), [("Mako".to_owned(), 3)]);
-    }
-
-    #[test]
-    fn rename_takes_quoted_names() {
-        let (mut core, registry) = cast(&["Mako's Dad", "Mako"]);
-        ex(
-            &mut core,
-            &registry,
-            "actor_rename \"Mako's Dad\" 'Dragon King'",
-        );
-        let expected = [("Dragon King", 1), ("Mako", 1)];
-        assert_eq!(counts(&mut core), expected.map(|(n, c)| (n.to_owned(), c)));
-    }
-
-    #[test]
-    fn rename_says_when_nobody_has_the_name() {
-        let (mut core, registry) = cast(&["Mako"]);
-        ex(&mut core, &registry, "actor_rename Guy Akira");
-        assert_eq!(core.editor.flash.as_deref(), Some("No lines by \"Guy\""));
-        let open = core.documents.active().unwrap();
-        assert_eq!(open.history.undo_len(), 0);
     }
 }

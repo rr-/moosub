@@ -261,6 +261,23 @@ function moosub.command(spec) end
 ---@param message string What to show.
 function moosub.fail(message) end
 
+---Stops the running command over a bad argument, as the editor's
+---own commands do: `message` shows as `<command>: <message>`.
+---
+---Like `moosub.fail` otherwise: it undoes what the command
+---changed so far, and never returns.
+---
+---*For plugins only.*
+---
+---Errors: Always: that is how it stops the command.
+---
+---Example:
+---```lua
+---if not args[1] then moosub.usage("needs a name") end
+---```
+---@param message string What's wrong with the arguments.
+function moosub.usage(message) end
+
 ---Adds a line checker, which runs on every line of every document
 ---the editor checks.
 ---
@@ -488,6 +505,22 @@ function Outline:drawing(opts) end
 ---@return moosub.Outline outline The moved outline.
 function Outline:warped(field, t) end
 
+---The player's state, as `cx:playback` gives it.
+---
+---*For plugins only.*
+---@class moosub.Playback
+---@field speed number The speed, a factor: 1.0 is normal.
+---@field volume integer The volume, 0 to 100.
+---@field muted boolean Whether the audio is muted.
+
+---What `cx:set_playback` changes: any of the player's state.
+---
+---*For plugins only.*
+---@class moosub.PlaybackEdit
+---@field speed? number The speed, a factor: 1.0 is normal.
+---@field volume? integer The volume, 0 to 100.
+---@field muted? boolean Whether the audio is muted.
+
 ---What `moosub.command` registers.
 ---
 ---*For plugins only.*
@@ -541,6 +574,24 @@ function Cx:line(i) end
 ---@return moosub.Cx cx Its state, `cx`.
 ---@return integer start Its start, 0.
 function Cx:lines() end
+
+---The lines whose fields have all the values given, compared
+---without reading every line into Lua: a whole-document search
+---that costs only the lines it finds.
+---
+---*For plugins only.*
+---
+---Errors: When a field is as `cx:edit` refuses.
+---
+---Example:
+---```lua
+---for _, i in ipairs(cx:find({actor = "Bob"})) do
+---  cx:edit(i, {actor = "Carol"})
+---end
+---```
+---@param fields moosub.LineFields The values to look for, as `cx:edit` takes them.
+---@return integer[] lines Their numbers, from 1, in order; empty when none match.
+function Cx:find(fields) end
 
 ---The line the cursor is on.
 ---
@@ -645,6 +696,29 @@ function Cx:run(name, ...) end
 ---*For plugins only.*
 ---@param message string What to show.
 function Cx:flash(message) end
+
+---The player's speed, volume and mute.
+---
+---*For plugins only.*
+---@return moosub.Playback state The player's state.
+function Cx:playback() end
+
+---Sets the player's speed, volume or mute: the fields given.
+---
+---The speed is clamped to what the player takes, the volume
+---to 0..100; a field left out stays as it is.
+---
+---*For plugins only.*
+---
+---Errors: When a field has the wrong type.
+---
+---Example:
+---```lua
+---local volume = cx:playback().volume
+---cx:set_playback({volume = volume + 5})
+---```
+---@param fields moosub.PlaybackEdit The fields to change.
+function Cx:set_playback(fields) end
 
 ---Asks the frontend to size the video pane to the picture's
 ---aspect, so it shows no bars; a frontend without panes

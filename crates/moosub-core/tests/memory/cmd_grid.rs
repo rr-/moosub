@@ -72,17 +72,6 @@ fn the_waveform_commands_allocate_only_the_settings_change() {
 }
 
 #[test]
-fn toggling_one_comment_costs_one_line() {
-    let (mut session, registry) = big_session();
-    run(&mut session, &registry, "toggle_comment", &[]);
-    session.pump().unwrap();
-    let ((), usage) = common::measure(|| run(&mut session, &registry, "toggle_comment", &[]));
-    // the line's copy and the undo step holding the old one
-    assert!(usage.allocations <= 8, "{usage:?}"); // measured 6
-    assert!(usage.retained <= 512, "{usage:?}"); // measured 406 B
-}
-
-#[test]
 fn shifting_a_selection_costs_the_lines_it_moved() {
     let (mut session, registry) = big_session();
     subs(&mut session).selection = Some(Selection::range(100, 109));

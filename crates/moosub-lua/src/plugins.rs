@@ -120,7 +120,7 @@ pub(crate) const REGISTRATION: Group = Group {
                     command = command.takes_range();
                 }
                 let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
-                gathered.commands.push((command, run));
+                gathered.commands.push((command, name, run));
                 Ok(())
             })?;
             Ok(Value::Function(command))
@@ -145,6 +145,25 @@ pub(crate) const REGISTRATION: Group = Group {
                 Err::<(), _>(mlua::Error::external(Fail(message)))
             })?;
             Ok(Value::Function(fail))
+        };
+
+        /// Stops the running command over a bad argument, as the editor's
+        /// own commands do: `message` shows as `<command>: <message>`.
+        ///
+        /// Like `moosub.fail` otherwise: it undoes what the command
+        /// changed so far, and never returns.
+        fn "moosub.usage"(
+            /// What's wrong with the arguments.
+            message: "string",
+        )
+        errors "Always: that is how it stops the command."
+        example r#"if not args[1] then moosub.usage("needs a name") end"#
+        scope Plugin since 6
+        = |lua, _| {
+            let usage = lua.create_function(|_, message: String| {
+                Err::<(), _>(mlua::Error::external(Usage(message)))
+            })?;
+            Ok(Value::Function(usage))
         };
 
         /// Adds a line checker, which runs on every line of every document
@@ -186,6 +205,36 @@ end)"#
         },
     ],
     classes: &[
+        Class {
+            name: "moosub.Playback",
+            scope: Scope::Plugin,
+            since: 6,
+            doc: "The player's state, as `cx:playback` gives it.",
+            fields: lua_fields![scope Plugin since 6;
+                /// The speed, a factor: 1.0 is normal.
+                speed: "number",
+                /// The volume, 0 to 100.
+                volume: "integer",
+                /// Whether the audio is muted.
+                muted: "boolean",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.PlaybackEdit",
+            scope: Scope::Plugin,
+            since: 6,
+            doc: "What `cx:set_playback` changes: any of the player's state.",
+            fields: lua_fields![scope Plugin since 6;
+                /// The speed, a factor: 1.0 is normal.
+                speed: "number?",
+                /// The volume, 0 to 100.
+                volume: "integer?",
+                /// Whether the audio is muted.
+                muted: "boolean?",
+            ],
+            methods: &[],
+        },
         Class {
             name: "moosub.CommandSpec",
             scope: Scope::Plugin,
@@ -288,6 +337,22 @@ pub(crate) const COMMAND_CONTEXT: Group = Group {
   if line.text == "" then cx:flash(("line %d is empty"):format(i)) end
 end"#
             scope Plugin since 1;
+
+            /// The lines whose fields have all the values given, compared
+            /// without reading every line into Lua: a whole-document search
+            /// that costs only the lines it finds.
+            fn "find"(
+                /// The values to look for, as `cx:edit` takes them.
+                fields: "moosub.LineFields",
+            ) -> (
+                /// Their numbers, from 1, in order; empty when none match.
+                lines: "integer[]",
+            )
+            errors "When a field is as `cx:edit` refuses."
+            example r#"for _, i in ipairs(cx:find({actor = "Bob"})) do
+  cx:edit(i, {actor = "Carol"})
+end"#
+            scope Plugin since 6;
 
             /// The line the cursor is on.
             fn "current"() -> (
@@ -397,6 +462,26 @@ cx:insert(i + 1, {
             )
             scope Plugin since 1;
 
+            /// The player's speed, volume and mute.
+            fn "playback"() -> (
+                /// The player's state.
+                state: "moosub.Playback",
+            )
+            scope Plugin since 6;
+
+            /// Sets the player's speed, volume or mute: the fields given.
+            ///
+            /// The speed is clamped to what the player takes, the volume
+            /// to 0..100; a field left out stays as it is.
+            fn "set_playback"(
+                /// The fields to change.
+                fields: "moosub.PlaybackEdit",
+            )
+            errors "When a field has the wrong type."
+            example r"local volume = cx:playback().volume
+        cx:set_playback({volume = volume + 5})"
+            scope Plugin since 6;
+
             /// Asks the frontend to size the video pane to the picture's
             /// aspect, so it shows no bars; a frontend without panes
             /// ignores it.
@@ -441,7 +526,8 @@ pub struct Plugins {
 /// What `moosub.command` and `moosub.lint` gathered while a plugin loaded.
 #[derive(Default)]
 struct Gathered {
-    commands: Vec<(Spec, Function)>,
+    /// Each command's spec, name and `run`.
+    commands: Vec<(Spec, String, Function)>,
     checkers: Vec<Function>,
 }
 
@@ -588,16 +674,14 @@ impl Plugins {
         let loaded = load();
         let gathered = std::mem::take(&mut *lua.app_data_mut::<Gathered>().expect("installed"));
         loaded.map_err(|e| engine::message(&e))?;
-        for (spec, run) in gathered.commands {
-            let name = spec.name.to_string();
+        for (spec, name, run) in gathered.commands {
+            let command = LuaCommand {
+                lua: lua.clone(),
+                name: name.clone(),
+                run,
+            };
             registry
-                .register(
-                    spec,
-                    Handler::edit(LuaCommand {
-                        lua: lua.clone(),
-                        run,
-                    }),
-                )
+                .register(spec, Handler::edit(command))
                 .map_err(|e| format!("command {name}: {e}"))?;
         }
         self.checkers.extend(gathered.checkers);
@@ -632,6 +716,8 @@ fn entries(dir: &Path) -> Vec<(String, PathBuf)> {
 /// A plugin's command: an edit, so whatever it does is one undo step.
 struct LuaCommand {
     lua: Lua,
+    /// Its name, which a `moosub.usage` message starts with.
+    name: String,
     run: Function,
 }
 
@@ -654,7 +740,34 @@ impl Edit for LuaCommand {
             let handle = scope.create_userdata(LuaCx { cx, styles: None })?;
             self.run.call::<()>((handle, arguments))
         });
-        ran.map_err(|e| CommandError::Failed(failure(&e)))
+        ran.map_err(|e| match cause::<Usage>(&e) {
+            Some(usage) => CommandError::Args {
+                command: self.name.clone(),
+                message: usage.0.clone(),
+            },
+            None => CommandError::Failed(failure(&e)),
+        })
+    }
+}
+
+/// `moosub.usage`'s message: a bad argument, shown after the command's
+/// name.
+#[derive(Debug)]
+struct Usage(String);
+
+impl std::fmt::Display for Usage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Usage {}
+
+/// The `T` that raised `error`, through the callbacks it passed.
+fn cause<T: std::error::Error + Send + Sync + 'static>(error: &mlua::Error) -> Option<&T> {
+    match error {
+        mlua::Error::CallbackError { cause: inner, .. } => cause::<T>(inner),
+        other => other.downcast_ref::<T>(),
     }
 }
 
@@ -674,15 +787,9 @@ impl std::error::Error for Fail {}
 /// A plugin's error as the user reads it: a [`Fail`] as it is, any other
 /// as `Error: <message>`.
 fn failure(error: &mlua::Error) -> String {
-    fn told(error: &mlua::Error) -> Option<&str> {
-        match error {
-            mlua::Error::CallbackError { cause, .. } => told(cause),
-            other => other.downcast_ref::<Fail>().map(|fail| fail.0.as_str()),
-        }
-    }
-    told(error).map_or_else(
+    cause::<Fail>(error).map_or_else(
         || format!("Error: {}", engine::message(error)),
-        str::to_owned,
+        |fail| fail.0.clone(),
     )
 }
 
@@ -711,6 +818,14 @@ impl LuaCx<'_, '_> {
 
 impl UserData for LuaCx<'_, '_> {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        Self::add_document_methods(methods);
+        Self::add_editor_methods(methods);
+    }
+}
+
+impl LuaCx<'_, '_> {
+    /// The methods that read or change the active document.
+    fn add_document_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method_mut("count", |_, this, ()| Ok(this.document()?.subs.count()));
         methods.add_method_mut("line", |_, this, at: i64| {
             let lines = this.document()?.subs.lines();
@@ -722,6 +837,16 @@ impl UserData for LuaCx<'_, '_> {
         methods.add_function("lines", |lua, this: mlua::AnyUserData| {
             let next: Function = lua.named_registry_value("moosub.next_line")?;
             Ok((next, this, 0))
+        });
+        methods.add_method_mut("find", |_, this, fields: Table| {
+            let wanted = line::wanted(&fields).map_err(mlua::Error::runtime)?;
+            let subs = &this.document()?.subs;
+            Ok(subs
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| line::matches(l, &wanted))
+                .map(|(at, _)| at + 1)
+                .collect::<Vec<_>>())
         });
         methods.add_method_mut("current", |_, this, ()| {
             Ok(this.document()?.subs.current_sub().map(|at| at + 1))
@@ -778,6 +903,11 @@ impl UserData for LuaCx<'_, '_> {
                 .as_deref()
                 .map(|path| path.to_string_lossy().into_owned()))
         });
+    }
+
+    /// The methods that reach the editor: commands, flashes, modes, the
+    /// player and the frontend.
+    fn add_editor_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method_mut(
             "run",
             |_, this, (name, words): (String, Variadic<String>)| {
@@ -804,6 +934,33 @@ impl UserData for LuaCx<'_, '_> {
         });
         methods.add_method_mut("normal_mode", |_, this, ()| {
             this.cx.editor_mut().set_mode(VimMode::Normal);
+            Ok(())
+        });
+        methods.add_method_mut("playback", |lua, this, ()| {
+            let (playback, _) = this.cx.editor_mut().services.media.playback_with_target();
+            let table = lua.create_table()?;
+            table.set("speed", playback.speed())?;
+            table.set("volume", playback.volume())?;
+            table.set("muted", playback.muted())?;
+            Ok(table)
+        });
+        methods.add_method_mut("set_playback", |_, this, fields: Table| {
+            let speed: Option<f64> = fields.get("speed")?;
+            let volume: Option<i64> = fields.get("volume")?;
+            let muted: Option<bool> = fields.get("muted")?;
+            let media = &mut this.cx.editor_mut().services.media;
+            if let Some(speed) = speed {
+                let (playback, target) = media.playback_with_target();
+                playback.set_speed(target, speed);
+            }
+            if let Some(volume) = volume {
+                let (playback, target) = media.playback_with_target();
+                playback.set_volume(target, volume);
+            }
+            if let Some(muted) = muted {
+                let (playback, target) = media.playback_with_target();
+                playback.set_muted(target, muted);
+            }
             Ok(())
         });
         methods.add_method_mut("fit_video", |_, this, ()| {

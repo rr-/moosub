@@ -15,7 +15,7 @@ local function parse_color(text)
   if lower == "white" then return "FFFFFF" end
   local digits = text:gsub("^#", "", 1)
   if not digits:match("^%x%x%x%x%x%x$") then
-    moosub.fail(("unknown color '%s'"):format(text))
+    moosub.usage(("unknown color '%s'"):format(text))
   end
   return digits:upper()
 end
@@ -44,7 +44,7 @@ local function parse(args)
     local word = args[i]
     if word == "-c" or word == "--color" then
       i = i + 1
-      if not args[i] then moosub.fail("argument --color: expected one argument") end
+      if not args[i] then moosub.usage("argument --color: expected one argument") end
       color = parse_color(args[i])
     elseif word:sub(1, 8) == "--color=" then
       color = parse_color(word:sub(9))
@@ -54,14 +54,14 @@ local function parse(args)
     i = i + 1
   end
   if #positional ~= 2 then
-    moosub.fail("expected a mode (in, out or both) and a duration in ms")
+    moosub.usage("expected a mode (in, out or both) and a duration in ms")
   end
   local mode, duration = positional[1], positional[2]
   if mode ~= "in" and mode ~= "out" and mode ~= "both" then
-    moosub.fail(("invalid mode '%s' (choose from in, out, both)"):format(mode))
+    moosub.usage(("invalid mode '%s' (choose from in, out, both)"):format(mode))
   end
   local ms = duration:match("^[+-]?%d+$") and math.tointeger(tonumber(duration))
-  if not ms then moosub.fail(("invalid duration '%s'"):format(duration)) end
+  if not ms then moosub.usage(("invalid duration '%s'"):format(duration)) end
   return mode, ms, color
 end
 

@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use moosub_core::cmd::{Registry, builtin, ex};
-use moosub_core::document::{AssStyle, Document, SubsNamespace, SubtitleLine};
+use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
+use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
+use moosub_core::keymap::{BUNDLED_BINDINGS, check_target};
 use moosub_core::session::Core;
 use moosub_lua::Plugins;
 
@@ -36,6 +37,33 @@ fn run(core: &mut Core, registry: &Registry, line: &str) {
     if let Err(error) = ex::execute(core, registry, line) {
         core.editor.flash(error.to_string());
     }
+}
+
+/// The bindings the editor ships, the Lua commands' included: each step
+/// names a command that takes its arguments.
+#[test]
+fn every_bundled_binding_runs_a_command() {
+    let (_core, registry, _plugins) = setup(&[]);
+    let mut dead = Vec::new();
+    for line in BUNDLED_BINDINGS.lines() {
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let [_, _, rest @ ..] = words.as_slice() else {
+            continue;
+        };
+        for step in rest.split(|word| *word == "|") {
+            let [target, args @ ..] = step else {
+                continue;
+            };
+            let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+            if let Err(error) = check_target(&registry, target, &args) {
+                dead.push(format!("{line}: {error}"));
+            }
+        }
+    }
+    assert_eq!(dead, Vec::<String>::new());
 }
 
 #[test]
@@ -126,14 +154,20 @@ mod fade {
     fn bad_arguments_change_nothing_and_say_why() {
         let cases = [
             ("fade in 0", "fade duration must be positive"),
-            ("fade in 100 -c nope", "unknown color 'nope'"),
-            ("fade up 5", "invalid mode 'up' (choose from in, out, both)"),
-            ("fade in 1.5", "invalid duration '1.5'"),
+            ("fade in 100 -c nope", "fade: unknown color 'nope'"),
+            (
+                "fade up 5",
+                "fade: invalid mode 'up' (choose from in, out, both)",
+            ),
+            ("fade in 1.5", "fade: invalid duration '1.5'"),
             (
                 "fade in",
-                "expected a mode (in, out or both) and a duration in ms",
+                "fade: expected a mode (in, out or both) and a duration in ms",
             ),
-            ("fade in 5 -c", "argument --color: expected one argument"),
+            (
+                "fade in 5 -c",
+                "fade: argument --color: expected one argument",
+            ),
         ];
         for (command, message) in cases {
             let (mut core, registry, _plugins) = machine("Red");
@@ -141,5 +175,198 @@ mod fade {
             assert_eq!(texts(&core)[0], "line 0", "{command}");
             assert_eq!(core.editor.flash.as_deref(), Some(message), "{command}");
         }
+    }
+}
+
+/// Whether each line is a comment.
+fn comments(core: &Core) -> Vec<bool> {
+    let subs = &core.documents.active().unwrap().document.subs;
+    subs.iter()
+        .map(|line| line.kind == LineKind::Comment)
+        .collect()
+}
+
+#[test]
+fn toggle_comment_flips_the_current_line_or_the_selected_ones() {
+    let (mut core, registry, _plugins) = setup(&["a", "b", "c"]);
+    document(&mut core).subs.set_current(Some(0));
+    run(&mut core, &registry, "toggle_comment");
+    assert_eq!(comments(&core), [true, false, false]);
+    run(&mut core, &registry, "toggle_comment");
+    assert_eq!(comments(&core), [false, false, false]);
+
+    let subs = &mut document(&mut core).subs;
+    subs.selection = Some(Selection::with_indices(0, 2, [0, 2]));
+    subs.line_mut(2).kind = LineKind::Comment;
+    run(&mut core, &registry, "toggle_comment");
+    assert_eq!(comments(&core), [true, false, false]);
+    run(&mut core, &registry, "toggle_comment now");
+    assert_eq!(
+        core.editor.flash.as_deref(),
+        Some("toggle_comment: unexpected argument: now")
+    );
+}
+
+mod actor_rename {
+    use super::*;
+
+    /// A document with one line by each of `actors`.
+    fn cast(actors: &[&str]) -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = setup(&vec!["line"; actors.len()]);
+        let subs = &mut document(&mut core).subs;
+        for (index, actor) in actors.iter().enumerate() {
+            (*actor).clone_into(&mut subs.line_mut(index).actor);
+        }
+        (core, registry, plugins)
+    }
+
+    fn actors(core: &Core) -> Vec<String> {
+        let subs = &core.documents.active().unwrap().document.subs;
+        subs.iter().map(|line| line.actor.clone()).collect()
+    }
+
+    fn undo_len(core: &Core) -> usize {
+        core.documents.active().unwrap().history.undo_len()
+    }
+
+    #[test]
+    fn renames_every_line_in_one_undo_step() {
+        let (mut core, registry, _plugins) = cast(&["Guy", "Mako", "Guy"]);
+        run(&mut core, &registry, "actor_rename Guy Akira");
+        assert_eq!(actors(&core), ["Akira", "Mako", "Akira"]);
+        assert_eq!(core.editor.flash.as_deref(), Some("Guy → Akira (2 lines)"));
+        assert_eq!(undo_len(&core), 1);
+        run(&mut core, &registry, "undo");
+        assert_eq!(actors(&core), ["Guy", "Mako", "Guy"]);
+    }
+
+    #[test]
+    fn merges_into_an_existing_actor() {
+        let (mut core, registry, _plugins) = cast(&["Mako-chan", "Mako"]);
+        run(&mut core, &registry, "actor_rename Mako-chan Mako");
+        assert_eq!(actors(&core), ["Mako", "Mako"]);
+    }
+
+    #[test]
+    fn takes_quoted_names() {
+        let (mut core, registry, _plugins) = cast(&["Mako's Dad", "Mako"]);
+        run(
+            &mut core,
+            &registry,
+            "actor_rename \"Mako's Dad\" 'Dragon King'",
+        );
+        assert_eq!(actors(&core), ["Dragon King", "Mako"]);
+    }
+
+    #[test]
+    fn refuses_what_it_cant_do_and_changes_nothing() {
+        let cases = [
+            ("actor_rename Guy Akira", "No lines by \"Guy\""),
+            (
+                "actor_rename Mako",
+                "actor_rename: needs the old and the new name",
+            ),
+            ("actor_rename a b c", "actor_rename: unexpected argument: c"),
+        ];
+        for (line, flash) in cases {
+            let (mut core, registry, _plugins) = cast(&["Mako"]);
+            run(&mut core, &registry, line);
+            assert_eq!(core.editor.flash.as_deref(), Some(flash), "{line}");
+            assert_eq!(undo_len(&core), 0, "{line}");
+        }
+    }
+}
+
+mod playback {
+    use super::*;
+
+    fn playback(core: &Core) -> (f64, u8, bool) {
+        let playback = &core.editor.services.media.playback;
+        (playback.speed(), playback.volume(), playback.muted())
+    }
+
+    fn with_count(core: &mut Core, registry: &Registry, name: &str, count: u32, words: &[&str]) {
+        let id = registry.resolve(name).unwrap();
+        cmd::run(core, registry, id, Some(count), Argv::Strs(words)).unwrap();
+    }
+
+    #[test]
+    fn the_speed_moves_by_the_delta_times_the_count_and_resets() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "adjust_playback_speed 0.25");
+        assert!((playback(&core).0 - 1.25).abs() < 1e-9);
+        with_count(&mut core, &registry, "adjust_playback_speed", 3, &["-0.25"]);
+        assert!((playback(&core).0 - 0.5).abs() < 1e-9);
+        run(&mut core, &registry, "reset_playback_speed");
+        assert!((playback(&core).0 - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_volume_moves_by_the_count_clamped_and_the_mute_toggles() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "adjust_volume -30");
+        assert_eq!(playback(&core).1, 70);
+        with_count(&mut core, &registry, "adjust_volume", 5, &["10"]);
+        assert_eq!(playback(&core).1, 100, "clamped");
+        run(&mut core, &registry, "toggle_mute");
+        assert!(playback(&core).2);
+        run(&mut core, &registry, "toggle_mute");
+        assert!(!playback(&core).2);
+    }
+
+    #[test]
+    fn bad_words_are_refused() {
+        let cases = [
+            (
+                "adjust_playback_speed fast",
+                "adjust_playback_speed: not a number: fast",
+            ),
+            (
+                "adjust_playback_speed 0x10",
+                "adjust_playback_speed: not a number: 0x10",
+            ),
+            ("adjust_volume", "adjust_volume: expected a delta"),
+            ("adjust_volume 1.5", "adjust_volume: not a number: 1.5"),
+            ("toggle_mute now", "toggle_mute: unexpected argument: now"),
+            ("volume 1 2", "volume: unexpected argument: 2"),
+        ];
+        for (line, flash) in cases {
+            let (mut core, registry, _plugins) = setup(&["a"]);
+            run(&mut core, &registry, line);
+            assert_eq!(core.editor.flash.as_deref(), Some(flash), "{line}");
+            assert_eq!(playback(&core), (1.0, 100, false), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_ex_commands_show_and_set_volume_speed_and_mute() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        let cases = [
+            ("volume", "volume=100"),
+            ("volume 40", "volume=40"),
+            ("speed 1.5", "speed=1.50"),
+            ("speed", "speed=1.50"),
+            ("speed nan", "speed=4.00"),
+            ("speed 1.5", "speed=1.50"),
+            ("speed -inf", "speed=0.10"),
+            ("mute", "muted=False"),
+            ("mute 1", "muted=True"),
+            ("mute --toggle", "muted=False"),
+            ("mute --toggle", "muted=True"),
+            ("unmute", "muted=False"),
+            ("mute 2", "mute: expected 0, 1 or --toggle, got 2"),
+        ];
+        for (line, flash) in cases {
+            run(&mut core, &registry, line);
+            assert_eq!(core.editor.flash.as_deref(), Some(flash), "{line}");
+        }
+        assert_eq!(playback(&core).1, 40);
+    }
+
+    #[test]
+    fn changing_playback_leaves_no_undo_step() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "adjust_volume -10");
+        assert_eq!(core.documents.active().unwrap().history.undo_len(), 0);
     }
 }

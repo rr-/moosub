@@ -3,6 +3,8 @@
 //! A cached script is loaded once however many lines call it, and a lint
 //! reading its neighbours through `context.lines` costs the same over a
 //! 10k-line document as over a 10-line one: nothing copies the lines.
+//! The built-in Lua commands (the repo's `commands/*.lua`) cost about the
+//! lines they change, whatever the document's size.
 //! Each budget sits a little above the number measured when it was
 //! written (noted beside it).
 
@@ -10,10 +12,12 @@
 mod common;
 
 use moosub_core::ass::{DumpOptions, dump_ass};
+use moosub_core::cmd::{Registry, builtin, ex};
 use moosub_core::document::{Document, SubsNamespace, SubtitleLine};
 use moosub_core::includes::IncludeCache;
 use moosub_core::scripting::{TrustStore, runnable_source, set_scripts_source, source_digest};
-use moosub_lua::{LintInput, ScriptRunner};
+use moosub_core::session::Core;
+use moosub_lua::{LintInput, Plugins, ScriptRunner};
 
 install!();
 
@@ -101,4 +105,93 @@ fn a_lint_reads_lines_without_copying_the_document() {
     assert_eq!(big.peak, small.peak, "{small:?} {big:?}");
     assert!(big.peak <= 6 * 1024, "{big:?}");
     assert!(big.allocations <= 200, "{big:?}");
+}
+
+/// The editor's commands, the Lua ones included, over a 10k-line
+/// document whose every hundredth line is by `Bob`, the rest by `Alice`.
+fn commands() -> (Core, Registry, Plugins) {
+    let mut registry = Registry::new();
+    builtin::register(&mut registry).unwrap();
+    let plugins = Plugins::load(None, None, &mut registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    let mut document = Document::new();
+    document.subs = SubsNamespace::new(
+        (0..10_000)
+            .map(|index: usize| {
+                let mut line = SubtitleLine::with_text(&format!("{index:05} the quick brown fox"));
+                let actor = if index.is_multiple_of(100) {
+                    "Bob"
+                } else {
+                    "Alice"
+                };
+                actor.clone_into(&mut line.actor);
+                line
+            })
+            .collect(),
+    );
+    document.subs.set_current(Some(5000));
+    let mut core = Core::default();
+    core.open(document);
+    (core, registry, plugins)
+}
+
+/// What any Lua command costs, whatever it does: the call's scope, its
+/// arguments and context, and the garbage Lua hasn't collected yet.
+const CALL_ALLOCATIONS: usize = 300; // measured 239-253
+const CALL_RETAINED: usize = 6144; // measured 4963-5551 B
+
+fn run(core: &mut Core, registry: &Registry, line: &str) {
+    ex::execute(core, registry, line).unwrap();
+}
+
+#[test]
+fn toggling_one_comment_costs_one_line() {
+    let (mut core, registry, _plugins) = commands();
+    run(&mut core, &registry, "toggle_comment");
+    let ((), usage) = common::measure(|| run(&mut core, &registry, "toggle_comment"));
+    eprintln!("toggle_comment: {usage:?}");
+    // the call, the line's copy and the undo step holding the old one
+    assert!(usage.allocations <= CALL_ALLOCATIONS, "{usage:?}"); // measured 253
+    assert!(usage.retained <= CALL_RETAINED, "{usage:?}"); // measured 5551 B
+}
+
+#[test]
+fn renaming_an_actor_allocates_for_the_changed_lines_only() {
+    let (mut core, registry, _plugins) = commands();
+    // warm: the first edit builds the undo mirror, a pointer a line
+    run(&mut core, &registry, "toggle_comment");
+    let ((), usage) = common::measure(|| run(&mut core, &registry, "actor_rename Bob Carol"));
+    eprintln!("rename 100 of 10k lines: {usage:?}");
+    // finding the lines walks the document without copying it; each
+    // changed line is copied once (its old version stays in the undo
+    // step) and read into Lua once
+    assert!(
+        usage.allocations <= 100 * 12 + CALL_ALLOCATIONS,
+        "{usage:?}"
+    ); // measured 1366
+    assert!(usage.retained <= 100 * 352, "{usage:?}"); // measured 28162 B
+    let ((), undo) = common::measure(|| run(&mut core, &registry, "undo"));
+    eprintln!("undo of it: {undo:?}");
+    // the step swaps the lines back by pointer, none is copied again
+    assert!(undo.allocations <= 100 + 16, "{undo:?}"); // measured 105
+    assert!(undo.retained <= 4096, "{undo:?}"); // measured 2016 B
+    let subs = &core.documents.active().unwrap().document.subs;
+    assert_eq!(subs.line(0).actor, "Bob");
+}
+
+#[test]
+fn the_playback_commands_allocate_nothing_per_line() {
+    let (mut core, registry, _plugins) = commands();
+    for line in [
+        "adjust_playback_speed 0.1",
+        "adjust_volume -5",
+        "toggle_mute",
+        "reset_playback_speed",
+    ] {
+        run(&mut core, &registry, line);
+        let ((), usage) = common::measure(|| run(&mut core, &registry, line));
+        eprintln!("{line}: {usage:?}");
+        assert!(usage.allocations <= CALL_ALLOCATIONS, "{line}: {usage:?}");
+        assert!(usage.retained <= CALL_RETAINED, "{line}: {usage:?}");
+    }
 }

@@ -593,6 +593,50 @@ pub(crate) fn style_table(lua: &Lua, style: &AssStyle) -> Result<Value> {
     Ok(Value::Table(table))
 }
 
+/// The `(name, value)` pairs of `fields`, checked as [`apply`] checks
+/// them, for [`matches`].
+pub(crate) fn wanted(fields: &Table) -> std::result::Result<Vec<(String, Value)>, String> {
+    let mut wanted = Vec::new();
+    for pair in fields.pairs::<String, Value>() {
+        let (key, value) = pair.map_err(|e| e.to_string())?;
+        // checked against a default line, so the error is `apply`'s
+        let mut probe = SubtitleLine::default();
+        set(&mut probe, &key, &value).map_err(|wanted| format!("{key} wants {wanted}"))?;
+        wanted.push((key, value));
+    }
+    Ok(wanted)
+}
+
+/// Whether `line` has every value of `wanted`, compared without copying
+/// its fields into Lua.
+pub(crate) fn matches(line: &SubtitleLine, wanted: &[(String, Value)]) -> bool {
+    wanted.iter().all(|(key, value)| {
+        let text = |field: &str| {
+            value
+                .as_string()
+                .is_some_and(|s| *s.as_bytes() == *field.as_bytes())
+        };
+        let int = |field: i64| value.as_i64() == Some(field);
+        match key.as_str() {
+            "text" => text(&line.text),
+            "start_time" => int(line.start_time_ms),
+            "end_time" => int(line.end_time_ms),
+            "style" => text(&line.style),
+            "actor" => text(&line.actor),
+            "layer" => int(line.layer.into()),
+            "margin_l" => int(line.margin_l.into()),
+            "margin_r" => int(line.margin_r.into()),
+            "margin_v" => int(line.margin_v.into()),
+            "effect" => text(&line.extras().effect),
+            "postprocess" => text(&line.extras().postprocess),
+            "note" => text(&line.note),
+            "comment" => value.as_boolean() == Some(line.kind == LineKind::Comment),
+            "kind" => text(line.kind.as_str()),
+            _ => false,
+        }
+    })
+}
+
 /// Sets the fields `fields` names on `line`; an error names a field lines
 /// don't have or a value of the wrong type.
 pub(crate) fn apply(line: &mut SubtitleLine, fields: &Table) -> std::result::Result<(), String> {

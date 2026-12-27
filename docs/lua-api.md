@@ -1369,6 +1369,32 @@ local ms = math.tointeger(tonumber(args[1]))
 if not ms then moosub.fail("nudge: give a whole number of ms") end
 ```
 
+### `moosub.usage`
+
+*For plugins.*
+
+```lua
+function moosub.usage(message: string)
+```
+
+Stops the running command over a bad argument, as the editor's
+own commands do: `message` shows as `<command>: <message>`.
+
+Like `moosub.fail` otherwise: it undoes what the command
+changed so far, and never returns.
+
+**Parameters**
+
+- `message` (`string`): What's wrong with the arguments.
+
+**Errors**: Always: that is how it stops the command.
+
+**Example**
+
+```lua
+if not args[1] then moosub.usage("needs a name") end
+```
+
 ### `moosub.lint`
 
 *For plugins.*
@@ -1412,6 +1438,30 @@ moosub.config_dir: string
 
 The editor's configuration directory, where `plugins/` is: the
 place for a plugin's own settings files.
+
+### `moosub.Playback`
+
+*For plugins.*
+
+The player's state, as `cx:playback` gives it.
+
+| field | type | |
+|---|---|---|
+| `speed` | `number` | The speed, a factor: 1.0 is normal. |
+| `volume` | `integer` | The volume, 0 to 100. |
+| `muted` | `boolean` | Whether the audio is muted. |
+
+### `moosub.PlaybackEdit`
+
+*For plugins.*
+
+What `cx:set_playback` changes: any of the player's state.
+
+| field | type | |
+|---|---|---|
+| `speed` | `number?` | The speed, a factor: 1.0 is normal. |
+| `volume` | `integer?` | The volume, 0 to 100. |
+| `muted` | `boolean?` | Whether the audio is muted. |
 
 ### `moosub.CommandSpec`
 
@@ -1504,6 +1554,36 @@ Every line, for a generic `for`, without copying them.
 ```lua
 for i, line in cx:lines() do
   if line.text == "" then cx:flash(("line %d is empty"):format(i)) end
+end
+```
+
+#### `moosub.Cx:find`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:find(fields: moosub.LineFields): integer[]
+```
+
+The lines whose fields have all the values given, compared
+without reading every line into Lua: a whole-document search
+that costs only the lines it finds.
+
+**Parameters**
+
+- `fields` (`moosub.LineFields`): The values to look for, as `cx:edit` takes them.
+
+**Returns**
+
+- `lines` (`integer[]`): Their numbers, from 1, in order; empty when none match.
+
+**Errors**: When a field is as `cx:edit` refuses.
+
+**Example**
+
+```lua
+for _, i in ipairs(cx:find({actor = "Bob"})) do
+  cx:edit(i, {actor = "Carol"})
 end
 ```
 
@@ -1696,6 +1776,46 @@ Shows `message` in the editor's footer.
 **Parameters**
 
 - `message` (`string`): What to show.
+
+#### `moosub.Cx:playback`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:playback(): moosub.Playback
+```
+
+The player's speed, volume and mute.
+
+**Returns**
+
+- `state` (`moosub.Playback`): The player's state.
+
+#### `moosub.Cx:set_playback`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:set_playback(fields: moosub.PlaybackEdit)
+```
+
+Sets the player's speed, volume or mute: the fields given.
+
+The speed is clamped to what the player takes, the volume
+to 0..100; a field left out stays as it is.
+
+**Parameters**
+
+- `fields` (`moosub.PlaybackEdit`): The fields to change.
+
+**Errors**: When a field has the wrong type.
+
+**Example**
+
+```lua
+local volume = cx:playback().volume
+cx:set_playback({volume = volume + 5})
+```
 
 #### `moosub.Cx:fit_video`
 
