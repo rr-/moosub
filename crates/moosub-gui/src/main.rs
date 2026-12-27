@@ -23,9 +23,12 @@ mod layout;
 mod memory_gui_shell;
 mod palette;
 mod pane;
+mod splash_child;
 mod styles;
 mod video;
 mod window;
+#[cfg(target_os = "linux")]
+mod x11;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -133,12 +136,9 @@ fn wire(app: &mut App, paths: Option<&Paths>) -> Option<SettingsAutosave> {
     })
 }
 
-fn main() -> ExitCode {
-    let Some(args) = parse_args(std::env::args_os().skip(1)) else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
-    };
-    log::set_max_level(if args.verbose {
+/// Logs to stderr: warnings, or with `verbose` everything to debug.
+fn init_log(verbose: bool) {
+    log::set_max_level(if verbose {
         log::LevelFilter::Debug
     } else {
         log::LevelFilter::Warn
@@ -146,6 +146,16 @@ fn main() -> ExitCode {
     if log::set_logger(&StderrLogger).is_err() {
         eprintln!("a logger is already set");
     }
+}
+
+fn main() -> ExitCode {
+    let Some(args) = parse_args(std::env::args_os().skip(1)) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    // first, so it is up soonest; the window stays hidden until it ends
+    let splash = splash_child::SplashChild::spawn(args.verbose);
+    init_log(args.verbose);
     mark("main");
     let cjk = std::thread::spawn(fonts::find_cjk);
     let paths = Paths::discover();
@@ -179,6 +189,7 @@ fn main() -> ExitCode {
     let exit_code = Rc::new(Cell::new(0));
     let ui = &core.editor.settings.ui;
     let size = layout::parse_sizes(&ui.window_size).unwrap_or([1400.0, 900.0]);
+    let maximized = ui.window_maximized;
     let native = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("moosub")
@@ -197,7 +208,7 @@ fn main() -> ExitCode {
             let cjk = timed("waiting for the CJK font", || cjk.join().ok().flatten());
             fonts::install(&cc.egui_ctx, cjk);
             let _ = window.set(cc.egui_ctx.clone());
-            Ok(Box::new(timed("making the panes", || {
+            let mut app = timed("making the panes", || {
                 MoosubApp::new(
                     &cc.egui_ctx,
                     cc.wgpu_render_state.clone(),
@@ -205,7 +216,20 @@ fn main() -> ExitCode {
                     autosave,
                     exit,
                 )
-            })))
+            });
+            #[cfg(target_os = "linux")]
+            if maximized
+                && let Some(window) = x11::window(cc)
+                && let Err(error) = x11::maximize_before_map(window)
+            {
+                log::debug!("cannot maximize the window before it maps: {error}");
+            }
+            if let Some(mut splash) = splash {
+                // eframe shows the window with the first frame
+                timed("waiting for the splash", || splash.wait_over());
+                app.hand_over(splash);
+            }
+            Ok(Box::new(app))
         }),
     );
     if let Err(error) = result {

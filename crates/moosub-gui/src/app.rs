@@ -36,6 +36,7 @@ use crate::keys::{press, take_keys};
 use crate::layout;
 use crate::palette;
 use crate::pane::{PaneCx, PaneSetup, Repaint};
+use crate::splash_child::{Handoff, SplashChild};
 use crate::window::Window;
 
 /// Refused window close while documents have unsaved changes (Python's
@@ -63,6 +64,8 @@ pub(crate) struct MoosubApp {
     opening_maximized: Option<Instant>,
     /// Whether a frame has been laid out: the first is logged.
     shown: bool,
+    /// The splash, while it is up over the first frames.
+    splash: Option<Handoff>,
 }
 
 impl std::fmt::Debug for MoosubApp {
@@ -72,6 +75,16 @@ impl std::fmt::Debug for MoosubApp {
 }
 
 impl MoosubApp {
+    /// Keeps `splash` up over the first frames, until the window has
+    /// settled beneath it.
+    pub(crate) fn hand_over(&mut self, splash: SplashChild) {
+        self.splash = Some(Handoff::new(splash));
+        // the maximize's grace counts from the first frame
+        if self.opening_maximized.is_some() {
+            self.opening_maximized = Some(Instant::now() + MAXIMIZE_GRACE);
+        }
+    }
+
     /// Wires `app`'s session to the window: the waker, the watcher,
     /// worker threads' topics, the colours and the panes.
     pub(crate) fn new(
@@ -112,6 +125,7 @@ impl MoosubApp {
             held: Modifiers::NONE,
             opening_maximized: settings_maximized.then(|| Instant::now() + MAXIMIZE_GRACE),
             shown: false,
+            splash: None,
         }
     }
 
@@ -278,6 +292,17 @@ impl eframe::App for MoosubApp {
         if !self.shown {
             self.shown = true;
             mark("the first frame");
+        }
+        if let Some(handoff) = self.splash.take() {
+            let wanted = self.session().core.editor.settings.ui.window_maximized;
+            let settled = !wanted || ui.ctx().input(|i| i.viewport().maximized == Some(true));
+            match handoff.frame(settled) {
+                Ok(splash) => drop(splash),
+                Err(handoff) => {
+                    self.splash = Some(handoff);
+                    self.repaint.now();
+                }
+            }
         }
         let (session, registry) = self.app.session_and_registry();
         let mut cx = PaneCx {

@@ -8,6 +8,10 @@ member this compares `cargo tree`'s features with the workspace's and
 prints every dependency whose features differ, with the workspace's set:
 add those to crates/moosub-hack/Cargo.toml. With --check, exits 1 when
 there are any.
+
+moosub-splash is left out: it is a separate small binary that starts
+before the editor, and pinning the workspace's features into it would
+build the editor's whole dependency set into the splash.
 """
 
 import json
@@ -15,6 +19,8 @@ import subprocess
 import sys
 
 Features = dict[tuple[str, str], set[str]]
+
+EXEMPT = {"moosub-splash"}
 
 
 def tree(*selection: str) -> Features:
@@ -45,7 +51,11 @@ def members() -> list[str]:
         ["cargo", "metadata", "-q", "--no-deps", "--format-version", "1"],
         check=True, capture_output=True, text=True,
     ).stdout
-    return [package["name"] for package in json.loads(out)["packages"]]
+    return [
+        package["name"]
+        for package in json.loads(out)["packages"]
+        if package["name"] not in EXEMPT
+    ]
 
 
 def main() -> int:

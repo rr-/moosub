@@ -1,0 +1,18 @@
+[package]
+name = "moosub-splash"
+description = "The splash window moosub-gui shows while it loads, drawn on the CPU"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# Kept small on purpose and without moosub-hack: it starts before the
+# editor and has to be on screen at once (see scripts/hack.py).
+
+[dependencies]
+fontdue = { version = "0.9", default-features = false, features = ["simd"] }
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland"] }
+
+[lints]
+workspace = true
