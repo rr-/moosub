@@ -10,13 +10,25 @@ use crate::document::Document;
 use crate::document::SearchField;
 use crate::document::subs_query::{SearchOptions, find_matches};
 
-/// `search_next` (`reverse` false) or `search_previous`: the next match in
+/// `search_next` (`REVERSE` false) or `search_previous`: the next match in
 /// the search's direction, or against it.
-pub(super) struct SearchStep {
-    pub(super) reverse: bool,
-}
+#[derive(Default)]
+pub(super) struct SearchStep<const REVERSE: bool>;
 
-impl ParseArgs for SearchStep {
+command!(
+    SearchStep<false>,
+    AsMotion,
+    "search_next",
+    "move to the next search match, in the search's direction"
+);
+command!(
+    SearchStep<true>,
+    AsMotion,
+    "search_previous",
+    "move to the previous search match, against the search's direction"
+);
+
+impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
     type Args<'a> = SearchOptions;
 
     /// `--text`, `--note`, `--style`, `--actor` pick the fields, `--all`
@@ -73,7 +85,7 @@ fn step(positions: &[Position], origin: Position, backward: bool) -> (Position, 
     }
 }
 
-impl Motion for SearchStep {
+impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
     fn target(
         &self,
         document: &Document,
@@ -103,7 +115,7 @@ impl Motion for SearchStep {
                 positions.extend(spans.iter().map(|&(start, _)| (result.index, Some(start))));
             }
         }
-        let backward = editor.search.backward != self.reverse;
+        let backward = editor.search.backward != REVERSE;
         let current = subs.current_sub().unwrap_or(0);
         let origin = (current, if backward { None } else { LINE_END });
         let (mut target, mut wrapped) = (origin, false);
@@ -131,7 +143,7 @@ mod tests {
 
     #[test]
     fn flags_pick_the_fields_and_default_to_the_text() {
-        let parse = |words: &[&str]| SearchStep { reverse: false }.parse(Argv::Strs(words));
+        let parse = |words: &[&str]| SearchStep::<false>.parse(Argv::Strs(words));
         let text = parse(&[]).unwrap();
         assert!(text.text && !text.actor && !text.all_fields);
         let actor = parse(&["--actor"]).unwrap();

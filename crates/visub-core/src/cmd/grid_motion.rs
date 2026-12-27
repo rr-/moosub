@@ -31,12 +31,6 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         )
     };
     registry.register_all([
-        (
-            Spec::new("relative")
-                .hidden()
-                .describe("move the cursor by N lines"),
-            Handler::motion(Relative),
-        ),
         plain(
             "goto_selection_start",
             "move to the start of the current selection",
@@ -87,33 +81,14 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             "scroll up by a full viewport",
             |subs, editor, _| Some(scroll(subs, editor, page(editor), false)),
         ),
-        (
-            Spec::new("search_next")
-                .describe("move to the next search match, in the search's direction"),
-            Handler::motion(SearchStep { reverse: false }),
-        ),
-        (
-            Spec::new("search_previous")
-                .describe("move to the previous search match, against the search's direction"),
-            Handler::motion(SearchStep { reverse: true }),
-        ),
-        (
-            Spec::new("goto_silence")
-                .describe("move to the next or previous gap between subtitle lines"),
-            Handler::motion(GotoSilence),
-        ),
-        (
-            Spec::new("sub_delete")
-                .alias("d")
-                .describe("delete the subtitle lines covered by a motion or selection"),
-            Handler::operator(SubDelete),
-        ),
-        (
-            Spec::new("sub_merge")
-                .describe("merge the subtitle lines covered by a motion or selection"),
-            Handler::operator(SubMerge),
-        ),
-    ])
+    ])?;
+    registry.add::<Relative>()?;
+    registry.add::<SearchStep<false>>()?;
+    registry.add::<SearchStep<true>>()?;
+    registry.add::<GotoSilence>()?;
+    registry.add::<SubDelete>()?;
+    registry.add::<SubMerge>()?;
+    Ok(())
 }
 
 /// A motion's one number argument (`relative 1`, `goto_silence -1`).
@@ -125,7 +100,16 @@ fn parse_delta(argv: Argv<'_>) -> Result<isize, String> {
 }
 
 /// `relative N`: N lines down (up when negative), times the count.
+#[derive(Default)]
 struct Relative;
+
+command!(
+    Relative,
+    AsMotion,
+    "relative",
+    "move the cursor by N lines",
+    hidden
+);
 
 impl ParseArgs for Relative {
     type Args<'a> = isize;
@@ -246,7 +230,15 @@ fn scroll(subs: &SubsNamespace, editor: &mut MotionCx<'_>, step: usize, down: bo
 
 /// `goto_silence N`: the first line after a gap, the next one (`N`
 /// positive) or the previous, wrapping round; a count skips gaps.
+#[derive(Default)]
 struct GotoSilence;
+
+command!(
+    GotoSilence,
+    AsMotion,
+    "goto_silence",
+    "move to the next or previous gap between subtitle lines"
+);
 
 impl ParseArgs for GotoSilence {
     type Args<'a> = isize;
@@ -297,7 +289,16 @@ impl Motion for GotoSilence {
     }
 }
 
+#[derive(Default)]
 struct SubDelete;
+
+command!(
+    SubDelete,
+    AsOperator,
+    "sub_delete",
+    "delete the subtitle lines covered by a motion or selection",
+    aliases(&["d"])
+);
 
 impl ParseArgs for SubDelete {
     type Args<'a> = ();
@@ -336,7 +337,15 @@ impl Operator for SubDelete {
 /// `sub_merge`: one line from the lines a motion covers (doubled: the
 /// current line and the next), from the first one's start to the last
 /// one's end, their texts a row each.
+#[derive(Default)]
 struct SubMerge;
+
+command!(
+    SubMerge,
+    AsOperator,
+    "sub_merge",
+    "merge the subtitle lines covered by a motion or selection"
+);
 
 impl ParseArgs for SubMerge {
     type Args<'a> = ();
