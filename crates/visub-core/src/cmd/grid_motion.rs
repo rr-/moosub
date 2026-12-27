@@ -1,9 +1,10 @@
 //! Grid motions and the operators that act on what they cover: ports of
 //! `bubblesub2/commands/grid_motions.py` and `grid_operators.py`.
 //!
-//! Not ported yet: `search_word` (it needs the field editor),
-//! `spellcheck_next` and `spellcheck_previous` (spellcheck), and
-//! `sub_yank` (there is no clipboard yet). `search_next` and
+//! Not ported yet: `search_word` (it needs the field editor) and
+//! `sub_yank` (there is no clipboard yet). `spellcheck_next` and
+//! `spellcheck_previous` are in `problems`, with the other spelling
+//! commands. `search_next` and
 //! `search_previous` step through the grid only (see [`search`]).
 
 mod search;

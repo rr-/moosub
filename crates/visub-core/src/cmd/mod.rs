@@ -80,7 +80,8 @@
 //! | `grid_motion` | `grid_motions`, `grid_operators` |
 //! | `field` | `field_commands`, `field_helpers`, `field_operators`, `field_visual` |
 //! | `field_base` | `field_base`, shared by `field` and `field_motion` |
-//! | `field_motion` | `field_motions`, `text_jump` |
+//! | `field_motion` | `field_motions` |
+//! | `problems` | `text_jump`, `problem_commands`, `spell_commands`, the spelling motions of `grid_motions` |
 //! | `timing` | `karaoke`, `merged`, `timing_ex`, `timing_selection`, `fade` |
 //! | `style` | `style`, `metadata`, `actor`, `language` |
 //! | `file` | the file and quit half of `ex` |
@@ -105,6 +106,7 @@ pub mod file;
 mod grid;
 mod grid_motion;
 pub(crate) mod media;
+mod problems;
 mod scripts;
 mod style;
 #[cfg(test)]

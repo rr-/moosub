@@ -92,10 +92,6 @@ pub(super) fn commit(cx: &mut Cx<'_>) -> CommandResult {
 /// into the old line is written back first, in the running command's undo
 /// step. Only normal mode follows the current line, as in Python: in any
 /// other mode the line changes and the edit stays where it was.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the problems module's text jump is its user")
-)]
 pub(super) fn open_on_line(cx: &mut Cx<'_>, index: usize, field: FieldName) -> CommandResult {
     let following = matches!(cx.editor().mode, VimMode::Normal | VimMode::TextNormal);
     if following {
