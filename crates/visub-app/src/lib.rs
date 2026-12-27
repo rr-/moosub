@@ -5,6 +5,7 @@
 pub mod app;
 mod checks;
 pub mod cli;
+mod lua_api_docs;
 mod measure;
 mod media;
 mod plugins;
