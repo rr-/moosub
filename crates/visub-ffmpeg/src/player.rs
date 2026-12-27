@@ -479,6 +479,19 @@ impl Engine {
         }
     }
 
+    /// Have the output play nothing past the range's end: its samples
+    /// are already queued (up to [`AUDIO_AHEAD`]) and in the device's
+    /// buffer by the time a frame there is shown.
+    fn sync_stop(&self) {
+        if let Some(out) = &self.out {
+            #[expect(clippy::cast_precision_loss, reason = "ms fit f64 exactly")]
+            let stop = self
+                .range_end
+                .map(|end| (end - self.delay_ms) as f64 / 1000.0);
+            out.shared.set_stop(stop);
+        }
+    }
+
     fn update_gain(&self) {
         if let Some(out) = &self.out {
             let level = if self.muted {
@@ -544,11 +557,15 @@ impl Engine {
             PlayerCommand::AudioDelayMs(delay) => {
                 let now = self.clock_ms();
                 self.delay_ms = delay;
+                self.sync_stop();
                 #[expect(clippy::cast_possible_truncation, reason = "a playhead in ms")]
                 self.seek(now as i64, events, shown);
             }
             PlayerCommand::Seek(ms) => self.seek(ms, events, shown),
-            PlayerCommand::RangeEnd(end) => self.range_end = end,
+            PlayerCommand::RangeEnd(end) => {
+                self.range_end = end;
+                self.sync_stop();
+            }
             PlayerCommand::FontsDir(_) | PlayerCommand::VideoCrop(_) => {}
         }
     }
@@ -677,6 +694,7 @@ impl Engine {
             let _ = events.send(PlayerEvent::Position(ms));
             if self.range_end.is_some_and(|end| ms >= end) {
                 self.range_end = None;
+                self.sync_stop();
                 self.pause_here(events, at);
                 return;
             }

@@ -151,6 +151,24 @@ fn a_range_end_pauses_there() {
 }
 
 #[test]
+fn a_range_end_pauses_there_with_sound() {
+    let Some(path) = common::clip() else { return };
+    let options = PlayerOptions {
+        audio: AudioOutput::Simulated,
+        ..QUIET
+    };
+    let mut player = started_with(&path, options);
+    player.apply(PlayerCommand::RangeEnd(Some(700)));
+    player.apply(PlayerCommand::Seek(500));
+    player.apply(PlayerCommand::Paused(false));
+    // the sound stops at 700, before the frame there is due: the clock
+    // runs on to it all the same
+    wait_for(&mut player, |e| *e == PlayerEvent::Paused(true));
+    let shown = player.frame().unwrap().pts_ms;
+    assert!((708..=750).contains(&shown), "{shown}");
+}
+
+#[test]
 fn settings_are_echoed_back() {
     let Some(path) = common::clip() else { return };
     let mut player = started(&path);

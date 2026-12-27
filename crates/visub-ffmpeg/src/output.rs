@@ -31,6 +31,9 @@ struct Ring {
     /// push after a flush.
     front_pts: Option<f64>,
     generation: u64,
+    /// The media time in seconds where the sound stops (a range's end):
+    /// no sample from there on is played.
+    stop: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -123,6 +126,13 @@ impl AudioShared {
         *lock(&self.anchor) = None;
     }
 
+    /// Play nothing from media time `stop` (in seconds) on, until it is
+    /// changed: what is queued past it stays queued, unheard, and the
+    /// clock runs on from there as at the end of the sound.
+    pub(crate) fn set_stop(&self, stop: Option<f64>) {
+        lock(&self.ring).stop = stop;
+    }
+
     /// Say that nothing more will be pushed until the next flush.
     pub(crate) fn finish(&self) {
         self.finished.store(true, Ordering::Relaxed);
@@ -189,12 +199,29 @@ impl AudioShared {
             out.fill(T::from_sample(0.0));
             return;
         };
-        let available = ring.samples.len().min(out.len());
+        let speed = f64::from_bits(self.speed.load(Ordering::Relaxed));
+        let channels = usize::from(self.channels);
+        let mut available = ring.samples.len().min(out.len());
+        // the samples before the stop, rounded to the nearest frame
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a non-negative count of frames, at most a callback's"
+        )]
+        let before_stop = ring.stop.map(|stop| {
+            let frames = ((stop - pts) / speed * f64::from(self.rate)).round();
+            frames.clamp(0.0, (out.len() / channels) as f64) as usize * channels
+        });
+        let stopped = before_stop.is_some_and(|left| left <= available);
+        if let Some(left) = before_stop {
+            available = available.min(left);
+        }
         for (dst, src) in out.iter_mut().zip(ring.samples.drain(..available)) {
             *dst = T::from_sample(src * gain);
         }
         out[available..].fill(T::from_sample(0.0));
-        let drained = ring.samples.is_empty() && self.finished.load(Ordering::Relaxed);
+        let drained = stopped || ring.samples.is_empty() && self.finished.load(Ordering::Relaxed);
         if available == 0 {
             // keep the anchor of the last samples played: it holds the
             // clock at their end, or runs it on once the sound is over
@@ -206,12 +233,11 @@ impl AudioShared {
             }
             return;
         }
-        let speed = f64::from_bits(self.speed.load(Ordering::Relaxed));
         #[expect(
             clippy::cast_precision_loss,
             reason = "a callback's frame count is small"
         )]
-        let played = (available / usize::from(self.channels)) as f64 / f64::from(self.rate);
+        let played = (available / channels) as f64 / f64::from(self.rate);
         ring.front_pts = Some(pts + played * speed);
         *lock(&self.anchor) = Some(Anchor {
             at: now + latency,
@@ -420,6 +446,42 @@ mod tests {
         shared.epoch -= Duration::from_millis(500);
         let clock = shared.clock(1).unwrap();
         assert!((5.45..5.5).contains(&clock), "{clock}");
+    }
+
+    #[test]
+    fn nothing_past_the_stop_is_played() {
+        // 1 kHz stereo at speed 2: a frame is 2 ms of media
+        let shared = AudioShared::new(1000, 2);
+        shared.flush(1, 2.0);
+        shared.push(&[1.0; 2000], 10.0);
+        shared.set_stop(Some(10.5));
+        shared.playing.store(true, Ordering::Relaxed);
+        let mut heard = Vec::new();
+        for _ in 0..8 {
+            let mut out = [0.0_f32; 100];
+            shared.fill(&mut out, Duration::from_millis(30));
+            heard.extend(out);
+        }
+        // 0.5 s of media is 250 frames, 500 samples
+        assert!(heard[..500].iter().all(|&s| (s - 1.0).abs() < f32::EPSILON));
+        assert!(
+            heard[500..].iter().all(|&s| s == 0.0),
+            "played past the stop"
+        );
+        assert!(shared.buffered_secs() > 0.0, "the rest stays queued");
+        // the clock runs on from the stop, so the picture gets there
+        let mut anchor = lock(&shared.anchor);
+        anchor.as_mut().unwrap().at -= Duration::from_secs(1);
+        drop(anchor);
+        let clock = shared.clock(1).unwrap();
+        assert!(clock > 10.5, "{clock}");
+        shared.set_stop(None);
+        let mut out = [0.0_f32; 100];
+        shared.fill(&mut out, Duration::ZERO);
+        assert!(
+            out.iter().all(|&s| (s - 1.0).abs() < f32::EPSILON),
+            "plays on without a stop"
+        );
     }
 
     #[test]
