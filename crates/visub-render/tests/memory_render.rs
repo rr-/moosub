@@ -7,7 +7,7 @@
 //! or a little above the number measured when it was written (noted
 //! beside it).
 
-#[path = "../../visub-core/tests/common/mod.rs"]
+#[path = "../../visub-core/tests/memory/common.rs"]
 mod common;
 mod support;
 
