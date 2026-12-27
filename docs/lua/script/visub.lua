@@ -3,7 +3,7 @@
 -- The visub Lua API, as lua-language-server reads it. Generated from
 -- crates/visub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 2, for document scripts.
+-- API version 3, for document scripts.
 
 ---A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
 ---
@@ -160,6 +160,30 @@ function visub.color.parse(color) end
 ---@param b number Blue.
 ---@return string color The colour, with upper-case digits: `"&H0080FF&"`.
 function visub.color.format(r, g, b) end
+
+---The readings of a text's kanji, in order.
+---
+---One entry per word that has a reading, without its okurigana:
+---食べる gives `た` over 食 alone. `start` and `last` are byte
+---positions of `text`, 1-based and inclusive, as `string.sub`
+---takes them. Words the dictionary does not know get none, and a
+---text without kanji gives an empty table.
+---
+---Errors: When `text` is neither a string nor a number.
+---
+---Example:
+---```lua
+---local rubies = visub.furigana("食べる")
+----- rubies[1] == { start = 1, last = 3, reading = "た" }
+---if rubies then
+---  for _, ruby in ipairs(rubies) do
+---    print(("食べる"):sub(ruby.start, ruby.last), ruby.reading)
+---  end
+---end
+---```
+---@param text string The text to read, such as a line's text without its tags.
+---@return visub.Ruby[]? rubies The readings in hiragana; nil when the dictionary is not available.
+function visub.furigana(text) end
 
 ---A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so files written for bubblesub2 keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
 ---
@@ -318,4 +342,10 @@ function ScriptLine:with(fields) end
 ---@field margin_r? integer Its right margin in pixels.
 ---@field margin_v? integer Its vertical margin in pixels.
 ---@field effect? string Its ASS `Effect` field.
+
+---A reading over a stretch of text: `reading` goes above `text:sub(start, last)`.
+---@class visub.Ruby
+---@field start integer The first byte of the stretch, 1-based.
+---@field last integer The last byte of the stretch, inclusive.
+---@field reading string The reading, in hiragana.
 

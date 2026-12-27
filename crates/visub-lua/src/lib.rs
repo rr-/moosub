@@ -10,6 +10,7 @@
 pub mod api;
 mod color;
 mod engine;
+mod furigana;
 mod line;
 pub mod plugins;
 pub mod previewing;

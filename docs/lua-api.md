@@ -4,7 +4,7 @@
 changing a doc there, run `VISUB_BLESS=1 cargo test -p visub-lua --test
 api_docs` to rewrite this file and the stubs in docs/lua/. -->
 
-This is version 2 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+This is version 3 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
 
 ## Contents
 
@@ -16,6 +16,7 @@ This is version 2 of the API, for document scripts and plugins. The version coun
 - [Lines and styles](#lines-and-styles)
 - [Tag helpers](#tag-helpers)
 - [Colours](#colours)
+- [Furigana](#furigana)
 - [Plugin registration](#plugin-registration)
 - [Command context](#command-context)
 
@@ -688,6 +689,60 @@ blends a script computes can go in as they are.
 ```lua
 visub.color.format(255, 127.5, -3) -- "&H0080FF&"
 ```
+
+## Furigana
+
+Readings for the kanji of Japanese text, to lay ruby out above it. They come from the same dictionary and algorithm the grid's furigana strip uses (UniDic, through a MeCab-compatible analyzer), so a script's ruby reads as the editor's. The dictionary is downloaded by turning the `furigana` setting on; until it is there, and in a build without furigana, `visub.furigana` returns nil.
+
+### `visub.furigana`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.furigana(text: string): visub.Ruby[]?
+```
+
+The readings of a text's kanji, in order.
+
+One entry per word that has a reading, without its okurigana:
+食べる gives `た` over 食 alone. `start` and `last` are byte
+positions of `text`, 1-based and inclusive, as `string.sub`
+takes them. Words the dictionary does not know get none, and a
+text without kanji gives an empty table.
+
+**Parameters**
+
+- `text` (`string`): The text to read, such as a line's text without its tags.
+
+**Returns**
+
+- `rubies` (`visub.Ruby[]?`): The readings in hiragana; nil when the dictionary is not available.
+
+**Errors**: When `text` is neither a string nor a number.
+
+**Example**
+
+```lua
+local rubies = visub.furigana("食べる")
+-- rubies[1] == { start = 1, last = 3, reading = "た" }
+if rubies then
+  for _, ruby in ipairs(rubies) do
+    print(("食べる"):sub(ruby.start, ruby.last), ruby.reading)
+  end
+end
+```
+
+### `visub.Ruby`
+
+*For document scripts and plugins, since API 3.*
+
+A reading over a stretch of text: `reading` goes above `text:sub(start, last)`.
+
+| field | type | |
+|---|---|---|
+| `start` | `integer` | The first byte of the stretch, 1-based. |
+| `last` | `integer` | The last byte of the stretch, inclusive. |
+| `reading` | `string` | The reading, in hiragana. |
 
 ## Plugin registration
 

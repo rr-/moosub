@@ -101,7 +101,7 @@ pub fn runnable_source(document: &Document, includes: &mut IncludeCache) -> Stri
 /// when a `pub` signature of those helpers changes, and visub-lua's
 /// `the_scripts_surface_is_pinned`, when its API registry's script
 /// surface does.
-pub const SCRIPT_API_VERSION: u32 = 2;
+pub const SCRIPT_API_VERSION: u32 = 3;
 
 /// The sha256 of `source`, in hex: what trust and caches go by.
 pub fn source_digest(source: &str) -> String {
@@ -258,6 +258,11 @@ mod tests {
         // core's `pub` lines didn't move, so its digest is v1's
         (
             2,
+            "d63a1b9f2b5ad451eb494bb51064dd2afebb385db06e8eea2ff1619eba1ab1fd",
+        ),
+        // v3 added `visub.furigana`, again only to the Lua surface
+        (
+            3,
             "d63a1b9f2b5ad451eb494bb51064dd2afebb385db06e8eea2ff1619eba1ab1fd",
         ),
     ];

@@ -3,7 +3,7 @@
 -- The visub Lua API, as lua-language-server reads it. Generated from
 -- crates/visub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 2, for plugins.
+-- API version 3, for plugins.
 
 ---A line checker: a document script's global `lint`, or a function given to `visub.lint` by a plugin. The editor calls it for each line it checks, with a context that describes the line and its document, and lists the problems it returns next to its own.
 ---
@@ -152,6 +152,30 @@ function visub.color.parse(color) end
 ---@param b number Blue.
 ---@return string color The colour, with upper-case digits: `"&H0080FF&"`.
 function visub.color.format(r, g, b) end
+
+---The readings of a text's kanji, in order.
+---
+---One entry per word that has a reading, without its okurigana:
+---食べる gives `た` over 食 alone. `start` and `last` are byte
+---positions of `text`, 1-based and inclusive, as `string.sub`
+---takes them. Words the dictionary does not know get none, and a
+---text without kanji gives an empty table.
+---
+---Errors: When `text` is neither a string nor a number.
+---
+---Example:
+---```lua
+---local rubies = visub.furigana("食べる")
+----- rubies[1] == { start = 1, last = 3, reading = "た" }
+---if rubies then
+---  for _, ruby in ipairs(rubies) do
+---    print(("食べる"):sub(ruby.start, ruby.last), ruby.reading)
+---  end
+---end
+---```
+---@param text string The text to read, such as a line's text without its tags.
+---@return visub.Ruby[]? rubies The readings in hiragana; nil when the dictionary is not available.
+function visub.furigana(text) end
 
 ---Registers an ex command.
 ---
@@ -305,6 +329,12 @@ function visub.lint(checker) end
 ---@field margin_r integer Right margin, in pixels.
 ---@field margin_v integer Vertical margin, in pixels.
 ---@field encoding integer The font's character set, as ASS numbers it.
+
+---A reading over a stretch of text: `reading` goes above `text:sub(start, last)`.
+---@class visub.Ruby
+---@field start integer The first byte of the stretch, 1-based.
+---@field last integer The last byte of the stretch, inclusive.
+---@field reading string The reading, in hiragana.
 
 ---What `visub.command` registers.
 ---
