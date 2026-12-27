@@ -83,6 +83,9 @@ struct Args {
     /// Hidden: where `--bench-postprocess` keeps its cache, in a
     /// `visub_run` folder of its own, the only one it empties.
     bench_cache: Option<PathBuf>,
+    /// Hidden: the fonts directory `--bench-postprocess`'s scripts lay
+    /// text out with, as the `fonts_dir` setting names it.
+    bench_fonts_dir: Option<String>,
 }
 
 /// Why the arguments did not parse, as argparse says it.
@@ -124,6 +127,7 @@ fn parse(words: &[String]) -> Result<Args, Usage> {
                 args.bench_postprocess = Some(value("--bench-postprocess")?.into());
             }
             "--cache" => args.bench_cache = Some(value("--cache")?.into()),
+            "--fonts-dir" => args.bench_fonts_dir = Some(value("--fonts-dir")?),
             "--scripts-override" => {
                 args.scripts_override = Some(value("--scripts-override")?.into());
             }
@@ -177,11 +181,21 @@ pub fn main(words: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         if args.bench_cache.is_some() {
             return usage_error(err, "--cache goes with --bench-postprocess");
         }
+        if args.bench_fonts_dir.is_some() {
+            return usage_error(err, "--fonts-dir goes with --bench-postprocess");
+        }
     }
     let ran = match (&args.bench_postprocess, &args.bench_cache) {
         (Some(_), None) => return usage_error(err, "--bench-postprocess wants --cache DIR"),
         (Some(cases), Some(cache)) => match args.paths.as_slice() {
-            [root] => bench::run(root, cases, cache, args.scripts_override.as_deref(), out),
+            [root] => bench::run(
+                root,
+                cases,
+                cache,
+                args.scripts_override.as_deref(),
+                args.bench_fonts_dir.as_deref(),
+                out,
+            ),
             _ => return usage_error(err, "--bench-postprocess takes one directory"),
         },
         (None, _) => session(&args, out, err).map_err(|error| error.to_string()),

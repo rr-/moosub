@@ -30,7 +30,9 @@ use visub_core::headless::{self, Headless};
 use visub_core::problems::checking_language;
 use visub_core::script_cache::{self, ScriptCache};
 use visub_core::scripting::{ScriptHost, TrustStore};
+use visub_lua::Fonts;
 use visub_lua::runner::{LintInput, LintProblem, ScriptEvent, ScriptRunner};
+use visub_render::fonts;
 
 /// A line of CASES.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +144,8 @@ struct Bench<'a> {
     cache: PathBuf,
     scripts: Option<&'a str>,
     trust: TrustStore,
+    /// Shared by every case's runners, as Python's font cache is.
+    fonts: Fonts,
 }
 
 impl Bench<'_> {
@@ -149,6 +153,7 @@ impl Bench<'_> {
         let mut runner =
             ScriptRunner::new(Some(ScriptCache::new(self.cache.join(script_cache::DIR))));
         runner.set_source_override(self.scripts);
+        runner.set_fonts(&self.fonts);
         runner
     }
 
@@ -236,6 +241,7 @@ pub(crate) fn run(
     cases: &Path,
     cache: &Path,
     scripts: Option<&Path>,
+    fonts_dir: Option<&str>,
     out: &mut dyn Write,
 ) -> Result<(), String> {
     // only our own directory in it is ever emptied
@@ -250,6 +256,7 @@ pub(crate) fn run(
         cache,
         scripts: scripts.as_deref(),
         trust: TrustStore::in_memory(),
+        fonts: Fonts::new(fonts_dir.and_then(fonts::resolve)),
     };
     let mut files: Vec<&str> = Vec::new();
     for case in &cases {

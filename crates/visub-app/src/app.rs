@@ -39,7 +39,8 @@ use visub_core::script_cache::{self, ScriptCache};
 use visub_core::scripting::TrustStore;
 use visub_core::session::{Core, Session};
 use visub_ffmpeg::Waker;
-use visub_lua::{Background, ScriptRunner};
+use visub_lua::{Background, Fonts, ScriptRunner};
+use visub_render::fonts;
 
 use crate::checks::EngineChecks;
 use crate::measure::VideoMeasurer;
@@ -146,11 +147,15 @@ impl App {
         problems.set_document_linter(Some(Rc::clone(&linter) as Rc<dyn DocumentLinter>));
         // the video shows the scripts' events, as Python's preview does; a
         // live one doesn't wait on them (Python's `previewing()`)
+        // the fonts directory as the session starts; changing the setting
+        // later reaches scripts with the next session
+        let fonts = Fonts::new(fonts::resolve(&core.editor.settings.fonts_dir));
+        linter.set_fonts(&fonts);
         let background = (!lazy).then(|| {
             let cache_dir = paths
                 .as_ref()
                 .map(|p| p.cache_dir().join(script_cache::DIR));
-            Background::new(cache_dir)
+            Background::new(cache_dir).with_fonts(fonts)
         });
         let scripts = ScriptPreview::new(Rc::clone(&linter), background);
         core.editor

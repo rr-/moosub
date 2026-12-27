@@ -28,6 +28,7 @@ use visub_core::progress::{Progress, ProgressList};
 use visub_core::script_cache::ScriptCache;
 use visub_core::worker::Worker;
 
+use crate::outline::Fonts;
 use crate::runner::{RESULTS_KEPT, ScriptEvent, ScriptRunner};
 
 /// A line's script run, owned so it can go to the worker.
@@ -88,6 +89,8 @@ pub struct Background {
     shared: Arc<Shared>,
     /// The disk cache's directory, for the worker's runner.
     cache_dir: Option<PathBuf>,
+    /// The fonts the worker's runner lays text out with.
+    fonts: Option<Fonts>,
     started: bool,
     /// The thread that runs the jobs, joined when this is dropped.
     worker: Option<Worker<(), ()>>,
@@ -104,11 +107,19 @@ impl Background {
         Self {
             shared: Arc::default(),
             cache_dir,
+            fonts: None,
             started: false,
             worker: None,
             wanted: HashSet::new(),
             shown: HashMap::new(),
         }
+    }
+
+    /// The worker lays text out (`visub.text_outline`) with `fonts`.
+    #[must_use]
+    pub fn with_fonts(mut self, fonts: Fonts) -> Self {
+        self.fonts = Some(fonts);
+        self
     }
 
     pub(crate) fn start_pass(&mut self) {
@@ -205,8 +216,11 @@ impl Background {
         self.started = true;
         let shared = Arc::clone(&self.shared);
         let cache_dir = self.cache_dir.clone();
+        let fonts = self.fonts.clone();
         let poster = jobs.poster();
-        let spawned = Worker::spawn("scripts", move |_, _| work(&shared, cache_dir, &poster));
+        let spawned = Worker::spawn("scripts", move |_, _| {
+            work(&shared, cache_dir, fonts.as_ref(), &poster);
+        });
         match spawned {
             Ok(worker) => {
                 // the thread waits on the condvar, not on its requests
@@ -224,8 +238,11 @@ impl Background {
 
 /// The worker's loop: one job at a time, in the order asked, each
 /// skipped if nothing wants it any more.
-fn work(shared: &Arc<Shared>, cache_dir: Option<PathBuf>, poster: &Poster) {
+fn work(shared: &Arc<Shared>, cache_dir: Option<PathBuf>, fonts: Option<&Fonts>, poster: &Poster) {
     let mut runner = ScriptRunner::new(cache_dir.map(ScriptCache::new));
+    if let Some(fonts) = fonts {
+        runner.set_fonts(fonts);
+    }
     let mut progress = None;
     loop {
         let (job, wanted) = {

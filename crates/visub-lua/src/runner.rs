@@ -35,6 +35,7 @@ use visub_core::scripting::{
 use crate::api::{Alias, Class, Field, Group, Scope, lua_fields};
 use crate::engine::{self, Engine};
 use crate::line::{self, Lines, ScriptLine};
+use crate::outline::Fonts;
 use crate::previewing::{Background, Job};
 use crate::reach::reach_digest;
 
@@ -120,6 +121,12 @@ impl ScriptRunner {
     /// without editing the document (`visub run --scripts-override`).
     pub fn set_source_override(&mut self, source: Option<&str>) {
         self.source_override = source.map(Arc::from);
+    }
+
+    /// Lays text out (`visub.text_outline`) with `fonts`, shared with
+    /// whoever else holds them; the system's fonts alone until set.
+    pub fn set_fonts(&mut self, fonts: &Fonts) {
+        fonts.install(self.engine.lua());
     }
 
     /// The scripts `document` runs: its own and its includes', or the

@@ -25,7 +25,7 @@ use visub_core::media::preview::{PreviewContext, PreviewScripts};
 use visub_core::problems::{DocumentLinter, Environment, LineChecker, LineContext, Problem, Reads};
 use visub_core::scripting::{TRUST_FILE, TrustStore, runnable_source, source_digest};
 use visub_core::session::Core;
-use visub_lua::{Background, LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
+use visub_lua::{Background, Fonts, LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
 
 /// Loads the plugins and hands their checkers to the problems engine.
 #[derive(Debug)]
@@ -93,6 +93,11 @@ pub(crate) struct ScriptLinter {
 }
 
 impl ScriptLinter {
+    /// Its scripts lay text out (`visub.text_outline`) with `fonts`.
+    pub(crate) fn set_fonts(&self, fonts: &Fonts) {
+        self.runner.borrow_mut().set_fonts(fonts);
+    }
+
     pub(crate) fn new(runner: ScriptRunner) -> Self {
         Self {
             runner: Rc::new(RefCell::new(runner)),
