@@ -582,6 +582,8 @@ settings_group! {
     video_bg: Color = color!("#1e1e1e");
     footer_bg: Color = color!("#323232");
     footer_fg: Color = color!("#dcdcdc");
+    /// A job's progress stripe, before it knows how far along it is.
+    footer_progress_dim: Color = color!("#dcdcdc40");
     mode_normal_bg: Color = color!("#323232");
     mode_timing_bg: Color = color!("#1c3a5e");
     mode_visual_bg: Color = color!("#4a1c5e");
@@ -1151,13 +1153,13 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 55 + 5 + 21);
+        assert_eq!(names.len(), 25 + 56 + 5 + 21);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), names.len());
         assert_eq!(&names[..2], ["palette.term.bg", "palette.term.fg"]);
-        assert_eq!(names[25 + 55], "ui.main_splitter_sizes");
+        assert_eq!(names[25 + 56], "ui.main_splitter_sizes");
     }
 
     #[test]

@@ -11,10 +11,7 @@
 //!
 //! Differences from Python: Python parses lazily and caches until the
 //! next settings event; here every colour is converted at once on a
-//! change (55 conversions), and reading one is a field access.
-//! `footer_progress_dim` is not a palette field: it is `footer_fg` at a
-//! quarter of its alpha, as the Qt footer's progress stripes derived it,
-//! worked out here once per theme instead of per paint.
+//! change (56 conversions), and reading one is a field access.
 
 use eframe::egui::Color32;
 use visub_core::settings::{Color, UiPaletteSettings};
@@ -27,22 +24,17 @@ pub(crate) fn color32(color: Color) -> Color32 {
 macro_rules! themed_colors {
     ($($name:ident),* $(,)?) => {
         /// The UI palette as egui colours: one field per
-        /// [`UiPaletteSettings`] field, plus the few the Qt widgets derived.
+        /// [`UiPaletteSettings`] field.
         #[derive(Debug, Clone, PartialEq)]
         pub(crate) struct ThemedColors {
             $(pub(crate) $name: Color32,)*
-            /// `footer_fg` at a quarter of its alpha: a job's progress
-            /// stripe before it knows how far along it is.
-            pub(crate) footer_progress_dim: Color32,
             palette: UiPaletteSettings,
         }
 
         impl ThemedColors {
             pub(crate) fn new(palette: &UiPaletteSettings) -> Self {
-                let footer_fg = color32(palette.footer_fg);
                 Self {
                     $($name: color32(palette.$name),)*
-                    footer_progress_dim: quarter_alpha(footer_fg),
                     palette: *palette,
                 }
             }
@@ -56,6 +48,7 @@ themed_colors!(
     video_bg,
     footer_bg,
     footer_fg,
+    footer_progress_dim,
     mode_normal_bg,
     mode_timing_bg,
     mode_visual_bg,
@@ -120,11 +113,6 @@ impl ThemedColors {
     }
 }
 
-fn quarter_alpha(color: Color32) -> Color32 {
-    let [r, g, b, a] = color.to_srgba_unmultiplied();
-    Color32::from_rgba_unmultiplied(r, g, b, a / 4)
-}
-
 #[cfg(test)]
 mod tests {
     use visub_core::settings::Settings;
@@ -158,17 +146,6 @@ mod tests {
         assert_eq!(
             colors.field_edit_selection_bg,
             color32(palette.field_edit_selection_bg)
-        );
-    }
-
-    #[test]
-    fn the_progress_dim_is_the_footer_text_at_a_quarter_alpha() {
-        let mut palette = Settings::default().palette.ui;
-        palette.footer_fg = parse("#ffffff");
-        let colors = ThemedColors::new(&palette);
-        assert_eq!(
-            colors.footer_progress_dim.to_srgba_unmultiplied(),
-            [255, 255, 255, 63]
         );
     }
 

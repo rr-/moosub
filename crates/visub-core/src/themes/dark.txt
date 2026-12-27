@@ -29,6 +29,7 @@ palette.ui.window_fg = #dcdcdc
 palette.ui.video_bg = #1e1e1e
 palette.ui.footer_bg = #323232
 palette.ui.footer_fg = #dcdcdc
+palette.ui.footer_progress_dim = #dcdcdc40
 palette.ui.mode_normal_bg = #323232
 palette.ui.mode_timing_bg = #1c3a5e
 palette.ui.mode_visual_bg = #4a1c5e

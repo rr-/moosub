@@ -7,6 +7,9 @@ use std::fs;
 use visub_core::config::Paths;
 use visub_core::settings::{Settings, iter_setting_names, load_settings, parse_settings};
 
+/// Settings visub added: a file Python wrote has none of them.
+const VISUB_ONLY: &[&str] = &["palette.ui.footer_progress_dim "];
+
 #[test]
 fn a_real_settings_file_loads_without_a_warning() {
     let Some(paths) = Paths::discover() else {
@@ -18,8 +21,15 @@ fn a_real_settings_file_loads_without_a_warning() {
     };
     let loaded = load_settings(&path);
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-    // the same names in the same order, and each value prints as Python did
-    let wrote = loaded.value.dump();
+    // the same names in the same order, and each value prints as Python did,
+    // past the settings Python never had
+    let wrote: String = loaded
+        .value
+        .dump()
+        .lines()
+        .filter(|line| !VISUB_ONLY.iter().any(|name| line.starts_with(name)))
+        .flat_map(|line| [line, "\n"])
+        .collect();
     let names = |text: &str| -> Vec<String> {
         text.lines()
             .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim().to_owned()))
