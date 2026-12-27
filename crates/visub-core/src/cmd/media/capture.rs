@@ -79,6 +79,7 @@ impl Edit for SaveAudioSample {
         };
         let document = document.ok_or(CommandError::NoDocument)?;
         let host = editor
+            .services
             .media
             .host_mut()
             .ok_or_else(|| failed("No active audio"))?;
@@ -146,6 +147,7 @@ impl TopLevel for SaveScreenshot {
         }
         let editor = &mut top.core.editor;
         let host = editor
+            .services
             .media
             .host_mut()
             .ok_or_else(|| failed("No active video"))?;
@@ -269,6 +271,7 @@ mod tests {
         document.refresh_video_entries();
         m.core
             .editor
+            .services
             .media
             .reload(&m.core.documents.active().unwrap().document);
         m.ex("save_audio_sample");

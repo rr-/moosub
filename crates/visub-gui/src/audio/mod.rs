@@ -237,7 +237,7 @@ impl Audio {
     /// A time under the pointer at `x`, on the nearest frame.
     fn aligned_ms(&self, core: &Core, x: f32, rect: Rect) -> i64 {
         let raw = self.view.ms_for_x(x - rect.left(), rect.width());
-        nearest_frame(core.editor.media.frame_times(), raw).unwrap_or(raw)
+        nearest_frame(core.editor.services.media.frame_times(), raw).unwrap_or(raw)
     }
 
     fn input(&mut self, ui: &Ui, cx: &mut PaneCx<'_>, rect: Rect) {
@@ -255,8 +255,8 @@ impl Audio {
             }
             if let Some(pos) = pointer {
                 let pts = self.view.ms_for_x(pos.x - rect.left(), rect.width());
-                drag.pts_ms =
-                    nearest_frame(cx.core().editor.media.frame_times(), pts).unwrap_or(pts);
+                drag.pts_ms = nearest_frame(cx.core().editor.services.media.frame_times(), pts)
+                    .unwrap_or(pts);
             }
             if ui.input(|input| input.pointer.any_released()) {
                 self.release(cx);
@@ -417,7 +417,7 @@ impl Audio {
                 }
             }
             (PointerButton::Middle, false) => {
-                let media = &mut cx.core_mut().editor.media;
+                let media = &mut cx.core_mut().editor.services.media;
                 let paused = media.playback.paused();
                 if media.seek(pts, paused) {
                     cx.touch(Topic::PLAYBACK);
@@ -524,7 +524,7 @@ impl Audio {
             rect,
             top,
             view,
-            cx.core().editor.media.keyframes(),
+            cx.core().editor.services.media.keyframes(),
             false,
             colors.keyframe,
         );
@@ -533,7 +533,7 @@ impl Audio {
             rect,
             top,
             view,
-            cx.core().editor.media.scene_cuts(),
+            cx.core().editor.services.media.scene_cuts(),
             true,
             colors.scene_change,
         );
@@ -647,7 +647,7 @@ impl Audio {
     fn paint_band(&mut self, ui: &Ui, cx: &PaneCx<'_>, rect: Rect) {
         let colors = cx.colors;
         let painter = ui.painter_at(rect);
-        let media = &cx.core().editor.media;
+        let media = &cx.core().editor.services.media;
         let times = media.frame_times();
         let band = media.video_band().and_then(BinManager::active_cache);
         let width = rect.width().max(0.0) as usize;
@@ -717,6 +717,7 @@ impl Audio {
         let total = cx
             .core()
             .editor
+            .services
             .media
             .frame_times()
             .last()
@@ -767,7 +768,7 @@ impl Pane for Audio {
             self.generation += 1;
         }
         let old_pts = self.pts_ms;
-        self.pts_ms = core.editor.media.position_ms();
+        self.pts_ms = core.editor.services.media.position_ms();
         let settings = &core.editor.settings;
         self.delay_ms = settings.audio_delay;
         self.timing = core.editor.mode == VimMode::Timing;
@@ -795,7 +796,7 @@ impl Pane for Audio {
             current: current_line,
             pts_ms: self.pts_ms,
             old_pts_ms: old_pts,
-            paused: core.editor.media.playback.paused(),
+            paused: core.editor.services.media.playback.paused(),
             reset: document_changed || path_changed,
         });
         if topics.intersects(Topic::DOCUMENT | Topic::CURSOR | Topic::MODE) || document_changed {

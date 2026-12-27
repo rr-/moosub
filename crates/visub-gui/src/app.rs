@@ -145,6 +145,7 @@ fn wire_wakers(session: &mut Session, repaint: &Repaint) {
     session
         .core
         .editor
+        .services
         .jobs
         .set_waker(Box::new(repaint.waker()));
     match NotifyWatcher::new(repaint.waker()) {
@@ -166,7 +167,7 @@ fn wire_wakers(session: &mut Session, repaint: &Repaint) {
     });
     match relay {
         Ok(_) => {
-            session.core.editor.jobs.progress = ProgressList::new(Some(to_relay));
+            session.core.editor.services.jobs.progress = ProgressList::new(Some(to_relay));
             session.set_thread_topics(from_relay);
         }
         Err(error) => log::warn!("cannot follow job progress: {error}"),
@@ -193,7 +194,7 @@ impl eframe::App for VisubApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.guard_close(ctx);
         // the player first: what it reported reaches the panes this turn
-        let media = self.session().core.editor.media.drive();
+        let media = self.session().core.editor.services.media.drive();
         let topics = pump(self.session()) | media | std::mem::take(&mut self.pending);
         self.flash_failures();
         let core = &self.opened.headless.session.core;
@@ -219,7 +220,7 @@ impl eframe::App for VisubApp {
         let wake = [
             self.opened.headless.session.next_wake(),
             self.autosave.as_ref().and_then(SettingsAutosave::next_wake),
-            core.editor.media.next_wake(),
+            core.editor.services.media.next_wake(),
         ];
         if let Some(delay) = wake.into_iter().flatten().min() {
             self.repaint.after(delay.max(Duration::from_millis(1)));
@@ -250,7 +251,7 @@ impl eframe::App for VisubApp {
             log::warn!("cannot save the settings: {error}");
         }
         // as Qt's closeEvent: the band's worker saves what it filled
-        core.editor.media.stop_video_band();
+        core.editor.services.media.stop_video_band();
         // a clean exit; after a crash the copies are what is left
         if let Some(recovery) = &mut core.recovery {
             recovery.close();

@@ -152,7 +152,11 @@ impl Window {
                 .documents
                 .active()
                 .is_some_and(|open| open.history.is_modified());
-            write_title(&mut self.next_title, dirty, core.editor.media.position_ms());
+            write_title(
+                &mut self.next_title,
+                dirty,
+                core.editor.services.media.position_ms(),
+            );
             if self.next_title != self.title {
                 std::mem::swap(&mut self.title, &mut self.next_title);
                 self.title_sent = false;

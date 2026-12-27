@@ -41,6 +41,7 @@ pub mod pytext;
 pub mod recovery;
 pub mod script_cache;
 pub mod scripting;
+pub mod services;
 pub mod session;
 pub mod settings;
 pub mod spellcheck;

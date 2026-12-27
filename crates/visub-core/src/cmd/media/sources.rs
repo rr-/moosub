@@ -53,7 +53,7 @@ impl Edit for Source {
             Self::Audio => (AUDIO_KEY, "audio"),
         };
         let Some(path) = path else {
-            let host = editor.media.host();
+            let host = editor.services.media.host();
             let current = match self {
                 Self::Video => host.and_then(|host| host.video_path()),
                 Self::Audio => host.and_then(|host| host.audio_path()),
@@ -73,7 +73,7 @@ impl Edit for Source {
             format!("{key} set to {path}")
         };
         document.refresh_video_entries();
-        let topics = editor.media.reload(document);
+        let topics = editor.services.media.reload(document);
         editor.changes.notify(topics);
         editor.flash(message);
         Ok(())
@@ -120,11 +120,12 @@ impl Edit for AudioTrack {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
         let path = editor
+            .services
             .media
             .host()
             .and_then(|host| host.audio_path())
             .map(str::to_owned);
-        let tracks = match (&path, editor.media.host_mut()) {
+        let tracks = match (&path, editor.services.media.host_mut()) {
             (Some(path), Some(host)) => host.audio_tracks(Path::new(path)),
             _ => Vec::new(),
         };
@@ -170,7 +171,7 @@ impl Edit for AudioTrack {
 
 /// The document's `Audio Track` changed: the media follows.
 fn track_changed(editor: &mut Editor, document: &Document) {
-    let topics = editor.media.set_audio_track(document);
+    let topics = editor.services.media.set_audio_track(document);
     editor.changes.notify(topics);
 }
 
@@ -229,12 +230,12 @@ mod tests {
     fn the_media_commands_announce_the_change_for_the_caches() {
         let mut m = Machine::with_tracks(1, tracks(2));
         fs::write(m.dir.path().join("new.mkv"), b"").unwrap();
-        assert!(m.core.editor.media.outbox.is_empty());
+        assert!(m.core.editor.services.media.outbox.is_empty());
         for command in ["video new.mkv", "audio other.flac", "audio_track 2"] {
-            m.core.editor.media.outbox.clear();
+            m.core.editor.services.media.outbox.clear();
             m.ex(command);
             assert_eq!(
-                m.core.editor.media.outbox.as_slice(),
+                m.core.editor.services.media.outbox.as_slice(),
                 [SessionEvent::MediaChanged],
                 "{command}: {}",
                 m.flash()
@@ -256,7 +257,16 @@ mod tests {
         m.ex("video -");
         assert_eq!(m.flash(), "Video File cleared");
         assert_eq!(script_info(&m, "Video File"), None);
-        assert!(m.core.editor.media.host().unwrap().video_path().is_none());
+        assert!(
+            m.core
+                .editor
+                .services
+                .media
+                .host()
+                .unwrap()
+                .video_path()
+                .is_none()
+        );
     }
 
     #[test]
@@ -278,7 +288,7 @@ mod tests {
         m.ex("audio_track 2");
         assert_eq!(m.flash(), "Audio Track set to 2");
         assert_eq!(script_info(&m, "Audio Track"), Some("2"));
-        assert_eq!(m.core.editor.media.playback.audio_track(), Some(2));
+        assert_eq!(m.core.editor.services.media.playback.audio_track(), Some(2));
         m.ex("audio_track");
         assert!(
             m.flash().starts_with("Audio tracks (using 2): 1: jpn"),
@@ -294,7 +304,7 @@ mod tests {
         m.ex("audio_track -");
         assert_eq!(m.flash(), "Audio Track cleared");
         assert_eq!(script_info(&m, "Audio Track"), None);
-        assert_eq!(m.core.editor.media.playback.audio_track(), None);
+        assert_eq!(m.core.editor.services.media.playback.audio_track(), None);
         m.ex("undo");
         assert_eq!(script_info(&m, "Audio Track"), Some("2"));
     }

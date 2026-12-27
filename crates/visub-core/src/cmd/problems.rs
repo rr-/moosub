@@ -30,6 +30,7 @@ fn line_problems(
     let language = checking_language(document);
     let environment = Environment::for_editor(document, &language, editor);
     editor
+        .services
         .problems
         .borrow_mut()
         .line_problems(document.subs.lines(), wanted, &environment)
@@ -38,6 +39,7 @@ fn line_problems(
 /// What the text checkers find in `text` alone.
 fn text_problems(editor: &Editor, document: &Document, text: &str) -> Rc<[Problem]> {
     editor
+        .services
         .problems
         .borrow_mut()
         .text_problems(text, &checking_language(document))

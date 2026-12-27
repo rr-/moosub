@@ -450,7 +450,7 @@ impl ParseArgs for SetBoundary {
 impl Edit for SetBoundary {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: SetBoundaryArgs) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
-        let snapshot = editor.media.snapshot();
+        let snapshot = editor.services.media.snapshot();
         set_boundary(subs, editor, &args, snapshot.view())
     }
 }
@@ -534,7 +534,7 @@ impl Edit for ShiftBoundary {
     ) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
         let delta = delta * i64::from(count.unwrap_or(1));
-        let snapshot = editor.media.snapshot();
+        let snapshot = editor.services.media.snapshot();
         shift_boundary(subs, editor, delta, unit, snapshot.view())
     }
 }
@@ -593,7 +593,7 @@ command!(
 impl Edit for SplitSyllable {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
-        let snapshot = editor.media.snapshot();
+        let snapshot = editor.services.media.snapshot();
         split_at_playhead(subs, editor, snapshot.view())
     }
 }
@@ -629,7 +629,7 @@ command!(
 impl Edit for JoinSyllable {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let (subs, editor) = subs_and_editor(cx)?;
-        let snapshot = editor.media.snapshot();
+        let snapshot = editor.services.media.snapshot();
         join_next(subs, editor, snapshot.view())
     }
 }
@@ -690,9 +690,13 @@ impl Edit for PlaySyllable {
             current.start_ms + syllable.start_ms,
             current.start_ms + syllable.end_ms,
         );
-        let (playback, target) = editor.media.playback_with_target();
+        let (playback, target) = editor.services.media.playback_with_target();
         if !playback.play_range(target, start_ms, Some(end_ms), None) {
-            let error = editor.media.host().and_then(|host| host.video_error());
+            let error = editor
+                .services
+                .media
+                .host()
+                .and_then(|host| host.video_error());
             return Err(failed(error.unwrap_or("No active video")));
         }
         editor.clear_flash();

@@ -13,7 +13,7 @@ use crate::editor::Editor;
 /// Resets the waveform's scroll, and if `playback_follow` is on, seeks to
 /// the current line's start, keeping the paused state.
 pub fn apply(editor: &mut Editor, document: &Document) {
-    if editor.media.follow_suspended() {
+    if editor.services.media.follow_suspended() {
         return;
     }
     if editor.settings.waveform_scroll_offset_ms != 0 {
@@ -28,18 +28,21 @@ pub fn apply(editor: &mut Editor, document: &Document) {
     let Some(index) = subs.current_sub().filter(|&index| index < subs.count()) else {
         return;
     };
-    let pause = !editor.media.playback.paused();
-    editor.media.seek(subs.line(index).start_time_ms, pause);
+    let pause = !editor.services.media.playback.paused();
+    editor
+        .services
+        .media
+        .seek(subs.line(index).start_time_ms, pause);
 }
 
 /// Line changes stop seeking until the matching [`resume`].
 pub fn suspend(editor: &mut Editor) {
-    editor.media.suspend_follow();
+    editor.services.media.suspend_follow();
 }
 
 /// Ends one [`suspend`].
 pub fn resume(editor: &mut Editor) {
-    editor.media.resume_follow();
+    editor.services.media.resume_follow();
 }
 
 #[cfg(test)]
@@ -82,7 +85,7 @@ mod tests {
         document.refresh_video_entries();
         let mut core = Core::default();
         let log = Rc::default();
-        core.editor.media.install(Box::new(hub(&log)));
+        core.editor.services.media.install(Box::new(hub(&log)));
         core.open(document);
         let mut session = Session::new(core);
         session.pump().unwrap();

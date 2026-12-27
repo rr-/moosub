@@ -22,11 +22,11 @@ impl Checks for EngineChecks {
         let language = checking_language(document);
         let environment = Environment::for_editor(document, &language, &core.editor);
         let lines = document.subs.lines();
-        let found =
-            core.editor
-                .problems
-                .borrow_mut()
-                .line_problems(lines, 0..lines.len(), &environment);
+        let found = core.editor.services.problems.borrow_mut().line_problems(
+            lines,
+            0..lines.len(),
+            &environment,
+        );
         found
             .into_iter()
             .map(|(index, problems)| (index, problems.iter().map(line_problem).collect()))
@@ -83,8 +83,8 @@ mod tests {
             ..Options::default()
         };
         let mut bsub = Headless::open(&[path], options).unwrap();
-        bsub.core_mut().editor.media.set_scene_cuts(&[500]);
-        let problems = bsub.core_mut().editor.problems.get_mut();
+        bsub.core_mut().editor.services.media.set_scene_cuts(&[500]);
+        let problems = bsub.core_mut().editor.services.problems.get_mut();
         problems.register_line_checker("oops", Rc::new(Oops));
         let listed = bsub.problems();
         let expected = LineProblem {

@@ -138,20 +138,23 @@ mod tests {
     #[test]
     fn the_media_services_survive_a_command() {
         let mut m = with_video(1);
-        assert!(m.core.editor.media.seek(1000, true));
+        assert!(m.core.editor.services.media.seek(1000, true));
         m.ex("shift +1f");
-        assert_eq!(m.core.editor.media.position_ms(), Some(1000));
-        assert!(!m.core.editor.media.frame_times().is_empty());
+        assert_eq!(m.core.editor.services.media.position_ms(), Some(1000));
+        assert!(!m.core.editor.services.media.frame_times().is_empty());
     }
 
     #[test]
     fn a_snapshot_holds_the_playhead_and_shares_the_frame_times() {
         let mut m = with_video(1);
-        assert!(m.core.editor.media.seek(1000, true));
-        let snapshot = m.core.editor.media.snapshot();
+        assert!(m.core.editor.services.media.seek(1000, true));
+        let snapshot = m.core.editor.services.media.snapshot();
         assert_eq!(snapshot.pts_ms, Some(1000));
         assert_eq!(snapshot.view().next_frame_ms(1), Some(250));
-        assert_eq!(&*snapshot.frame_times, m.core.editor.media.frame_times());
+        assert_eq!(
+            &*snapshot.frame_times,
+            m.core.editor.services.media.frame_times()
+        );
     }
 
     #[test]
@@ -169,7 +172,7 @@ mod tests {
         line.end_time_ms = 1000;
         m.ex("karaoke_split_syllable");
         assert!(m.flash().contains("playhead"), "{}", m.flash());
-        assert!(m.core.editor.media.seek(500, true));
+        assert!(m.core.editor.services.media.seek(500, true));
         m.ex("karaoke_split_syllable");
         let text = &m
             .core

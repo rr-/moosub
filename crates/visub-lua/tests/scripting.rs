@@ -517,7 +517,7 @@ fn preview_pass(
     core: &Core,
     trust: &TrustStore,
 ) -> Vec<String> {
-    let mut host = runner.previewing(trust, false, background, &core.editor.jobs);
+    let mut host = runner.previewing(trust, false, background, &core.editor.services.jobs);
     let options = DumpOptions {
         scripts: Some(&mut host),
         ..DumpOptions::default()

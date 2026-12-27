@@ -130,7 +130,7 @@ impl FooterText {
         let editor = &core.editor;
         self.status.clear();
         self.progress.clear();
-        for item in editor.jobs.progress.items() {
+        for item in editor.services.jobs.progress.items() {
             if !self.status.is_empty() {
                 self.status.push_str(" · ");
             }
@@ -138,7 +138,7 @@ impl FooterText {
             #[expect(clippy::cast_possible_truncation, reason = "a fraction in 0-1")]
             self.progress.push(item.fraction.map(|f| f as f32));
         }
-        let playback = &editor.media.playback;
+        let playback = &editor.services.media.playback;
         self.separate();
         let _ = write!(self.status, "vol:{:3}", playback.volume());
         if playback.muted() {
@@ -158,10 +158,16 @@ impl FooterText {
                 );
             }
         }
-        if let Some(pts) = editor.media.position_ms() {
+        if let Some(pts) = editor.services.media.position_ms() {
             self.status.push_str(SEPARATOR);
             write_time_counter(&mut self.status, pts);
-            if let Some(&total) = editor.media.frame_times().last().filter(|&&t| t > 0) {
+            if let Some(&total) = editor
+                .services
+                .media
+                .frame_times()
+                .last()
+                .filter(|&&t| t > 0)
+            {
                 self.status.push('/');
                 write_time_counter(&mut self.status, total);
                 #[expect(clippy::cast_precision_loss, reason = "a percentage")]
@@ -428,8 +434,8 @@ mod tests {
     #[test]
     fn running_jobs_show_until_they_finish() {
         let (mut core, registry) = editor();
-        let whisper = core.editor.jobs.progress.start("whisper");
-        let transcribe = core.editor.jobs.progress.start("transcribe");
+        let whisper = core.editor.services.jobs.progress.start("whisper");
+        let transcribe = core.editor.services.jobs.progress.start("transcribe");
         whisper.update(Some(0.424), None);
         let text = feed(&mut core, &registry, &[]);
         assert!(

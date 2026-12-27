@@ -211,6 +211,7 @@ impl Snapshot {
                 hashed((&open.document.view, column_keys(&open.document)))
             }),
             spell: editor
+                .services
                 .spell
                 .try_borrow()
                 .ok()

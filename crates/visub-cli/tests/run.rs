@@ -142,7 +142,7 @@ fn a_frontend_with_a_waker_plays_the_video_and_is_woken() {
         ..setup::Options::default()
     };
     let mut opened = setup::open(&[path], options).unwrap();
-    let media = &mut opened.headless.core_mut().editor.media;
+    let media = &mut opened.headless.core_mut().editor.services.media;
     let deadline = Instant::now() + Duration::from_secs(10);
     // the player may show its first frame before the first drive, so
     // drive until both the frame and what the player reported are in
@@ -258,7 +258,7 @@ fn the_video_band_finds_the_scene_cuts_in_the_background() {
         ..setup::Options::default()
     };
     let mut opened = setup::open(&[path], options).unwrap();
-    let media = &mut opened.headless.core_mut().editor.media;
+    let media = &mut opened.headless.core_mut().editor.services.media;
     assert!(
         media.scene_cuts().is_empty(),
         "opening does not wait for them"

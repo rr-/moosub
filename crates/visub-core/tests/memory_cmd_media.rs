@@ -61,7 +61,7 @@ fn the_playback_commands_allocate_only_their_line() {
         assert!(usage.allocations <= 8, "{line}: {usage:?}"); // measured 5
         assert!(usage.peak < 512, "{line}: {usage:?}"); // measured 136
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
-        let playback = &session.core.editor.media.playback;
+        let playback = &session.core.editor.services.media.playback;
         assert!((playback.speed() - expected.0).abs() < 1e-9, "{line}");
         assert_eq!(
             (playback.volume(), playback.muted()),

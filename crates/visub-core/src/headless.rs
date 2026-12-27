@@ -230,7 +230,7 @@ impl Headless {
         let deadline = timeout.map(|timeout| Instant::now() + timeout);
         loop {
             self.pump();
-            let progress = &self.session.core.editor.jobs.progress;
+            let progress = &self.session.core.editor.services.jobs.progress;
             if progress.is_empty() {
                 return Ok(());
             }
@@ -353,7 +353,7 @@ mod tests {
     impl TopLevel for SlowJob {
         fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
             let editor = &mut top.core.editor;
-            let poster = editor.jobs.poster();
+            let poster = editor.services.jobs.poster();
             let progress = poster.progress.start("slow_job");
             let seconds = self.0;
             thread::spawn(move || {
@@ -453,7 +453,7 @@ mod tests {
             bsub.run("slow_job", true, None).unwrap(),
             ["slow_job: starting", "slow_job: done"]
         );
-        assert!(bsub.core().editor.jobs.progress.is_empty());
+        assert!(bsub.core().editor.services.jobs.progress.is_empty());
     }
 
     #[test]
@@ -464,9 +464,9 @@ mod tests {
             bsub.run("slow_job", false, None).unwrap(),
             ["slow_job: starting"]
         );
-        assert!(!bsub.core().editor.jobs.progress.is_empty());
+        assert!(!bsub.core().editor.services.jobs.progress.is_empty());
         bsub.wait(None).unwrap();
-        assert!(bsub.core().editor.jobs.progress.is_empty());
+        assert!(bsub.core().editor.services.jobs.progress.is_empty());
     }
 
     #[test]

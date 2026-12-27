@@ -58,6 +58,7 @@ use std::sync::Arc;
 use crate::document::OrderedMap;
 use crate::document::{AssStyle, Document, LineKind, SubtitleLine};
 use crate::editor::Editor;
+use crate::scripting::TrustStore;
 use crate::spellcheck::document_language;
 
 /// How many lines before and after a line a checker may look at (Python
@@ -202,6 +203,9 @@ pub struct Environment<'a> {
     /// The `trust_all_scripts` setting: the document's own scripts run
     /// without having been trusted one by one.
     pub trust_all_scripts: bool,
+    /// The scripts the user trusts: the editor's one list. `None` when
+    /// not known: nothing is trusted but by `trust_all_scripts`.
+    pub trust: Option<&'a TrustStore>,
 }
 
 impl<'a> Environment<'a> {
@@ -216,6 +220,7 @@ impl<'a> Environment<'a> {
             frame_times_ms: &[],
             content_version: 0,
             trust_all_scripts: false,
+            trust: None,
         }
     }
 
@@ -226,10 +231,11 @@ impl<'a> Environment<'a> {
     /// `language` is [`checking_language`]'s answer for `document`.
     pub fn for_editor(document: &'a Document, language: &'a str, editor: &'a Editor) -> Self {
         Self {
-            scene_changes_ms: editor.media.scene_cuts(),
-            frame_times_ms: editor.media.frame_times(),
+            scene_changes_ms: editor.services.media.scene_cuts(),
+            frame_times_ms: editor.services.media.frame_times(),
             content_version: editor.content_version,
             trust_all_scripts: editor.settings.trust_all_scripts,
+            trust: Some(&editor.services.trust),
             ..Self::of(document, language)
         }
     }
@@ -626,6 +632,7 @@ mod tests {
             frame_times_ms: &[],
             content_version: 0,
             trust_all_scripts: false,
+            trust: None,
         }
     }
 
@@ -813,6 +820,19 @@ mod tests {
         core.editor.settings.edit(|s| s.trust_all_scripts = true);
         let environment = Environment::for_editor(&document, "en", &core.editor);
         assert_eq!(problems.line_problems(&lines, 0..1, &environment).len(), 1);
+    }
+
+    #[test]
+    fn the_environment_carries_the_editors_trust_list() {
+        let (mut core, _) = crate::cmd::testing::setup(1);
+        let document = Document::default();
+        core.editor.services.trust.trust("abc").unwrap();
+        let environment = Environment::for_editor(&document, "en", &core.editor);
+        assert!(
+            environment
+                .trust
+                .is_some_and(|trust| trust.is_trusted("abc"))
+        );
     }
 
     #[test]

@@ -34,7 +34,6 @@ use crate::editor::Editor;
 use crate::event_hook::{EventBus, MAX_ROUNDS, Outbox, Runaway};
 use crate::file_watch::{PathWatcher, WatchFailure};
 use crate::recovery::{Recovery, RecoveryEvent, RecoverySource};
-use crate::scripting::TrustStore;
 use crate::settings::{SettingChanged, SettingsStore};
 use crate::state::VimMode;
 use crate::theme::react_to_theme_change;
@@ -259,16 +258,19 @@ pub struct Core {
     pub editor: Editor,
     pub recovery: Option<Recovery>,
     pub paths: Option<Paths>,
-    /// Which documents' scripts may run: in memory until the frontend
-    /// opens `TrustStore::at(config_dir/TRUST_FILE)`.
-    pub trust: TrustStore,
 }
 
 impl Core {
     pub fn new(settings: SettingsStore) -> Self {
         let mut editor = Editor::new(settings);
-        editor.media.set_audio_delay_ms(editor.settings.audio_delay);
-        editor.media.set_autobreak(editor.settings.autobreak);
+        editor
+            .services
+            .media
+            .set_audio_delay_ms(editor.settings.audio_delay);
+        editor
+            .services
+            .media
+            .set_autobreak(editor.settings.autobreak);
         Self {
             editor,
             ..Self::default()
@@ -341,7 +343,7 @@ impl Buses {
             .round(core, |core| Some(&mut core.documents.outbox));
         any |= self
             .session
-            .round(core, |core| Some(&mut core.editor.media.outbox));
+            .round(core, |core| Some(&mut core.editor.services.media.outbox));
         any |= self.recovery.round(core, |core| {
             core.recovery.as_mut().map(|recovery| &mut recovery.outbox)
         });
@@ -355,7 +357,7 @@ impl Buses {
         }
         core.editor.settings.outbox_mut().clear();
         core.documents.outbox.clear();
-        core.editor.media.outbox.clear();
+        core.editor.services.media.outbox.clear();
         if let Some(recovery) = core.recovery.as_mut() {
             recovery.outbox.clear();
         }
@@ -368,7 +370,7 @@ impl Buses {
         });
         self.session.subscribe(|core, event| {
             core.editor.changes.notify(event.topics());
-            let topics = core.editor.media.follow(*event, &core.documents);
+            let topics = core.editor.services.media.follow(*event, &core.documents);
             core.editor.changes.notify(topics);
             follow_cursor(core);
         });
@@ -381,14 +383,14 @@ impl Buses {
             }
             if event.name == AUDIO_DELAY {
                 let delay_ms = core.editor.settings.audio_delay;
-                core.editor.media.set_audio_delay_ms(delay_ms);
+                core.editor.services.media.set_audio_delay_ms(delay_ms);
             }
             if event.name == AUTOBREAK {
                 let enabled = core.editor.settings.autobreak;
-                core.editor.media.set_autobreak(enabled);
+                core.editor.services.media.set_autobreak(enabled);
             }
             // as Python drops its problems memo on any setting
-            core.editor.problems.borrow_mut().invalidate();
+            core.editor.services.problems.borrow_mut().invalidate();
             if event.name == UNDOLEVELS {
                 let levels = core.undolevels();
                 for open in &mut core.documents.open {
@@ -687,7 +689,7 @@ mod tests {
         let mut session = session();
         session.core.open(Document::new());
         session.pump().unwrap();
-        let problems = &session.core.editor.problems;
+        let problems = &session.core.editor.services.problems;
         problems.borrow_mut().text_problems("a", "en");
         problems.borrow_mut().text_problems("a", "en");
         assert_eq!(problems.borrow().stats().text_hits, 1);
@@ -698,7 +700,7 @@ mod tests {
             .set_by_name(UNDOLEVELS, "3")
             .unwrap();
         session.pump().unwrap();
-        let problems = &session.core.editor.problems;
+        let problems = &session.core.editor.services.problems;
         problems.borrow_mut().text_problems("a", "en");
         assert_eq!(problems.borrow().stats().text_misses, 2);
     }

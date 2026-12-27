@@ -244,7 +244,7 @@ fn work(shared: &Arc<Shared>, cache_dir: Option<PathBuf>, poster: &Poster) {
             let shared = Arc::clone(shared);
             poster.post(move |core| {
                 shared.lock().reload_posted = false;
-                core.editor.preview.reload();
+                core.editor.services.preview.reload();
                 Ok(())
             });
         }

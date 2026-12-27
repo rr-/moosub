@@ -313,6 +313,7 @@ mod tests {
         }
         subs.set_current(Some(0));
         core.editor
+            .services
             .problems
             .borrow_mut()
             .register_text_checker("ellipsis", Rc::new(Ellipsis));
@@ -428,10 +429,11 @@ mod tests {
     fn lint_shows_the_checkers_the_videos_scene_cuts() {
         let (mut core, registry) = machine(&["ok"]);
         core.editor
+            .services
             .problems
             .borrow_mut()
             .register_line_checker("cuts", Rc::new(CutCount));
-        core.editor.media.set_scene_cuts(&[500, 900]);
+        core.editor.services.media.set_scene_cuts(&[500, 900]);
         ex(&mut core, &registry, "lint");
         let rows = &core.editor.overlay.as_ref().unwrap().rows;
         assert!(rows.iter().any(|row| row.contains("2 cuts")), "{rows:?}");

@@ -57,7 +57,7 @@ fn shown_subtitles(headless: &mut Headless, done: impl Fn(&str) -> bool) -> Opti
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         headless.session.pump().expect("no runaway");
-        let media = &headless.session.core.editor.media;
+        let media = &headless.session.core.editor.services.media;
         if let Some(text) = media.shown().and_then(|shown| shown.subtitles)
             && done(text)
         {

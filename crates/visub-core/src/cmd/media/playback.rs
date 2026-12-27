@@ -33,7 +33,7 @@ impl ParseArgs for AdjustSpeed {
 
 impl Edit for AdjustSpeed {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, delta: f64) -> CommandResult {
-        let (playback, target) = cx.editor_mut().media.playback_with_target();
+        let (playback, target) = cx.editor_mut().services.media.playback_with_target();
         playback.adjust_speed(target, delta * f64::from(count.unwrap_or(1)));
         Ok(())
     }
@@ -53,7 +53,7 @@ no_args!(ResetSpeed);
 
 impl Edit for ResetSpeed {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (playback, target) = cx.editor_mut().media.playback_with_target();
+        let (playback, target) = cx.editor_mut().services.media.playback_with_target();
         playback.set_speed(target, 1.0);
         Ok(())
     }
@@ -81,7 +81,7 @@ impl ParseArgs for AdjustVolume {
 
 impl Edit for AdjustVolume {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, delta: i64) -> CommandResult {
-        let (playback, target) = cx.editor_mut().media.playback_with_target();
+        let (playback, target) = cx.editor_mut().services.media.playback_with_target();
         playback.adjust_volume(target, delta.saturating_mul(i64::from(count.unwrap_or(1))));
         Ok(())
     }
@@ -101,7 +101,7 @@ no_args!(ToggleMute);
 
 impl Edit for ToggleMute {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (playback, target) = cx.editor_mut().media.playback_with_target();
+        let (playback, target) = cx.editor_mut().services.media.playback_with_target();
         playback.toggle_mute(target);
         Ok(())
     }
@@ -122,7 +122,7 @@ mod tests {
         let mut session = Session::new(m.core);
         testing::ex(&mut session.core, &m.registry, "set audio_delay=250");
         session.pump().unwrap();
-        let playback = &session.core.editor.media.playback;
+        let playback = &session.core.editor.services.media.playback;
         assert_eq!(playback.audio_delay_ms(), 250);
         assert!(
             m.log
@@ -152,24 +152,28 @@ mod tests {
     fn the_speed_moves_by_the_delta_times_the_count_and_resets() {
         let mut m = Machine::new(1);
         m.ex("adjust_playback_speed 0.25");
-        assert!((m.core.editor.media.playback.speed() - 1.25).abs() < 1e-9);
+        assert!((m.core.editor.services.media.playback.speed() - 1.25).abs() < 1e-9);
         with_count(&mut m, "adjust_playback_speed", 3, &["-0.25"]);
-        assert!((m.core.editor.media.playback.speed() - 0.5).abs() < 1e-9);
+        assert!((m.core.editor.services.media.playback.speed() - 0.5).abs() < 1e-9);
         m.ex("reset_playback_speed");
-        assert!((m.core.editor.media.playback.speed() - 1.0).abs() < 1e-9);
+        assert!((m.core.editor.services.media.playback.speed() - 1.0).abs() < 1e-9);
     }
 
     #[test]
     fn the_volume_and_the_mute_reach_the_player() {
         let mut m = Machine::new(1);
         m.ex("adjust_volume -30");
-        assert_eq!(m.core.editor.media.playback.volume(), 70);
+        assert_eq!(m.core.editor.services.media.playback.volume(), 70);
         with_count(&mut m, "adjust_volume", 5, &["10"]);
-        assert_eq!(m.core.editor.media.playback.volume(), 100, "clamped");
+        assert_eq!(
+            m.core.editor.services.media.playback.volume(),
+            100,
+            "clamped"
+        );
         m.ex("toggle_mute");
-        assert!(m.core.editor.media.playback.muted());
+        assert!(m.core.editor.services.media.playback.muted());
         m.ex("toggle_mute");
-        assert!(!m.core.editor.media.playback.muted());
+        assert!(!m.core.editor.services.media.playback.muted());
     }
 
     #[test]
@@ -191,6 +195,6 @@ mod tests {
     fn without_a_backend_they_still_remember_the_setting() {
         let (mut core, registry) = testing::setup(1);
         testing::ex(&mut core, &registry, "adjust_volume -10");
-        assert_eq!(core.editor.media.playback.volume(), 90);
+        assert_eq!(core.editor.services.media.playback.volume(), 90);
     }
 }

@@ -38,9 +38,10 @@ impl Machine {
         document.refresh_video_entries();
         let log = Rc::default();
         core.editor
+            .services
             .media
             .install(Box::new(hub_with_tracks(&log, tracks)));
-        core.editor.media.follow(
+        core.editor.services.media.follow(
             SessionEvent::ActiveDocumentChanged(Some(0)),
             &core.documents,
         );

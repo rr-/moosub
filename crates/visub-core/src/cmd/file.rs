@@ -210,12 +210,15 @@ fn quit_active(core: &mut Core) {
 /// doesn't.
 pub fn dump_options<R>(core: &Core, write: impl FnOnce(DumpOptions<'_>) -> R) -> R {
     let enabled = core.editor.settings.autobreak;
-    core.editor.measurer.with_breaker(enabled, |autobreak| {
-        write(DumpOptions {
-            autobreak,
-            ..DumpOptions::default()
+    core.editor
+        .services
+        .measurer
+        .with_breaker(enabled, |autobreak| {
+            write(DumpOptions {
+                autobreak,
+                ..DumpOptions::default()
+            })
         })
-    })
 }
 
 /// Reads the subtitle file at `path`, as it was last shown, with its
@@ -570,7 +573,7 @@ mod tests {
         ex(&mut core, &registry, &format!("e! {}", path.display()));
         ex(&mut core, &registry, "w");
         assert!(!fs::read_to_string(&path).unwrap().contains(SOFT_BREAK));
-        core.editor.measurer.set(Some(Box::new(Tenfold)));
+        core.editor.services.measurer.set(Some(Box::new(Tenfold)));
         ex(&mut core, &registry, "w");
         assert!(fs::read_to_string(&path).unwrap().contains(SOFT_BREAK));
         assert_eq!(load_subtitles(&path).unwrap().subs.line(0).text, LONG);

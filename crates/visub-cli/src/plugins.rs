@@ -3,10 +3,10 @@
 //! `plugins_dir()`) and the document's own `lint`, both line checkers of
 //! the problems engine.
 //!
-//! The document's scripts are trusted as the user's trust file says
-//! (`trusted_scripts.txt` in the config dir), read afresh for each
-//! listing so a `:trust_scripts` run by `-c` counts; `trust_all_scripts`
-//! is as it was when the listing started.
+//! The document's scripts are trusted as the editor's trust list says
+//! (`trusted_scripts.txt` in the config dir), as it is when the listing
+//! starts, so a `:trust_scripts` run by `-c` counts; so is
+//! `trust_all_scripts`.
 //!
 //! Python logs a failing checker; here [`LuaPlugins::take_failures`]
 //! has what failed, each once, for the caller to print.
@@ -57,7 +57,7 @@ impl PluginHost for LuaPlugins {
         let errors = plugins.errors().to_vec();
         let plugins = Rc::new(RefCell::new(plugins));
         let checker = Rc::new(PluginChecker(Rc::clone(&plugins)));
-        let problems = core.editor.problems.get_mut();
+        let problems = core.editor.services.problems.get_mut();
         problems.register_line_checker("plugins", checker);
         self.plugins = Some(plugins);
         errors
@@ -90,17 +90,13 @@ impl LineChecker for PluginChecker {
 pub(crate) struct ScriptLinter {
     runner: Rc<RefCell<ScriptRunner>>,
     includes: RefCell<IncludeCache>,
-    /// The user's trust file; `None`: nothing is trusted but by
-    /// `trust_all`.
-    trust_path: Option<PathBuf>,
 }
 
 impl ScriptLinter {
-    pub(crate) fn new(runner: ScriptRunner, trust_path: Option<PathBuf>) -> Self {
+    pub(crate) fn new(runner: ScriptRunner) -> Self {
         Self {
             runner: Rc::new(RefCell::new(runner)),
             includes: RefCell::new(IncludeCache::new()),
-            trust_path,
         }
     }
 
@@ -201,10 +197,7 @@ impl DocumentLinter for ScriptLinter {
             return None;
         }
         let digest = source_digest(&source);
-        let trust = self
-            .trust_path
-            .clone()
-            .map_or_else(TrustStore::in_memory, TrustStore::at);
+        let trust = environment.trust.cloned().unwrap_or_default();
         let trust_all = environment.trust_all_scripts;
         if !(trust_all || trust.is_trusted(&digest)) {
             return None;

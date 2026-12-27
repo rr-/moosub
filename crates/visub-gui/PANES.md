@@ -44,11 +44,11 @@ Rules:
 
 The app owns the players: `setup` opens each document's video with
 visub-ffmpeg's player (audio out, A/V sync on the audio clock, as
-`spikes/video`), and the app calls `core.editor.media.drive()` every
+`spikes/video`), and the app calls `core.editor.services.media.drive()` every
 turn, which syncs the active player, takes in what it reported
 (position, pause, errors) and wakes the window on each player event.
 The video and audio panes never touch the player: they read
-`core.editor.media.shown()` (the frame, subtitles, fonts, crop),
+`core.editor.services.media.shown()` (the frame, subtitles, fonts, crop),
 `position_ms()` and `playback`, and play, seek and pause through
 commands (`cx.run`). Neither edits `setup.rs` nor `app.rs`.
 

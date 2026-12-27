@@ -102,7 +102,7 @@ impl Edit for WordCommand {
         let Some(word) = inner_word(edit.buffer(), edit.cursor()).map(str::to_owned) else {
             return Ok(());
         };
-        let mut spell = editor.spell.borrow_mut();
+        let mut spell = editor.services.spell.borrow_mut();
         let checker = spell.for_document(document);
         let changed = match self.verb {
             Verb::Add => checker.add_word(&word, self.scope),
@@ -141,7 +141,7 @@ impl Finder for Misspelled {
         document: &Document,
         order: &[usize],
     ) -> Option<(usize, Vec<Match>)> {
-        let mut spell = editor.spell.borrow_mut();
+        let mut spell = editor.services.spell.borrow_mut();
         let checker = spell.for_document(document);
         order.iter().find_map(|&index| {
             let line = document.subs.line(index);
@@ -155,7 +155,10 @@ impl Finder for Misspelled {
     }
 
     fn in_text(&self, editor: &Editor, document: &Document, text: &str) -> Vec<Match> {
-        matches(editor.spell.borrow_mut().for_document(document), text)
+        matches(
+            editor.services.spell.borrow_mut().for_document(document),
+            text,
+        )
     }
 
     fn in_lines(
@@ -164,7 +167,7 @@ impl Finder for Misspelled {
         document: &Document,
         order: &[usize],
     ) -> HashMap<usize, Vec<Match>> {
-        let mut spell = editor.spell.borrow_mut();
+        let mut spell = editor.services.spell.borrow_mut();
         let checker = spell.for_document(document);
         order
             .iter()
@@ -215,6 +218,7 @@ impl<const BACKWARD: bool> Edit for JumpMisspelled<BACKWARD> {
             let (document, editor, _) = cx.parts();
             let document = document.ok_or(CommandError::NoDocument)?;
             editor
+                .services
                 .spell
                 .borrow_mut()
                 .for_document(document)
@@ -274,6 +278,7 @@ impl<const BACKWARD: bool> Motion for SpellcheckMotion<BACKWARD> {
             .map(|(index, _)| index);
         let Some(target) = target else {
             let message = editor
+                .services
                 .spell
                 .borrow_mut()
                 .for_document(document)
@@ -372,7 +377,7 @@ mod tests {
         }
         document.subs.set_current(Some(0));
         {
-            let mut spell = core.editor.spell.borrow_mut();
+            let mut spell = core.editor.services.spell.borrow_mut();
             spell.dictionary_dirs = vec![dicts];
             spell.global_dir = Some(dir.path().join("global"));
             spell.for_document(document).wait_ready();
@@ -437,7 +442,7 @@ mod tests {
         edit_text(&mut core, 0);
         go(&mut core, &registry, "spell_add_word");
         assert_eq!(core.editor.flash.as_deref(), Some("Save the file first"));
-        let spell = core.editor.spell.borrow();
+        let spell = core.editor.services.spell.borrow();
         assert!(spell.get().unwrap().project_path().is_none());
     }
 
@@ -453,6 +458,7 @@ mod tests {
         );
         let flagged = |core: &Core| {
             core.editor
+                .services
                 .spell
                 .borrow()
                 .get()
@@ -486,7 +492,7 @@ mod tests {
             core.editor.flash.as_deref(),
             Some("Added 'wrooong' as good (project)")
         );
-        let spell = core.editor.spell.borrow();
+        let spell = core.editor.services.spell.borrow();
         let path = spell.get().unwrap().project_path().unwrap();
         assert!(fs::read_to_string(path).unwrap().contains("wrooong"));
     }
@@ -550,6 +556,7 @@ mod tests {
         go(&mut core, &registry, "spell_next_misspelled");
         let message = core
             .editor
+            .services
             .spell
             .borrow()
             .get()

@@ -90,7 +90,7 @@ pub fn load_user_plugins(
     let errors = host.load(&paths.plugins_dir(), core, registry);
     if !errors.is_empty() {
         let message = format!("plugin failed: {}", errors.join("; "));
-        core.editor.jobs.poster().post(move |core| {
+        core.editor.services.jobs.poster().post(move |core| {
             core.editor.flash(message);
             Ok(())
         });

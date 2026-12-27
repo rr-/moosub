@@ -43,7 +43,7 @@ use crate::video::gpu::{SubFrame, VideoCallback};
 use crate::video::subs::Subs;
 
 /// The video pane. It reads what the player shows from
-/// `core.editor.media.shown()`; the app drives the player (PANES.md).
+/// `core.editor.services.media.shown()`; the app drives the player (PANES.md).
 pub(crate) struct Video {
     /// Whether the wgpu pipeline is installed.
     gpu: bool,
@@ -80,7 +80,7 @@ impl Pane for Video {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PaneCx<'_>) {
         let area = ui.max_rect();
         ui.painter().rect_filled(area, 0.0, cx.colors.video_bg);
-        let media = &cx.session.core.editor.media;
+        let media = &cx.session.core.editor.services.media;
         let Some(shown) = media.shown() else {
             return;
         };

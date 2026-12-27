@@ -355,6 +355,7 @@ impl Edit for Export {
         };
         let enabled = editor.settings.autobreak;
         let written = editor
+            .services
             .measurer
             .with_breaker(enabled, |autobreak| {
                 let options = DumpOptions {
@@ -690,7 +691,7 @@ mod tests {
         doc.styles.push(AssStyle::default());
         let long = "a line far longer than the screen is wide, broken in two";
         long.clone_into(&mut doc.subs.line_mut(0).text);
-        core.editor.measurer.set(Some(Box::new(Tenfold)));
+        core.editor.services.measurer.set(Some(Box::new(Tenfold)));
         let english = dir.path().join("01.en.ass");
         ex(&mut core, &registry, "export");
         // an export's breaks are hard ones, for players

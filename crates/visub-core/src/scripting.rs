@@ -149,7 +149,7 @@ pub fn state(
 
 /// The sha256 digests of the scripts the user trusts, one a line in a
 /// file under the config dir (or none: [`TrustStore::in_memory`]).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct TrustStore {
     path: Option<PathBuf>,
     digests: BTreeSet<String>,

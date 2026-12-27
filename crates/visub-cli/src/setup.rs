@@ -141,9 +141,9 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
     )?;
     let core = bsub.core_mut();
     if let Some(paths) = &paths {
-        core.trust = TrustStore::at(ScriptLinter::trust_path(paths.config_dir()));
+        core.editor.services.trust = TrustStore::at(ScriptLinter::trust_path(paths.config_dir()));
     }
-    let problems = core.editor.problems.get_mut();
+    let problems = core.editor.services.problems.get_mut();
     problems.set_document_linter(Some(Rc::clone(&linter) as Rc<dyn DocumentLinter>));
     // the video shows the scripts' events, as Python's preview does; a
     // live one doesn't wait on them (Python's `previewing()`)
@@ -154,11 +154,15 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
         Background::new(cache_dir)
     });
     let scripts = ScriptPreview::new(Rc::clone(&linter), background);
-    core.editor.preview.set_scripts(Some(Box::new(scripts)));
-    core.editor.preview.set_lazy(lazy);
+    core.editor
+        .services
+        .preview
+        .set_scripts(Some(Box::new(scripts)));
+    core.editor.services.preview.set_lazy(lazy);
     let measurer = VideoMeasurer::new(&bsub.core().editor.settings.fonts_dir);
     bsub.core()
         .editor
+        .services
         .measurer
         .set(measurer.map(|m| Box::new(m) as Box<dyn TextMeasurer>));
     Ok(Opened {
@@ -171,9 +175,8 @@ pub fn open(files: &[PathBuf], options: Options) -> Result<Opened, HeadlessError
 /// The document's own `lint`, trusted as the user's trust file says.
 fn script_linter(paths: Option<&Paths>) -> ScriptLinter {
     let Some(paths) = paths else {
-        return ScriptLinter::new(ScriptRunner::new(None), None);
+        return ScriptLinter::new(ScriptRunner::new(None));
     };
     let cache = ScriptCache::new(paths.cache_dir().join(script_cache::DIR));
-    let trust_path = ScriptLinter::trust_path(paths.config_dir());
-    ScriptLinter::new(ScriptRunner::new(Some(cache)), Some(trust_path))
+    ScriptLinter::new(ScriptRunner::new(Some(cache)))
 }

@@ -47,6 +47,7 @@ impl Edit for Snap {
             .ok_or_else(not_one)?;
         let cannot = |why: &str| CommandError::Failed(format!("Cannot snap: {why}"));
         let cuts = editor
+            .services
             .cuts
             .as_deref_mut()
             .ok_or_else(|| cannot("no video backend"))?;
@@ -142,7 +143,7 @@ mod tests {
             core.editor.flash.as_deref(),
             Some("Cannot snap: no video backend")
         );
-        core.editor.cuts = Some(Box::new(Canned(HashMap::from([
+        core.editor.services.cuts = Some(Box::new(Canned(HashMap::from([
             ("theirs.mkv", vec![1500]),
             ("ours.mkv", vec![1542]),
         ]))));

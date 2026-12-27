@@ -91,7 +91,7 @@ impl Edit for Shift {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, delta: TimeArg) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        let snapshot = editor.media.snapshot();
+        let snapshot = editor.services.media.snapshot();
         shift(&mut document.subs, editor, delta, snapshot.view())
     }
 }
@@ -156,7 +156,7 @@ impl Edit for Stretch {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, edges: [TimeArg; 2]) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        let snapshot = editor.media.snapshot();
+        let snapshot = editor.services.media.snapshot();
         stretch(&mut document.subs, editor, edges, snapshot.view())
     }
 }
@@ -258,7 +258,7 @@ impl Edit for SetTime {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, time: TimeArg) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
-        let snapshot = editor.media.snapshot();
+        let snapshot = editor.services.media.snapshot();
         set_time(&mut document.subs, editor, self.0, time, snapshot.view())
     }
 }

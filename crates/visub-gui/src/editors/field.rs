@@ -116,7 +116,12 @@ impl Checked {
 }
 
 fn spelling_version(core: &Core) -> Option<u64> {
-    core.editor.spell.borrow().get().map(SpellChecker::version)
+    core.editor
+        .services
+        .spell
+        .borrow()
+        .get()
+        .map(SpellChecker::version)
 }
 
 /// What the document's checking language is made from
@@ -178,6 +183,7 @@ impl FieldView {
         if self.field == Some(FieldName::Text) {
             let language = checking_language(document);
             let found = editor
+                .services
                 .problems
                 .borrow_mut()
                 .text_problems(&self.text, &language);
@@ -190,7 +196,7 @@ impl FieldView {
             }));
         }
         if editor.settings.spellcheck_enabled {
-            let mut spell = editor.spell.borrow_mut();
+            let mut spell = editor.services.spell.borrow_mut();
             let found = spell.for_document(document).find_misspellings(&self.text);
             self.misspelled
                 .extend(found.into_iter().map(|(start, end)| start..end));
@@ -580,6 +586,7 @@ mod tests {
             let core = &mut session.core;
             core.editor.keymap = Rc::new(load_bundled_keymap(&registry).0);
             core.editor
+                .services
                 .problems
                 .borrow_mut()
                 .register_text_checker("dots", Rc::new(Dots));

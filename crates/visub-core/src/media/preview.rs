@@ -136,7 +136,7 @@ impl Core {
     /// Gives the active video the active document's subtitles if they
     /// changed since it was last given them; [`Topic::MEDIA`] if it did.
     pub fn sync_preview(&mut self) -> Topic {
-        if self.editor.preview.lazy {
+        if self.editor.services.preview.lazy {
             return Topic::NONE;
         }
         self.show_preview_now()
@@ -155,6 +155,7 @@ impl Core {
                 .map(|view| &view.0)
                 .hash(&mut hasher);
             self.editor
+                .services
                 .media
                 .host()
                 .and_then(MediaHost::video_path)
@@ -162,33 +163,28 @@ impl Core {
             hasher.finish()
         });
         self.editor
-            .show_preview(open.map(|open| &open.document), &self.trust, key)
+            .show_preview(open.map(|open| &open.document), key)
     }
 }
 
 impl Editor {
     /// Gives the active video `document`'s subtitles, its scripts run
-    /// as `trust` says, unless `key` says they are those it was last
+    /// as the trust list says, unless `key` says they are those it was last
     /// given; `None` always gives them.
-    pub fn show_preview(
-        &mut self,
-        document: Option<&Document>,
-        trust: &TrustStore,
-        key: Option<u64>,
-    ) -> Topic {
-        let Some(host) = self.media.host() else {
+    pub fn show_preview(&mut self, document: Option<&Document>, key: Option<u64>) -> Topic {
+        let Some(host) = self.services.media.host() else {
             return Topic::NONE;
         };
         if host.video_path().is_none() {
             return Topic::NONE;
         }
         let settings = &self.settings;
-        let preview = &mut self.preview;
+        let preview = &mut self.services.preview;
         let mut topics = Topic::NONE;
         if preview.fonts.as_deref() != Some(settings.fonts_dir.as_str()) {
             preview.fonts = Some(settings.fonts_dir.clone());
             let dir = fonts_dir(&settings.fonts_dir);
-            let (playback, target) = self.media.playback_with_target();
+            let (playback, target) = self.services.media.playback_with_target();
             playback.set_fonts_dir(target, dir.as_deref());
             topics |= Topic::MEDIA;
         }
@@ -211,20 +207,23 @@ impl Editor {
         let includes = &mut preview.includes;
         let scripts = preview.scripts.as_deref();
         let context = PreviewContext {
-            trust,
+            trust: &self.services.trust,
             trust_all: settings.trust_all_scripts,
-            jobs: &self.jobs,
+            jobs: &self.services.jobs,
         };
-        let dumped = self.measurer.with_breaker(settings.autobreak, |autobreak| {
-            let options = DumpOptions {
-                autobreak,
-                ..DumpOptions::default()
-            };
-            match scripts {
-                Some(scripts) => scripts.dump(document, includes, options, context),
-                None => dump_ass(document, includes, options),
-            }
-        });
+        let dumped = self
+            .services
+            .measurer
+            .with_breaker(settings.autobreak, |autobreak| {
+                let options = DumpOptions {
+                    autobreak,
+                    ..DumpOptions::default()
+                };
+                match scripts {
+                    Some(scripts) => scripts.dump(document, includes, options, context),
+                    None => dump_ass(document, includes, options),
+                }
+            });
         let text = match dumped {
             Ok(text) => text,
             Err(error) => {
@@ -236,6 +235,7 @@ impl Editor {
             self.flash(message);
         }
         let reports = self
+            .services
             .preview
             .scripts
             .as_ref()
@@ -243,7 +243,7 @@ impl Editor {
         for report in reports.into_iter().flatten() {
             self.flash(report);
         }
-        if let Some(host) = self.media.host_mut() {
+        if let Some(host) = self.services.media.host_mut() {
             host.show_preview(&Preview {
                 subtitles: Arc::from(text),
                 crop,

@@ -662,7 +662,7 @@ impl GridModel {
     /// dictionary answers differently now (it loaded, a word was added).
     fn update_misspellings(&mut self, core: &Core, document: &Document, texts: &Flags) -> bool {
         let editor = &core.editor;
-        let mut spell = editor.spell.borrow_mut();
+        let mut spell = editor.services.spell.borrow_mut();
         if texts.any() {
             spell.for_document(document);
         }
@@ -704,7 +704,7 @@ impl GridModel {
         texts: &Flags,
     ) -> bool {
         let editor = &core.editor;
-        let media = &editor.media;
+        let media = &editor.services.media;
         let key = ProblemsKey {
             document: self.document_key.unwrap_or(0),
             content_version: editor.content_version,
@@ -719,7 +719,7 @@ impl GridModel {
         self.problems_key = Some(key);
         let language = checking_language(document);
         let environment = Environment::for_editor(document, &language, editor);
-        let found = editor.problems.borrow_mut().line_problems(
+        let found = editor.services.problems.borrow_mut().line_problems(
             document.subs.lines(),
             top..end,
             &environment,

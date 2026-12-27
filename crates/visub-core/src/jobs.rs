@@ -117,7 +117,7 @@ fn run_one(core: &mut Core, work: Posted) {
 /// Allocates nothing when nothing was posted.
 pub fn run_posted(core: &mut Core) -> bool {
     let mut ran = false;
-    while let Ok(work) = core.editor.jobs.receiver.try_recv() {
+    while let Ok(work) = core.editor.services.jobs.receiver.try_recv() {
         ran = true;
         run_one(core, work);
     }
@@ -127,7 +127,7 @@ pub fn run_posted(core: &mut Core) -> bool {
 /// Waits up to `timeout` for something to be posted and runs it, then
 /// what else was posted; whether anything ran.
 pub fn run_posted_within(core: &mut Core, timeout: Duration) -> bool {
-    match core.editor.jobs.receiver.recv_timeout(timeout) {
+    match core.editor.services.jobs.receiver.recv_timeout(timeout) {
         Ok(work) => {
             run_one(core, work);
             run_posted(core);
@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn posted_work_runs_in_order_on_run_posted() {
         let mut core = Core::default();
-        let poster = core.editor.jobs.poster();
+        let poster = core.editor.services.jobs.poster();
         poster.post(|core| {
             core.editor.flash("a");
             Ok(())
@@ -166,7 +166,7 @@ mod tests {
     #[test]
     fn failing_posted_work_does_not_stop_the_rest() {
         let mut core = Core::default();
-        let poster = core.editor.jobs.poster();
+        let poster = core.editor.services.jobs.poster();
         poster.post(|_| Err(CommandError::Failed("posted work failed".to_owned())));
         poster.post(|core| {
             core.editor.flash("after");
@@ -174,7 +174,7 @@ mod tests {
         });
         assert!(run_posted(&mut core));
         assert_eq!(core.editor.flash.as_deref(), Some("after"));
-        assert!(core.editor.jobs.is_idle());
+        assert!(core.editor.services.jobs.is_idle());
     }
 
     #[test]
@@ -182,10 +182,10 @@ mod tests {
         let core = Core::default();
         let wakes = Arc::new(AtomicU64::new(0));
         let counter = Arc::clone(&wakes);
-        core.editor.jobs.set_waker(Box::new(move || {
+        core.editor.services.jobs.set_waker(Box::new(move || {
             counter.fetch_add(1, Ordering::Relaxed);
         }));
-        let poster = core.editor.jobs.poster();
+        let poster = core.editor.services.jobs.poster();
         poster.post(|_| Ok(()));
         poster.post(|_| Ok(()));
         assert_eq!(wakes.load(Ordering::Relaxed), 2);
@@ -194,8 +194,8 @@ mod tests {
     #[test]
     fn a_job_thread_posts_its_result() {
         let mut core = Core::default();
-        let poster = core.editor.jobs.poster();
-        let progress = core.editor.jobs.progress.start("slow_job");
+        let poster = core.editor.services.jobs.poster();
+        let progress = core.editor.services.jobs.progress.start("slow_job");
         let thread = std::thread::spawn(move || {
             poster.post(move |core| {
                 progress.finish();
@@ -205,7 +205,7 @@ mod tests {
         });
         thread.join().unwrap();
         assert!(run_posted_within(&mut core, Duration::from_secs(5)));
-        assert!(core.editor.jobs.is_idle());
+        assert!(core.editor.services.jobs.is_idle());
         assert_eq!(core.editor.flash.as_deref(), Some("slow_job: done"));
     }
 }

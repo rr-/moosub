@@ -88,28 +88,32 @@ impl VideoLoader for FfmpegVideoLoader {
             Some(wake) => {
                 let wake = Arc::clone(wake);
                 let open = move |path: &Path, _: &Document| PlayingVideo::open(path, &wake);
-                core.editor.media.install(Box::new(hub(open)));
+                core.editor.services.media.install(Box::new(hub(open)));
             }
-            None => core
-                .editor
-                .media
-                .install(Box::new(hub(|path: &Path, _: &Document| {
-                    HeadlessVideo::open(path)
-                }))),
+            None => {
+                core.editor
+                    .services
+                    .media
+                    .install(Box::new(hub(|path: &Path, _: &Document| {
+                        HeadlessVideo::open(path)
+                    })));
+            }
         }
         if self.scene_cuts == SceneCuts::Band {
             let band = video_band(self.cache_dir.clone());
-            core.editor.media.install_video_band(band);
+            core.editor.services.media.install_video_band(band);
         }
         let active = core.documents.active_index();
         core.editor
+            .services
             .media
             .follow(SessionEvent::ActiveDocumentChanged(active), &core.documents);
         let cuts = core
             .editor
+            .services
             .cuts
             .insert(Box::new(CutFinder::new(FfmpegBackend)));
-        let media = &core.editor.media;
+        let media = &core.editor.services.media;
         let (Some(&last), Some(host)) = (media.frame_times().last(), media.host()) else {
             let why = media.host().and_then(|host| host.video_error());
             return Err(why.unwrap_or("no video").to_owned());
@@ -118,7 +122,7 @@ impl VideoLoader for FfmpegVideoLoader {
             let mut found = Vec::new();
             cuts.cuts(Path::new(path), 0, last + 1, &mut found)
                 .map_err(|error| format!("video band: {error}"))?;
-            core.editor.media.set_scene_cuts(&found);
+            core.editor.services.media.set_scene_cuts(&found);
         }
         Ok(())
     }

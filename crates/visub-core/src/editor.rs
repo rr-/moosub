@@ -13,26 +13,19 @@
 //! operator holds its registry id. The flash is a field here and
 //! [`Editor::flash`] queues [`Topic::FLASH`], as Python's `flash` emits.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::autobreak::MeasurerSlot;
 use crate::changes::{ChangeBus, Topic};
 use crate::clipboard::Clipboard;
 use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::FieldEdit;
-use crate::include_snap::CutSource;
-use crate::jobs::Jobs;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
-use crate::media::host::Media;
-use crate::media::preview::PreviewSync;
 use crate::overlay::PopupState;
-use crate::problems::Problems;
+use crate::services::Services;
 use crate::settings::SettingsStore;
-use crate::spellcheck::SpellState;
 use crate::state::{SearchState, ViewportState, VimMode, as_time_selection};
 
 /// Keys typed so far, as tokens. Clearing keeps each slot's string, so
@@ -252,38 +245,22 @@ pub struct Editor {
     pub keymap: Rc<Keymap>,
     /// The user's bindings file, which `:bind` and `:unbind` write to.
     pub user_bindings: Option<UserBindings>,
-    /// Background jobs' progress and the work they post back.
-    pub jobs: Jobs,
     /// What the process exits with once the frontend has quit (`:cquit`).
     pub exit_code: i32,
     /// While set, every message flashed is also kept here, oldest first:
     /// the headless runner's record of what a command said.
     pub flash_log: Option<Vec<String>>,
-    /// Playback and the media backend.
-    pub media: Media,
     /// A stretch of audio picked on its own, rather than lines (Python's
     /// `time_selection`); ordered, never empty. Set with
     /// [`select_time`](Self::select_time).
     pub time_selection: Option<(i64, i64)>,
-    /// The problem checkers and their caches. Behind a cell because the
-    /// grid motions that jump between problems only borrow the editor.
-    pub problems: RefCell<Problems>,
+    /// The media backend, the checkers, the jobs and the trust list.
+    pub services: Services,
     /// The active document's `UndoHistory::content_version` mixed with its
     /// key (so no two documents share one), as of the last command run
     /// (commands don't see the history): what the whole-document problem
     /// checkers' cached answers go stale with.
     pub content_version: u64,
-    /// Where the video's scene cuts come from, for `:snap`; set by a
-    /// frontend that has a media backend.
-    pub cuts: Option<Box<dyn CutSource>>,
-    /// How wide text draws, for autobreak when a document is written; set
-    /// by a frontend that has a renderer.
-    pub measurer: MeasurerSlot,
-    /// What the video was last given to show over the frame.
-    pub preview: PreviewSync,
-    /// The spell checker of the active document's language, made on first
-    /// use; a cell for the same reason.
-    pub spell: RefCell<SpellState>,
 }
 
 impl Editor {

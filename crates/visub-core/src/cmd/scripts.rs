@@ -62,13 +62,13 @@ impl<const ON: bool> TopLevel for Trust<ON> {
         };
         let digest = source_digest(&runnable_source(&open.document, &mut IncludeCache::new()));
         let saved = if ON {
-            core.trust.trust(&digest)
+            core.editor.services.trust.trust(&digest)
         } else {
-            core.trust.untrust(&digest)
+            core.editor.services.trust.untrust(&digest)
         };
         saved.map_err(|e| CommandError::Failed(format!("Cannot save the trusted scripts: {e}")))?;
         // the scripted lines over the video run, or stop running
-        core.editor.preview.reload();
+        core.editor.services.preview.reload();
         let state = if ON {
             "trusted: they run"
         } else {
@@ -130,7 +130,8 @@ pub fn finish_edit(core: &mut Core, registry: &Registry, before: &str, edited: i
     // what ran before, includes' scripts too: an edit mustn't trust an
     // include's scripts nobody trusted
     let ran = runnable_source(&open.document, &mut includes);
-    let keep_trust = ran.trim().is_empty() || core.trust.is_trusted(&source_digest(&ran));
+    let keep_trust =
+        ran.trim().is_empty() || core.editor.services.trust.is_trusted(&source_digest(&ran));
     let id = registry
         .resolve(SetScripts::SPEC.name())
         .expect("set_scripts is registered");
@@ -140,7 +141,7 @@ pub fn finish_edit(core: &mut Core, registry: &Registry, before: &str, edited: i
     }
     if keep_trust && let Some(open) = core.documents.active() {
         let now = source_digest(&runnable_source(&open.document, &mut includes));
-        if let Err(error) = core.trust.trust(&now) {
+        if let Err(error) = core.editor.services.trust.trust(&now) {
             core.editor
                 .flash(format!("Cannot save the trusted scripts: {error}"));
             return;
@@ -278,13 +279,13 @@ mod tests {
         let (mut core, registry) = with_scripts("function f(line) end");
         let digest = digest(&core);
         ex(&mut core, &registry, "trust_scripts");
-        assert!(core.trust.is_trusted(&digest));
+        assert!(core.editor.services.trust.is_trusted(&digest));
         assert_eq!(
             flash(&core),
             format!("Scripts trusted: they run ({})", &digest[..12])
         );
         ex(&mut core, &registry, "untrust_scripts");
-        assert!(!core.trust.is_trusted(&digest));
+        assert!(!core.editor.services.trust.is_trusted(&digest));
         assert!(flash(&core).starts_with("Scripts not trusted: they don't run ("));
     }
 
@@ -310,7 +311,7 @@ mod tests {
         );
         assert_eq!(flash(&core), "Scripts changed");
         assert_eq!(scripts_to_edit(&core).unwrap(), "function g(line) end");
-        assert!(core.trust.is_trusted(&digest(&core)));
+        assert!(core.editor.services.trust.is_trusted(&digest(&core)));
         ex(&mut core, &registry, "undo");
         assert_eq!(scripts_to_edit(&core).unwrap(), "function f(line) end");
     }
@@ -324,7 +325,7 @@ mod tests {
             "function f(line) end",
             Ok("x = 1\n".to_owned()),
         );
-        assert!(!core.trust.is_trusted(&digest(&core)));
+        assert!(!core.editor.services.trust.is_trusted(&digest(&core)));
     }
 
     #[test]
@@ -349,7 +350,7 @@ mod tests {
             Ok("function f(line) end\n".to_owned()),
         );
         assert_eq!(flash(&core), "Scripts changed");
-        assert!(!core.trust.is_trusted(&digest(&core)));
+        assert!(!core.editor.services.trust.is_trusted(&digest(&core)));
     }
 
     #[test]

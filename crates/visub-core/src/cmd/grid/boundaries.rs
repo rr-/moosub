@@ -74,7 +74,7 @@ impl Edit for ShiftTime {
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
         let delta = args.delta.saturating_mul(i64::from(count.unwrap_or(1)));
         let autoglue = editor.settings.timing_autoglue;
-        let frames = editor.media.frame_times();
+        let frames = editor.services.media.frame_times();
         for index in subs.target_indices() {
             let current = edge_ms(subs.line(index), args.edge);
             let target = if args.frames {
@@ -137,7 +137,7 @@ impl Edit for SnapSubBoundary {
             edge,
             target,
             editor.settings.timing_autoglue,
-            editor.media.frame_times(),
+            editor.services.media.frame_times(),
         );
         Ok(())
     }
@@ -170,7 +170,7 @@ impl Edit for ResizeSub {
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
         let autoglue = editor.settings.timing_autoglue;
-        let frames = editor.media.frame_times();
+        let frames = editor.services.media.frame_times();
         for index in subs.target_indices() {
             set_boundary(subs, index, edge, pts, autoglue, frames);
             let line = subs.line(index);
