@@ -23,8 +23,9 @@ use crate::document::LineId;
 use crate::field_edit::FieldEdit;
 use crate::jobs::Jobs;
 use crate::keymap::{Keymap, UserBindings};
+use crate::media::host::Media;
 use crate::settings::SettingsStore;
-use crate::state::{SearchState, ViewportState, VimMode};
+use crate::state::{SearchState, ViewportState, VimMode, as_time_selection};
 
 /// Keys typed so far, as tokens. Clearing keeps each slot's string, so
 /// pushing the same number of keys again reuses their storage.
@@ -204,6 +205,12 @@ pub struct Editor {
     /// While set, every message flashed is also kept here, oldest first:
     /// the headless runner's record of what a command said.
     pub flash_log: Option<Vec<String>>,
+    /// Playback and the media backend.
+    pub media: Media,
+    /// A stretch of audio picked on its own, rather than lines (Python's
+    /// `time_selection`); ordered, never empty. Set with
+    /// [`select_time`](Self::select_time).
+    pub time_selection: Option<(i64, i64)>,
 }
 
 impl Editor {
@@ -236,6 +243,15 @@ impl Editor {
         if self.viewport.top != top {
             self.viewport.top = top;
             self.changes.notify(Topic::VIEWPORT);
+        }
+    }
+
+    /// Sets the time selection, in either order; an empty one clears it.
+    pub fn select_time(&mut self, selection: Option<(i64, i64)>) {
+        let selection = as_time_selection(selection);
+        if selection != self.time_selection {
+            self.time_selection = selection;
+            self.changes.notify(Topic::CURSOR);
         }
     }
 

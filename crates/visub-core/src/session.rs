@@ -326,8 +326,11 @@ impl Buses {
     fn install_announcers(&mut self) {
         self.subs
             .subscribe(|core, _| core.editor.changes.notify(Topic::CURSOR));
-        self.session
-            .subscribe(|core, event| core.editor.changes.notify(event.topics()));
+        self.session.subscribe(|core, event| {
+            core.editor.changes.notify(event.topics());
+            let topics = core.editor.media.follow(*event, &core.documents);
+            core.editor.changes.notify(topics);
+        });
         self.settings.subscribe(|core, event| {
             core.editor.changes.notify(Topic::SETTINGS);
             if event.name == UNDOLEVELS {
