@@ -22,6 +22,7 @@ use visub_core::cmd::Registry;
 use visub_core::document::Document;
 use visub_core::includes::IncludeCache;
 use visub_core::media::preview::{PreviewContext, PreviewScripts};
+use visub_core::media::span_frames::SpanFrames;
 use visub_core::problems::{DocumentLinter, Environment, LineChecker, LineContext, Problem, Reads};
 use visub_core::scripting::{TRUST_FILE, TrustStore, runnable_source, source_digest};
 use visub_core::session::Core;
@@ -96,6 +97,12 @@ impl ScriptLinter {
     /// Its scripts lay text out (`visub.text_outline`) with `fonts`.
     pub(crate) fn set_fonts(&self, fonts: &Fonts) {
         self.runner.borrow_mut().set_fonts(fonts);
+    }
+
+    /// Its scripts read the video (`visub.video_frames`) through
+    /// `frames`.
+    pub(crate) fn set_video_frames(&self, frames: &SpanFrames) {
+        self.runner.borrow_mut().set_video_frames(frames);
     }
 
     pub(crate) fn new(runner: ScriptRunner) -> Self {

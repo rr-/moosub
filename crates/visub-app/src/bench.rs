@@ -27,9 +27,11 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use visub_core::document::{Document, SubtitleLine};
 use visub_core::headless::{self, Headless};
+use visub_core::media::span_frames::{self, SpanFrames};
 use visub_core::problems::checking_language;
 use visub_core::script_cache::{self, ScriptCache};
 use visub_core::scripting::{ScriptHost, TrustStore};
+use visub_ffmpeg::FfmpegSpans;
 use visub_lua::Fonts;
 use visub_lua::runner::{LintInput, LintProblem, ScriptEvent, ScriptRunner};
 use visub_render::fonts;
@@ -149,23 +151,36 @@ struct Bench<'a> {
 }
 
 impl Bench<'_> {
-    fn runner(&self) -> ScriptRunner {
+    fn runner(&self, frames: &SpanFrames) -> ScriptRunner {
         let mut runner =
             ScriptRunner::new(Some(ScriptCache::new(self.cache.join(script_cache::DIR))));
         runner.set_source_override(self.scripts);
         runner.set_fonts(&self.fonts);
+        runner.set_video_frames(frames);
         runner
+    }
+
+    /// Frames decoded anew, kept on disk under the cache.
+    fn frames(&self) -> SpanFrames {
+        SpanFrames::new(
+            Box::new(FfmpegSpans),
+            Some(self.cache.join(span_frames::DIR)),
+            span_frames::BUDGET,
+        )
     }
 
     fn postprocess(&self, document: &Document, index: usize, language: &str) -> Value {
         let line = &document.subs.lines()[index];
         let mut errors = Vec::new();
         let _ = fs::remove_dir_all(&self.cache);
+        // cold decodes; warm finds the frames in memory, as a second
+        // export or the preview after it does
+        let frames = self.frames();
         let mut times = Vec::new();
         let mut events = Vec::new();
         for _ in ["cold", "warm"] {
             let _ = fs::remove_dir_all(self.cache.join(script_cache::DIR));
-            let mut runner = self.runner();
+            let mut runner = self.runner(&frames);
             let began = Instant::now();
             events = runner
                 .host(&self.trust, true)
@@ -186,7 +201,7 @@ impl Bench<'_> {
     fn lint(&self, document: &Document) -> Value {
         let language = checking_language(document);
         let lines = document.subs.lines();
-        let mut runner = self.runner();
+        let mut runner = self.runner(&self.frames());
         let mut errors = Vec::new();
         let mut times = Vec::new();
         let mut found = Vec::new();

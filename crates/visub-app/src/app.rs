@@ -34,11 +34,12 @@ use visub_core::config::Paths;
 use visub_core::furigana_dict;
 use visub_core::headless::{self, Headless, HeadlessError};
 use visub_core::media::host::Media;
+use visub_core::media::span_frames::{self, SpanFrames};
 use visub_core::problems::DocumentLinter;
 use visub_core::script_cache::{self, ScriptCache};
 use visub_core::scripting::TrustStore;
 use visub_core::session::{Core, Session};
-use visub_ffmpeg::Waker;
+use visub_ffmpeg::{FfmpegSpans, Waker};
 use visub_lua::{Background, Fonts, ScriptRunner};
 use visub_render::fonts;
 
@@ -151,11 +152,20 @@ impl App {
         // later reaches scripts with the next session
         let fonts = Fonts::new(fonts::resolve(&core.editor.settings.fonts_dir));
         linter.set_fonts(&fonts);
+        // one decode of a span for the export's runner and the preview's
+        let frames = SpanFrames::new(
+            Box::new(FfmpegSpans),
+            paths.as_ref().map(|p| p.cache_dir().join(span_frames::DIR)),
+            span_frames::BUDGET,
+        );
+        linter.set_video_frames(&frames);
         let background = (!lazy).then(|| {
             let cache_dir = paths
                 .as_ref()
                 .map(|p| p.cache_dir().join(script_cache::DIR));
-            Background::new(cache_dir).with_fonts(fonts)
+            Background::new(cache_dir)
+                .with_fonts(fonts)
+                .with_video_frames(frames)
         });
         let scripts = ScriptPreview::new(Rc::clone(&linter), background);
         core.editor
