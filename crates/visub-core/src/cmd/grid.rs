@@ -29,26 +29,31 @@ mod view;
 use std::borrow::Cow;
 
 use crate::cmd::Argv;
-use crate::cmd::{CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Selection;
 use crate::editor::Editor;
 use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("enter_mode").describe("switch to the given editor mode"),
-        Handler::edit(EnterMode),
-    )])?;
-    registry.register_all(lines::commands())?;
-    registry.register_all(boundaries::commands())?;
-    registry.register_all(navigation::commands())?;
-    registry.register_all(view::commands())?;
+    registry.add::<EnterMode>()?;
+    lines::register(registry)?;
+    boundaries::register(registry)?;
+    navigation::register(registry)?;
+    view::register(registry)?;
     registry.register_all(cycle::commands())?;
-    registry.register_all(field::commands())
+    field::register(registry)
 }
 
+#[derive(Default)]
 struct EnterMode;
+
+command!(
+    EnterMode,
+    AsEdit,
+    "enter_mode",
+    "switch to the given editor mode"
+);
 
 impl ParseArgs for EnterMode {
     type Args<'a> = VimMode;

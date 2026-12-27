@@ -37,7 +37,16 @@ fn open_tab(core: &mut Core, document: Document) {
 }
 
 /// `:tabnew [path]`.
+#[derive(Default)]
 pub(super) struct NewTab;
+
+command!(
+    NewTab,
+    AsTopLevel,
+    "new_tab",
+    "open a subtitle file, or a new empty document, in a new tab",
+    aliases(&["tabnew"])
+);
 
 impl ParseArgs for NewTab {
     type Args<'a> = Argv<'a>;
@@ -60,15 +69,18 @@ impl TopLevel for NewTab {
     }
 }
 
+#[derive(Default)]
 pub(super) struct CloseTab;
 
-impl ParseArgs for CloseTab {
-    type Args<'a> = ();
+command!(
+    CloseTab,
+    AsTopLevel,
+    "close_tab",
+    "close the current tab, refusing on the last tab or unsaved changes",
+    aliases(&["tabclose"])
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(CloseTab);
 
 impl TopLevel for CloseTab {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -132,15 +144,17 @@ impl TopLevel for SwitchTab {
 }
 
 /// Opens the file the current line includes, or switches to its tab.
+#[derive(Default)]
 pub(super) struct OpenInclude;
 
-impl ParseArgs for OpenInclude {
-    type Args<'a> = ();
+command!(
+    OpenInclude,
+    AsTopLevel,
+    "open_include",
+    "open the file the current line includes, in a tab"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(OpenInclude);
 
 impl TopLevel for OpenInclude {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -175,19 +189,9 @@ impl TopLevel for OpenInclude {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<NewTab>()?;
+    registry.add::<CloseTab>()?;
     registry.register_all([
-        (
-            Spec::new("new_tab")
-                .alias("tabnew")
-                .describe("open a subtitle file, or a new empty document, in a new tab"),
-            Handler::top_level(NewTab),
-        ),
-        (
-            Spec::new("close_tab")
-                .alias("tabclose")
-                .describe("close the current tab, refusing on the last tab or unsaved changes"),
-            Handler::top_level(CloseTab),
-        ),
         (
             Spec::new("next_tab").describe("switch to the next tab, or to tab count (from 1)"),
             Handler::top_level(SwitchTab { back: false }),
@@ -196,11 +200,9 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Spec::new("prev_tab").describe("switch to the previous tab (count tabs back)"),
             Handler::top_level(SwitchTab { back: true }),
         ),
-        (
-            Spec::new("open_include").describe("open the file the current line includes, in a tab"),
-            Handler::top_level(OpenInclude),
-        ),
-    ])
+    ])?;
+    registry.add::<OpenInclude>()?;
+    Ok(())
 }
 
 #[cfg(test)]

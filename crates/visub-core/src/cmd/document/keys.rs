@@ -11,9 +11,7 @@
 
 use std::rc::Rc;
 
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::editor::{Editor, Overlay};
 use crate::keymap::{Binding, Mode, parse_binding_fields, tokenize_keys};
 
@@ -95,7 +93,15 @@ impl Edit for Bind {
 }
 
 /// `:unbind <mode> <keys>`.
+#[derive(Default)]
 pub(super) struct Unbind;
+
+command!(
+    Unbind,
+    AsEdit,
+    "unbind",
+    "remove a keybinding (mode + keys only), saved to the user's bindings.txt"
+);
 
 impl ParseArgs for Unbind {
     type Args<'a> = (&'a str, &'a str);
@@ -134,15 +140,17 @@ impl Edit for Unbind {
 }
 
 /// `:reload_bindings`: applies the user's bindings file again.
+#[derive(Default)]
 pub(super) struct ReloadBindings;
 
-impl ParseArgs for ReloadBindings {
-    type Args<'a> = ();
+command!(
+    ReloadBindings,
+    AsEdit,
+    "reload_bindings",
+    "apply the user's bindings.txt again, after editing it"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(ReloadBindings);
 
 impl Edit for ReloadBindings {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -161,15 +169,17 @@ impl Edit for ReloadBindings {
 }
 
 /// `:bindings`: every current binding, one per row.
+#[derive(Default)]
 pub(super) struct Bindings;
 
-impl ParseArgs for Bindings {
-    type Args<'a> = ();
+command!(
+    Bindings,
+    AsEdit,
+    "bindings",
+    "list every current keybinding"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Bindings);
 
 impl Edit for Bindings {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -214,7 +224,15 @@ fn bound_keys(editor: &Editor, name: &str) -> Vec<String> {
 }
 
 /// `:help [command]`: every ex command, or one's help.
+#[derive(Default)]
 pub(super) struct Help;
+
+command!(
+    Help,
+    AsEdit,
+    "help",
+    "list all commands, or show one's full help and the keys bound to it"
+);
 
 impl ParseArgs for Help {
     type Args<'a> = Argv<'a>;
@@ -290,35 +308,18 @@ impl Edit for Help {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("bind").describe(
-                "add or replace a keybinding at runtime (same syntax as \
+    registry.register_all([(
+        Spec::new("bind").describe(
+            "add or replace a keybinding at runtime (same syntax as \
                  bindings.txt), saved to the user's bindings.txt",
-            ),
-            Handler::edit(Bind),
         ),
-        (
-            Spec::new("unbind").describe(
-                "remove a keybinding (mode + keys only), saved to the user's bindings.txt",
-            ),
-            Handler::edit(Unbind),
-        ),
-        (
-            Spec::new("reload_bindings")
-                .describe("apply the user's bindings.txt again, after editing it"),
-            Handler::edit(ReloadBindings),
-        ),
-        (
-            Spec::new("bindings").describe("list every current keybinding"),
-            Handler::edit(Bindings),
-        ),
-        (
-            Spec::new("help")
-                .describe("list all commands, or show one's full help and the keys bound to it"),
-            Handler::edit(Help),
-        ),
-    ])
+        Handler::edit(Bind),
+    )])?;
+    registry.add::<Unbind>()?;
+    registry.add::<ReloadBindings>()?;
+    registry.add::<Bindings>()?;
+    registry.add::<Help>()?;
+    Ok(())
 }
 
 #[cfg(test)]

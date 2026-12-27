@@ -11,23 +11,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cmd::media::{encode, optional_word};
 use crate::cmd::util::failed;
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Top, TopLevel};
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("save_audio_sample").describe(
-                "save the time selection's audio (the selected subtitles' if none) to a WAV file",
-            ),
-            Handler::edit(SaveAudioSample),
-        ),
-        (
-            Spec::new("save_screenshot").describe("save a screenshot of the current video frame"),
-            Handler::top_level(SaveScreenshot),
-        ),
-    ])
+    registry.add::<SaveAudioSample>()?;
+    registry.add::<SaveScreenshot>()?;
+    Ok(())
 }
 
 /// `directory/{stem}_{suffix}.{extension}`, the directory being `setting`
@@ -55,7 +44,15 @@ fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// `save_audio_sample [PATH]`.
+#[derive(Default)]
 struct SaveAudioSample;
+
+command!(
+    SaveAudioSample,
+    AsEdit,
+    "save_audio_sample",
+    "save the time selection's audio (the selected subtitles' if none) to a WAV file"
+);
 
 impl ParseArgs for SaveAudioSample {
     type Args<'a> = Option<&'a str>;
@@ -108,7 +105,15 @@ impl Edit for SaveAudioSample {
 }
 
 /// `save_screenshot [PATH] [--with-subs]`.
+#[derive(Default)]
 struct SaveScreenshot;
+
+command!(
+    SaveScreenshot,
+    AsTopLevel,
+    "save_screenshot",
+    "save a screenshot of the current video frame"
+);
 
 impl ParseArgs for SaveScreenshot {
     type Args<'a> = (Option<&'a str>, bool);

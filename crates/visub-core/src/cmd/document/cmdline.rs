@@ -161,15 +161,18 @@ impl Edit for CmdlineEdit {
 
 /// Completes the word at the command line's cursor: ex command names
 /// first, then what the named command offers for its words.
+#[derive(Default)]
 pub(super) struct CmdlineComplete;
 
-impl ParseArgs for CmdlineComplete {
-    type Args<'a> = ();
+command!(
+    CmdlineComplete,
+    AsEdit,
+    "cmdline_complete",
+    "complete the command line's current word",
+    hidden
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(CmdlineComplete);
 
 impl Edit for CmdlineComplete {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -195,15 +198,18 @@ impl Edit for CmdlineComplete {
 }
 
 /// `<c-v>` on the command line; there is no clipboard to paste from yet.
+#[derive(Default)]
 pub(super) struct CmdlinePaste;
 
-impl ParseArgs for CmdlinePaste {
-    type Args<'a> = ();
+command!(
+    CmdlinePaste,
+    AsEdit,
+    "cmdline_paste",
+    "paste the clipboard into the command line",
+    hidden
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(CmdlinePaste);
 
 impl Edit for CmdlinePaste {
     fn run(&self, _: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -213,15 +219,18 @@ impl Edit for CmdlinePaste {
     }
 }
 
+#[derive(Default)]
 pub(super) struct CmdlineExecute;
 
-impl ParseArgs for CmdlineExecute {
-    type Args<'a> = ();
+command!(
+    CmdlineExecute,
+    AsTopLevel,
+    "cmdline_execute",
+    "run the command line",
+    hidden
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(CmdlineExecute);
 
 impl TopLevel for CmdlineExecute {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -235,26 +244,9 @@ impl TopLevel for CmdlineExecute {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("cmdline_execute")
-                .hidden()
-                .describe("run the command line"),
-            Handler::top_level(CmdlineExecute),
-        ),
-        (
-            Spec::new("cmdline_complete")
-                .hidden()
-                .describe("complete the command line's current word"),
-            Handler::edit(CmdlineComplete),
-        ),
-        (
-            Spec::new("cmdline_paste")
-                .hidden()
-                .describe("paste the clipboard into the command line"),
-            Handler::edit(CmdlinePaste),
-        ),
-    ])?;
+    registry.add::<CmdlineExecute>()?;
+    registry.add::<CmdlineComplete>()?;
+    registry.add::<CmdlinePaste>()?;
     registry.register_all(CmdlineEdit::ALL.map(|(edit, name, description)| {
         (
             Spec::new(name).hidden().describe(description),

@@ -12,10 +12,7 @@
 //! active document. `metadata_set_fields` also refreshes the remembered
 //! video and audio files, which Script Info names.
 
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
-    no_args,
-};
+use crate::cmd::{CommandError, CommandResult, Cx, Edit, Registry, Top, TopLevel};
 use crate::command_line::CommandLineState;
 use crate::document::OrderedMap;
 use crate::editor::Overlay;
@@ -38,18 +35,9 @@ pub const FIELD_ORDER: [&str; 8] = [
 pub const TITLE: &str = "Script Info";
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("metadata").describe("open the script metadata (Script Info) editor popup"),
-            Handler::top_level(Metadata),
-        ),
-        (
-            Spec::new("metadata_set_fields")
-                .describe("commit the metadata edit popup's working copy to the document")
-                .hidden(),
-            Handler::edit(SetFields),
-        ),
-    ])
+    registry.add::<Metadata>()?;
+    registry.add::<SetFields>()?;
+    Ok(())
 }
 
 /// The `:metadata` popup (`MetadataEditState`): a working copy of the
@@ -116,15 +104,17 @@ impl MetadataPage {
     }
 }
 
+#[derive(Default)]
 struct Metadata;
 
-impl ParseArgs for Metadata {
-    type Args<'a> = ();
+command!(
+    Metadata,
+    AsTopLevel,
+    "metadata",
+    "open the script metadata (Script Info) editor popup"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Metadata);
 
 impl TopLevel for Metadata {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -139,15 +129,18 @@ impl TopLevel for Metadata {
     }
 }
 
+#[derive(Default)]
 struct SetFields;
 
-impl ParseArgs for SetFields {
-    type Args<'a> = ();
+command!(
+    SetFields,
+    AsEdit,
+    "metadata_set_fields",
+    "commit the metadata edit popup's working copy to the document",
+    hidden
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(SetFields);
 
 /// Replaces the document's Script Info by the popup's working copy (one
 /// undo step for the whole popup session) and closes the popup; does

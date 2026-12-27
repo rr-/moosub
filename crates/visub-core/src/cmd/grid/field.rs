@@ -3,15 +3,13 @@
 //! current line (and on every selected one).
 
 use crate::cmd::grid::args::words;
-use crate::cmd::{Argv, CommandResult, Cx, Edit, Handler, ParseArgs, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::field_edit::{CursorAt, FieldEdit, FieldName};
 use crate::state::VimMode;
 
-pub(super) fn commands() -> [(Spec, Handler); 1] {
-    [(
-        Spec::new("start_field_edit").describe("begin editing a subtitle field"),
-        Handler::edit(StartFieldEdit),
-    )]
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<StartFieldEdit>()?;
+    Ok(())
 }
 
 /// What `start_field_edit FIELD [--clear] [--cursor start|end] [--normal]`
@@ -25,7 +23,15 @@ struct Start {
     normal: bool,
 }
 
+#[derive(Default)]
 struct StartFieldEdit;
+
+command!(
+    StartFieldEdit,
+    AsEdit,
+    "start_field_edit",
+    "begin editing a subtitle field"
+);
 
 impl ParseArgs for StartFieldEdit {
     type Args<'a> = Start;

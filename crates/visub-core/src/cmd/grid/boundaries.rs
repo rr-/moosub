@@ -10,29 +10,14 @@
 
 use crate::cmd::grid::args::{Words, number, words};
 use crate::cmd::util::{Edge, set_boundary, step_frames};
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 
-pub(super) fn commands() -> [(Spec, Handler); 3] {
-    [
-        (
-            Spec::new("sub_shift_time")
-                .takes_range()
-                .describe("shift the selected subtitles' start or end time"),
-            Handler::edit(ShiftTime),
-        ),
-        (
-            Spec::new("snap_sub_boundary")
-                .describe("snap the current subtitle's boundary to a neighboring one"),
-            Handler::edit(SnapSubBoundary),
-        ),
-        (
-            Spec::new("resize_sub")
-                .takes_range()
-                .describe("set the selected subtitles' start or end time to a given pts"),
-            Handler::edit(ResizeSub),
-        ),
-    ]
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<ShiftTime>()?;
+    registry.add::<SnapSubBoundary>()?;
+    registry.add::<ResizeSub>()?;
+    Ok(())
 }
 
 /// The edge `--start` or `--end` (flags `start` and `start + 1`) names.
@@ -52,7 +37,16 @@ const fn edge_ms(line: &SubtitleLine, edge: Edge) -> i64 {
 }
 
 /// `sub_shift_time DELTA --ms|--frames --start|--end`.
+#[derive(Default)]
 struct ShiftTime;
+
+command!(
+    ShiftTime,
+    AsEdit,
+    "sub_shift_time",
+    "shift the selected subtitles' start or end time",
+    takes_range
+);
 
 #[derive(Debug, Clone, Copy)]
 struct ShiftArgs {
@@ -97,7 +91,15 @@ impl Edit for ShiftTime {
 /// `snap_sub_boundary --start|--end --prev|--next`: the current line's
 /// start to the previous line's end, or its end to the next one's start
 /// (and the other way round).
+#[derive(Default)]
 struct SnapSubBoundary;
+
+command!(
+    SnapSubBoundary,
+    AsEdit,
+    "snap_sub_boundary",
+    "snap the current subtitle's boundary to a neighboring one"
+);
 
 impl ParseArgs for SnapSubBoundary {
     type Args<'a> = (Edge, bool);
@@ -143,7 +145,16 @@ impl Edit for SnapSubBoundary {
 
 /// `resize_sub --start|--end PTS`: the boundary to `PTS`, swapping the
 /// ends if they cross.
+#[derive(Default)]
 struct ResizeSub;
+
+command!(
+    ResizeSub,
+    AsEdit,
+    "resize_sub",
+    "set the selected subtitles' start or end time to a given pts",
+    takes_range
+);
 
 impl ParseArgs for ResizeSub {
     type Args<'a> = (Edge, i64);

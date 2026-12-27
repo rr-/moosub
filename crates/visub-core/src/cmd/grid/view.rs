@@ -3,44 +3,31 @@
 //! waveform's zoom and scroll, which are only settings.
 
 use crate::cmd::grid::args::{number, words};
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec, no_args};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 use crate::document::languages::{column_keys, text_of};
 use crate::settings::Settings;
 
-pub(super) fn commands() -> [(Spec, Handler); 5] {
-    [
-        (
-            Spec::new("scroll_grid")
-                .describe("scroll the grid's visible window without moving the cursor"),
-            Handler::edit(ScrollGrid),
-        ),
-        (
-            Spec::new("scroll_cursor").describe(
-                "scroll the grid so the current subtitle is at the top, middle or bottom",
-            ),
-            Handler::edit(ScrollCursor),
-        ),
-        (
-            Spec::new("zoom_waveform").describe("zoom the waveform view by a relative time span"),
-            Handler::edit(ZoomWaveform),
-        ),
-        (
-            Spec::new("reset_waveform_zoom")
-                .describe("reset the waveform view's zoom and scroll to the defaults"),
-            Handler::edit(ResetWaveformZoom),
-        ),
-        (
-            Spec::new("scroll_waveform")
-                .describe("scroll the waveform by a fraction of its visible span"),
-            Handler::edit(ScrollWaveform),
-        ),
-    ]
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<ScrollGrid>()?;
+    registry.add::<ScrollCursor>()?;
+    registry.add::<ZoomWaveform>()?;
+    registry.add::<ResetWaveformZoom>()?;
+    registry.add::<ScrollWaveform>()?;
+    Ok(())
 }
 
 /// `scroll_grid DELTA`: the mouse wheel over the grid, the one move of
 /// the view that does not follow the cursor.
+#[derive(Default)]
 struct ScrollGrid;
+
+command!(
+    ScrollGrid,
+    AsEdit,
+    "scroll_grid",
+    "scroll the grid's visible window without moving the cursor"
+);
 
 impl ParseArgs for ScrollGrid {
     type Args<'a> = isize;
@@ -90,7 +77,15 @@ fn line_units(line: &SubtitleLine, keys: Option<&[&str]>) -> usize {
 
 /// `scroll_cursor --top|--middle|--bottom`, keeping `scrolloff` lines of
 /// context.
+#[derive(Default)]
 struct ScrollCursor;
+
+command!(
+    ScrollCursor,
+    AsEdit,
+    "scroll_cursor",
+    "scroll the grid so the current subtitle is at the top, middle or bottom"
+);
 
 impl ParseArgs for ScrollCursor {
     type Args<'a> = Place;
@@ -143,7 +138,15 @@ impl Edit for ScrollCursor {
 }
 
 /// `zoom_waveform DELTA --seconds|--centiseconds`.
+#[derive(Default)]
 struct ZoomWaveform;
+
+command!(
+    ZoomWaveform,
+    AsEdit,
+    "zoom_waveform",
+    "zoom the waveform view by a relative time span"
+);
 
 impl ParseArgs for ZoomWaveform {
     type Args<'a> = i64;
@@ -170,15 +173,17 @@ impl Edit for ZoomWaveform {
     }
 }
 
+#[derive(Default)]
 struct ResetWaveformZoom;
 
-impl ParseArgs for ResetWaveformZoom {
-    type Args<'a> = ();
+command!(
+    ResetWaveformZoom,
+    AsEdit,
+    "reset_waveform_zoom",
+    "reset the waveform view's zoom and scroll to the defaults"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(ResetWaveformZoom);
 
 impl Edit for ResetWaveformZoom {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -192,7 +197,15 @@ impl Edit for ResetWaveformZoom {
 }
 
 /// `scroll_waveform FRACTION`: by that much of the visible span.
+#[derive(Default)]
 struct ScrollWaveform;
+
+command!(
+    ScrollWaveform,
+    AsEdit,
+    "scroll_waveform",
+    "scroll the waveform by a fraction of its visible span"
+);
 
 impl ParseArgs for ScrollWaveform {
     type Args<'a> = f64;

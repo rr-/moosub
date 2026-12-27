@@ -13,18 +13,14 @@ use std::fmt::Write as _;
 
 use crate::ass::ass_color_to_rgb_hex;
 use crate::cmd::util::failed;
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::includes::IncludeCache;
 use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("fade")
-            .takes_range()
-            .describe("fade the subtitles in or out of black or white (:fade in 300)"),
-        Handler::edit(Fade),
-    )])
+    registry.add::<Fade>()?;
+    Ok(())
 }
 
 const BLACK: &str = "101010";
@@ -112,7 +108,16 @@ struct FadeArgs {
     color: String,
 }
 
+#[derive(Default)]
 struct Fade;
+
+command!(
+    Fade,
+    AsEdit,
+    "fade",
+    "fade the subtitles in or out of black or white (:fade in 300)",
+    takes_range
+);
 
 impl ParseArgs for Fade {
     type Args<'a> = FadeArgs;

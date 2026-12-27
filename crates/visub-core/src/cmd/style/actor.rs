@@ -8,24 +8,13 @@ use std::collections::HashMap;
 
 use crate::cmd::style::show_list;
 use crate::cmd::util::failed;
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubsNamespace;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("actors").describe("list the actors with their line counts"),
-            Handler::edit(Actors),
-        ),
-        (
-            Spec::new("actor_rename").describe(
-                "rename an actor on every line that uses it (to an existing name, merging the two)",
-            ),
-            Handler::edit(Rename),
-        ),
-    ])
+    registry.add::<Actors>()?;
+    registry.add::<Rename>()?;
+    Ok(())
 }
 
 /// Each actor the lines use, in the order they first speak, with how many
@@ -47,15 +36,17 @@ pub(super) fn actor_counts(subs: &SubsNamespace) -> Vec<(&str, usize)> {
     counts
 }
 
+#[derive(Default)]
 struct Actors;
 
-impl ParseArgs for Actors {
-    type Args<'a> = ();
+command!(
+    Actors,
+    AsEdit,
+    "actors",
+    "list the actors with their line counts"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Actors);
 
 impl Edit for Actors {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -68,7 +59,15 @@ impl Edit for Actors {
     }
 }
 
+#[derive(Default)]
 struct Rename;
+
+command!(
+    Rename,
+    AsEdit,
+    "actor_rename",
+    "rename an actor on every line that uses it (to an existing name, merging the two)"
+);
 
 impl ParseArgs for Rename {
     type Args<'a> = (&'a str, &'a str);

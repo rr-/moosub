@@ -16,7 +16,7 @@ use std::ops::Range;
 use crate::changes::Topic;
 use crate::cmd::{
     Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, MAX_DEPTH,
-    Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, args_error, motion_target,
+    Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_target, parsed,
 };
 use crate::document::Document;
 use crate::editor::Editor;
@@ -133,9 +133,13 @@ impl<'a> Cx<'a> {
                 let (document, editor, _) = self.parts();
                 match document {
                     Some(document) => {
-                        if let Some(target) =
-                            command.target_dyn(document, &mut MotionCx::new(editor), count, argv)
-                        {
+                        if let Some(target) = command.target_dyn(
+                            name,
+                            document,
+                            &mut MotionCx::new(editor),
+                            count,
+                            argv,
+                        )? {
                             document.subs.goto(target);
                         }
                         Ok(())
@@ -267,9 +271,7 @@ impl<T: Edit> DynEdit for T {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
+        let args = parsed(self, name, argv)?;
         self.run(cx, count, args)
     }
 }
@@ -278,11 +280,12 @@ trait DynMotion {
     fn check(&self, argv: Argv<'_>) -> Result<(), String>;
     fn target_dyn(
         &self,
+        name: &str,
         document: &Document,
         editor: &mut MotionCx<'_>,
         count: Option<u32>,
         argv: Argv<'_>,
-    ) -> Option<usize>;
+    ) -> Result<Option<usize>, CommandError>;
 }
 
 impl<T: Motion> DynMotion for T {
@@ -291,14 +294,14 @@ impl<T: Motion> DynMotion for T {
     }
     fn target_dyn(
         &self,
+        name: &str,
         document: &Document,
         editor: &mut MotionCx<'_>,
         count: Option<u32>,
         argv: Argv<'_>,
-    ) -> Option<usize> {
-        // the keymap checked a binding's words when it loaded
-        let args = self.parse(argv).ok()?;
-        self.target(document, editor, count, args)
+    ) -> Result<Option<usize>, CommandError> {
+        let args = parsed(self, name, argv)?;
+        Ok(self.target(document, editor, count, args))
     }
 }
 
@@ -326,9 +329,7 @@ impl<T: Operator> DynOperator for T {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
+        let args = parsed(self, name, argv)?;
         self.run(cx, span, count, args)
     }
 }
@@ -343,7 +344,12 @@ trait DynFieldMotion {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<Option<Range<usize>>, CommandError>;
-    fn spanned_dyn(&self, edit: &mut FieldEdit, argv: Argv<'_>);
+    fn spanned_dyn(
+        &self,
+        name: &str,
+        edit: &mut FieldEdit,
+        argv: Argv<'_>,
+    ) -> Result<(), CommandError>;
     fn navigate_dyn(
         &self,
         name: &str,
@@ -366,15 +372,18 @@ impl<T: FieldMotion> DynFieldMotion for T {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<Option<Range<usize>>, CommandError> {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
+        let args = parsed(self, name, argv)?;
         Ok(self.range(edit, operator, count, args))
     }
-    fn spanned_dyn(&self, edit: &mut FieldEdit, argv: Argv<'_>) {
-        if let Ok(args) = self.parse(argv) {
-            self.spanned(edit, args);
-        }
+    fn spanned_dyn(
+        &self,
+        name: &str,
+        edit: &mut FieldEdit,
+        argv: Argv<'_>,
+    ) -> Result<(), CommandError> {
+        let args = parsed(self, name, argv)?;
+        self.spanned(edit, args);
+        Ok(())
     }
     fn navigate_dyn(
         &self,
@@ -384,9 +393,7 @@ impl<T: FieldMotion> DynFieldMotion for T {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<bool, CommandError> {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
+        let args = parsed(self, name, argv)?;
         Ok(self.navigate(edit, mode, count, args))
     }
 }
@@ -415,9 +422,7 @@ impl<T: FieldOperator> DynFieldOperator for T {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
+        let args = parsed(self, name, argv)?;
         self.run(cx, range, count, args)
     }
 }
@@ -455,9 +460,7 @@ impl<T: TopLevel> DynTopLevel for T {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
+        let args = parsed(self, name, argv)?;
         self.run(top, count, args)
     }
     fn run_nested_dyn(
@@ -467,9 +470,7 @@ impl<T: TopLevel> DynTopLevel for T {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> CommandResult {
-        let args = self
-            .parse(argv)
-            .map_err(|message| args_error(name, message))?;
+        let args = parsed(self, name, argv)?;
         self.run_nested(cx, count, args)
             .unwrap_or_else(|| Err(CommandError::NotAtTopLevel(name.to_owned())))
     }
@@ -586,14 +587,15 @@ impl Handler {
     /// this is no way around [`Cx::run`].
     pub(super) fn target(
         &self,
+        name: &str,
         document: &Document,
         editor: &mut MotionCx<'_>,
         count: Option<u32>,
         argv: Argv<'_>,
-    ) -> Option<usize> {
+    ) -> Result<Option<usize>, CommandError> {
         match &self.erased {
-            Erased::Motion(command) => command.target_dyn(document, editor, count, argv),
-            _ => None,
+            Erased::Motion(command) => command.target_dyn(name, document, editor, count, argv),
+            _ => Ok(None),
         }
     }
 
@@ -616,9 +618,15 @@ impl Handler {
 
     /// What the command, a field motion, leaves in `edit` when an
     /// operator takes its range ([`FieldMotion::spanned`]).
-    pub(super) fn field_spanned(&self, edit: &mut FieldEdit, argv: Argv<'_>) {
-        if let Erased::FieldMotion(command) = &self.erased {
-            command.spanned_dyn(edit, argv);
+    pub(super) fn field_spanned(
+        &self,
+        name: &str,
+        edit: &mut FieldEdit,
+        argv: Argv<'_>,
+    ) -> Result<(), CommandError> {
+        match &self.erased {
+            Erased::FieldMotion(command) => command.spanned_dyn(name, edit, argv),
+            _ => Ok(()),
         }
     }
 

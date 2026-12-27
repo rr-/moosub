@@ -19,7 +19,7 @@ use std::borrow::Cow;
 
 use regex::{Captures, Regex, RegexBuilder};
 
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 
 /// The words ex runs for a `:s` line (`2,$s#a#b#g`): the range and
 /// `substitute`, then the pattern, the replacement and the flags, split
@@ -205,7 +205,16 @@ impl Substitution<'_> {
     }
 }
 
+#[derive(Default)]
 pub(super) struct Substitute;
+
+command!(
+    Substitute,
+    AsEdit,
+    "substitute",
+    "replace a regex in the subtitles' text (:s/pattern/replacement/gi)",
+    takes_range
+);
 
 impl ParseArgs for Substitute {
     type Args<'a> = Substitution<'a>;
@@ -281,12 +290,8 @@ impl Edit for Substitute {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("substitute")
-            .takes_range()
-            .describe("replace a regex in the subtitles' text (:s/pattern/replacement/gi)"),
-        Handler::edit(Substitute),
-    )])
+    registry.add::<Substitute>()?;
+    Ok(())
 }
 
 #[cfg(test)]

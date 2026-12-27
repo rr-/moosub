@@ -10,36 +10,19 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use crate::cmd::grid::args::{number, words};
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec, no_args};
+use crate::cmd::{
+    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
+};
 use crate::document::{LineKind, SubsNamespace, SubtitleLine};
 use crate::editor::Editor;
 use crate::state::VimMode;
 
-pub(super) fn commands() -> [(Spec, Handler); 8] {
-    [
-        (
-            Spec::new("sub_insert")
-                .describe("insert a new blank subtitle before or after the selection"),
-            Handler::edit(SubInsert),
-        ),
-        (
-            Spec::new("toggle_comment")
-                .takes_range()
-                .describe("toggle the comment state of the selected subtitles"),
-            Handler::edit(ToggleComment),
-        ),
-        (
-            Spec::new("sub_move")
-                .takes_range()
-                .describe("reorder the selected subtitles up or down the list"),
-            Handler::edit(SubMove),
-        ),
-        (
-            Spec::new("sort_subs")
-                .takes_range()
-                .describe("sort the visually selected subtitles by a given field"),
-            Handler::edit(SortSubs),
-        ),
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<SubInsert>()?;
+    registry.add::<ToggleComment>()?;
+    registry.add::<SubMove>()?;
+    registry.add::<SortSubs>()?;
+    registry.register_all([
         (
             Spec::new("sub_glue_prev")
                 .describe("extend the current subtitle's start to meet the previous one"),
@@ -50,20 +33,22 @@ pub(super) fn commands() -> [(Spec, Handler); 8] {
                 .describe("extend the current subtitle's end to meet the next one"),
             Handler::edit(Glue::Next),
         ),
-        (
-            Spec::new("split_sub").describe("split the subtitle at the current or given pts"),
-            Handler::edit(SplitSub),
-        ),
-        (
-            Spec::new("new_sub_at_pts")
-                .describe("insert a new subtitle at the current or given pts"),
-            Handler::edit(NewSubAtPts),
-        ),
-    ]
+    ])?;
+    registry.add::<SplitSub>()?;
+    registry.add::<NewSubAtPts>()?;
+    Ok(())
 }
 
 /// `sub_insert --before|--after [--timed]`.
+#[derive(Default)]
 struct SubInsert;
+
+command!(
+    SubInsert,
+    AsEdit,
+    "sub_insert",
+    "insert a new blank subtitle before or after the selection"
+);
 
 #[derive(Debug, Clone, Copy)]
 struct InsertArgs {
@@ -141,15 +126,18 @@ fn times_next_to(
     (start, end)
 }
 
+#[derive(Default)]
 struct ToggleComment;
 
-impl ParseArgs for ToggleComment {
-    type Args<'a> = ();
+command!(
+    ToggleComment,
+    AsEdit,
+    "toggle_comment",
+    "toggle the comment state of the selected subtitles",
+    takes_range
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(ToggleComment);
 
 impl Edit for ToggleComment {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -167,7 +155,16 @@ impl Edit for ToggleComment {
 }
 
 /// `sub_move --above|--below`, count times.
+#[derive(Default)]
 struct SubMove;
+
+command!(
+    SubMove,
+    AsEdit,
+    "sub_move",
+    "reorder the selected subtitles up or down the list",
+    takes_range
+);
 
 impl ParseArgs for SubMove {
     type Args<'a> = i32;
@@ -229,7 +226,16 @@ impl SortKey {
 }
 
 /// `sort_subs FIELD [--reverse]`.
+#[derive(Default)]
 struct SortSubs;
+
+command!(
+    SortSubs,
+    AsEdit,
+    "sort_subs",
+    "sort the visually selected subtitles by a given field",
+    takes_range
+);
 
 impl ParseArgs for SortSubs {
     type Args<'a> = (SortKey, bool);
@@ -329,7 +335,15 @@ impl Edit for Glue {
 }
 
 /// `split_sub [--pts N]`.
+#[derive(Default)]
 struct SplitSub;
+
+command!(
+    SplitSub,
+    AsEdit,
+    "split_sub",
+    "split the subtitle at the current or given pts"
+);
 
 impl ParseArgs for SplitSub {
     type Args<'a> = Option<i64>;
@@ -372,7 +386,15 @@ impl Edit for SplitSub {
 
 /// `new_sub_at_pts [PTS] [--by-end] [--anchor]`: the spectrogram's
 /// ctrl+click, placed against the selection or the current line.
+#[derive(Default)]
 struct NewSubAtPts;
+
+command!(
+    NewSubAtPts,
+    AsEdit,
+    "new_sub_at_pts",
+    "insert a new subtitle at the current or given pts"
+);
 
 #[derive(Debug, Clone, Copy)]
 struct NewSubArgs {

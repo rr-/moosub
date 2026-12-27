@@ -162,15 +162,12 @@ fn excerpt(text: &str, problem: &Problem) -> String {
 }
 
 /// `:lint`: every problem in the document, one row each.
+#[derive(Default)]
 struct Lint;
 
-impl ParseArgs for Lint {
-    type Args<'a> = ();
+command!(Lint, AsEdit, "lint", "list every problem the checkers find");
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Lint);
 
 impl Edit for Lint {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -205,15 +202,18 @@ impl Edit for Lint {
 }
 
 /// `:fix`: the checkers' safe fixes on the current line or selection.
+#[derive(Default)]
 struct Fix;
 
-impl ParseArgs for Fix {
-    type Args<'a> = ();
+command!(
+    Fix,
+    AsEdit,
+    "fix",
+    "apply the problem checkers' safe fixes to the current line or selection (:%fix for all)",
+    takes_range
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Fix);
 
 impl Edit for Fix {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -278,17 +278,10 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
                 .describe("move the cursor to the previous problem, back to earlier lines"),
             Handler::edit(ProblemInText { backward: true }),
         ),
-        (
-            Spec::new("lint").describe("list every problem the checkers find"),
-            Handler::edit(Lint),
-        ),
-        (
-            Spec::new("fix")
-                .takes_range()
-                .describe("apply the problem checkers' safe fixes to the current line or selection (:%fix for all)"),
-            Handler::edit(Fix),
-        ),
-    ])
+    ])?;
+    registry.add::<Lint>()?;
+    registry.add::<Fix>()?;
+    Ok(())
 }
 
 // test_problems.py

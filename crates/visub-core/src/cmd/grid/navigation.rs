@@ -4,12 +4,13 @@
 use crate::cmd::field_base::open_on_line;
 use crate::cmd::grid::args::{number, words};
 use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Spec, Top, TopLevel, no_args,
+    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
+    no_args,
 };
 use crate::state::VimMode;
 
-pub(super) fn commands() -> [(Spec, Handler); 6] {
-    [
+pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.register_all([
         (
             Spec::new("goto_subtitle_number")
                 .describe("move to the subtitle line at the given 1-based number"),
@@ -20,11 +21,9 @@ pub(super) fn commands() -> [(Spec, Handler); 6] {
                 .describe("move to and select the subtitle line at the given 1-based number"),
             Handler::edit(GotoNumber { select: true }),
         ),
-        (
-            Spec::new("goto_counted_subtitle")
-                .describe("move to the subtitle line at the given count"),
-            Handler::edit(GotoCounted),
-        ),
+    ])?;
+    registry.add::<GotoCounted>()?;
+    registry.register_all([
         (
             Spec::new("swap_selection_ends")
                 .describe("swap the active end of the current selection"),
@@ -35,12 +34,9 @@ pub(super) fn commands() -> [(Spec, Handler); 6] {
                 .describe("toggle whether the current subtitle line is selected"),
             Handler::edit(Selecting::ToggleCurrent),
         ),
-        (
-            Spec::new("request_quit")
-                .describe("quit the app, refusing if there are unsaved changes"),
-            Handler::top_level(RequestQuit),
-        ),
-    ]
+    ])?;
+    registry.add::<RequestQuit>()?;
+    Ok(())
 }
 
 /// Line `number` (1-based) as an index, clamped at the first line.
@@ -103,15 +99,17 @@ impl Edit for GotoNumber {
 }
 
 /// `goto_counted_subtitle`: `12<enter>` goes to line 12.
+#[derive(Default)]
 struct GotoCounted;
 
-impl ParseArgs for GotoCounted {
-    type Args<'a> = ();
+command!(
+    GotoCounted,
+    AsEdit,
+    "goto_counted_subtitle",
+    "move to the subtitle line at the given count"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(GotoCounted);
 
 impl Edit for GotoCounted {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, (): ()) -> CommandResult {
@@ -158,15 +156,17 @@ impl Edit for Selecting {
 const UNSAVED_CHANGES: &str = "Unsaved changes (add ! to :qa to override)";
 
 /// `request_quit`: top level, as it asks every open document's history.
+#[derive(Default)]
 struct RequestQuit;
 
-impl ParseArgs for RequestQuit {
-    type Args<'a> = ();
+command!(
+    RequestQuit,
+    AsTopLevel,
+    "request_quit",
+    "quit the app, refusing if there are unsaved changes"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(RequestQuit);
 
 impl TopLevel for RequestQuit {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {

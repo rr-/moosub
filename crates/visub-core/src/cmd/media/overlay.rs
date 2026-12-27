@@ -1,25 +1,23 @@
 //! Port of `overlay_commands.py`: `close_overlay`.
 
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{CommandError, CommandResult, Cx, Edit, Registry};
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([(
-        Spec::new("close_overlay").describe("close the active popup and return to normal mode"),
-        Handler::edit(CloseOverlay),
-    )])
+    registry.add::<CloseOverlay>()?;
+    Ok(())
 }
 
+#[derive(Default)]
 struct CloseOverlay;
 
-impl ParseArgs for CloseOverlay {
-    type Args<'a> = ();
+command!(
+    CloseOverlay,
+    AsEdit,
+    "close_overlay",
+    "close the active popup and return to normal mode"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(CloseOverlay);
 
 impl Edit for CloseOverlay {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {

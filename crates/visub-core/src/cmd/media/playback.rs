@@ -1,34 +1,26 @@
 //! Port of `playback_commands.py`: the speed, the volume, the mute.
 
 use crate::cmd::media::required_word;
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("adjust_playback_speed")
-                .describe("adjust the playback speed by a relative amount"),
-            Handler::edit(AdjustSpeed),
-        ),
-        (
-            Spec::new("reset_playback_speed").describe("reset the playback speed to 1.0"),
-            Handler::edit(ResetSpeed),
-        ),
-        (
-            Spec::new("adjust_volume").describe("adjust the playback volume by a relative amount"),
-            Handler::edit(AdjustVolume),
-        ),
-        (
-            Spec::new("toggle_mute").describe("toggle whether playback audio is muted"),
-            Handler::edit(ToggleMute),
-        ),
-    ])
+    registry.add::<AdjustSpeed>()?;
+    registry.add::<ResetSpeed>()?;
+    registry.add::<AdjustVolume>()?;
+    registry.add::<ToggleMute>()?;
+    Ok(())
 }
 
 /// `adjust_playback_speed DELTA`: DELTA times the count, added to the speed.
+#[derive(Default)]
 struct AdjustSpeed;
+
+command!(
+    AdjustSpeed,
+    AsEdit,
+    "adjust_playback_speed",
+    "adjust the playback speed by a relative amount"
+);
 
 impl ParseArgs for AdjustSpeed {
     type Args<'a> = f64;
@@ -47,15 +39,17 @@ impl Edit for AdjustSpeed {
     }
 }
 
+#[derive(Default)]
 struct ResetSpeed;
 
-impl ParseArgs for ResetSpeed {
-    type Args<'a> = ();
+command!(
+    ResetSpeed,
+    AsEdit,
+    "reset_playback_speed",
+    "reset the playback speed to 1.0"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(ResetSpeed);
 
 impl Edit for ResetSpeed {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -66,7 +60,15 @@ impl Edit for ResetSpeed {
 }
 
 /// `adjust_volume DELTA`: DELTA times the count, added to the volume.
+#[derive(Default)]
 struct AdjustVolume;
+
+command!(
+    AdjustVolume,
+    AsEdit,
+    "adjust_volume",
+    "adjust the playback volume by a relative amount"
+);
 
 impl ParseArgs for AdjustVolume {
     type Args<'a> = i64;
@@ -85,15 +87,17 @@ impl Edit for AdjustVolume {
     }
 }
 
+#[derive(Default)]
 struct ToggleMute;
 
-impl ParseArgs for ToggleMute {
-    type Args<'a> = ();
+command!(
+    ToggleMute,
+    AsEdit,
+    "toggle_mute",
+    "toggle whether playback audio is muted"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(ToggleMute);
 
 impl Edit for ToggleMute {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {

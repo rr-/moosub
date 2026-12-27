@@ -95,6 +95,36 @@
     reason = "`argv` holds a command's words, `args` what they parse to"
 )]
 
+/// Implements [`Command`] for `$command`: `command!(Type, AsEdit, "name",
+/// "what it does", hidden, aliases(&["n"]))`. The modifiers are
+/// [`StaticSpec`]'s `const` builders.
+macro_rules! command {
+    (
+        $command:ty, $kind:ident, $name:literal, $about:literal
+        $(, $modifier:ident $(($($arg:tt)*))?)* $(,)?
+    ) => {
+        impl $crate::cmd::Command for $command {
+            const SPEC: $crate::cmd::StaticSpec = $crate::cmd::StaticSpec::named($name)
+                .about($about)
+                $(.$modifier($($($arg)*)?))*;
+            type Kind = $crate::cmd::$kind;
+        }
+    };
+}
+
+/// Implements [`ParseArgs`] for `$command`: no words.
+macro_rules! no_args {
+    ($command:ty) => {
+        impl $crate::cmd::ParseArgs for $command {
+            type Args<'a> = ();
+
+            fn parse(&self, argv: $crate::cmd::Argv<'_>) -> Result<(), String> {
+                $crate::cmd::no_args(argv)
+            }
+        }
+    };
+}
+
 pub mod builtin;
 mod cx;
 mod document;
@@ -390,11 +420,22 @@ pub trait TopLevel: ParseArgs {
     }
 }
 
-pub(super) fn args_error(name: &str, message: String) -> CommandError {
+fn args_error(name: &str, message: String) -> CommandError {
     CommandError::Args {
         command: name.to_owned(),
         message,
     }
+}
+
+/// `command`'s typed arguments for `argv`, or the error naming `name`.
+fn parsed<'a, T: ParseArgs + ?Sized>(
+    command: &T,
+    name: &str,
+    argv: Argv<'a>,
+) -> Result<T::Args<'a>, CommandError> {
+    command
+        .parse(argv)
+        .map_err(|message| args_error(name, message))
 }
 
 /// A command's name and how the ex line and the keymap treat it.
@@ -462,6 +503,117 @@ impl Spec {
     }
 }
 
+/// A [`Spec`] known at compile time, which a [`Command`] keeps as a
+/// constant: the same builders, `const` and `Copy`, so a command's name,
+/// aliases and description sit beside its type with no allocation until
+/// [`Registry::add`] turns it into a [`Spec`].
+#[derive(Debug, Clone, Copy)]
+pub struct StaticSpec {
+    name: &'static str,
+    aliases: &'static [&'static str],
+    description: &'static str,
+    ex_visible: bool,
+    requires_count: bool,
+    takes_range: bool,
+}
+
+impl StaticSpec {
+    pub const fn named(name: &'static str) -> Self {
+        Self {
+            name,
+            aliases: &[],
+            description: "",
+            ex_visible: true,
+            requires_count: false,
+            takes_range: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn aliases(mut self, aliases: &'static [&'static str]) -> Self {
+        self.aliases = aliases;
+        self
+    }
+
+    #[must_use]
+    pub const fn about(mut self, description: &'static str) -> Self {
+        self.description = description;
+        self
+    }
+
+    #[must_use]
+    pub const fn hidden(mut self) -> Self {
+        self.ex_visible = false;
+        self
+    }
+
+    #[must_use]
+    pub const fn requires_count(mut self) -> Self {
+        self.requires_count = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn takes_range(mut self) -> Self {
+        self.takes_range = true;
+        self
+    }
+}
+
+impl From<StaticSpec> for Spec {
+    fn from(spec: StaticSpec) -> Self {
+        Self {
+            name: spec.name.into(),
+            aliases: spec.aliases.iter().map(|&alias| alias.into()).collect(),
+            description: spec.description.into(),
+            ex_visible: spec.ex_visible,
+            requires_count: spec.requires_count,
+            takes_range: spec.takes_range,
+        }
+    }
+}
+
+/// A built-in command that registers itself: its spec is a constant on
+/// the type and [`Kind`](Self::Kind) says which trait it implements, so
+/// [`Registry::add`] needs only the type.
+///
+/// A command with state of its own (a plugin's, a variant of an enum)
+/// still goes through [`Registry::register`].
+pub trait Command: ParseArgs + Default + 'static {
+    const SPEC: StaticSpec;
+    type Kind: HandlerOf<Self>;
+}
+
+/// Wraps a command as the [`Handler`] of its kind: [`AsEdit`],
+/// [`AsMotion`], [`AsOperator`], [`AsFieldMotion`], [`AsFieldOperator`]
+/// or [`AsTopLevel`].
+pub trait HandlerOf<T> {
+    fn handler(command: T) -> Handler;
+}
+
+macro_rules! kinds {
+    ($($marker:ident: $kind:ident => $make:ident),* $(,)?) => {$(
+        #[doc = concat!("[`Command::Kind`] of a [`", stringify!($kind), "`].")]
+        #[derive(Debug)]
+        pub enum $marker {}
+
+        impl<T: $kind + 'static> HandlerOf<T> for $marker {
+            fn handler(command: T) -> Handler {
+                Handler::$make(command)
+            }
+        }
+    )*};
+}
+
+kinds! {
+    AsEdit: Edit => edit,
+    AsMotion: Motion => motion,
+    AsOperator: Operator => operator,
+    AsFieldMotion: FieldMotion => field_motion,
+    AsFieldOperator: FieldOperator => field_operator,
+    AsTopLevel: TopLevel => top_level,
+}
+
 #[derive(Debug)]
 pub struct Entry {
     pub spec: Spec,
@@ -501,6 +653,11 @@ impl Registry {
         }
         self.entries.push(Entry { spec, handler });
         Ok(id)
+    }
+
+    /// Adds `T` under its [`Command::SPEC`].
+    pub fn add<T: Command>(&mut self) -> Result<CommandId, CommandError> {
+        self.register(T::SPEC.into(), T::Kind::handler(T::default()))
     }
 
     /// [`register`](Self::register)s each command in turn, stopping at
@@ -675,7 +832,8 @@ pub fn apply_field_operator(
         return Ok(false);
     };
     if let Some(edit) = core.editor.field_edit.as_mut() {
-        registry.entry(motion).handler.field_spanned(edit, argv);
+        let entry = registry.entry(motion);
+        entry.handler.field_spanned(&entry.spec.name, edit, argv)?;
     }
     cx::dispatch(
         core,
@@ -725,12 +883,13 @@ pub fn motion_target(
     core.sync_content_version();
     let open = core.documents.active().ok_or(CommandError::NoDocument)?;
     let count = entry.spec.count(count);
-    Ok(entry.handler.target(
+    entry.handler.target(
+        &entry.spec.name,
         &open.document,
         &mut MotionCx::new(&mut core.editor),
         count,
         argv,
-    ))
+    )
 }
 
 #[cfg(test)]
@@ -1024,6 +1183,41 @@ mod tests {
             edit.commit(&mut document.subs);
             Ok(())
         }
+    }
+
+    /// A motion that wants one word.
+    struct NeedsWord;
+    impl ParseArgs for NeedsWord {
+        type Args<'a> = &'a str;
+        fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, String> {
+            argv.get(0).ok_or_else(|| "needs a word".to_owned())
+        }
+    }
+    impl Motion for NeedsWord {
+        fn target(
+            &self,
+            _: &Document,
+            _: &mut MotionCx<'_>,
+            _: Option<u32>,
+            _: &str,
+        ) -> Option<usize> {
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn a_motion_with_bad_arguments_reports_them() {
+        let (mut core, mut registry) = testing::setup(2);
+        let id = registry
+            .register(Spec::new("needs_word").hidden(), Handler::motion(NeedsWord))
+            .unwrap();
+        let bad = motion_target(&mut core, &registry, id, None, Argv::NONE);
+        assert!(
+            matches!(bad, Err(CommandError::Args { ref command, .. }) if command == "needs_word"),
+            "{bad:?}"
+        );
+        let good = motion_target(&mut core, &registry, id, None, Argv::Strs(&["x"]));
+        assert_eq!(good, Ok(Some(0)));
     }
 
     /// One line, `abc` typed into its emptied text, the cursor on `b`.

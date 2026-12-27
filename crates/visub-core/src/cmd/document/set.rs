@@ -7,9 +7,7 @@
 
 use std::borrow::Cow;
 
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::editor::{Editor, Overlay};
 use crate::settings::{
     Settings, SettingsError, Value, is_bool_setting, iter_setting_names, needs_restart,
@@ -137,7 +135,15 @@ impl Edit for Set {
 }
 
 /// `:unset <name>`: resets a setting to its default.
+#[derive(Default)]
 pub(super) struct Unset;
+
+command!(
+    Unset,
+    AsEdit,
+    "unset",
+    "reset a setting to its default value"
+);
 
 impl ParseArgs for Unset {
     type Args<'a> = Argv<'a>;
@@ -164,15 +170,17 @@ impl Edit for Unset {
 }
 
 /// `:themes`: the bundled themes, the current one marked.
+#[derive(Default)]
 pub(super) struct Themes;
 
-impl ParseArgs for Themes {
-    type Args<'a> = ();
+command!(
+    Themes,
+    AsEdit,
+    "themes",
+    "list themes, applying the selected one on enter"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Themes);
 
 impl Edit for Themes {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -197,7 +205,10 @@ impl Edit for Themes {
 
 /// `:theme [NAME]`: shows or switches the theme (what `:themes` runs on
 /// enter).
+#[derive(Default)]
 pub(super) struct Theme;
+
+command!(Theme, AsEdit, "theme", "show or change the active theme");
 
 impl ParseArgs for Theme {
     type Args<'a> = Option<&'a str>;
@@ -240,28 +251,18 @@ impl Edit for Theme {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("set").describe(
-                "show or change settings, as vim's :set: alone lists the changed \
+    registry.register_all([(
+        Spec::new("set").describe(
+            "show or change settings, as vim's :set: alone lists the changed \
                  ones, `all` every one; X turns an on/off one on, noX off, X! or \
                  invX toggles, X? shows, X& resets, X=value or X value sets",
-            ),
-            Handler::edit(Set),
         ),
-        (
-            Spec::new("unset").describe("reset a setting to its default value"),
-            Handler::edit(Unset),
-        ),
-        (
-            Spec::new("theme").describe("show or change the active theme"),
-            Handler::edit(Theme),
-        ),
-        (
-            Spec::new("themes").describe("list themes, applying the selected one on enter"),
-            Handler::edit(Themes),
-        ),
-    ])
+        Handler::edit(Set),
+    )])?;
+    registry.add::<Unset>()?;
+    registry.add::<Theme>()?;
+    registry.add::<Themes>()?;
+    Ok(())
 }
 
 #[cfg(test)]

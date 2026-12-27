@@ -9,57 +9,22 @@ use std::sync::Arc;
 
 use crate::ass::{parse_style_line, style_line};
 use crate::cmd::util::failed;
-use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, no_args,
-};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::{AssStyle, Document};
 use crate::editor::{Editor, Overlay};
 use crate::overlay::PopupState;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all([
-        (
-            Spec::new("styles").describe("open the style list popup"),
-            Handler::edit(Styles),
-        ),
-        (
-            Spec::new("style_add").describe("add a new style after the selected one"),
-            Handler::edit(Add),
-        ),
-        (
-            Spec::new("style_delete").describe("delete a style"),
-            Handler::edit(Delete),
-        ),
-        (
-            Spec::new("style_duplicate")
-                .describe("duplicate a style, inserting the copy right after it"),
-            Handler::edit(Duplicate),
-        ),
-        (
-            Spec::new("style_yank").describe("yank a style's definition (as an ASS Style: line)"),
-            Handler::edit(Yank),
-        ),
-        (
-            Spec::new("style_paste").describe(
-                "give a style the yanked definition (or a copied ASS Style: line), keeping its name",
-            ),
-            Handler::edit(Paste),
-        ),
-        (
-            Spec::new("style_move").describe("move a style up/down by a relative offset"),
-            Handler::edit(Move),
-        ),
-        (
-            Spec::new("style_set_fields")
-                .describe("replace a style by a Style: line, or by the edit popup's working copy"),
-            Handler::edit(SetFields),
-        ),
-        (
-            Spec::new("style_rename")
-                .describe("rename a style, updating any events that reference it"),
-            Handler::edit(Rename),
-        ),
-    ])
+    registry.add::<Styles>()?;
+    registry.add::<Add>()?;
+    registry.add::<Delete>()?;
+    registry.add::<Duplicate>()?;
+    registry.add::<Yank>()?;
+    registry.add::<Paste>()?;
+    registry.add::<Move>()?;
+    registry.add::<SetFields>()?;
+    registry.add::<Rename>()?;
+    Ok(())
 }
 
 /// A style command's words: at most one positional word and
@@ -133,15 +98,12 @@ fn duplicate_name(name: &str, existing: &[AssStyle]) -> String {
         .expect("an unused number")
 }
 
+#[derive(Default)]
 struct Styles;
 
-impl ParseArgs for Styles {
-    type Args<'a> = ();
+command!(Styles, AsEdit, "styles", "open the style list popup");
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Styles);
 
 impl Edit for Styles {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -158,15 +120,17 @@ impl Edit for Styles {
     }
 }
 
+#[derive(Default)]
 struct Add;
 
-impl ParseArgs for Add {
-    type Args<'a> = ();
+command!(
+    Add,
+    AsEdit,
+    "style_add",
+    "add a new style after the selected one"
+);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), String> {
-        no_args(argv)
-    }
-}
+no_args!(Add);
 
 impl Edit for Add {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
@@ -185,7 +149,10 @@ fn parse_index(argv: Argv<'_>) -> Result<Option<i64>, String> {
     parse_words(argv, None).map(|words| words.index)
 }
 
+#[derive(Default)]
 struct Delete;
+
+command!(Delete, AsEdit, "style_delete", "delete a style");
 
 impl ParseArgs for Delete {
     type Args<'a> = Option<i64>;
@@ -204,7 +171,15 @@ impl Edit for Delete {
     }
 }
 
+#[derive(Default)]
 struct Duplicate;
+
+command!(
+    Duplicate,
+    AsEdit,
+    "style_duplicate",
+    "duplicate a style, inserting the copy right after it"
+);
 
 impl ParseArgs for Duplicate {
     type Args<'a> = Option<i64>;
@@ -228,7 +203,15 @@ impl Edit for Duplicate {
     }
 }
 
+#[derive(Default)]
 struct Yank;
+
+command!(
+    Yank,
+    AsEdit,
+    "style_yank",
+    "yank a style's definition (as an ASS Style: line)"
+);
 
 impl ParseArgs for Yank {
     type Args<'a> = Option<i64>;
@@ -251,7 +234,15 @@ impl Edit for Yank {
     }
 }
 
+#[derive(Default)]
 struct Paste;
+
+command!(
+    Paste,
+    AsEdit,
+    "style_paste",
+    "give a style the yanked definition (or a copied ASS Style: line), keeping its name"
+);
 
 impl ParseArgs for Paste {
     type Args<'a> = Option<i64>;
@@ -279,7 +270,15 @@ impl Edit for Paste {
     }
 }
 
+#[derive(Default)]
 struct Move;
+
+command!(
+    Move,
+    AsEdit,
+    "style_move",
+    "move a style up/down by a relative offset"
+);
 
 impl ParseArgs for Move {
     type Args<'a> = (i64, Option<i64>);
@@ -315,7 +314,15 @@ impl Edit for Move {
     }
 }
 
+#[derive(Default)]
 struct SetFields;
+
+command!(
+    SetFields,
+    AsEdit,
+    "style_set_fields",
+    "replace a style by a Style: line, or by the edit popup's working copy"
+);
 
 impl ParseArgs for SetFields {
     type Args<'a> = Words<'a>;
@@ -357,7 +364,15 @@ fn popup_working_copy(editor: &Editor) -> Option<(usize, AssStyle)> {
     }
 }
 
+#[derive(Default)]
 struct Rename;
+
+command!(
+    Rename,
+    AsEdit,
+    "style_rename",
+    "rename a style, updating any events that reference it"
+);
 
 impl ParseArgs for Rename {
     type Args<'a> = Words<'a>;
