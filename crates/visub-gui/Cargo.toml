@@ -26,13 +26,5 @@ visub-core = { path = "../visub-core" }
 visub-ffmpeg = { path = "../visub-ffmpeg" }
 visub-render = { path = "../visub-render" }
 
-# Added ahead of the panes, so their workers don't all edit this file and
-# Cargo.lock: bytemuck for the video and spectrogram panes' wgpu vertex
-# and uniform structs (wgpu itself is eframe::wgpu), visub-ffmpeg for the
-# spectrogram bins' source, visub-render (libass) for the subtitles over
-# the video. Take each off this list once its pane uses it.
-[package.metadata.cargo-shear]
-ignored = ["bytemuck", "visub-ffmpeg"]
-
 [lints]
 workspace = true
