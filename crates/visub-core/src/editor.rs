@@ -16,6 +16,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::autobreak::MeasurerSlot;
 use crate::changes::{ChangeBus, Topic};
 use crate::clipboard::Clipboard;
 use crate::cmd::CommandId;
@@ -260,6 +261,9 @@ pub struct Editor {
     /// Where the video's scene cuts come from, for `:snap`; set by a
     /// frontend that has a media backend.
     pub cuts: Option<Box<dyn CutSource>>,
+    /// How wide text draws, for autobreak when a document is written; set
+    /// by a frontend that has a renderer.
+    pub measurer: MeasurerSlot,
     /// The spell checker of the active document's language, made on first
     /// use; a cell for the same reason.
     pub spell: RefCell<SpellState>,

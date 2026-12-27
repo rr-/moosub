@@ -8,9 +8,8 @@
 //!
 //! Differences from Python: a refusal (unsaved changes, no file name, a
 //! file that exists or changed on disk) is an error for the caller to
-//! flash, as in the rest of visub. Saving writes no soft breaks yet:
-//! autobreak needs the render round's font measurer (see
-//! [`dump_options`]). `:conflicts` opens a popup and waits for the
+//! flash, as in the rest of visub. Saving gets soft breaks only from
+//! the measurer a frontend sets on the editor (see [`dump_options`]). `:conflicts` opens a popup and waits for the
 //! overlay popups.
 
 use std::path::{Path, PathBuf};
@@ -195,10 +194,16 @@ fn quit_active(core: &mut Core) {
     }
 }
 
-/// How documents are written. Autobreak and the scripts' postprocess are
-/// not wired yet: the measurer comes with the render round.
-pub fn dump_options(_core: &Core) -> DumpOptions<'static> {
-    DumpOptions::default()
+/// Calls `write` with how documents are written: autobreak with the
+/// editor's measurer, when a frontend set one. The scripts' postprocess
+/// is not run, as Python's `:w` doesn't.
+pub fn dump_options<R>(core: &Core, write: impl FnOnce(DumpOptions<'_>) -> R) -> R {
+    core.editor.measurer.with_breaker(true, |autobreak| {
+        write(DumpOptions {
+            autobreak,
+            ..DumpOptions::default()
+        })
+    })
 }
 
 /// Reads the subtitle file at `path`, as it was last shown, with its
@@ -278,8 +283,10 @@ fn path_or_own(core: &Core, index: usize, path: Option<PathBuf>) -> Option<PathB
 }
 
 fn save(core: &Core, document: &Document, path: &Path) -> Result<String, CommandError> {
-    save_subtitles(document, path, &mut IncludeCache::new(), dump_options(core))
-        .map_err(|error| failed(format!("Cannot save {}: {error}", path.display())))
+    dump_options(core, |options| {
+        save_subtitles(document, path, &mut IncludeCache::new(), options)
+    })
+    .map_err(|error| failed(format!("Cannot save {}: {error}", path.display())))
 }
 
 /// Saves the document at `index` to `path` (its own file if `None`) and
@@ -492,7 +499,9 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::autobreak::{SOFT_BREAK, TextMeasurer};
     use crate::cmd::testing::{ex, setup};
+    use crate::document::AssStyle;
     use crate::test_support::TempDir;
 
     fn flash(core: &Core) -> &str {
@@ -523,6 +532,42 @@ mod tests {
         let second = dir.path().join("second.ass");
         ex(&mut core, &registry, &format!("sav {}", second.display()));
         (core, registry, first, second)
+    }
+
+    /// 10 per character, whatever the style.
+    struct Tenfold;
+
+    impl TextMeasurer for Tenfold {
+        fn width(&mut self, _: &Document, _: &[AssStyle], _: &str, text: &str) -> i64 {
+            10 * i64::try_from(text.chars().count()).unwrap()
+        }
+    }
+
+    const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
+
+    #[test]
+    fn write_breaks_long_lines_with_the_editors_measurer() {
+        let dir = TempDir::new();
+        let path = dir.path().join("doc.ass");
+        fs::write(
+            &path,
+            format!(
+                "[Script Info]\nPlayResX: 640\nPlayResY: 480\n\n[V4+ Styles]\n\
+                 Format: Name, Fontname, Fontsize, Alignment, MarginL, MarginR, MarginV\n\
+                 Style: Default,Sans,32,2,20,20,20\n\n[Events]\n\
+                 Format: Layer, Start, End, Style, Text\n\
+                 Dialogue: 0,0:00:00.00,0:00:01.00,Default,{LONG}\n"
+            ),
+        )
+        .unwrap();
+        let (mut core, registry) = setup(0);
+        ex(&mut core, &registry, &format!("e! {}", path.display()));
+        ex(&mut core, &registry, "w");
+        assert!(!fs::read_to_string(&path).unwrap().contains(SOFT_BREAK));
+        core.editor.measurer.set(Some(Box::new(Tenfold)));
+        ex(&mut core, &registry, "w");
+        assert!(fs::read_to_string(&path).unwrap().contains(SOFT_BREAK));
+        assert_eq!(load_subtitles(&path).unwrap().subs.line(0).text, LONG);
     }
 
     #[test]

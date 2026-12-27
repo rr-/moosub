@@ -45,7 +45,9 @@
     reason = "pixel widths and counts are small integers fed to the float model"
 )]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -638,8 +640,8 @@ pub struct AutoBreak<'m> {
     plan: Option<Plan>,
 }
 
-impl std::fmt::Debug for AutoBreak<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for AutoBreak<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AutoBreak").finish_non_exhaustive()
     }
 }
@@ -665,6 +667,50 @@ impl AutoBreaker for AutoBreak<'_> {
 
     fn soft_break(&mut self, context: &Document, line: &SubtitleLine) -> Option<String> {
         self.plan.as_mut()?.soft_break(context, self.measurer, line)
+    }
+}
+
+/// The editor's measurer, set by a frontend that has a renderer (libass's
+/// widths); without one nothing gets soft breaks. Behind a cell because
+/// commands that write a document only borrow the editor.
+#[derive(Default)]
+pub struct MeasurerSlot(RefCell<Option<Box<dyn TextMeasurer>>>);
+
+impl fmt::Debug for MeasurerSlot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("MeasurerSlot")
+            .field(&self.0.borrow().is_some())
+            .finish()
+    }
+}
+
+impl MeasurerSlot {
+    /// Measures with `measurer` from now on (`None`: no more autobreak).
+    pub fn set(&self, measurer: Option<Box<dyn TextMeasurer>>) {
+        *self.0.borrow_mut() = measurer;
+    }
+
+    pub fn is_set(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+
+    /// Calls `write` with an [`AutoBreak`] over the measurer, or `None`
+    /// without one or when not `enabled` (the `autobreak` setting).
+    ///
+    /// # Panics
+    ///
+    /// When `write` reaches this slot again (a measurer measuring with
+    /// the editor's measurer).
+    pub fn with_breaker<R>(
+        &self,
+        enabled: bool,
+        write: impl FnOnce(Option<&mut dyn AutoBreaker>) -> R,
+    ) -> R {
+        let mut slot = self.0.borrow_mut();
+        let Some(measurer) = slot.as_deref_mut().filter(|_| enabled) else {
+            return write(None);
+        };
+        write(Some(&mut AutoBreak::new(measurer)))
     }
 }
 
