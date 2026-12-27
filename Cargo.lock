@@ -3287,10 +3287,13 @@ name = "visub-gui"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "bytemuck",
  "eframe",
  "log",
  "visub-cli",
  "visub-core",
+ "visub-ffmpeg",
+ "visub-render",
 ]
 
 [[package]]

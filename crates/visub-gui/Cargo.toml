@@ -18,9 +18,20 @@ eframe = { version = "0.38", default-features = false, features = [
   "wgpu",
   "x11",
 ] }
+bytemuck = { version = "1", features = ["derive"] }
 log = "0.4"
 visub-cli = { path = "../visub-cli" }
 visub-core = { path = "../visub-core" }
+visub-ffmpeg = { path = "../visub-ffmpeg" }
+visub-render = { path = "../visub-render" }
+
+# Added ahead of the panes, so their workers don't all edit this file and
+# Cargo.lock: bytemuck for the video and spectrogram panes' wgpu vertex
+# and uniform structs (wgpu itself is eframe::wgpu), visub-ffmpeg for the
+# spectrogram bins' source, visub-render (libass) for the subtitles over
+# the video. Take each off this list once its pane uses it.
+[package.metadata.cargo-shear]
+ignored = ["bytemuck", "visub-ffmpeg", "visub-render"]
 
 [lints]
 workspace = true

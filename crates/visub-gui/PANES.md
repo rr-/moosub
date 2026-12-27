@@ -103,6 +103,13 @@ start until the IME worker lays out its text and hands the real caret.
 | `video.rs` | `video.py` | the video (from `media.shown()`, YUV on wgpu) and its subtitles; the window draws the border |
 | `audio.rs` | `spectrogram.py`, `timeline.py` | the right column: spectrogram over the video band and snapshot strip; the spectrogram's bin manager (following `buses.session`); it reads the video band from `media.video_band()` and never owns it |
 
+The dependencies the panes need are in `Cargo.toml` already, so no
+pane edits it or `Cargo.lock`: wgpu through eframe (`eframe::wgpu`,
+`eframe::egui_wgpu`), `bytemuck` for vertex and uniform structs,
+`visub-ffmpeg` for the spectrogram bins' source, `visub-render` (libass)
+for the subtitles over the video. They sit in cargo-shear's `ignored`
+list until used: the pane that first uses one takes it off.
+
 A worker may split its module into a directory (`styles/mod.rs`,
 `styles/preview.rs`) without touching anyone else's files. Wiring a
 popup's `is_open` to new core state is the popup's own change.
