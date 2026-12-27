@@ -103,15 +103,18 @@ impl Ime {
         let target = seat.pick(command_line, field_editor);
         ui.input(|input| {
             for event in &input.events {
-                let Event::Ime(event) = event else {
-                    continue;
-                };
                 match event {
-                    ImeEvent::Preedit { text, .. } => target.set_preedit(text, cx.core()),
-                    ImeEvent::Commit(text) => {
+                    Event::Ime(ImeEvent::Preedit { text, .. }) => {
+                        target.set_preedit(text, cx.core());
+                    }
+                    Event::Ime(ImeEvent::Commit(text)) => {
                         target.set_preedit("", cx.core());
                         cx.core_mut().editor.type_text(text);
                     }
+                    // the window lost focus, and the input method with it
+                    // (egui no longer sends `ImeEvent::Disabled`): Qt
+                    // dropped the preedit too
+                    Event::WindowFocused(false) => target.set_preedit("", cx.core()),
                     _ => {}
                 }
             }
@@ -251,6 +254,15 @@ mod tests {
         assert_eq!(fixture.command_line.preedit, "");
         let prompt = fixture.session.core.editor.command_line.as_ref().unwrap();
         assert_eq!(prompt.render(), ":魔法");
+    }
+
+    #[test]
+    fn losing_focus_drops_the_preedit() {
+        let mut fixture = Fixture::new();
+        fixture.press(":");
+        fixture.frame(vec![preedit("魔")]);
+        fixture.frame(vec![Event::WindowFocused(false)]);
+        assert_eq!(fixture.command_line.preedit, "");
     }
 
     #[test]
