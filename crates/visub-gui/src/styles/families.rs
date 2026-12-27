@@ -4,8 +4,8 @@
 //! a thread, so opening the popup never waits for it.
 
 use std::process::Command;
-use std::sync::mpsc::{Receiver, channel};
-use std::thread;
+
+use visub_core::worker::Worker;
 
 use crate::pane::Repaint;
 
@@ -27,7 +27,8 @@ pub(super) fn parse(listing: &str) -> Vec<String> {
 /// Asks for the families once, on first use.
 #[derive(Debug, Default)]
 pub(super) struct Families {
-    pending: Option<Receiver<Vec<String>>>,
+    /// The `fc-list` run, joined if the popup goes first.
+    pending: Option<Worker<(), Vec<String>>>,
     asked: bool,
     names: Vec<String>,
 }
@@ -37,38 +38,33 @@ impl Families {
     pub(super) fn get(&mut self, repaint: &Repaint) -> &[String] {
         if !self.asked {
             self.asked = true;
-            let (tx, rx) = channel();
             let wake = repaint.waker();
-            let started = thread::Builder::new()
-                .name("font-families".to_owned())
-                .spawn(move || {
-                    // no fc-list: an empty list, the text field still works
-                    let listing = match Command::new("fc-list")
-                        .args(["--format", "%{family}\\n"])
-                        .output()
-                    {
-                        Ok(output) if output.status.success() => {
-                            String::from_utf8_lossy(&output.stdout).into_owned()
-                        }
-                        Ok(output) => {
-                            log::warn!("fc-list failed: {}", output.status);
-                            String::new()
-                        }
-                        Err(error) => {
-                            log::warn!("fc-list did not run: {error}");
-                            String::new()
-                        }
-                    };
-                    if tx.send(parse(&listing)).is_ok() {
-                        wake();
+            let started = Worker::spawn("font-families", move |_, tx| {
+                // no fc-list: an empty list, the text field still works
+                let listing = match Command::new("fc-list")
+                    .args(["--format", "%{family}\\n"])
+                    .output()
+                {
+                    Ok(output) if output.status.success() => {
+                        String::from_utf8_lossy(&output.stdout).into_owned()
                     }
-                });
-            if started.is_ok() {
-                self.pending = Some(rx);
-            }
+                    Ok(output) => {
+                        log::warn!("fc-list failed: {}", output.status);
+                        String::new()
+                    }
+                    Err(error) => {
+                        log::warn!("fc-list did not run: {error}");
+                        String::new()
+                    }
+                };
+                if tx.send(parse(&listing)).is_ok() {
+                    wake();
+                }
+            });
+            self.pending = started.ok();
         }
         if let Some(rx) = &self.pending
-            && let Ok(names) = rx.try_recv()
+            && let Some(names) = rx.try_recv()
         {
             self.names = names;
             self.pending = None;
