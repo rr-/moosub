@@ -21,11 +21,11 @@ use std::fmt::Write as _;
 use eframe::egui::{Align2, Color32, FontId, Rect, Sense, Stroke, TextStyle, Ui, pos2, vec2};
 use visub_core::ass::{ass_color_opacity_percent, ass_color_to_rgb_hex};
 use visub_core::changes::Topic;
-use visub_core::cmd::style_edit::{Field, Kind};
-use visub_core::cmd::style_popup::EditPage;
 use visub_core::input::dispatch_key;
 use visub_core::overlay::PopupState;
 use visub_core::session::Core;
+use visub_core::style_edit::EditPage;
+use visub_core::style_edit::{Field, Kind};
 
 use crate::colors::ThemedColors;
 use crate::pane::{Pane, PaneCx, PaneSetup, Popup};

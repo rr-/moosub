@@ -1,12 +1,12 @@
 //! The styles popups' keys: ports of `StylesListState.handle_key` and
 //! `StyleEditState.handle_key` (`style_commands.py`).
 
-use crate::cmd::style_edit::{Channel, Field, StyleEdit};
-use crate::cmd::style_popup::EditPage;
 use crate::command_line::CommandLineState;
 use crate::editor::Overlay;
 use crate::input::{CommandResult, Input};
 use crate::overlay::PopupState;
+use crate::style_edit::EditPage;
+use crate::style_edit::{Channel, Field, StyleEdit};
 
 impl Input<'_> {
     /// The styles' names, as the list's rows.
@@ -210,13 +210,13 @@ impl Input<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::cmd::style_popup::EditPage;
     use crate::cmd::testing::{ex, setup};
     use crate::cmd::{CommandResult, Registry};
     use crate::input::dispatch_key;
     use crate::overlay::PopupState;
     use crate::session::Core;
     use crate::state::VimMode;
+    use crate::style_edit::EditPage;
 
     fn press(core: &mut Core, registry: &Registry, keys: &str) -> CommandResult {
         for key in keys.split(' ') {

@@ -1,8 +1,8 @@
 //! What the styles editor works out without painting: a colour field's
 //! ASS colour, and a hex colour's bytes.
 
-use visub_core::cmd::style_edit::Field;
 use visub_core::document::AssStyle;
+use visub_core::style_edit::Field;
 
 /// `RRGGBB` as bytes; `None` for anything else.
 pub(super) fn parse_hex(text: &str) -> Option<[u8; 3]> {

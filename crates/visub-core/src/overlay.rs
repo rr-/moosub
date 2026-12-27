@@ -11,9 +11,9 @@
 //! `input::popup`, one handler per variant; closing a nested popup goes
 //! back to its parent (`Overlay::parent`).
 
-use crate::cmd::metadata::MetadataPage;
-use crate::cmd::style_popup::EditPage;
 use crate::command_line::CommandLineState;
+use crate::metadata_page::MetadataPage;
+use crate::style_edit::EditPage;
 
 /// The state of a popup that is more than a list of rows: Python's
 /// `OverlayState`s, by their `OverlayKind`.

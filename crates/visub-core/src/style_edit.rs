@@ -13,6 +13,7 @@ use crate::ass::{
     ass_alpha_byte_to_opacity, ass_color_digits, ass_color_to_rgb_hex, ass_opacity_to_alpha_byte,
     rgb_hex_to_ass_color,
 };
+use crate::command_line::CommandLineState;
 use crate::document::AssStyle;
 use crate::pytext::PyFloat;
 
@@ -399,6 +400,17 @@ impl StyleEdit {
             *colour = new;
         }
     }
+}
+
+/// The style edit popup: a working copy, not the document's style, until
+/// `w` commits it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditPage {
+    /// The style's place in the document.
+    pub index: usize,
+    pub edit: StyleEdit,
+    /// The field whose text is being typed, and that text.
+    pub entry: Option<(Field, CommandLineState)>,
 }
 
 #[cfg(test)]

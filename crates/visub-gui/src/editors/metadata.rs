@@ -20,9 +20,9 @@ use std::sync::Arc;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{Color32, Galley, Rect, TextFormat, Ui, pos2, vec2};
 use visub_core::changes::Topic;
-use visub_core::cmd::metadata::{MetadataPage, TITLE};
 use visub_core::command_line::CommandLineState;
 use visub_core::editor::Overlay;
+use visub_core::metadata_page::{MetadataPage, TITLE};
 use visub_core::overlay::PopupState;
 use visub_core::session::Core;
 

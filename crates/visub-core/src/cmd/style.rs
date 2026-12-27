@@ -13,11 +13,9 @@
 //! `input::popup::metadata`).
 
 mod actor;
-pub mod edit;
 mod language;
 mod list;
-pub mod metadata;
-pub mod popup;
+mod metadata;
 
 use crate::cmd::{CommandError, Registry};
 use crate::editor::{Editor, Overlay};

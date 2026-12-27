@@ -1,9 +1,9 @@
 //! The metadata popup's keys: port of `MetadataEditState.handle_key`
 //! (`metadata_commands.py`).
 
-use crate::cmd::metadata::{FIELD_ORDER, MetadataPage};
 use crate::command_line::CommandLineState;
 use crate::input::{CommandResult, Input};
+use crate::metadata_page::{FIELD_ORDER, MetadataPage};
 use crate::overlay::PopupState;
 
 impl Input<'_> {
@@ -116,11 +116,11 @@ impl Input<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::cmd::metadata::{FIELD_ORDER, MetadataPage};
     use crate::cmd::testing::{ex, setup};
     use crate::cmd::{CommandResult, Registry};
     use crate::document::Document;
     use crate::input::dispatch_key;
+    use crate::metadata_page::{FIELD_ORDER, MetadataPage};
     use crate::overlay::PopupState;
     use crate::session::{Core, OpenDocument};
     use crate::state::VimMode;
