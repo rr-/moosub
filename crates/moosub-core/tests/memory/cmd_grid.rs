@@ -2,7 +2,8 @@
 //!
 //! The cursor and view commands allocate nothing per call; a line edit
 //! costs about the lines it changed, whatever the document's size, and so
-//! does the undo step it leaves. Each budget sits at or a little above
+//! does the undo step it leaves (`sort_subs` is Lua: moosub-lua's
+//! `memory_lua.rs`). Each budget sits at or a little above
 //! the number measured when it was written (noted beside it).
 
 use crate::common;
@@ -82,25 +83,6 @@ fn shifting_a_selection_costs_the_lines_it_moved() {
     // ten lines' copies and the undo step's hunks of the old ones
     assert!(usage.allocations <= 40, "{usage:?}"); // measured 34
     assert!(usage.retained <= 3072, "{usage:?}"); // measured 2692 B
-}
-
-#[test]
-fn sorting_a_selection_costs_the_lines_it_sorted() {
-    let (mut session, registry) = big_session();
-    subs(&mut session).selection = Some(Selection::range(100, 109));
-    run(&mut session, &registry, "sort_subs", &["start"]);
-    session.pump().unwrap();
-    let ((), usage) = common::measure(|| {
-        run(
-            &mut session,
-            &registry,
-            "sort_subs",
-            &["start", "--reverse"],
-        );
-    });
-    // the lines move, not copied: the undo step keeps ten pointers
-    assert!(usage.allocations <= 8, "{usage:?}"); // measured 5
-    assert!(usage.retained <= 1536, "{usage:?}"); // measured 1056 B
 }
 
 #[test]

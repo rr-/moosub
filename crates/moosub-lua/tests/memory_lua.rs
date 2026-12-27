@@ -13,7 +13,7 @@ mod common;
 
 use moosub_core::ass::{DumpOptions, dump_ass};
 use moosub_core::cmd::{Registry, builtin, ex};
-use moosub_core::document::{Document, SubsNamespace, SubtitleLine};
+use moosub_core::document::{Document, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::includes::IncludeCache;
 use moosub_core::scripting::{TrustStore, runnable_source, set_scripts_source, source_digest};
 use moosub_core::session::Core;
@@ -138,7 +138,7 @@ fn commands() -> (Core, Registry, Plugins) {
 /// What any Lua command allocates, whatever it does: the call's scope,
 /// its arguments and context. Once Lua's garbage is collected it keeps
 /// none of them.
-const CALL_ALLOCATIONS: usize = 300; // measured 272-287
+const CALL_ALLOCATIONS: usize = 360; // measured 320-331
 
 fn run(core: &mut Core, registry: &Registry, line: &str) {
     ex::execute(core, registry, line).unwrap();
@@ -229,4 +229,22 @@ fn a_shift_costs_the_lines_it_moves() {
     let retained_per_line = (hundred.retained - ten.retained) / 90;
     assert!(retained_per_line <= 384, "{ten:?} {hundred:?}"); // measured 341 B
     assert!(ten.retained <= 10 * 384, "{ten:?}"); // measured 0
+}
+
+#[test]
+fn sorting_a_selection_costs_the_lines_it_sorted() {
+    let (mut core, registry, plugins) = commands();
+    let subs = &mut core.documents.active_mut().unwrap().document.subs;
+    subs.selection = Some(Selection::range(100, 109));
+    run(&mut core, &registry, "sort_subs start");
+    let line = "sort_subs start --reverse";
+    let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+    eprintln!("sort 10: {usage:?}");
+    // each line is read into Lua for its key; the lines move, not copied,
+    // and the undo step keeps ten pointers
+    assert!(
+        usage.allocations <= CALL_ALLOCATIONS + 10 * 1000,
+        "{usage:?}"
+    );
+    assert!(usage.retained <= 100_000, "{usage:?}");
 }

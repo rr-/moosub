@@ -561,6 +561,7 @@ function Outline:warped(field, t) end
 ---@field aliases? string[] Other names the command answers to.
 ---@field description? string One line for the command list and completion.
 ---@field range? boolean Whether it takes a range (`:3,7name`): the lines in it are selected while it runs, so `cx:selection()` is the range. Without it a range is an error. Default false.
+---@field complete? string[] The words the command line offers after the name, such as the fields `sort_subs` sorts by.
 
 ---What a command's `run` gets after `cx`: the words typed after its name, `args[1]` onwards, split as a shell would (quotes keep spaces). `:upper a 'b c'` gives `{"a", "b c"}`.
 ---
@@ -668,6 +669,49 @@ function Cx:resolve_time(time, from_ms) end
 ---@param ms integer The new time in ms.
 function Cx:set_boundary(i, edge, ms) end
 
+---The visual selection's first and last line; nil when there's
+---none. Unlike `range`, never the current line alone.
+---
+---*For plugins only.*
+---@return integer? first Its first line, from 1.
+---@return integer? last Its last line.
+function Cx:visual() end
+
+---Moves `lines` one slot up (`direction` -1) or down (1) each,
+---past whatever line is there, keeping their order; the current
+---line and the selection go with them.
+---
+---*For plugins only.*
+---
+---Example:
+---```lua
+---local lines = cx:selection()
+---if cx:move_lines(lines, -1) then
+---  for k, i in ipairs(lines) do lines[k] = i - 1 end
+---end
+---```
+---@param lines integer[] The lines' numbers, from 1.
+---@param direction integer -1 or 1.
+---@return boolean moved False when a line was already at the edge: nothing moved.
+function Cx:move_lines(lines, direction) end
+
+---Reorders the lines from `first` on: the line now `order[1]`
+---goes first, and so on. Each line keeps its fields, and the
+---current line and the selection stay where they are.
+---
+---*For plugins only.*
+---
+---Errors: When `order` isn't such a reordering.
+---
+---Example:
+---```lua
+----- reverses lines 3 to 5
+---cx:permute(3, {5, 4, 3})
+---```
+---@param first integer Where the reordered lines start, from 1.
+---@param order integer[] Line numbers from `first` to `first + #order - 1`, each once.
+function Cx:permute(first, order) end
+
 ---Changes some of line `i`'s fields.
 ---
 ---*For plugins only.*
@@ -758,6 +802,11 @@ function Cx:run(name, ...) end
 ---*For plugins only.*
 ---@param message string What to show.
 function Cx:flash(message) end
+
+---Clears the message line.
+---
+---*For plugins only.*
+function Cx:clear_flash() end
 
 ---The player's speed, volume and mute.
 ---

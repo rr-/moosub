@@ -39,6 +39,12 @@ fn run(core: &mut Core, registry: &Registry, line: &str) {
     }
 }
 
+/// Runs `name` with `words` and a count, as a key with a count does.
+fn with_count(core: &mut Core, registry: &Registry, name: &str, count: u32, words: &[&str]) {
+    let id = registry.resolve(name).unwrap();
+    cmd::run(core, registry, id, Some(count), Argv::Strs(words)).unwrap();
+}
+
 /// The bindings the editor ships, the Lua commands' included: each step
 /// names a command that takes its arguments.
 #[test]
@@ -283,11 +289,6 @@ mod playback {
     fn playback(core: &Core) -> (f64, u8, bool) {
         let playback = &core.editor.services.media.playback;
         (playback.speed(), playback.volume(), playback.muted())
-    }
-
-    fn with_count(core: &mut Core, registry: &Registry, name: &str, count: u32, words: &[&str]) {
-        let id = registry.resolve(name).unwrap();
-        cmd::run(core, registry, id, Some(count), Argv::Strs(words)).unwrap();
     }
 
     #[test]
@@ -581,5 +582,207 @@ mod timing {
         subs.set_current(Some(1));
         run(&mut core, &registry, "start +500ms");
         assert_eq!(times(&core)[..2], [(0, 10500), (10500, 15000)]);
+    }
+}
+
+mod lines {
+    use super::*;
+
+    fn subs(core: &mut Core) -> &mut SubsNamespace {
+        &mut document(core).subs
+    }
+
+    fn numbered(count: usize) -> (Core, Registry, Plugins) {
+        let names: Vec<String> = (0..count).map(|i| i.to_string()).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        setup(&names)
+    }
+
+    #[test]
+    fn sub_move_reorders_the_current_line() {
+        /// Lines, current, count, flag, texts, current after.
+        type Case = (
+            usize,
+            usize,
+            u32,
+            &'static str,
+            &'static [&'static str],
+            usize,
+        );
+        let cases: [Case; 4] = [
+            (3, 0, 1, "--below", &["1", "0", "2"], 1),
+            (3, 2, 1, "--above", &["0", "2", "1"], 1),
+            // a no-op at the edge
+            (3, 0, 1, "--above", &["0", "1", "2"], 0),
+            (4, 0, 3, "--below", &["1", "2", "3", "0"], 3),
+        ];
+        for (lines, current, count, flag, expected, after) in cases {
+            let command = format!("{count}sub_move {flag}");
+            let (mut core, registry, _plugins) = numbered(lines);
+            subs(&mut core).set_current(Some(current));
+            with_count(&mut core, &registry, "sub_move", count, &[flag]);
+            assert_eq!(texts(&core), expected, "{command}");
+            assert_eq!(subs(&mut core).current_sub(), Some(after), "{command}");
+        }
+    }
+
+    #[test]
+    fn sub_move_moves_the_selection_as_a_block() {
+        let (mut core, registry, _plugins) = numbered(4);
+        subs(&mut core).selection = Some(Selection::range(0, 1));
+        run(&mut core, &registry, "sub_move --below");
+        assert_eq!(texts(&core), ["2", "0", "1", "3"]);
+        let selection = subs(&mut core).selection.clone().unwrap();
+        assert_eq!(selection.ordered_indices(), [1, 2]);
+    }
+
+    #[test]
+    fn sub_move_refuses_bad_words() {
+        let cases = [
+            ("sub_move", "sub_move: one of --above, --below is required"),
+            (
+                "sub_move --above --below",
+                "sub_move: --above and --below cannot go together",
+            ),
+            ("sub_move --up", "sub_move: unknown option: --up"),
+            ("sub_move --above x", "sub_move: unexpected argument: x"),
+            ("sub_glue_prev x", "sub_glue_prev: unexpected argument: x"),
+            ("sort_subs", "sort_subs: expected a field"),
+            ("sort_subs colour", "sort_subs: unknown field: colour"),
+            ("sort_subs start end", "sort_subs: unexpected argument: end"),
+        ];
+        for (command, message) in cases {
+            let (mut core, registry, _plugins) = numbered(3);
+            subs(&mut core).selection = Some(Selection::range(0, 2));
+            run(&mut core, &registry, command);
+            assert_eq!(texts(&core), ["0", "1", "2"], "{command}");
+            assert_eq!(core.editor.flash.as_deref(), Some(message), "{command}");
+        }
+    }
+
+    #[test]
+    fn sort_subs_sorts_the_selected_range_by_a_field() {
+        type Set = fn(&mut SubtitleLine, usize);
+        type Get = fn(&SubtitleLine) -> String;
+        let cases: [(&str, Set, Get); 5] = [
+            (
+                "start",
+                |l, i| l.start_time_ms = [30, 10, 20][i],
+                |l| l.start_time_ms.to_string(),
+            ),
+            (
+                "end",
+                |l, i| l.end_time_ms = [30, 10, 20][i],
+                |l| l.end_time_ms.to_string(),
+            ),
+            (
+                "actor",
+                |l, i| l.actor = ["carol", "alice", "bob"][i].to_owned(),
+                |l| l.actor.clone(),
+            ),
+            (
+                "style",
+                |l, i| l.style = ["carol", "alice", "bob"][i].into(),
+                |l| l.style.to_string(),
+            ),
+            (
+                "layer",
+                |l, i| l.layer = [3, 1, 2][i],
+                |l| l.layer.to_string(),
+            ),
+        ];
+        for (field, set, get) in cases {
+            let (mut core, registry, _plugins) = numbered(3);
+            for index in 0..3 {
+                set(subs(&mut core).line_mut(index), index);
+            }
+            subs(&mut core).selection = Some(Selection::range(0, 2));
+            core.editor.flash("stale".to_owned());
+            run(&mut core, &registry, &format!("sort_subs {field}"));
+            let got: Vec<String> = subs(&mut core).iter().map(get).collect();
+            let mut want = got.clone();
+            want.sort();
+            assert_eq!(got, want, "{field}");
+            assert_eq!(texts(&core), ["1", "2", "0"], "{field}");
+            assert_eq!(core.editor.flash, None, "{field}");
+        }
+    }
+
+    fn actors(core: &mut Core) -> Vec<String> {
+        subs(core).iter().map(|line| line.actor.clone()).collect()
+    }
+
+    fn with_actors(core: &mut Core, names: &[&str]) {
+        subs(core).set_lines(names.iter().enumerate().map(|(i, name)| SubtitleLine {
+            actor: (*name).to_owned(),
+            text: i.to_string(),
+            ..SubtitleLine::default()
+        }));
+    }
+
+    #[test]
+    fn sort_subs_reverses_stably_and_touches_only_the_selection() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        with_actors(&mut core, &["b", "a", "c", "a"]);
+        subs(&mut core).selection = Some(Selection::range(0, 3));
+        run(&mut core, &registry, "sort_subs actor --reverse");
+        assert_eq!(actors(&mut core), ["c", "b", "a", "a"]);
+        assert_eq!(texts(&core), ["2", "0", "1", "3"]);
+
+        with_actors(&mut core, &["z", "c", "b", "a", "z"]);
+        subs(&mut core).selection = Some(Selection::range(1, 3));
+        run(&mut core, &registry, "sort_subs actor");
+        assert_eq!(actors(&mut core), ["z", "a", "b", "c", "z"]);
+    }
+
+    #[test]
+    fn sort_subs_warns_without_a_selection_to_sort() {
+        let (mut core, registry, _plugins) = numbered(3);
+        run(&mut core, &registry, "sort_subs start");
+        assert_eq!(core.editor.flash.as_deref(), Some("No visual selection"));
+        subs(&mut core).selection = Some(Selection::range(1, 1));
+        run(&mut core, &registry, "sort_subs start");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("Only 1 row selected, nothing to sort")
+        );
+    }
+
+    #[test]
+    fn sort_subs_completes_its_fields() {
+        let (core, registry, _plugins) = numbered(0);
+        let command = registry.get("sort_subs").unwrap();
+        let fields = command.handler.arg_candidates(&core.editor);
+        assert_eq!(fields, ["actor", "end", "layer", "start", "style"]);
+    }
+
+    fn times(core: &mut Core) -> Vec<(i64, i64)> {
+        subs(core)
+            .iter()
+            .map(|line| (line.start_time_ms, line.end_time_ms))
+            .collect()
+    }
+
+    #[test]
+    fn the_glues_meet_the_neighbour_or_say_there_is_none() {
+        let (mut core, registry, _plugins) = numbered(3);
+        for (index, (start, end)) in [(0, 1000), (1500, 2000), (2600, 3000)]
+            .into_iter()
+            .enumerate()
+        {
+            let line = subs(&mut core).line_mut(index);
+            line.start_time_ms = start;
+            line.end_time_ms = end;
+        }
+        subs(&mut core).set_current(Some(1));
+        run(&mut core, &registry, "sub_glue_prev");
+        run(&mut core, &registry, "sub_glue_next");
+        assert_eq!(times(&mut core), [(0, 1000), (1000, 2600), (2600, 3000)]);
+        subs(&mut core).set_current(Some(0));
+        run(&mut core, &registry, "sub_glue_prev");
+        assert_eq!(core.editor.flash.as_deref(), Some("No previous subtitle"));
+        subs(&mut core).set_current(Some(2));
+        run(&mut core, &registry, "sub_glue_next");
+        assert_eq!(core.editor.flash.as_deref(), Some("No next subtitle"));
     }
 }

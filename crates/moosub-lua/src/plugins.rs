@@ -22,6 +22,7 @@
 //! far, and shows as `Error: <message>`, as Python showed an exception;
 //! `moosub.fail`'s message shows as it is, as Python's `CommandError`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,7 @@ use moosub_core::cmd::{
 };
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document};
+use moosub_core::editor::Editor;
 use moosub_core::includes::IncludeCache;
 use moosub_core::state::VimMode;
 use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
@@ -121,8 +123,14 @@ pub(crate) const REGISTRATION: Group = Group {
                 if spec.get::<Option<bool>>("range")?.unwrap_or(false) {
                     command = command.takes_range();
                 }
+                let complete = spec.get::<Option<Vec<String>>>("complete")?;
                 let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
-                gathered.commands.push((command, name, run));
+                gathered.commands.push(Gathering {
+                    spec: command,
+                    name,
+                    run,
+                    complete: complete.unwrap_or_default(),
+                });
                 Ok(())
             })?;
             Ok(Value::Function(command))
@@ -310,7 +318,11 @@ end)"#
                 /// Whether it takes a range (`:3,7name`): the lines in it are
                 /// selected while it runs, so `cx:selection()` is the range.
                 /// Without it a range is an error. Default false.
-                range: "boolean?",
+                range: "boolean?";
+                scope Plugin since 6;
+                /// The words the command line offers after the name, such as
+                /// the fields `sort_subs` sorts by.
+                complete: "string[]?",
             ],
             methods: &[],
         },
@@ -467,6 +479,49 @@ end"#
             errors "When there's no line `i`, or `edge` is neither."
             scope Plugin since 6;
 
+            /// The visual selection's first and last line; nil when there's
+            /// none. Unlike `range`, never the current line alone.
+            fn "visual"() -> (
+                /// Its first line, from 1.
+                first: "integer?",
+                /// Its last line.
+                last: "integer?",
+            )
+            scope Plugin since 6;
+
+            /// Moves `lines` one slot up (`direction` -1) or down (1) each,
+            /// past whatever line is there, keeping their order; the current
+            /// line and the selection go with them.
+            fn "move_lines"(
+                /// The lines' numbers, from 1.
+                lines: "integer[]",
+                /// -1 or 1.
+                direction: "integer",
+            ) -> (
+                /// False when a line was already at the edge: nothing moved.
+                moved: "boolean",
+            )
+            example r"local lines = cx:selection()
+    if cx:move_lines(lines, -1) then
+      for k, i in ipairs(lines) do lines[k] = i - 1 end
+    end"
+            scope Plugin since 6;
+
+            /// Reorders the lines from `first` on: the line now `order[1]`
+            /// goes first, and so on. Each line keeps its fields, and the
+            /// current line and the selection stay where they are.
+            fn "permute"(
+                /// Where the reordered lines start, from 1.
+                first: "integer",
+                /// Line numbers from `first` to `first + #order - 1`, each
+                /// once.
+                order: "integer[]",
+            )
+            errors "When `order` isn't such a reordering."
+            example r"-- reverses lines 3 to 5
+        cx:permute(3, {5, 4, 3})"
+            scope Plugin since 6;
+
             /// Changes some of line `i`'s fields.
             fn "edit"(
                 /// The line's number, from 1.
@@ -560,6 +615,10 @@ cx:insert(i + 1, {
             )
             scope Plugin since 1;
 
+            /// Clears the message line.
+            fn "clear_flash"()
+            scope Plugin since 6;
+
             /// The player's speed, volume and mute.
             fn "playback"() -> (
                 /// The player's state.
@@ -621,11 +680,19 @@ pub struct Plugins {
     told: HashSet<String>,
 }
 
+/// One `moosub.command`.
+struct Gathering {
+    spec: Spec,
+    name: String,
+    run: Function,
+    complete: Vec<String>,
+}
+
 /// What `moosub.command` and `moosub.lint` gathered while a plugin loaded.
 #[derive(Default)]
 struct Gathered {
-    /// Each command's spec, name and `run`.
-    commands: Vec<(Spec, String, Function)>,
+    /// Each command, in the order the plugin registered them.
+    commands: Vec<Gathering>,
     checkers: Vec<Function>,
 }
 
@@ -782,11 +849,18 @@ impl Plugins {
         let loaded = load();
         let gathered = std::mem::take(&mut *lua.app_data_mut::<Gathered>().expect("installed"));
         loaded.map_err(|e| engine::message(&e))?;
-        for (spec, name, run) in gathered.commands {
+        for Gathering {
+            spec,
+            name,
+            run,
+            complete,
+        } in gathered.commands
+        {
             let command = LuaCommand {
                 lua: lua.clone(),
                 name: name.clone(),
                 run,
+                complete,
             };
             registry
                 .register(spec, Handler::edit(command))
@@ -836,6 +910,8 @@ struct LuaCommand {
     /// Its name, which a `moosub.usage` message starts with.
     name: String,
     run: Function,
+    /// Its spec's `complete`.
+    complete: Vec<String>,
 }
 
 impl ParseArgs for LuaCommand {
@@ -843,6 +919,10 @@ impl ParseArgs for LuaCommand {
 
     fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         Ok(argv)
+    }
+
+    fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
+        self.complete.iter().cloned().map(Cow::Owned).collect()
     }
 }
 
@@ -936,15 +1016,15 @@ impl LuaCx<'_, '_> {
 impl UserData for LuaCx<'_, '_> {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         Self::add_document_methods(methods);
-        Self::add_timing_methods(methods);
+        Self::add_range_methods(methods);
         Self::add_editor_methods(methods);
     }
 }
 
 impl LuaCx<'_, '_> {
     /// The methods that read or change the active document.
-    /// The range and the times in it.
-    fn add_timing_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+    /// The range, the order of lines and their times.
+    fn add_range_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method_mut("range", |_, this, ()| {
             let range = this.document()?.subs.effective_range();
             Ok(range.map_or((None, None), |(first, last)| {
@@ -972,6 +1052,58 @@ impl LuaCx<'_, '_> {
                 Ok(())
             },
         );
+        methods.add_method_mut("visual", |_, this, ()| {
+            let selection = this.document()?.subs.selection.as_ref();
+            Ok(selection.map_or((None, None), |selection| {
+                let (first, last) = selection.normalized();
+                (Some(first + 1), Some(last + 1))
+            }))
+        });
+        methods.add_method_mut(
+            "move_lines",
+            |_, this, (lines, direction): (Vec<i64>, i32)| {
+                let subs = &mut this.document()?.subs;
+                let len = subs.count();
+                let lines = lines
+                    .into_iter()
+                    .map(|at| Self::index(at, len))
+                    .collect::<mlua::Result<Vec<_>>>()?;
+                if !matches!(direction, -1 | 1) {
+                    let message = format!("direction must be -1 or 1, not {direction}");
+                    return Err(mlua::Error::runtime(message));
+                }
+                Ok(subs.move_indices(lines, direction))
+            },
+        );
+        methods.add_method_mut("permute", |_, this, (first, order): (i64, Vec<i64>)| {
+            let subs = &mut this.document()?.subs;
+            let start = Self::index(first, subs.count().max(1))?;
+            let end = start + order.len();
+            let mut seen = vec![false; order.len()];
+            let taken = order
+                .iter()
+                .map(|&at| {
+                    let slot = usize::try_from(at - 1)
+                        .ok()
+                        .and_then(|at| at.checked_sub(start))
+                        .filter(|&slot| slot < order.len() && end <= subs.count())
+                        .filter(|&slot| !std::mem::replace(&mut seen[slot], true));
+                    slot.ok_or_else(|| {
+                        let message = format!(
+                            "order must name lines {first} to {} once each, not {at}",
+                            first + i64::try_from(order.len()).unwrap_or(i64::MAX) - 1
+                        );
+                        mlua::Error::runtime(message)
+                    })
+                })
+                .collect::<mlua::Result<Vec<_>>>()?;
+            let old = subs.splice(start..end, []);
+            subs.splice(
+                start..start,
+                taken.into_iter().map(|slot| Arc::clone(&old[slot])),
+            );
+            Ok(())
+        });
         methods.add_method_mut("resolve_time", |_, this, (time, from): (Table, i64)| {
             let time = TimeArg {
                 ms: time.get("ms")?,
@@ -1080,6 +1212,10 @@ impl LuaCx<'_, '_> {
         );
         methods.add_method_mut("flash", |_, this, message: String| {
             this.cx.editor_mut().flash(message);
+            Ok(())
+        });
+        methods.add_method_mut("clear_flash", |_, this, ()| {
+            this.cx.editor_mut().clear_flash();
             Ok(())
         });
         methods.add_method_mut("style", |lua, this, name: String| {

@@ -1534,6 +1534,7 @@ What `moosub.command` registers.
 | `aliases` | `string[]?` | Other names the command answers to. |
 | `description` | `string?` | One line for the command list and completion. |
 | `range` | `boolean?` | Whether it takes a range (`:3,7name`): the lines in it are selected while it runs, so `cx:selection()` is the range. Without it a range is an error. Default false. |
+| `complete` | `string[]?` | The words the command line offers after the name, such as the fields `sort_subs` sorts by. |
 
 ### `moosub.CommandArgs`
 
@@ -1732,6 +1733,78 @@ neighbour ending (or starting) on the same frame goes along.
 
 **Errors**: When there's no line `i`, or `edge` is neither.
 
+#### `moosub.Cx:visual`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:visual(): integer?, integer?
+```
+
+The visual selection's first and last line; nil when there's
+none. Unlike `range`, never the current line alone.
+
+**Returns**
+
+- `first` (`integer?`): Its first line, from 1.
+- `last` (`integer?`): Its last line.
+
+#### `moosub.Cx:move_lines`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:move_lines(lines: integer[], direction: integer): boolean
+```
+
+Moves `lines` one slot up (`direction` -1) or down (1) each,
+past whatever line is there, keeping their order; the current
+line and the selection go with them.
+
+**Parameters**
+
+- `lines` (`integer[]`): The lines' numbers, from 1.
+- `direction` (`integer`): -1 or 1.
+
+**Returns**
+
+- `moved` (`boolean`): False when a line was already at the edge: nothing moved.
+
+**Example**
+
+```lua
+local lines = cx:selection()
+if cx:move_lines(lines, -1) then
+  for k, i in ipairs(lines) do lines[k] = i - 1 end
+end
+```
+
+#### `moosub.Cx:permute`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:permute(first: integer, order: integer[])
+```
+
+Reorders the lines from `first` on: the line now `order[1]`
+goes first, and so on. Each line keeps its fields, and the
+current line and the selection stay where they are.
+
+**Parameters**
+
+- `first` (`integer`): Where the reordered lines start, from 1.
+- `order` (`integer[]`): Line numbers from `first` to `first + #order - 1`, each once.
+
+**Errors**: When `order` isn't such a reordering.
+
+**Example**
+
+```lua
+-- reverses lines 3 to 5
+cx:permute(3, {5, 4, 3})
+```
+
 #### `moosub.Cx:edit`
 
 *For plugins.*
@@ -1892,6 +1965,16 @@ Shows `message` in the editor's footer.
 **Parameters**
 
 - `message` (`string`): What to show.
+
+#### `moosub.Cx:clear_flash`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:clear_flash()
+```
+
+Clears the message line.
 
 #### `moosub.Cx:playback`
 
