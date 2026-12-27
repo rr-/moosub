@@ -13,7 +13,7 @@ use visub_core::includes::IncludeCache;
 use visub_core::media::subtitle_render::{Change, ImageKind, RenderSize, SubtitleRenderer};
 use visub_render::fonts::{FontBook, FontMatcher};
 use visub_render::measure::LibassMeasurer;
-use visub_render::outlines::{Align, Outline, OutlineOptions, text_outline};
+use visub_render::outlines::{Align, MAX_POINTS, Outline, OutlineOptions, text_outline};
 use visub_render::renderer::AssRenderer;
 
 use support::{FAMILY, pinned_font_dir, pinned_fonts, script};
@@ -316,4 +316,22 @@ fn specks_are_kept_unless_asked_not_to() {
     let plain = count(0.0, true);
     assert_eq!(count(2.0, true), plain);
     assert!(count(2.0, false) < plain);
+}
+
+#[test]
+fn a_zero_or_nan_step_makes_a_bounded_number_of_points() {
+    let Some(mut book) = book("step") else {
+        return;
+    };
+    for step in [0.0, f64::NAN, 1e-300, -1.0] {
+        for tolerance in [0.0, 0.05] {
+            let options = OutlineOptions {
+                step,
+                tolerance,
+                ..OutlineOptions::default()
+            };
+            let made = points(&outline(&mut book, "Mako", &options));
+            assert!(made <= MAX_POINTS * 2, "step {step}: {made} points");
+        }
+    }
 }

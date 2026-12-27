@@ -3,7 +3,7 @@
 -- The visub Lua API, as lua-language-server reads it. Generated from
 -- crates/visub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 3, for document scripts.
+-- API version 4, for document scripts.
 
 ---A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
 ---
@@ -185,6 +185,41 @@ function visub.color.format(r, g, b) end
 ---@return visub.Ruby[]? rubies The readings in hiragana; nil when the dictionary is not available.
 function visub.furigana(text) end
 
+---`text` (`\N` or a newline breaking lines, as a line's text
+---holds them, `\h` hard spaces, no override tags) in the font `family` at `size`, as an outline in script
+---pixels from the top left of its layout box, laid out the way
+---libass lays it out closely enough for a sign: the font's
+---advances and pair kerning, sized like libass sizes it. No
+---segment is longer than about `opts.step` pixels, so a warp
+---can bend every edge.
+---
+---The font is looked for in the `fonts_dir` setting's directory,
+---then among the installed ones.
+---
+---Errors: When no font of the family is found, or `opts` has an unknown key or an `align` other than the three.
+---
+---Example:
+---```lua
+---local outline = visub.text_outline("Tears", "Arial", 32, {bold = true})
+---local left, top, right, bottom = outline:bounds()
+---```
+---@param text string The text, without override tags.
+---@param family string The font's family name, as a style's `Fontname`.
+---@param size number The size, as a style's `Fontsize`.
+---@param opts? visub.OutlineOpts The style and precision.
+---@return visub.Outline outline The outline.
+function visub.text_outline(text, family, size, opts) end
+
+---An outline from flat `{x1, y1, x2, y2, ...}` lists, one a
+---contour: the inverse of `outline:contours()`.
+---
+---Errors: When a contour has an odd count of numbers.
+---@param contours number[][] The contours.
+---@param width? number The layout box's width; the rightmost x (at least 0) when left out.
+---@param height? number The layout box's height; the bottommost y (at least 0) when left out.
+---@return visub.Outline outline The outline.
+function visub.outline_from(contours, width, height) end
+
 ---A postprocess call's arguments, as one table: positional ones from 1, named ones by name. `f(1.5, "a", dy=7)` gives `{1.5, "a", dy = 7}`. The call uses Python's literal syntax, so files written for bubblesub2 keep working: numbers, strings in either quote, `True`, `False`, `None` (or `true`, `false`, `nil`), and lists or tuples of these, which become tables. `None` becomes nil, so a named argument given as `None` reads as absent.
 ---
 ---*For document scripts only.*
@@ -348,4 +383,121 @@ function ScriptLine:with(fields) end
 ---@field start integer The first byte of the stretch, 1-based.
 ---@field last integer The last byte of the stretch, inclusive.
 ---@field reading string The reading, in hiragana.
+
+---How `visub.text_outline` lays text out, as Python's keyword arguments. Unknown keys are an error.
+---@class visub.OutlineOpts
+---@field bold? boolean Bold letters (false).
+---@field italic? boolean Italic letters (false).
+---@field scale_x? number Horizontal scale in percent (100).
+---@field scale_y? number Vertical scale in percent (100).
+---@field spacing? number Extra pixels between letters (0).
+---@field align? string `"left"`, `"center"` (the default) or `"right"`: how lines of several widths line up.
+---@field step? number The longest segment in pixels (1).
+---@field tolerance? number Points straying less than this from a straight line are dropped (0 keeps them all).
+---@field keep_specks? boolean Leave contours too small to simplify as they are (true).
+
+---Where `outline:drawing` puts the points and how it writes them.
+---@class visub.DrawingOpts
+---@field dx? number Added to every x (0).
+---@field dy? number Added to every y (0).
+---@field precision? integer Decimals a coordinate (2, at most 17).
+
+---One wave of a warp: `amp * sin(kx*X + ky*Y + w*t + phase)` added to the point's `axis`, X and Y being what the field's `frame` says. Missing numbers are 0.
+---@class visub.Wave
+---@field axis string `"x"` or `"y"`: the coordinate the wave moves.
+---@field amp? number How far it moves points, in pixels.
+---@field kx? number Radians a pixel along X.
+---@field ky? number Radians a pixel along Y.
+---@field w? number Radians a millisecond of `t`.
+---@field phase? number Radians added to the angle.
+
+---A displacement field for `outline:warped`. For each point p, with `r = p - origin`, the moved point is `p + stretch * r + push + normal * n` (n the point's unit normal, out of the fill), plus each of `waves`. Pairs are `{x, y}`; missing terms are 0 and unknown keys an error.
+---@class visub.WarpField
+---@field origin? number[] `{x, y}`: the point `r` is measured from.
+---@field stretch? number[] `{x, y}`: how much of `r` is added, per axis.
+---@field push? number[] `{x, y}`: added to every point.
+---@field normal? number Pixels every point moves along its normal.
+---@field frame? string What a wave reads as X, Y: `"relative"` (the default) is `r`; `"absolute"` is `offset + p`.
+---@field offset? number[] `{x, y}`: where the outline is placed (its `\pos`), for the absolute frame.
+---@field waves? visub.Wave[] The waves, added in order.
+
+---Text as closed polylines, kept in Rust. Methods return new outlines; `contours` copies the points into Lua when a script needs them one by one.
+---@class visub.Outline
+---@field width number The layout box's width in pixels: the widest line's advance.
+---@field height number The layout box's height in pixels: the lines' heights.
+---@field count integer How many points there are, over all contours.
+local Outline = {}
+
+---The smallest box around the points; all 0 without points.
+---@return number left The leftmost x.
+---@return number top The topmost y.
+---@return number right The rightmost x.
+---@return number bottom The bottommost y.
+function Outline:bounds() end
+
+---The mean of the points (`water_in`'s centre); 0, 0
+---without points.
+---@return number x The mean x.
+---@return number y The mean y.
+function Outline:centroid() end
+
+---The outline scaled from the origin, its box too: the
+---squeeze libass gives drawings on a video of another shape
+---than the script's.
+---
+---Example:
+---```lua
+---local narrow = outline:scaled(0.75, 1)
+---```
+---@param sx number The factor for x.
+---@param sy? number The factor for y; `sx` when left out.
+---@return visub.Outline outline The scaled outline.
+function Outline:scaled(sx, sy) end
+
+---The outline moved by `dx`, `dy`; its box keeps its size.
+---@param dx number Pixels to the right.
+---@param dy number Pixels down.
+---@return visub.Outline outline The moved outline.
+function Outline:translated(dx, dy) end
+
+---The points copied into Lua, a flat `{x1, y1, x2, y2, ...}`
+---list a contour: for a script that moves points in a way no
+---warp field covers. `visub.outline_from` turns the lists
+---back into an outline.
+---@return number[][] contours The contours.
+function Outline:contours() end
+
+---The outline as ASS drawing commands, for an event's text
+---after `\p1`: `m x y l x y x y ...` a contour, contours of
+---fewer than 3 points left out. Formatted in Rust, as
+---Python's `drawing`.
+---
+---Errors: When `opts` has a key other than `dx`, `dy` and `precision`, or a precision past 17.
+---
+---Example:
+---```lua
+---local text = '{\\an7\\pos(10,20)\\p1}' .. outline:drawing()
+---```
+---@param opts? visub.DrawingOpts An offset for every point, and the decimals.
+---@return string drawing The drawing.
+function Outline:drawing(opts) end
+
+---The outline with every point moved by the field `field` at
+---`t` ms, the loop run in Rust. Normals, when the field has
+---a `normal` term, are found once per outline and kept.
+---
+---Errors: When `field` or a wave has an unknown key, or a `frame` or `axis` that isn't one of the names above.
+---
+---Example:
+---```lua
+---local k = 2 * math.pi / 60
+---local bent = outline:warped({
+---  frame = "absolute", offset = {left, top},
+---  waves = {{axis = "y", amp = 4, kx = k, w = 2 * math.pi / 700}},
+---}, t)
+---```
+---@param field visub.WarpField The displacement field.
+---@param t? number The time the waves' `w` multiplies, in ms; 0 when left out.
+---@return visub.Outline outline The moved outline.
+function Outline:warped(field, t) end
 

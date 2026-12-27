@@ -85,14 +85,21 @@ fn dist(a: Point, b: Point) -> f64 {
     (b.0 - a.0).hypot(b.1 - a.1)
 }
 
-fn count_for(length: f64, step: f64, least: usize) -> usize {
+/// The most points one `text_outline` call makes, however small its
+/// `step`: a step of 0 would else ask for as many as `usize` holds. Past
+/// it, segments are no longer split (a curve keeps its `least` points).
+pub const MAX_POINTS: usize = 4_000_000;
+
+/// How many pieces a segment of `length` splits into at `step`, at
+/// least `least`, and at most what is left of `room`.
+fn count_for(length: f64, step: f64, least: usize, room: usize) -> usize {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "a small positive segment count"
     )]
     let count = (length / step).ceil() as usize;
-    count.max(least)
+    count.min(room).max(least)
 }
 
 #[expect(clippy::cast_precision_loss, reason = "segment counts are small")]
@@ -104,6 +111,8 @@ fn fraction(i: usize, count: usize) -> f64 {
 /// segment is longer than `step` (in font units).
 struct FlatPen {
     step: f64,
+    /// How many more points may be made ([`MAX_POINTS`]).
+    room: usize,
     contours: Vec<Contour>,
     current: Contour,
 }
@@ -121,7 +130,8 @@ impl OutlinePen for FlatPen {
 
     fn line_to(&mut self, x: f32, y: f32) {
         let (start, end) = (self.last(), (f64::from(x), f64::from(y)));
-        let count = count_for(dist(start, end), self.step, 1);
+        let count = count_for(dist(start, end), self.step, 1, self.room);
+        self.room = self.room.saturating_sub(count);
         for i in 1..=count {
             let t = fraction(i, count);
             self.current.push((
@@ -134,7 +144,8 @@ impl OutlinePen for FlatPen {
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
         let p0 = self.last();
         let (p1, p2) = ((f64::from(x1), f64::from(y1)), (f64::from(x), f64::from(y)));
-        let count = count_for(dist(p0, p1) + dist(p1, p2), self.step, 2);
+        let count = count_for(dist(p0, p1) + dist(p1, p2), self.step, 2, self.room);
+        self.room = self.room.saturating_sub(count);
         for i in 1..=count {
             let t = fraction(i, count);
             let u = 1.0 - t;
@@ -150,7 +161,13 @@ impl OutlinePen for FlatPen {
         let p1 = (f64::from(x1), f64::from(y1));
         let p2 = (f64::from(x2), f64::from(y2));
         let p3 = (f64::from(x), f64::from(y));
-        let count = count_for(dist(p0, p1) + dist(p1, p2) + dist(p2, p3), self.step, 2);
+        let count = count_for(
+            dist(p0, p1) + dist(p1, p2) + dist(p2, p3),
+            self.step,
+            2,
+            self.room,
+        );
+        self.room = self.room.saturating_sub(count);
         for i in 1..=count {
             let t = fraction(i, count);
             let u = 1.0 - t;
@@ -309,6 +326,7 @@ pub fn text_outline(
     let glyphs = face.outline_glyphs();
     let fallback = charmap.map(' ').unwrap_or(GlyphId::NOTDEF);
     let step = options.step;
+    let mut room = MAX_POINTS;
 
     let mut lines: Vec<(Vec<Contour>, f64)> = Vec::new();
     for line_text in text.split("\\N") {
@@ -323,6 +341,7 @@ pub fn text_outline(
             }
             let mut pen = FlatPen {
                 step: step / sx.max(sy).max(1e-9),
+                room,
                 contours: Vec::new(),
                 current: Vec::new(),
             };
@@ -331,6 +350,7 @@ pub fn text_outline(
                 // a glyph that won't draw is left blank, as libass leaves it
                 let _ = outline.draw(unscaled, &mut pen);
             }
+            room = pen.room;
             for contour in pen.contours {
                 let mut placed: Contour = contour
                     .iter()
@@ -339,7 +359,7 @@ pub fn text_outline(
                 if options.tolerance > 0.0
                     && (!options.keep_specks || extent(&placed) > KEEP_DETAIL * options.tolerance)
                 {
-                    placed = subdivided(&simplified(&placed, options.tolerance), step);
+                    placed = subdivided(&simplified(&placed, options.tolerance), step, &mut room);
                 }
                 contours.push(placed);
             }
@@ -440,15 +460,16 @@ fn rdp(points: &[Point], tolerance: f64) -> Contour {
 
 /// A closed polyline with every segment longer than `step` split evenly,
 /// so it can still be bent along its length.
-fn subdivided(contour: &[Point], step: f64) -> Contour {
+fn subdivided(contour: &[Point], step: f64, room: &mut usize) -> Contour {
     let mut out = Vec::new();
     for (i, &start) in contour.iter().enumerate() {
         let end = contour[(i + 1) % contour.len()];
         let count = if step > 0.0 {
-            count_for(dist(start, end), step, 1)
+            count_for(dist(start, end), step, 1, *room)
         } else {
             1
         };
+        *room = room.saturating_sub(count);
         out.extend((0..count).map(|k| {
             let t = fraction(k, count);
             (
@@ -513,8 +534,19 @@ mod tests {
     #[test]
     fn subdividing_splits_long_segments_evenly() {
         let square = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)];
-        let split = subdivided(&square, 1.0);
+        let split = subdivided(&square, 1.0, &mut 1000);
         assert_eq!(split.len(), 8);
         assert_eq!(split[1], (1.0, 0.0));
+    }
+
+    #[test]
+    fn counts_are_capped_by_the_room_left() {
+        assert_eq!(count_for(10.0, 1.0, 1, 100), 10);
+        assert_eq!(count_for(10.0, 0.0, 1, 50), 50);
+        assert_eq!(count_for(10.0, f64::NAN, 2, 50), 2);
+        assert_eq!(count_for(1e300, 1e-300, 2, 0), 2);
+        let mut room = 5;
+        let split = subdivided(&[(0.0, 0.0), (1e9, 0.0), (1e9, 1e9)], 1.0, &mut room);
+        assert!(split.len() <= 7);
     }
 }

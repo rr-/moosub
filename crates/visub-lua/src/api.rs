@@ -280,6 +280,7 @@ pub const GROUPS: &[&Group] = &[
     &engine::TAG_HELPERS,
     &crate::color::COLOR,
     &crate::furigana::FURIGANA,
+    &crate::outline::OUTLINES,
     &crate::plugins::REGISTRATION,
     &crate::plugins::COMMAND_CONTEXT,
 ];

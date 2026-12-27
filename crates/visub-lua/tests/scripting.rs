@@ -724,3 +724,22 @@ fn an_override_runs_in_place_of_the_document_s_scripts() {
     runner.set_source_override(None);
     assert!(runner.lint(&document, input(1), &none, true).is_empty());
 }
+
+#[test]
+fn a_script_reads_a_line_s_breaks_as_backslash_n() {
+    let mut document = document();
+    set_scripts_source(
+        &mut document,
+        r#"function twice(line)
+  local copy = line:with{actor = "Mako"}
+  local function shape(l)
+    return tostring(l.text:find("\n", 1, true)) .. "/" .. tostring(l.text:find("\\N", 1, true))
+  end
+  return {{text = shape(line) .. " " .. shape(copy)}}
+end"#,
+    );
+    document.subs.line_mut(1).text = "one\ntwo".to_owned();
+    let trust = trusted(&document);
+    let shown = export(&document, "en", &mut ScriptRunner::default(), &trust);
+    assert!(shown[1].ends_with(",nil/4 nil/4"), "{}", shown[1]);
+}

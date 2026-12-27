@@ -4,7 +4,7 @@
 changing a doc there, run `VISUB_BLESS=1 cargo test -p visub-lua --test
 api_docs` to rewrite this file and the stubs in docs/lua/. -->
 
-This is version 3 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+This is version 4 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
 
 ## Contents
 
@@ -17,6 +17,7 @@ This is version 3 of the API, for document scripts and plugins. The version coun
 - [Tag helpers](#tag-helpers)
 - [Colours](#colours)
 - [Furigana](#furigana)
+- [Outlines](#outlines)
 - [Plugin registration](#plugin-registration)
 - [Command context](#command-context)
 
@@ -743,6 +744,303 @@ A reading over a stretch of text: `reading` goes above `text:sub(start, last)`.
 | `start` | `integer` | The first byte of the stretch, 1-based. |
 | `last` | `integer` | The last byte of the stretch, inclusive. |
 | `reading` | `string` | The reading, in hiragana. |
+
+## Outlines
+
+Text as outlines, for scripts that bend letters: lay a line out with `visub.text_outline`, move its points with `outline:warped` and draw the result as an ASS drawing with `outline:drawing`, all three in Rust. An outline is immutable: every method returns a new one. Points are in script pixels from the top left of the text's layout box.
+
+### `visub.text_outline`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.text_outline(text: string, family: string, size: number, opts: visub.OutlineOpts?): visub.Outline
+```
+
+`text` (`\N` or a newline breaking lines, as a line's text
+holds them, `\h` hard spaces, no override tags) in the font `family` at `size`, as an outline in script
+pixels from the top left of its layout box, laid out the way
+libass lays it out closely enough for a sign: the font's
+advances and pair kerning, sized like libass sizes it. No
+segment is longer than about `opts.step` pixels, so a warp
+can bend every edge.
+
+The font is looked for in the `fonts_dir` setting's directory,
+then among the installed ones.
+
+**Parameters**
+
+- `text` (`string`): The text, without override tags.
+- `family` (`string`): The font's family name, as a style's `Fontname`.
+- `size` (`number`): The size, as a style's `Fontsize`.
+- `opts` (`visub.OutlineOpts?`): The style and precision.
+
+**Returns**
+
+- `outline` (`visub.Outline`): The outline.
+
+**Errors**: When no font of the family is found, or `opts` has an unknown key or an `align` other than the three.
+
+**Example**
+
+```lua
+local outline = visub.text_outline("Tears", "Arial", 32, {bold = true})
+local left, top, right, bottom = outline:bounds()
+```
+
+### `visub.outline_from`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.outline_from(contours: number[][], width: number?, height: number?): visub.Outline
+```
+
+An outline from flat `{x1, y1, x2, y2, ...}` lists, one a
+contour: the inverse of `outline:contours()`.
+
+**Parameters**
+
+- `contours` (`number[][]`): The contours.
+- `width` (`number?`): The layout box's width; the rightmost x (at least 0) when left out.
+- `height` (`number?`): The layout box's height; the bottommost y (at least 0) when left out.
+
+**Returns**
+
+- `outline` (`visub.Outline`): The outline.
+
+**Errors**: When a contour has an odd count of numbers.
+
+### `visub.OutlineOpts`
+
+*For document scripts and plugins, since API 3.*
+
+How `visub.text_outline` lays text out, as Python's keyword arguments. Unknown keys are an error.
+
+| field | type | |
+|---|---|---|
+| `bold` | `boolean?` | Bold letters (false). |
+| `italic` | `boolean?` | Italic letters (false). |
+| `scale_x` | `number?` | Horizontal scale in percent (100). |
+| `scale_y` | `number?` | Vertical scale in percent (100). |
+| `spacing` | `number?` | Extra pixels between letters (0). |
+| `align` | `string?` | `"left"`, `"center"` (the default) or `"right"`: how lines of several widths line up. |
+| `step` | `number?` | The longest segment in pixels (1). |
+| `tolerance` | `number?` | Points straying less than this from a straight line are dropped (0 keeps them all). |
+| `keep_specks` | `boolean?` | Leave contours too small to simplify as they are (true). |
+
+### `visub.DrawingOpts`
+
+*For document scripts and plugins, since API 3.*
+
+Where `outline:drawing` puts the points and how it writes them.
+
+| field | type | |
+|---|---|---|
+| `dx` | `number?` | Added to every x (0). |
+| `dy` | `number?` | Added to every y (0). |
+| `precision` | `integer?` | Decimals a coordinate (2, at most 17). |
+
+### `visub.Wave`
+
+*For document scripts and plugins, since API 3.*
+
+One wave of a warp: `amp * sin(kx*X + ky*Y + w*t + phase)` added to the point's `axis`, X and Y being what the field's `frame` says. Missing numbers are 0.
+
+| field | type | |
+|---|---|---|
+| `axis` | `string` | `"x"` or `"y"`: the coordinate the wave moves. |
+| `amp` | `number?` | How far it moves points, in pixels. |
+| `kx` | `number?` | Radians a pixel along X. |
+| `ky` | `number?` | Radians a pixel along Y. |
+| `w` | `number?` | Radians a millisecond of `t`. |
+| `phase` | `number?` | Radians added to the angle. |
+
+### `visub.WarpField`
+
+*For document scripts and plugins, since API 3.*
+
+A displacement field for `outline:warped`. For each point p, with `r = p - origin`, the moved point is `p + stretch * r + push + normal * n` (n the point's unit normal, out of the fill), plus each of `waves`. Pairs are `{x, y}`; missing terms are 0 and unknown keys an error.
+
+| field | type | |
+|---|---|---|
+| `origin` | `number[]?` | `{x, y}`: the point `r` is measured from. |
+| `stretch` | `number[]?` | `{x, y}`: how much of `r` is added, per axis. |
+| `push` | `number[]?` | `{x, y}`: added to every point. |
+| `normal` | `number?` | Pixels every point moves along its normal. |
+| `frame` | `string?` | What a wave reads as X, Y: `"relative"` (the default) is `r`; `"absolute"` is `offset + p`. |
+| `offset` | `number[]?` | `{x, y}`: where the outline is placed (its `\pos`), for the absolute frame. |
+| `waves` | `visub.Wave[]?` | The waves, added in order. |
+
+### `visub.Outline`
+
+*For document scripts and plugins, since API 3.*
+
+Text as closed polylines, kept in Rust. Methods return new outlines; `contours` copies the points into Lua when a script needs them one by one.
+
+| field | type | |
+|---|---|---|
+| `width` | `number` | The layout box's width in pixels: the widest line's advance. |
+| `height` | `number` | The layout box's height in pixels: the lines' heights. |
+| `count` | `integer` | How many points there are, over all contours. |
+
+#### `visub.Outline:bounds`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.Outline:bounds(): number, number, number, number
+```
+
+The smallest box around the points; all 0 without points.
+
+**Returns**
+
+- `left` (`number`): The leftmost x.
+- `top` (`number`): The topmost y.
+- `right` (`number`): The rightmost x.
+- `bottom` (`number`): The bottommost y.
+
+#### `visub.Outline:centroid`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.Outline:centroid(): number, number
+```
+
+The mean of the points (`water_in`'s centre); 0, 0
+without points.
+
+**Returns**
+
+- `x` (`number`): The mean x.
+- `y` (`number`): The mean y.
+
+#### `visub.Outline:scaled`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.Outline:scaled(sx: number, sy: number?): visub.Outline
+```
+
+The outline scaled from the origin, its box too: the
+squeeze libass gives drawings on a video of another shape
+than the script's.
+
+**Parameters**
+
+- `sx` (`number`): The factor for x.
+- `sy` (`number?`): The factor for y; `sx` when left out.
+
+**Returns**
+
+- `outline` (`visub.Outline`): The scaled outline.
+
+**Example**
+
+```lua
+local narrow = outline:scaled(0.75, 1)
+```
+
+#### `visub.Outline:translated`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.Outline:translated(dx: number, dy: number): visub.Outline
+```
+
+The outline moved by `dx`, `dy`; its box keeps its size.
+
+**Parameters**
+
+- `dx` (`number`): Pixels to the right.
+- `dy` (`number`): Pixels down.
+
+**Returns**
+
+- `outline` (`visub.Outline`): The moved outline.
+
+#### `visub.Outline:contours`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.Outline:contours(): number[][]
+```
+
+The points copied into Lua, a flat `{x1, y1, x2, y2, ...}`
+list a contour: for a script that moves points in a way no
+warp field covers. `visub.outline_from` turns the lists
+back into an outline.
+
+**Returns**
+
+- `contours` (`number[][]`): The contours.
+
+#### `visub.Outline:drawing`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.Outline:drawing(opts: visub.DrawingOpts?): string
+```
+
+The outline as ASS drawing commands, for an event's text
+after `\p1`: `m x y l x y x y ...` a contour, contours of
+fewer than 3 points left out. Formatted in Rust, as
+Python's `drawing`.
+
+**Parameters**
+
+- `opts` (`visub.DrawingOpts?`): An offset for every point, and the decimals.
+
+**Returns**
+
+- `drawing` (`string`): The drawing.
+
+**Errors**: When `opts` has a key other than `dx`, `dy` and `precision`, or a precision past 17.
+
+**Example**
+
+```lua
+local text = '{\\an7\\pos(10,20)\\p1}' .. outline:drawing()
+```
+
+#### `visub.Outline:warped`
+
+*For document scripts and plugins, since API 3.*
+
+```lua
+function visub.Outline:warped(field: visub.WarpField, t: number?): visub.Outline
+```
+
+The outline with every point moved by the field `field` at
+`t` ms, the loop run in Rust. Normals, when the field has
+a `normal` term, are found once per outline and kept.
+
+**Parameters**
+
+- `field` (`visub.WarpField`): The displacement field.
+- `t` (`number?`): The time the waves' `w` multiplies, in ms; 0 when left out.
+
+**Returns**
+
+- `outline` (`visub.Outline`): The moved outline.
+
+**Errors**: When `field` or a wave has an unknown key, or a `frame` or `axis` that isn't one of the names above.
+
+**Example**
+
+```lua
+local k = 2 * math.pi / 60
+local bent = outline:warped({
+  frame = "absolute", offset = {left, top},
+  waves = {{axis = "y", amp = 4, kx = k, w = 2 * math.pi / 700}},
+}, t)
+```
 
 ## Plugin registration
 

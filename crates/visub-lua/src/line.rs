@@ -409,6 +409,8 @@ impl ScriptLine<'_> {
                 table.set("height", crop.height)?;
                 Ok(Value::Table(table))
             }),
+            // scripts see a line's breaks as `\N`, as Python's scripting does
+            "text" => self.line.text.replace('\n', "\\N").into_lua(lua),
             key if EVENT_FIELDS.contains(&key) => field(lua, self.line, key),
             _ => Ok(Value::Nil),
         }

@@ -3567,6 +3567,7 @@ dependencies = [
  "mlua",
  "tempfile",
  "visub-core",
+ "visub-render",
 ]
 
 [[package]]
