@@ -79,6 +79,9 @@ pub trait VideoView: DocumentVideo + PlaybackTarget {
     /// The frames' times, ascending (empty until the video is read).
     fn frame_times_ms(&self) -> &[i64];
 
+    /// The keyframes' times, ascending (empty until the video is read).
+    fn keyframes_ms(&self) -> &[i64];
+
     /// The playhead; `None` until a player exists and has a position.
     fn position_ms(&self) -> Option<i64>;
 
@@ -128,6 +131,9 @@ pub trait MediaHost {
 
     /// The active video's frame times; empty with none.
     fn frame_times(&self) -> &[i64];
+
+    /// The active video's keyframe times; empty with none.
+    fn keyframes(&self) -> &[i64];
 
     /// The active video's playhead; `None` with no player.
     fn position_ms(&self) -> Option<i64>;
@@ -272,6 +278,11 @@ impl Media {
     /// The active video's frame times; empty with no video.
     pub fn frame_times(&self) -> &[i64] {
         self.host().map_or(&[], MediaHost::frame_times)
+    }
+
+    /// The active video's keyframe times; empty with no video.
+    pub fn keyframes(&self) -> &[i64] {
+        self.host().map_or(&[], MediaHost::keyframes)
     }
 
     /// Delays the audio by `ms` (the `audio_delay` setting).
@@ -512,6 +523,10 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
         self.video.active_session().map_or(&[], V::frame_times_ms)
     }
 
+    fn keyframes(&self) -> &[i64] {
+        self.video.active_session().map_or(&[], V::keyframes_ms)
+    }
+
     fn position_ms(&self) -> Option<i64> {
         self.video.active_session().and_then(V::position_ms)
     }
@@ -675,6 +690,14 @@ pub(crate) mod fakes {
                 .video
                 .as_ref()
                 .map_or(&[], |video| &video.timecodes_ms)
+        }
+
+        fn keyframes_ms(&self) -> &[i64] {
+            self.source
+                .info()
+                .video
+                .as_ref()
+                .map_or(&[], |video| &video.keyframes_ms)
         }
 
         fn position_ms(&self) -> Option<i64> {
@@ -865,6 +888,7 @@ mod tests {
         open(&mut media, document(&dir, "clip.mkv"));
         assert_eq!(log.borrow().videos_opened.len(), 1);
         assert_eq!(media.frame_times().len(), 48);
+        assert_eq!(media.keyframes().len(), 4, "every 12th of 48 frames");
         assert!(
             media
                 .host()

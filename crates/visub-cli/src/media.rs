@@ -237,6 +237,14 @@ impl VideoView for HeadlessVideo {
             .map_or(&[], |video| &video.timecodes_ms)
     }
 
+    fn keyframes_ms(&self) -> &[i64] {
+        self.source
+            .as_ref()
+            .ok()
+            .and_then(|source| source.info().video.as_ref())
+            .map_or(&[], |video| &video.keyframes_ms)
+    }
+
     fn position_ms(&self) -> Option<i64> {
         self.source.is_ok().then_some(self.position_ms)
     }
@@ -337,6 +345,10 @@ impl PlaybackTarget for PlayingVideo {
 impl VideoView for PlayingVideo {
     fn frame_times_ms(&self) -> &[i64] {
         self.still.frame_times_ms()
+    }
+
+    fn keyframes_ms(&self) -> &[i64] {
+        self.still.keyframes_ms()
     }
 
     fn position_ms(&self) -> Option<i64> {
