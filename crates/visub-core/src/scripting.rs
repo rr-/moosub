@@ -95,9 +95,12 @@ pub fn runnable_source(document: &Document, includes: &mut IncludeCache) -> Stri
 
 /// What the helpers scripts are given do, as a number a cache can key
 /// on (`visub-lua` keys its results by it). Bump it by hand whenever a
-/// helper here, in `call` or in `tags` changes what it returns; the test
-/// `the_helpers_public_surface_is_pinned` fails when their public
-/// signatures change without it.
+/// helper here, in `call` or in `tags` changes what it returns, and
+/// whenever what Lua sees changes. Two tests fail until it's bumped and
+/// their digests pinned: `the_helpers_public_surface_is_pinned` here,
+/// when a `pub` signature of those helpers changes, and visub-lua's
+/// `the_scripts_surface_is_pinned`, when its API registry's script
+/// surface does.
 pub const SCRIPT_API_VERSION: u32 = 1;
 
 /// The sha256 of `source`, in hex: what trust and caches go by.
@@ -237,15 +240,19 @@ pub fn ask_to_trust(editor: &mut Editor) {
 
 #[cfg(test)]
 mod tests {
-    /// The helpers' public lines, as [`PUBLIC_DIGEST`] pins them.
+    /// The helpers behind the Lua API, whose `pub` lines
+    /// [`PUBLIC_DIGESTS`] pins.
     const PUBLIC_SOURCES: [&str; 3] = [
         include_str!("scripting.rs"),
         include_str!("scripting/call.rs"),
         include_str!("scripting/tags.rs"),
     ];
-    /// The digest of [`PUBLIC_SOURCES`]' `pub` lines when
-    /// [`SCRIPT_API_VERSION`] was last bumped.
-    const PUBLIC_DIGEST: &str = "1a271d7222df9d2d1c170042f3e97b2b4f229e3d5b03449e5883e6da96db58d8";
+    /// Each [`SCRIPT_API_VERSION`] with the digest of
+    /// [`PUBLIC_SOURCES`]' `pub` lines when it was bumped, oldest first.
+    const PUBLIC_DIGESTS: &[(u32, &str)] = &[(
+        1,
+        "d63a1b9f2b5ad451eb494bb51064dd2afebb385db06e8eea2ff1619eba1ab1fd",
+    )];
 
     use super::*;
     use crate::bsub_format::parse_bsub;
@@ -258,13 +265,17 @@ mod tests {
         let public: String = PUBLIC_SOURCES
             .iter()
             .flat_map(|source| source.lines())
+            .map(str::trim_start)
             .filter(|line| line.starts_with("pub ") && !line.contains("SCRIPT_API_VERSION"))
             .flat_map(|line| [line, "\n"])
             .collect();
+        let versions: Vec<u32> = PUBLIC_DIGESTS.iter().map(|&(version, _)| version).collect();
+        assert!(versions.is_sorted_by(|a, b| a < b), "versions only go up");
         assert_eq!(
-            source_digest(&public),
-            PUBLIC_DIGEST,
-            "the helpers' public items changed: bump SCRIPT_API_VERSION and pin this digest"
+            PUBLIC_DIGESTS.last(),
+            Some(&(SCRIPT_API_VERSION, source_digest(&public).as_str())),
+            "the helpers' public items changed: bump SCRIPT_API_VERSION and \
+             add its digest to PUBLIC_DIGESTS"
         );
     }
 

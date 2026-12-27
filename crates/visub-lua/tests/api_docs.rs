@@ -10,7 +10,7 @@ use visub_core::bsub_format::{export_ass, parse_bsub};
 use visub_core::cmd::{Registry, builtin, ex};
 use visub_core::document::{Document, SubsNamespace, SubtitleLine};
 use visub_core::includes::IncludeCache;
-use visub_core::scripting::{TrustStore, runnable_source, source_digest};
+use visub_core::scripting::{SCRIPT_API_VERSION, TrustStore, runnable_source, source_digest};
 use visub_core::session::Core;
 use visub_lua::api::{self, Scope, examples};
 use visub_lua::{LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
@@ -35,6 +35,29 @@ fn check_committed(path: &str, generated: &str) {
         committed == generated,
         "{} is stale: run `{BLESS}=1 cargo test -p visub-lua --test api_docs`",
         path.display()
+    );
+}
+
+/// Each [`SCRIPT_API_VERSION`] with the digest of what scripts' Lua
+/// sees ([`api::script_surface`]) when it was bumped, oldest first.
+const PINNED_SURFACES: &[(u32, &str)] = &[(
+    1,
+    "cef9a81c9cb156601278ba60347269f7bb5123218cba21d5228cdfbf13f03f19",
+)];
+
+#[test]
+fn the_scripts_surface_is_pinned() {
+    let surface = api::script_surface();
+    let versions: Vec<u32> = PINNED_SURFACES
+        .iter()
+        .map(|&(version, _)| version)
+        .collect();
+    assert!(versions.is_sorted_by(|a, b| a < b), "versions only go up");
+    assert_eq!(
+        PINNED_SURFACES.last(),
+        Some(&(SCRIPT_API_VERSION, source_digest(&surface).as_str())),
+        "what scripts see changed: bump SCRIPT_API_VERSION and add its digest \
+         to PINNED_SURFACES\n{surface}"
     );
 }
 
