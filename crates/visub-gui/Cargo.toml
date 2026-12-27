@@ -32,7 +32,7 @@ visub-render = { path = "../visub-render" }
 # spectrogram bins' source, visub-render (libass) for the subtitles over
 # the video. Take each off this list once its pane uses it.
 [package.metadata.cargo-shear]
-ignored = ["bytemuck", "visub-ffmpeg", "visub-render"]
+ignored = ["bytemuck", "visub-ffmpeg"]
 
 [lints]
 workspace = true
