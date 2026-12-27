@@ -11,19 +11,26 @@
 //!
 //! Differences from Python: the managers hear of the session's events
 //! through [`Media::follow`] (the session's subscriber calls it) instead
-//! of being called by `Session`; the spectrogram and video band managers
-//! stay with the frontend that draws them.
+//! of being called by `Session`; the spectrogram's manager stays with the
+//! frontend that draws it. The video band's lives here, as in Python's
+//! session, because its scene cuts feed the checkers: a frontend installs
+//! it with [`Media::install_video_band`], [`Media::drive`] takes in its
+//! cuts as the band fills, and [`Media::scene_cuts`] has them.
 
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::changes::Topic;
 use crate::document::Document;
 use crate::event_hook::Outbox;
 use crate::media::backend::{AudioTrackInfo, PlayerEvent};
-use crate::media::managers::{AudioManager, DocumentAudio, DocumentVideo, VideoManager};
+use crate::media::managers::{
+    self, AudioManager, BinManager, DocumentAudio, DocumentVideo, VideoManager,
+};
 use crate::media::playback::{Playback, PlaybackTarget, Target};
+use crate::media::video_band::{SCENE_CHANGES_REFRESH, VideoBand};
 use crate::media::video_crop::Crop;
 use crate::media::video_frame::VideoFrame;
 use crate::session::{Documents, SessionEvent};
@@ -164,6 +171,12 @@ pub struct Media {
     /// Announces [`SessionEvent::MediaChanged`] to the session's
     /// subscribers (the frontend's bin managers among them).
     pub outbox: Outbox<SessionEvent>,
+    /// The active document's video band, filled in the background.
+    video_band: Option<BinManager<VideoBand>>,
+    /// The active video's scene cuts (ms) found so far, and the scratch
+    /// the next ones are worked out in.
+    scene_cuts: Vec<i64>,
+    next_cuts: Vec<i64>,
 }
 
 impl fmt::Debug for Media {
@@ -173,6 +186,8 @@ impl fmt::Debug for Media {
             .field("host", &self.host.is_some())
             .field("follow_suspended", &self.follow_suspended)
             .field("autobreak", &self.autobreak)
+            .field("video_band", &self.video_band)
+            .field("scene_cuts", &self.scene_cuts.len())
             .finish_non_exhaustive()
     }
 }
@@ -183,6 +198,33 @@ impl Media {
     pub fn install(&mut self, mut host: Box<dyn MediaHost>) {
         host.set_autobreak(self.autobreak);
         self.host = Some(host);
+    }
+
+    /// Makes `band` the video band (replacing any), whose scene cuts
+    /// [`drive`](Self::drive) takes in; the active document is handed to
+    /// it by the next session event.
+    pub fn install_video_band(&mut self, band: BinManager<VideoBand>) {
+        self.video_band = Some(band);
+    }
+
+    /// The video band, for drawing it: its stripes, and the frames in view
+    /// put ahead of its sweep (`active_cache()?.request_frames`).
+    pub fn video_band(&self) -> Option<&BinManager<VideoBand>> {
+        self.video_band.as_ref()
+    }
+
+    /// When each shot of the active video starts (ms), for the checkers:
+    /// the installed video band's cuts among the frames it has filled so
+    /// far, or what [`set_scene_cuts`](Self::set_scene_cuts) put.
+    pub fn scene_cuts(&self) -> &[i64] {
+        &self.scene_cuts
+    }
+
+    /// Sets the scene cuts, found all at once by a frontend with no band
+    /// (`visub run --video`).
+    pub fn set_scene_cuts(&mut self, cuts: &[i64]) {
+        self.scene_cuts.clear();
+        self.scene_cuts.extend_from_slice(cuts);
     }
 
     /// Whether the videos show autobreak's breaks (the `autobreak`
@@ -271,10 +313,55 @@ impl Media {
     /// The frontend's once-a-turn call while it shows media: drives the
     /// active video's player and takes in what it reported (Python's
     /// window-level `_sync_video`). Returns what changed, for the panes.
+    /// The video band's new scene cuts, if any, are taken in too
+    /// ([`Topic::MEDIA`], as when Python's band progresses).
     pub fn drive(&mut self) -> Topic {
-        match self.host.as_deref_mut() {
+        let topics = match self.host.as_deref_mut() {
             Some(host) => host.drive(&mut self.playback),
             None => Topic::NONE,
+        };
+        topics | self.poll_video_band()
+    }
+
+    /// Python's `Session.scene_changes_ms`: the band's cut frames as
+    /// times, worked out again only when the band found new ones.
+    fn poll_video_band(&mut self) -> Topic {
+        let Some(manager) = self.video_band.as_mut() else {
+            return Topic::NONE;
+        };
+        let mut topics = manager.poll();
+        let times = self.host.as_deref().map_or(&[][..], MediaHost::frame_times);
+        self.next_cuts.clear();
+        if let Some(band) = manager.active_cache_mut() {
+            let frames = band.scene_change_frames();
+            self.next_cuts
+                .extend(frames.iter().filter_map(|&frame| times.get(frame)));
+        }
+        if self.next_cuts != self.scene_cuts {
+            std::mem::swap(&mut self.next_cuts, &mut self.scene_cuts);
+            topics |= Topic::MEDIA;
+        }
+        topics
+    }
+
+    /// How soon to drive again while the active video band fills, for a
+    /// frontend that sleeps between turns: its cuts are found again at
+    /// most this often.
+    pub fn next_wake(&self) -> Option<Duration> {
+        let manager = self.video_band.as_ref()?;
+        if manager.current_path().is_none() || manager.error().is_some() {
+            return None;
+        }
+        let filling = manager
+            .active_cache()
+            .is_none_or(|band| !band.cache().complete());
+        filling.then_some(SCENE_CHANGES_REFRESH)
+    }
+
+    /// Stops the video band's worker and waits for it to save.
+    pub fn stop_video_band(&mut self) {
+        if let Some(manager) = &mut self.video_band {
+            manager.stop_all();
         }
     }
 
@@ -285,10 +372,15 @@ impl Media {
 
     /// Passes a session event on to the backend.
     pub fn follow(&mut self, event: SessionEvent, documents: &Documents) -> Topic {
-        match self.host.as_deref_mut() {
+        let band = match &mut self.video_band {
+            Some(manager) => managers::follow(manager, event, documents),
+            None => Topic::NONE,
+        };
+        let host = match self.host.as_deref_mut() {
             Some(host) => host.follow(&mut self.playback, event, documents),
             None => Topic::NONE,
-        }
+        };
+        band | host
     }
 }
 
@@ -692,11 +784,24 @@ mod tests {
     use std::cell::RefCell;
     use std::fs;
     use std::rc::Rc;
+    use std::time::Instant;
 
     use super::fakes::{Log, hub};
     use super::*;
     use crate::media::backend::PlayerCommand;
+    use crate::media::bin_cache::{BinCache, ComputeBin};
+    use crate::media::managers::video_entry;
+    use crate::media::video_band::{THUMBS, store};
     use crate::test_support::TempDir;
+
+    /// Thumbnails dark up to frame 10 and bright from it: one cut.
+    struct OneCut;
+
+    impl ComputeBin for OneCut {
+        fn compute(&mut self, bin: usize, parts: &mut [Vec<u8>]) {
+            parts[THUMBS].fill(if bin < 10 { 0 } else { 200 });
+        }
+    }
 
     /// A document in `dir` naming `clip.mkv` as its video and audio.
     fn document(dir: &TempDir, video: &str) -> Document {
@@ -720,6 +825,35 @@ mod tests {
         let mut media = Media::default();
         media.install(Box::new(hub(log)));
         media
+    }
+
+    #[test]
+    fn the_video_bands_cuts_arrive_as_it_fills() {
+        let dir = TempDir::new();
+        let log = Rc::default();
+        let mut media = media(&log);
+        media.install_video_band(BinManager::new(video_entry, |_: &Path| {
+            let cache = BinCache::spawn(None, || Ok((store(48), OneCut)));
+            cache.map(VideoBand::new).map_err(|error| error.to_string())
+        }));
+        let mut documents = open(&mut media, document(&dir, "clip.mkv"));
+        let start = Instant::now();
+        while media.scene_cuts().is_empty() {
+            media.drive();
+            assert!(start.elapsed() < Duration::from_secs(10), "{media:?}");
+            std::thread::yield_now();
+        }
+        assert_eq!(media.scene_cuts(), [media.frame_times()[10]]);
+        assert!(media.video_band().unwrap().is_ready());
+        while media.next_wake().is_some() {
+            assert!(start.elapsed() < Duration::from_secs(10), "{media:?}");
+            std::thread::yield_now();
+        }
+        documents.set_active(None).unwrap();
+        media.follow(SessionEvent::ActiveDocumentChanged(None), &documents);
+        assert!(media.drive().contains(Topic::MEDIA), "no video, no cuts");
+        assert!(media.scene_cuts().is_empty());
+        media.stop_video_band();
     }
 
     #[test]

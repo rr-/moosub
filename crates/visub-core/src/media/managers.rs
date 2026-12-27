@@ -168,6 +168,12 @@ impl<T: ManagedBins> BinManager<T> {
         entry.ready.then_some(&entry.bins)
     }
 
+    /// As [`active_cache`](Self::active_cache), to find the band's cuts.
+    pub fn active_cache_mut(&mut self) -> Option<&mut T> {
+        let entry = self.sessions.get_mut(&self.shown.session?)?;
+        entry.ready.then_some(&mut entry.bins)
+    }
+
     pub fn error(&self) -> Option<&str> {
         self.shown.error.as_deref()
     }

@@ -154,7 +154,7 @@ impl<S: MediaSource> VideoBandBins<S> {
         file: Option<PathBuf>,
     ) -> io::Result<BinCache>
     where
-        S: Send + 'static,
+        S: 'static,
     {
         BinCache::spawn(file, move || {
             let bins = Self::new(open()?);
