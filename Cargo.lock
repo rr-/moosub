@@ -1961,6 +1961,7 @@ dependencies = [
  "moosub-hack",
  "moosub-render",
  "rustfft",
+ "serde_json",
  "tempfile",
 ]
 

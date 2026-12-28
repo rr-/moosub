@@ -19,6 +19,8 @@ This is version 7 of the API, for document scripts and plugins. The version coun
 - [Furigana](#furigana)
 - [Outlines](#outlines)
 - [Video frames](#video-frames)
+- [JSON](#json)
+- [INI files](#ini-files)
 - [Plugin registration](#plugin-registration)
 - [Command context](#command-context)
 
@@ -1374,6 +1376,138 @@ pixels' columns and rows, interpolated as numpy's
 
 ```lua
 local left, top, right, bottom = mask:bbox(1, 99)
+```
+
+## JSON
+
+JSON to and from Lua values, for the programs plugins talk to. `null` has no Lua value, so it reads as `moosub.json.null`, and that writes as `null`. A table is an array when its keys are `1` to `n` (an empty table too: it writes as `[]`), else an object, whose keys must all be strings.
+
+### `moosub.json.encode`
+
+*For plugins.*
+
+```lua
+function moosub.json.encode(value: any): string
+```
+
+The JSON text of a Lua value.
+
+Strings must be UTF-8 and stay as they are (no `\u` escapes
+for non-ASCII). Whole numbers stay integers; a float that is
+not finite cannot be written.
+
+**Parameters**
+
+- `value` (`any`): A nil, boolean, number, string, the module's `null` or a table of them.
+
+**Returns**
+
+- `json` (`string`): One line of JSON.
+
+**Errors**: When `value` holds a function, a userdata, a non-finite number, a string that isn't UTF-8, a table with mixed keys or one nested deeper than 128 levels.
+
+**Example**
+
+```lua
+local payload = moosub.json.encode({id = 1, text = "こんにちは", tags = {"a", "b"}})
+-- {"id":1,"tags":["a","b"],"text":"こんにちは"}
+```
+
+### `moosub.json.decode`
+
+*For plugins.*
+
+```lua
+function moosub.json.decode(json: string): any
+```
+
+The Lua value of JSON text.
+
+Numbers without a fraction or exponent that fit an integer read
+as integers, the others as floats.
+
+**Parameters**
+
+- `json` (`string`): The JSON text.
+
+**Returns**
+
+- `value` (`any`): The value; the module's `null` for `null`.
+
+**Errors**: When `json` isn't valid JSON, with where.
+
+**Example**
+
+```lua
+local answer = moosub.json.decode(output)
+local ok, value = pcall(moosub.json.decode, "{")
+```
+
+### `moosub.json.null`
+
+*For plugins.*
+
+```lua
+moosub.json.null: lightuserdata
+```
+
+What JSON's `null` reads as, and writes as.
+
+## INI files
+
+Settings files such as a plugin's `remote.ini`: `[section]` headers and `key = value` (or `key: value`) lines. Keys read lower-cased, values trimmed. A line starting with `#` or `;` is a comment, and so is the rest of a line after whitespace and one of them; an indented line goes on with the value before it, after a newline.
+
+### `moosub.ini.parse`
+
+*For plugins.*
+
+```lua
+function moosub.ini.parse(text: string): table<string, table<string, string>>
+```
+
+The sections of INI text.
+
+**Parameters**
+
+- `text` (`string`): The text.
+
+**Returns**
+
+- `sections` (`table<string, table<string, string>>`): Each section's name to its keys and values, all strings.
+
+**Errors**: When a line is neither a header, a pair, a comment nor a continuation, or a pair comes before the first header, naming the line.
+
+**Example**
+
+```lua
+local ini = moosub.ini.parse("[remote]\nhost = gpubox # my box\n")
+-- ini.remote.host == "gpubox"
+```
+
+### `moosub.ini.read`
+
+*For plugins.*
+
+```lua
+function moosub.ini.read(path: string): table<string, table<string, string>>
+```
+
+The sections of an INI file; none when it doesn't exist.
+
+**Parameters**
+
+- `path` (`string`): The file's path.
+
+**Returns**
+
+- `sections` (`table<string, table<string, string>>`): As `moosub.ini.parse` gives them; empty for a missing file.
+
+**Errors**: When the file exists and can't be read as UTF-8, or as `moosub.ini.parse` refuses it.
+
+**Example**
+
+```lua
+local remote = moosub.ini.read(moosub.config_dir .. "/remote.ini").remote
 ```
 
 ## Plugin registration

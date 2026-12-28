@@ -11,6 +11,7 @@ use moosub_hack as _;
 
 pub mod api;
 mod color;
+mod data;
 mod engine;
 mod frames;
 mod furigana;

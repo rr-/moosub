@@ -282,6 +282,8 @@ pub const GROUPS: &[&Group] = &[
     &crate::furigana::FURIGANA,
     &crate::outline::OUTLINES,
     &crate::frames::FRAMES,
+    &crate::data::JSON,
+    &crate::data::INI,
     &crate::plugins::REGISTRATION,
     &crate::plugins::COMMAND_CONTEXT,
 ];

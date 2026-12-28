@@ -13,12 +13,23 @@
 ---The host's API: helpers, and for plugins the editor.
 ---@class moosub
 ---@field color moosub.color
+---@field json moosub.json
+---@field ini moosub.ini
 ---@field config_dir string The editor's configuration directory, where `plugins/` is: the place for a plugin's own settings files.
 moosub = {}
 
 ---ASS colours to and from red, green and blue. ASS writes a colour as `&HBBGGRR&`: hexadecimal blue, green and red, and in a style an alpha byte before them (`&H00FFFFFF`).
 ---@class moosub.color
 moosub.color = {}
+
+---JSON to and from Lua values, for the programs plugins talk to. `null` has no Lua value, so it reads as `moosub.json.null`, and that writes as `null`. A table is an array when its keys are `1` to `n` (an empty table too: it writes as `[]`), else an object, whose keys must all be strings.
+---@class moosub.json
+---@field null lightuserdata What JSON's `null` reads as, and writes as.
+moosub.json = {}
+
+---Settings files such as a plugin's `remote.ini`: `[section]` headers and `key = value` (or `key: value`) lines. Keys read lower-cased, values trimmed. A line starting with `#` or `;` is a comment, and so is the rest of a line after whitespace and one of them; an indented line goes on with the value before it, after a newline.
+---@class moosub.ini
+moosub.ini = {}
 
 ---Splits a text into its leading override block's contents and the
 ---text after the block.
@@ -211,6 +222,72 @@ function moosub.text_outline(text, family, size, opts) end
 ---@param height? number The layout box's height; the bottommost y (at least 0) when left out.
 ---@return moosub.Outline outline The outline.
 function moosub.outline_from(contours, width, height) end
+
+---The JSON text of a Lua value.
+---
+---Strings must be UTF-8 and stay as they are (no `\u` escapes
+---for non-ASCII). Whole numbers stay integers; a float that is
+---not finite cannot be written.
+---
+---*For plugins only.*
+---
+---Errors: When `value` holds a function, a userdata, a non-finite number, a string that isn't UTF-8, a table with mixed keys or one nested deeper than 128 levels.
+---
+---Example:
+---```lua
+---local payload = moosub.json.encode({id = 1, text = "こんにちは", tags = {"a", "b"}})
+----- {"id":1,"tags":["a","b"],"text":"こんにちは"}
+---```
+---@param value any A nil, boolean, number, string, the module's `null` or a table of them.
+---@return string json One line of JSON.
+function moosub.json.encode(value) end
+
+---The Lua value of JSON text.
+---
+---Numbers without a fraction or exponent that fit an integer read
+---as integers, the others as floats.
+---
+---*For plugins only.*
+---
+---Errors: When `json` isn't valid JSON, with where.
+---
+---Example:
+---```lua
+---local answer = moosub.json.decode(output)
+---local ok, value = pcall(moosub.json.decode, "{")
+---```
+---@param json string The JSON text.
+---@return any value The value; the module's `null` for `null`.
+function moosub.json.decode(json) end
+
+---The sections of INI text.
+---
+---*For plugins only.*
+---
+---Errors: When a line is neither a header, a pair, a comment nor a continuation, or a pair comes before the first header, naming the line.
+---
+---Example:
+---```lua
+---local ini = moosub.ini.parse("[remote]\nhost = gpubox # my box\n")
+----- ini.remote.host == "gpubox"
+---```
+---@param text string The text.
+---@return table<string, table<string, string>> sections Each section's name to its keys and values, all strings.
+function moosub.ini.parse(text) end
+
+---The sections of an INI file; none when it doesn't exist.
+---
+---*For plugins only.*
+---
+---Errors: When the file exists and can't be read as UTF-8, or as `moosub.ini.parse` refuses it.
+---
+---Example:
+---```lua
+---local remote = moosub.ini.read(moosub.config_dir .. "/remote.ini").remote
+---```
+---@param path string The file's path.
+---@return table<string, table<string, string>> sections As `moosub.ini.parse` gives them; empty for a missing file.
+function moosub.ini.read(path) end
 
 ---Registers an ex command.
 ---
