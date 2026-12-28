@@ -1,6 +1,6 @@
 -- The grid's commands that reorder or glue whole lines: :sub_move,
 -- :sort_subs, :sub_glue_prev, :sub_glue_next and :merge_next, and the
--- ones that add a line: :sub_insert.
+-- ones that add a line: :sub_insert, :split_sub and :new_sub_at_pts.
 
 moosub.command {
   name = "sub_move",
@@ -166,5 +166,101 @@ moosub.command {
     cx:new_line(at)
     if start then cx:edit(at, { start_time = start, end_time = stop }) end
     if cx:mode() ~= "timing" then cx:run("enter_mode", "normal") end
+  end,
+}
+
+-- Selects `at` alone as the new current line.
+local function land_on(cx, at)
+  cx:set_current(at)
+  cx:set_visual()
+end
+
+-- Splits line `i` at `pts`, which falls inside it: both halves keep every
+-- language's text and the note.
+local function split_at(cx, i, pts)
+  local old_end = cx:line(i).end_time
+  cx:edit(i, { end_time = pts })
+  cx:duplicate(i)
+  cx:edit(i + 1, { start_time = pts, end_time = old_end })
+end
+
+moosub.command {
+  name = "split_sub",
+  description = "split the subtitle at the current or given pts",
+  args = { { "--pts", type = "int" } },
+  run = function(cx, args)
+    if cx:count() == 0 then return end
+    local pts = args.pts
+    if not pts then
+      local at = cx:current()
+      local playhead = cx:position()
+      if not (at and playhead) then return end
+      local line = cx:line(at)
+      if not (line.start_time < playhead and playhead < line.end_time) then
+        moosub.fail("PTS not inside current subtitle")
+      end
+      split_at(cx, at, playhead)
+      land_on(cx, at + 1)
+      return
+    end
+    local spanning = cx:lines_spanning(pts)
+    -- highest first, so each insertion leaves the lower ones in place
+    for k = #spanning, 1, -1 do split_at(cx, spanning[k], pts) end
+    if #spanning > 0 then
+      -- the highest one's second half, pushed down by every other's
+      land_on(cx, spanning[#spanning] + #spanning)
+    end
+  end,
+}
+
+-- Adds a line from `start` to `stop` (in either order) before line `at`.
+local function add_line(cx, at, start, stop)
+  cx:insert(at, { start_time = math.min(start, stop), end_time = math.max(start, stop) })
+  land_on(cx, at)
+end
+
+moosub.command {
+  name = "new_sub_at_pts",
+  description = "insert a new subtitle at the current or given pts",
+  -- `--anchor` is what the spectrogram's click passes; the anchor is always used
+  args = { { "pts", type = "int", nargs = "?" }, "--by-end", "--anchor" },
+  run = function(cx, args)
+    local duration = cx:setting("default_sub_duration_ms")
+    local pts = args.pts
+    if not pts then
+      -- at the playhead, before the first line starting after it, ending
+      -- by that line's start
+      pts = cx:position()
+      if not pts then return end
+      local at = cx:first_starting_after(pts) or cx:count() + 1
+      local stop = pts + duration
+      local following = cx:line(at)
+      if following then stop = math.min(stop, following.start_time) end
+      add_line(cx, at, pts, math.max(stop, pts))
+      return
+    end
+    local first, last = cx:visual()
+    first = first or cx:current()
+    last = last or first
+    if not first then
+      if args.by_end then
+        add_line(cx, 1, math.max(pts - duration, 0), pts)
+      else
+        add_line(cx, 1, pts, pts + duration)
+      end
+      return
+    end
+    local anchor_start = cx:line(first).start_time
+    local anchor_end = cx:line(last).end_time
+    local after, before = pts >= anchor_end, pts <= anchor_start
+    if args.by_end and after then
+      add_line(cx, last + 1, anchor_end, pts)
+    elseif args.by_end and before then
+      add_line(cx, first, pts - duration, pts)
+    elseif not args.by_end and after then
+      add_line(cx, last + 1, pts, pts + duration)
+    else
+      add_line(cx, first, pts, pts + duration)
+    end
   end,
 }

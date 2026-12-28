@@ -1729,4 +1729,186 @@ mod playhead {
         m.ex("sub_set_time --end");
         assert_eq!(m.flash(), "");
     }
+
+    #[test]
+    fn split_sub_without_a_pts_splits_the_current_line_at_the_playhead() {
+        let (mut m, _plugins) = timed(&[(0, 1000), (1000, 3000)], 1, 500);
+        m.ex("split_sub");
+        assert_eq!(m.flash(), "PTS not inside current subtitle");
+        seek_to(&mut m, 2000);
+        m.ex("split_sub");
+        assert_eq!(times(&mut m), [(0, 1000), (1000, 2000), (2000, 3000)]);
+        assert_eq!(subs(&mut m).current_sub(), Some(2));
+    }
+
+    #[test]
+    fn new_sub_at_pts_without_a_pts_inserts_at_the_playhead() {
+        let (mut m, _plugins) = timed(&[(0, 1000), (5000, 6000)], 0, 4000);
+        m.ex("new_sub_at_pts");
+        // ends by the next line's start
+        assert_eq!(times(&mut m), [(0, 1000), (4000, 5000), (5000, 6000)]);
+        assert_eq!(subs(&mut m).current_sub(), Some(1));
+    }
+
+    #[test]
+    fn the_playhead_ones_do_nothing_without_a_video() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "split_sub");
+        run(&mut core, &registry, "new_sub_at_pts");
+        assert_eq!(core.editor.flash, None);
+        assert_eq!(document(&mut core).subs.count(), 1);
+    }
+}
+
+mod new_lines {
+    use super::*;
+
+    fn timed(spans: &[(i64, i64)]) -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = setup(&[]);
+        timed_over(&mut core, spans);
+        (core, registry, plugins)
+    }
+
+    fn times(core: &mut Core) -> Vec<(i64, i64)> {
+        document(core)
+            .subs
+            .iter()
+            .map(|line| (line.start_time_ms, line.end_time_ms))
+            .collect()
+    }
+
+    #[test]
+    fn split_sub_at_a_pts_splits_every_line_spanning_it() {
+        let (mut core, registry, _plugins) = timed(&[(0, 100), (0, 100)]);
+        let ids: Vec<_> = document(&mut core)
+            .subs
+            .iter()
+            .map(|line| line.id)
+            .collect();
+        run(&mut core, &registry, "split_sub --pts 60");
+        assert_eq!(times(&mut core), [(0, 60), (60, 100), (0, 60), (60, 100)]);
+        assert_eq!(document(&mut core).subs.current_sub(), Some(3));
+        // the second halves are new lines
+        let after: Vec<_> = document(&mut core)
+            .subs
+            .iter()
+            .map(|line| line.id)
+            .collect();
+        assert_eq!((after[0], after[2]), (ids[0], ids[1]));
+        assert!(!ids.contains(&after[1]) && !ids.contains(&after[3]));
+
+        timed_over(&mut core, &[(200, 300)]);
+        run(&mut core, &registry, "split_sub --pts 60");
+        assert_eq!(times(&mut core), [(200, 300)]);
+        run(&mut core, &registry, "split_sub");
+        assert_eq!(times(&mut core), [(200, 300)]);
+    }
+
+    fn timed_over(core: &mut Core, spans: &[(i64, i64)]) {
+        document(core)
+            .subs
+            .set_lines(
+                spans
+                    .iter()
+                    .map(|&(start_time_ms, end_time_ms)| SubtitleLine {
+                        start_time_ms,
+                        end_time_ms,
+                        ..SubtitleLine::default()
+                    }),
+            );
+    }
+
+    #[test]
+    fn both_halves_of_a_split_keep_the_texts_and_the_style() {
+        let (mut core, registry, _plugins) = timed(&[(0, 100)]);
+        let line = document(&mut core).subs.line_mut(0);
+        "words".clone_into(&mut line.text);
+        line.style = "Alt".into();
+        run(&mut core, &registry, "split_sub --pts 40");
+        let lines: Vec<_> = document(&mut core)
+            .subs
+            .iter()
+            .map(|line| (line.text.clone(), line.style.to_string()))
+            .collect();
+        let both = ("words".to_owned(), "Alt".to_owned());
+        assert_eq!(lines, [both.clone(), both]);
+    }
+
+    #[test]
+    fn new_sub_at_pts_with_an_anchor_always_creates_a_line() {
+        // (by_end, pts, index, start, end): the anchor spans 1000..2000
+        let cases = [
+            (false, 500, 0, 500, 3500),
+            (false, 1500, 0, 1500, 4500),
+            (false, 2500, 1, 2500, 5500),
+            (true, 500, 0, -2500, 500),
+            (true, 1500, 0, 1500, 4500),
+            (true, 2500, 1, 2000, 2500),
+        ];
+        for (by_end, pts, index, start, end) in cases {
+            let (mut core, registry, _plugins) = timed(&[(1000, 2000)]);
+            document(&mut core).subs.set_current(Some(0));
+            let flag = if by_end { " --by-end" } else { "" };
+            run(
+                &mut core,
+                &registry,
+                &format!("new_sub_at_pts {pts} --anchor{flag}"),
+            );
+            assert_eq!(document(&mut core).subs.count(), 2);
+            assert_eq!(times(&mut core)[index], (start, end), "{by_end} {pts}");
+            assert_eq!(document(&mut core).subs.current_sub(), Some(index));
+            assert!(document(&mut core).subs.selection.is_none());
+        }
+    }
+
+    #[test]
+    fn new_sub_at_pts_without_an_anchor_always_creates_a_line() {
+        for (by_end, start, end) in [(false, 500, 3500), (true, 0, 500)] {
+            let (mut core, registry, _plugins) = timed(&[]);
+            let flag = if by_end { " --by-end" } else { "" };
+            run(
+                &mut core,
+                &registry,
+                &format!("new_sub_at_pts 500 --anchor{flag}"),
+            );
+            assert_eq!(times(&mut core), [(start, end)], "{by_end}");
+            assert_eq!(document(&mut core).subs.current_sub(), Some(0));
+        }
+    }
+
+    #[test]
+    fn new_sub_at_pts_goes_against_the_selection() {
+        let (mut core, registry, _plugins) = timed(&[(0, 1000), (1000, 2000), (2000, 3000)]);
+        document(&mut core).subs.set_current(Some(2));
+        document(&mut core).subs.selection = Some(Selection::range(0, 1));
+        run(&mut core, &registry, "new_sub_at_pts 5000 --anchor");
+        assert_eq!(times(&mut core)[2], (5000, 8000));
+    }
+
+    #[test]
+    fn what_the_spectrogram_invokes() {
+        let (mut core, registry, _plugins) = timed(&[(0, 1000)]);
+        Invoke::SplitSub { pts: 400 }
+            .run(&mut core, &registry)
+            .unwrap();
+        assert_eq!(times(&mut core), [(0, 400), (400, 1000)]);
+        Invoke::SplitSub { pts: -700 }
+            .run(&mut core, &registry)
+            .unwrap();
+        assert_eq!(times(&mut core), [(0, 400), (400, 1000)]);
+        Invoke::NewSubAtPts {
+            pts: -500,
+            by_end: false,
+        }
+        .run(&mut core, &registry)
+        .unwrap();
+        assert_eq!(times(&mut core)[1], (-500, 2500));
+        Invoke::NewSubAtPts {
+            pts: 5000,
+            by_end: true,
+        }
+        .run(&mut core, &registry)
+        .unwrap();
+        assert_eq!(times(&mut core)[2], (2500, 5000));
+    }
 }

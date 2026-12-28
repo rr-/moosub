@@ -1110,6 +1110,38 @@ cx:insert(i + 1, {
             )
             scope Plugin since 6;
 
+            /// The lines `ms` falls strictly inside: starting before it and
+            /// ending after it.
+            fn "lines_spanning"(
+                /// The time, in ms.
+                ms: "integer",
+            ) -> (
+                /// Their numbers, from 1, in order; empty when there are
+                /// none.
+                lines: "integer[]",
+            )
+            scope Plugin since 6;
+
+            /// The first line, in document order, that starts after `ms`.
+            fn "first_starting_after"(
+                /// The time, in ms.
+                ms: "integer",
+            ) -> (
+                /// The line's number, from 1; nil when there is none.
+                i: "integer?",
+            )
+            scope Plugin since 6;
+
+            /// Inserts a copy of line `i`, with a new identity, right after
+            /// it: every field and language's text the same. The current
+            /// line and the selection stay as they are.
+            fn "duplicate"(
+                /// The line's number, from 1.
+                i: "integer",
+            )
+            errors "When there's no line `i`."
+            scope Plugin since 6;
+
             /// Pauses the video if it is playing, else resumes it.
             fn "toggle_pause"() -> (
                 /// False, and nothing done, with no video ready.
@@ -1886,6 +1918,7 @@ impl UserData for CxHandle {
         LuaCx::add_view_methods(&mut methods);
         LuaCx::add_media_methods(&mut methods);
         LuaCx::add_playhead_methods(&mut methods);
+        LuaCx::add_line_search_methods(&mut methods);
     }
 }
 
@@ -1962,6 +1995,39 @@ impl LuaCx<'_, '_> {
         });
         methods.add_method_mut("preview", |_, this, ms: i64| {
             preview_around(this.cx.editor_mut(), ms);
+            Ok(())
+        });
+    }
+
+    /// Finding lines by their times, and copying one.
+    fn add_line_search_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("lines_spanning", |_, this, ms: i64| {
+            let (document, _, _) = this.cx.parts();
+            let spanning = document.map(|document| {
+                let lines = document.subs.lines();
+                (0..lines.len())
+                    .filter(|&at| lines[at].start_time_ms < ms && ms < lines[at].end_time_ms)
+                    .map(|at| at + 1)
+                    .collect::<Vec<_>>()
+            });
+            Ok(spanning.unwrap_or_default())
+        });
+        methods.add_method_mut("first_starting_after", |_, this, ms: i64| {
+            let (document, _, _) = this.cx.parts();
+            let at = document.and_then(|document| {
+                document
+                    .subs
+                    .lines()
+                    .iter()
+                    .position(|line| line.start_time_ms > ms)
+            });
+            Ok(at.map(|at| at + 1))
+        });
+        methods.add_method_mut("duplicate", |_, this, at: i64| {
+            let subs = &mut this.document()?.subs;
+            let at = Self::index(at, subs.count())?;
+            let copy = subs.line(at).duplicate();
+            subs.insert(at + 1, copy);
             Ok(())
         });
     }

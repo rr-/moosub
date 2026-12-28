@@ -319,6 +319,31 @@ fn seeking_finds_its_line_without_copying_the_lines() {
     }
 }
 
+#[test]
+fn adding_a_line_finds_its_place_without_copying_the_lines() {
+    // (warm-up, measured, allocation budget, kept budget, peak budget):
+    // the peak is the line index growing by one, 8 bytes a line, not the
+    // lines being copied
+    let cases = [
+        (
+            "split_sub --pts 1500",
+            "split_sub --pts 4500",
+            64,
+            700,
+            85_000,
+        ), // 60, 652, 81714
+        ("new_sub_at_pts 7000", "new_sub_at_pts 20000", 58, 400, 2000), // 54, 368, 1435
+    ];
+    for (warm, line, budget, kept, peak) in cases {
+        let (mut core, registry, plugins) = timed_commands();
+        run_collected(&mut core, &registry, &plugins, warm);
+        let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+        assert!(usage.allocations <= budget, "{line}: {usage:?}");
+        assert!(usage.retained <= kept, "{line}: {usage:?}");
+        assert!(usage.peak <= peak, "{line}: {usage:?}");
+    }
+}
+
 /// Each of `commands` run twice in a document of 10k lines with 1000 scene
 /// cuts, the second measured: allocations within its budget, nothing kept.
 fn playhead_usage(commands: &[(&str, usize)]) {

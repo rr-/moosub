@@ -1453,6 +1453,31 @@ function Cx:seek(ms, pause) end
 ---@return integer? i The line's number, from 1.
 function Cx:line_at(ms) end
 
+---The lines `ms` falls strictly inside: starting before it and
+---ending after it.
+---
+---*For plugins only.*
+---@param ms integer The time, in ms.
+---@return integer[] lines Their numbers, from 1, in order; empty when there are none.
+function Cx:lines_spanning(ms) end
+
+---The first line, in document order, that starts after `ms`.
+---
+---*For plugins only.*
+---@param ms integer The time, in ms.
+---@return integer? i The line's number, from 1; nil when there is none.
+function Cx:first_starting_after(ms) end
+
+---Inserts a copy of line `i`, with a new identity, right after
+---it: every field and language's text the same. The current
+---line and the selection stay as they are.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`.
+---@param i integer The line's number, from 1.
+function Cx:duplicate(i) end
+
 ---Pauses the video if it is playing, else resumes it.
 ---
 ---*For plugins only.*

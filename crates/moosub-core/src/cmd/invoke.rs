@@ -131,10 +131,12 @@ mod tests {
     }
 
     /// The invoked commands that are Lua's.
-    const LUA_COMMANDS: [&str; 4] = [
+    const LUA_COMMANDS: [&str; 6] = [
+        "new_sub_at_pts",
         "scroll_grid",
         "scroll_waveform",
         "select_subtitle_number",
+        "split_sub",
         "zoom_waveform",
     ];
 

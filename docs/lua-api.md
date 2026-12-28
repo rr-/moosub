@@ -3068,6 +3068,61 @@ document).
 
 - `i` (`integer?`): The line's number, from 1.
 
+#### `moosub.Cx:lines_spanning`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:lines_spanning(ms: integer): integer[]
+```
+
+The lines `ms` falls strictly inside: starting before it and
+ending after it.
+
+**Parameters**
+
+- `ms` (`integer`): The time, in ms.
+
+**Returns**
+
+- `lines` (`integer[]`): Their numbers, from 1, in order; empty when there are none.
+
+#### `moosub.Cx:first_starting_after`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:first_starting_after(ms: integer): integer?
+```
+
+The first line, in document order, that starts after `ms`.
+
+**Parameters**
+
+- `ms` (`integer`): The time, in ms.
+
+**Returns**
+
+- `i` (`integer?`): The line's number, from 1; nil when there is none.
+
+#### `moosub.Cx:duplicate`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:duplicate(i: integer)
+```
+
+Inserts a copy of line `i`, with a new identity, right after
+it: every field and language's text the same. The current
+line and the selection stay as they are.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+
+**Errors**: When there's no line `i`.
+
 #### `moosub.Cx:toggle_pause`
 
 *For plugins.*

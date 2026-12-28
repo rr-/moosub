@@ -5,14 +5,13 @@
 //! itself, and a bound sequence's `move <motion>` step runs the motion
 //! ([`crate::keymap::MOVE`]).
 //!
-//! What times lines from the video's playhead ([`boundaries`], [`lines`])
-//! goes through the editor's media services.
+//! What times lines from the video's playhead ([`boundaries`]) goes
+//! through the editor's media services.
 
 mod args;
 mod boundaries;
 mod cycle;
 mod field;
-mod lines;
 mod navigation;
 mod once;
 pub(crate) mod paste;
@@ -30,7 +29,6 @@ use crate::state::VimMode;
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<EnterMode>()?;
-    lines::register(registry)?;
     boundaries::register(registry)?;
     navigation::register(registry)?;
     once::register(registry)?;
