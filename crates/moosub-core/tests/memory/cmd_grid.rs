@@ -2,8 +2,8 @@
 //!
 //! The cursor and view commands allocate nothing per call; a line edit
 //! costs about the lines it changed, whatever the document's size, and so
-//! does the undo step it leaves (`sort_subs` is Lua: moosub-lua's
-//! `memory_lua.rs`). Each budget sits at or a little above
+//! does the undo step it leaves (`sort_subs` and `cycle_actor` are Lua:
+//! moosub-lua's `memory_lua.rs`). Each budget sits at or a little above
 //! the number measured when it was written (noted beside it).
 
 use crate::common;
@@ -45,15 +45,4 @@ fn the_cursor_and_view_commands_allocate_nothing() {
         let ((), usage) = common::measure(|| run(&mut session, &registry, name, words));
         assert_eq!(usage.allocations, 0, "{name}: {usage:?}"); // measured 0
     }
-}
-
-#[test]
-fn cycling_an_actor_costs_a_constant() {
-    let (mut session, registry) = big_session();
-    run(&mut session, &registry, "cycle_actor", &[]);
-    session.pump().unwrap();
-    let ((), usage) = common::measure(|| run(&mut session, &registry, "cycle_actor", &[]));
-    // the line's copy, its undo step, the flash and the memo's targets
-    assert!(usage.allocations <= 12, "{usage:?}"); // measured 9
-    assert!(usage.retained <= 512, "{usage:?}"); // measured 409 B
 }

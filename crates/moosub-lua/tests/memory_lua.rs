@@ -593,3 +593,17 @@ fn picking_a_karaoke_boundary_allocates_a_small_constant() {
     assert!(usage.peak <= 1400, "{usage:?}"); // measured 1297 B
     assert_eq!(usage.retained, 0, "{usage:?}");
 }
+
+#[test]
+fn cycling_an_actor_costs_a_constant() {
+    let (mut core, registry, plugins) = commands();
+    // the first press reads every line for the actors' counts; the next
+    // one walks the list it left
+    run_collected(&mut core, &registry, &plugins, "cycle_actor");
+    let ((), usage) =
+        common::measure(|| run_collected(&mut core, &registry, &plugins, "cycle_actor"));
+    // the call, the line's copy, its undo step, the flash and the memo's
+    // targets and values (9 allocations, 409 B in Rust)
+    assert!(usage.allocations <= 50, "{usage:?}"); // measured 45
+    assert!(usage.retained <= 384, "{usage:?}"); // measured 338 B
+}

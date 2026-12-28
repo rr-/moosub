@@ -2921,3 +2921,159 @@ mod selection_ends {
         assert_eq!(selected(&mut core), None);
     }
 }
+
+/// `cycle_actor` and `cycle_style`.
+mod cycle {
+    use super::*;
+
+    fn subs(core: &mut Core) -> &mut SubsNamespace {
+        &mut document(core).subs
+    }
+
+    fn with_actors(core: &mut Core, actors: &[&str]) {
+        subs(core).set_lines(actors.iter().map(|actor| SubtitleLine {
+            actor: (*actor).to_owned(),
+            ..SubtitleLine::default()
+        }));
+        subs(core).set_current(Some(0));
+    }
+
+    fn styled(core: &mut Core, defined: &[&str], used: &[&str]) {
+        document(core).styles = defined
+            .iter()
+            .map(|name| AssStyle {
+                name: (*name).to_owned(),
+                ..AssStyle::default()
+            })
+            .collect();
+        subs(core).set_lines(used.iter().map(|style| SubtitleLine {
+            style: (*style).into(),
+            ..SubtitleLine::default()
+        }));
+        subs(core).set_current(Some(0));
+    }
+
+    fn flash(core: &Core) -> Option<&str> {
+        core.editor.flash.as_deref()
+    }
+
+    #[test]
+    fn cycle_actor_wraps_through_the_actors_used() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        with_actors(&mut core, &["Alice", "Bob", ""]);
+        subs(&mut core).set_current(Some(2));
+        let mut seen = Vec::new();
+        for command in [
+            "cycle_actor",
+            "cycle_actor",
+            "cycle_actor",
+            "cycle_actor --reverse",
+        ] {
+            run(&mut core, &registry, command);
+            seen.push(subs(&mut core).line(2).actor.clone());
+        }
+        assert_eq!(seen, ["Bob", "Alice", "Bob", "Alice"]);
+        assert_eq!(flash(&core), Some("actor: Alice"));
+    }
+
+    #[test]
+    fn cycle_style_wraps_through_the_defined_styles() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        styled(&mut core, &["Default", "Alt"], &["Default"]);
+        let mut seen = Vec::new();
+        for command in ["cycle_style", "cycle_style", "cycle_style --reverse"] {
+            run(&mut core, &registry, command);
+            seen.push(subs(&mut core).line(0).style.to_string());
+        }
+        assert_eq!(seen, ["Alt", "Default", "Alt"]);
+    }
+
+    #[test]
+    fn cycle_actor_sets_the_whole_selection() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        with_actors(&mut core, &["Alice", "Bob", ""]);
+        for index in [0, 2] {
+            subs(&mut core).set_current(Some(index));
+            subs(&mut core).toggle_current_in_selection();
+        }
+        run(&mut core, &registry, "cycle_actor");
+        assert_eq!(subs(&mut core).line(0).actor, "Bob");
+        assert_eq!(subs(&mut core).line(2).actor, "Bob");
+    }
+
+    #[test]
+    fn cycle_actor_steps_by_the_count_either_way() {
+        for words in [&[][..], &["--reverse"][..]] {
+            let (mut core, registry, _plugins) = setup(&[]);
+            with_actors(&mut core, &["Alice", "Bob", "Carol", "Dave"]);
+            with_count(&mut core, &registry, "cycle_actor", 2, words);
+            assert_eq!(subs(&mut core).line(0).actor, "Carol", "{words:?}");
+        }
+    }
+
+    #[test]
+    fn cycle_style_offers_the_most_recent_style_first() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        let used = ["Sign", "Default", "Alternative", "Default", "Default"];
+        styled(&mut core, &["Default", "Sign"], &used);
+        subs(&mut core).set_current(Some(4));
+        let mut seen = Vec::new();
+        for command in ["cycle_style", "cycle_style", "cycle_style --reverse"] {
+            run(&mut core, &registry, command);
+            seen.push(subs(&mut core).line(4).style.to_string());
+        }
+        // Alternative is not even defined
+        assert_eq!(seen, ["Alternative", "Sign", "Alternative"]);
+    }
+
+    #[test]
+    fn cycle_actor_starts_from_the_last_actor_above() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        with_actors(&mut core, &["Alice", "Bob", "Carol", ""]);
+        subs(&mut core).set_current(Some(3));
+        run(&mut core, &registry, "cycle_actor");
+        assert_eq!(subs(&mut core).line(3).actor, "Carol");
+    }
+
+    #[test]
+    fn cycle_style_goes_round_to_the_lines_own_style() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        styled(
+            &mut core,
+            &["Default"],
+            &["Sign", "Default", "Alternative", "Default"],
+        );
+        subs(&mut core).set_current(Some(3));
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            run(&mut core, &registry, "cycle_style");
+            seen.push(subs(&mut core).line(3).style.to_string());
+        }
+        assert_eq!(seen, ["Alternative", "Sign", "Default"]);
+    }
+
+    #[test]
+    fn cycle_actor_offers_far_actors_by_use_after_the_nearby_ones() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        let mut actors = vec!["Carol", "Bob", "Carol"];
+        actors.extend([""; 12]);
+        actors.extend(["Alice", ""]);
+        with_actors(&mut core, &actors);
+        let last = actors.len() - 1;
+        subs(&mut core).set_current(Some(last));
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            run(&mut core, &registry, "cycle_actor");
+            seen.push(subs(&mut core).line(last).actor.clone());
+        }
+        assert_eq!(seen, ["Alice", "Carol", "Bob"]);
+    }
+
+    #[test]
+    fn with_nothing_else_to_offer_it_says_so() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        with_actors(&mut core, &["Alice", "Alice"]);
+        run(&mut core, &registry, "cycle_actor");
+        assert_eq!(flash(&core), Some("No other actors"));
+    }
+}

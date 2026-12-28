@@ -2736,6 +2736,22 @@ The styles are read once, when a command first asks.
 
 - `style` (`moosub.Style?`): The style; nil when there's none of that name.
 
+#### `moosub.Cx:style_names`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:style_names(): string[]
+```
+
+The names of the styles the document itself defines, in
+its order; the ones its includes bring in are not among
+them.
+
+**Returns**
+
+- `names` (`string[]`): The names.
+
 #### `moosub.Cx:mode`
 
 *For plugins.*

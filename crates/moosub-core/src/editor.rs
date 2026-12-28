@@ -143,19 +143,6 @@ impl InputState {
     }
 }
 
-/// Where the last `cycle_actor` or `cycle_style` press left off, so that
-/// pressing it again on the same lines walks on along the same list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CycleMemo {
-    /// Which field it cycled (`actor`, `style`).
-    pub what: &'static str,
-    /// The lines it set.
-    pub targets: Vec<usize>,
-    pub values: Vec<String>,
-    /// Where in `values` it is.
-    pub index: usize,
-}
-
 /// A list shown over the grid until a key dismisses it (`:set` without
 /// arguments). Rows are plain text; the frontend draws them, the
 /// visible ones in [`ListPopup::visible`] from `list.viewport_offset`.
@@ -279,8 +266,6 @@ pub struct Editor {
     /// syllables. Python keys it by document and line index; an id says
     /// both and survives lines inserted above.
     pub karaoke_boundary: Option<(LineId, usize)>,
-    /// The last field cycle, for the next press to carry on from.
-    pub cycle_memo: Option<CycleMemo>,
     pub settings: SettingsStore,
     pub changes: ChangeBus,
     /// The key bindings [`dispatch_key`](crate::input::dispatch_key)

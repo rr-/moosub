@@ -1289,6 +1289,14 @@ function Cx:toggle_fullscreen() end
 ---@return moosub.Style? style The style; nil when there's none of that name.
 function Cx:style(name) end
 
+---The names of the styles the document itself defines, in
+---its order; the ones its includes bring in are not among
+---them.
+---
+---*For plugins only.*
+---@return string[] names The names.
+function Cx:style_names() end
+
 ---The editor's mode: `"normal"`, `"timing"`, `"visual"`,
 ---`"op_pending"`, `"command_line"`, `"text_normal"`,
 ---`"text_insert"`, `"text_visual"` or `"overlay"`.

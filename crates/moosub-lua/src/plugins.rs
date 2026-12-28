@@ -990,6 +990,15 @@ cx:insert(i + 1, {
             )
             scope Plugin since 6;
 
+            /// The names of the styles the document itself defines, in
+            /// its order; the ones its includes bring in are not among
+            /// them.
+            fn "style_names"() -> (
+                /// The names.
+                names: "string[]",
+            )
+            scope Plugin since 7;
+
             /// The editor's mode: `"normal"`, `"timing"`, `"visual"`,
             /// `"op_pending"`, `"command_line"`, `"text_normal"`,
             /// `"text_insert"`, `"text_visual"` or `"overlay"`.
@@ -2808,6 +2817,10 @@ impl LuaCx<'_, '_> {
                 .iter()
                 .find(|style| style.name == name)
                 .map_or(Ok(Value::Nil), |style| style_table(lua, style))
+        });
+        methods.add_method_mut("style_names", |lua, this, ()| {
+            let styles = &this.document()?.styles;
+            lua.create_sequence_from(styles.iter().map(|style| style.name.as_str()))
         });
         methods.add_method_mut("mode", |_, this, ()| {
             Ok(match this.cx.editor_mut().modal.mode {

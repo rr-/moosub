@@ -9,7 +9,6 @@
 //! `commands/boundaries.lua`.
 
 mod args;
-mod cycle;
 mod field;
 mod navigation;
 mod once;
@@ -34,7 +33,6 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     once::register(registry)?;
     paste::register(registry)?;
     view::register(registry)?;
-    registry.register_all(cycle::commands())?;
     field::register(registry)
 }
 
