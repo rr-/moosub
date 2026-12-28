@@ -1243,6 +1243,22 @@ function Cx:path() end
 ---@param ... string Its words.
 function Cx:run(name, ...) end
 
+---Runs another command with a count, as a key typed after
+---`count` would, within this command's undo step.
+---
+---*For plugins only.*
+---
+---Errors: When the command doesn't exist or fails: the error is its message, shown as it is if not caught.
+---
+---Example:
+---```lua
+---cx:run_counted(3, "relative", "1") -- three lines down
+---```
+---@param count? integer The count; nil for none (which is not 1: some commands tell the two apart).
+---@param name string The command's name or alias.
+---@param ... string Its words.
+function Cx:run_counted(count, name, ...) end
+
 ---Shows `message` in the editor's footer.
 ---
 ---*For plugins only.*

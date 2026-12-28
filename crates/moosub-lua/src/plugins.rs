@@ -958,6 +958,22 @@ cx:insert(i + 1, {
             example r#"cx:run("sub_delete")"#
             scope Plugin since 1;
 
+            /// Runs another command with a count, as a key typed after
+            /// `count` would, within this command's undo step.
+            fn "run_counted"(
+                /// The count; nil for none (which is not 1: some commands
+                /// tell the two apart).
+                count: "integer?",
+                /// The command's name or alias.
+                name: "string",
+                /// Its words.
+                vararg: "string",
+            )
+            errors "When the command doesn't exist or fails: the error is its \
+                    message, shown as it is if not caught."
+            example r#"cx:run_counted(3, "relative", "1") -- three lines down"#
+            scope Plugin since 7;
+
             /// Shows `message` in the editor's footer.
             fn "flash"(
                 /// What to show.
@@ -2198,6 +2214,19 @@ fn no_document() -> mlua::Error {
 }
 
 impl LuaCx<'_, '_> {
+    /// Runs command `name` with `words`, as `cx:run` and `cx:run_counted`.
+    fn run_command(
+        &mut self,
+        name: &str,
+        count: Option<u32>,
+        words: &[String],
+    ) -> mlua::Result<()> {
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        self.cx
+            .run(name, count, Argv::Strs(&words))
+            .map_err(|e| mlua::Error::external(Fail(e.to_string())))
+    }
+
     fn document(&mut self) -> mlua::Result<&mut Document> {
         self.cx
             .document()
@@ -2856,10 +2885,13 @@ impl LuaCx<'_, '_> {
         methods.add_method_mut(
             "run",
             |_, this, (name, words): (String, Variadic<String>)| {
-                let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                this.cx
-                    .run(&name, None, Argv::Strs(&words))
-                    .map_err(|e| mlua::Error::external(Fail(e.to_string())))
+                this.run_command(&name, None, &words)
+            },
+        );
+        methods.add_method_mut(
+            "run_counted",
+            |_, this, (count, name, words): (Option<u32>, String, Variadic<String>)| {
+                this.run_command(&name, count, &words)
             },
         );
         methods.add_method_mut("flash", |_, this, message: String| {

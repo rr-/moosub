@@ -561,3 +561,27 @@ fn a_cx_kept_past_its_command_raises_instead_of_working() {
     let flash = core.editor.flash.clone().unwrap();
     assert!(flash.starts_with("2 false "), "{flash}");
 }
+
+#[test]
+fn run_counted_passes_the_count_and_nil_is_no_count() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("hop.lua"),
+        r#"moosub.command{
+  name = "hop",
+  args = {{"count", type = "int", nargs = "?"}},
+  run = function(cx, args)
+    cx:run_counted(args.count, "relative", "1")
+    cx:edit(cx:current(), {text = "here"})
+  end,
+}"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a", "b", "c", "d"]);
+    let plugins = load(dir.path(), &mut registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    run(&mut core, &registry, "hop 3");
+    assert_eq!(texts(&core), ["a", "b", "c", "here"]);
+    run(&mut core, &registry, "hop");
+    assert_eq!(texts(&core), ["a", "b", "c", "here"], "clamped at the end");
+}
