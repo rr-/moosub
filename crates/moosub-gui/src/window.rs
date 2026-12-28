@@ -99,8 +99,18 @@ pub(crate) struct Window {
 impl Window {
     pub(crate) fn new(setup: &mut PaneSetup<'_>) -> Self {
         let ui = &setup.core.editor.settings.ui;
-        let main_split = Splitter::new("main_split", Axis::Vertical, &ui.main_splitter_sizes);
-        let media_split = Splitter::new("media_split", Axis::Horizontal, &ui.media_splitter_sizes);
+        let main_split = Splitter::new(
+            "main_split",
+            Axis::Vertical,
+            &ui.main_splitter_sizes,
+            layout::HANDLE,
+        );
+        let media_split = Splitter::new(
+            "media_split",
+            Axis::Horizontal,
+            &ui.media_splitter_sizes,
+            0.0,
+        );
         Self {
             grid: timed("making the grid", || Grid::new(setup)),
             video: timed("making the video pane", || Video::new(setup)),
@@ -200,28 +210,17 @@ impl Window {
             self.tab_bar(ui, cx, tabs);
             middle.min.y = tabs.bottom() + MARGIN;
         }
-        let ([media, body], saved) = self
-            .main_split
-            .show(ui, middle, [2.0, 5.0], colors.grid_sep);
-        if let Some(sizes) = saved {
-            cx.core_mut()
-                .editor
-                .settings
-                .edit(|s| s.ui.main_splitter_sizes = layout::format_sizes(sizes));
-        }
+        let [media, body] = self.main_split.show(middle, [2.0, 5.0]);
         #[expect(clippy::cast_precision_loss, reason = "a border of a few pixels")]
         let video_border = cx.core().editor.settings.ui.video_border_width as f32;
         if std::mem::take(&mut cx.core_mut().editor.fit_video_requested) {
             self.fit_video(cx, media.size(), video_border);
         }
         let default = layout::video_16_9(media.size());
-        let ([video, audio], saved) = self.media_split.show(ui, media, default, colors.grid_sep);
-        if let Some(sizes) = saved {
-            cx.core_mut()
-                .editor
-                .settings
-                .edit(|s| s.ui.media_splitter_sizes = layout::format_sizes(sizes));
-        }
+        let [video, mut audio] = self.media_split.show(media, default);
+        // the panes touch: the spectrogram's border covers the video's
+        // inner one, so one line divides them
+        audio.min.x -= video_border.min(1.0);
         bordered(
             ui,
             cx,
@@ -232,6 +231,18 @@ impl Window {
         );
         bordered(ui, cx, &mut self.audio, audio, 1.0, colors.window_fg);
         bordered(ui, cx, &mut self.grid, body, 1.0, colors.grid_sep);
+        if let Some(sizes) = self.main_split.drag(ui, colors.grid_sep) {
+            cx.core_mut()
+                .editor
+                .settings
+                .edit(|s| s.ui.main_splitter_sizes = layout::format_sizes(sizes));
+        }
+        if let Some(sizes) = self.media_split.drag(ui, colors.grid_sep) {
+            cx.core_mut()
+                .editor
+                .settings
+                .edit(|s| s.ui.media_splitter_sizes = layout::format_sizes(sizes));
+        }
         child(ui, cx, &mut self.footer, footer_rect);
         let core = &cx.session.core;
         if let Some(popup) = self.open_popup(core) {
@@ -258,7 +269,7 @@ impl Window {
             cx.core_mut().editor.flash("No video is shown.");
             return;
         };
-        let sizes = layout::video_fit(row, aspect, border);
+        let sizes = layout::video_fit(row, aspect, border, self.media_split.gap());
         self.media_split.set(sizes);
         cx.core_mut()
             .editor
