@@ -17,6 +17,7 @@
 //! correlates in `float32` as numpy's `rfft2` of `float32` frames does.
 
 use std::sync::Arc;
+use std::thread;
 
 use mlua::{
     AnyUserData, FromLua, Lua, ObjectLike, Result, Table, UserData, UserDataFields,
@@ -67,7 +68,10 @@ impl Near {
     }
 
     fn holds(self, pixel: [u8; 3]) -> bool {
-        (0..3).all(|k| pixel[k] >= self.low[k] && pixel[k] <= self.high[k])
+        // one unsigned compare a channel, and no early exit to guess
+        // wrong at: `low <= p <= high` is `p - low <= high - low`
+        let within = |k: usize| pixel[k].wrapping_sub(self.low[k]) <= self.high[k] - self.low[k];
+        within(0) & within(1) & within(2)
     }
 }
 
@@ -93,6 +97,26 @@ impl Frames {
         }
     }
 
+    /// `Frames:mask`.
+    fn mask(&self, (i, rgb, tolerance): (i64, Table, i64)) -> Result<Mask> {
+        let this = self;
+        let i = this.index(i)?;
+        let near = Near::new(&rgb, tolerance)?;
+        let set = this
+            .0
+            .frame(i)
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&p| near.holds(p))
+            .collect();
+        Ok(Mask {
+            width: this.0.width(),
+            height: this.0.height(),
+            set,
+        })
+    }
+
     /// The pixels of frame `i` near the colour, on every `step`th row
     /// and column.
     fn near_count(&self, i: usize, near: Near, step: usize) -> usize {
@@ -112,28 +136,64 @@ impl Frames {
             .sum()
     }
 
+    /// What `mask` then `count`, `bbox(low, high)` and `mean_color_at`
+    /// answer for the pixels of frame `i` near the colour, in one pass:
+    /// the count, then (when it reaches `min`) the extent and the mean.
+    fn near_stat(&self, i: usize, near: Near, (low, high, min): (f64, f64, usize)) -> NearStat {
+        let width = self.0.width();
+        let mut columns = vec![0_usize; width];
+        let mut rows = vec![0_usize; self.0.height()];
+        let mut sum = [0_f32; 3];
+        let mut total = 0_usize;
+        for (row, count) in self.0.frame(i).chunks_exact(width * 3).zip(rows.iter_mut()) {
+            for (pixel, column) in row.as_chunks::<3>().0.iter().zip(columns.iter_mut()) {
+                if near.holds(*pixel) {
+                    *column += 1;
+                    *count += 1;
+                    for (acc, &value) in sum.iter_mut().zip(pixel) {
+                        *acc += f32::from(value);
+                    }
+                }
+            }
+            total += *count;
+        }
+        if total == 0 || total < min {
+            return NearStat {
+                count: total,
+                extent: None,
+                mean: None,
+            };
+        }
+        // the same float32 divide as `mean_color`
+        #[expect(clippy::cast_precision_loss, reason = "as numpy's float32 divide")]
+        let divisor = total as f32;
+        NearStat {
+            count: total,
+            extent: Some(extent(&columns, &rows, total, low, high)),
+            mean: Some(sum.map(|t| t / divisor)),
+        }
+    }
+
     /// The mean colour of frame `i` under `mask`: numpy's float32 sum, in
     /// order, over the count.
     fn mean_color(&self, i: usize, mask: &Mask) -> Option<[f32; 3]> {
+        let positions: Vec<usize> = mask.positions();
+        self.mean_color_over(i, &positions)
+    }
+
+    /// `mean_color` for a mask's `positions`, which a mask read on many
+    /// frames lists once.
+    fn mean_color_over(&self, i: usize, positions: &[usize]) -> Option<[f32; 3]> {
+        let frame = self.0.frame(i).as_chunks::<3>().0;
         let mut sum = [0_f32; 3];
-        let mut count = 0_u32;
-        for (pixel, _) in self
-            .0
-            .frame(i)
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .zip(&mask.set)
-            .filter(|&(_, &set)| set)
-        {
-            for (total, &value) in sum.iter_mut().zip(pixel) {
+        for &at in positions {
+            for (total, &value) in sum.iter_mut().zip(&frame[at]) {
                 *total += f32::from(value);
             }
-            count += 1;
         }
         // a count past 2^24 rounds as numpy's float32 does
         #[expect(clippy::cast_precision_loss, reason = "as numpy's float32 divide")]
-        let count = count as f32;
+        let count = positions.len() as f32;
         (count > 0.0).then(|| sum.map(|total| total / count))
     }
 
@@ -159,6 +219,53 @@ impl Frames {
     ) -> impl Iterator<Item = ([i64; 3], [i64; 3])> + 'a {
         self.masked(i, mask).zip(self.masked(j, mask))
     }
+}
+
+/// `work` of each of the frames, in order. Frames are independent, so a
+/// batch of them at a time goes one a thread; the time limit is checked
+/// between batches.
+fn each_frame<T: Send>(
+    lua: &Lua,
+    indices: &[usize],
+    work: impl Fn(usize) -> T + Sync,
+) -> Result<Vec<T>> {
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    let mut found = Vec::with_capacity(indices.len());
+    for batch in indices.chunks(threads) {
+        check_clock(lua)?;
+        thread::scope(|scope| {
+            let spawned: Vec<_> = batch
+                .iter()
+                .map(|&i| {
+                    let work = &work;
+                    scope.spawn(move || work(i))
+                })
+                .collect();
+            for handle in spawned {
+                found.push(handle.join().expect("a frame's work does not panic"));
+            }
+        });
+    }
+    Ok(found)
+}
+
+/// What `Frames::near_stat` found in one frame.
+struct NearStat {
+    count: usize,
+    /// Left, top, right and bottom.
+    extent: Option<[f64; 4]>,
+    mean: Option<[f32; 3]>,
+}
+
+/// The pixels' percentile extent: left, top, right, bottom, from
+/// per-column and per-row counts of `total` pixels.
+fn extent(columns: &[usize], rows: &[usize], total: usize, low: f64, high: f64) -> [f64; 4] {
+    [
+        percentile(columns, total, low),
+        percentile(rows, total, low),
+        percentile(columns, total, high),
+        percentile(rows, total, high),
+    ]
 }
 
 /// `Σ a·b` over three channels.
@@ -360,6 +467,50 @@ fn rgb_table(lua: &Lua, rgb: [f32; 3]) -> Result<Table> {
     lua.create_sequence_from(rgb.map(f64::from))
 }
 
+/// `Frames:near_stats`.
+fn near_stats(
+    lua: &Lua,
+    this: &Frames,
+    (rgb, tolerance, opts): (Table, i64, Option<Table>),
+) -> Result<Table> {
+    let near = Near::new(&rgb, tolerance)?;
+    let get =
+        |name: &str| -> Result<Option<f64>> { opts.as_ref().map_or(Ok(None), |o| o.get(name)) };
+    let (low, high) = (get("low")?.unwrap_or(1.0), get("high")?.unwrap_or(99.0));
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a small count"
+    )]
+    let min = get("min")?.map_or(1, |m| m.max(1.0) as usize);
+    let which: Option<Vec<i64>> = opts.as_ref().map_or(Ok(None), |o| o.get("frames"))?;
+    let indices = match which {
+        Some(listed) => listed
+            .into_iter()
+            .map(|i| this.index(i))
+            .collect::<Result<Vec<_>>>()?,
+        None => (0..this.0.count()).collect(),
+    };
+    let stats = lua.create_table_with_capacity(indices.len(), 0)?;
+    for stat in each_frame(lua, &indices, |i| this.near_stat(i, near, (low, high, min)))? {
+        let entry = lua.create_table_with_capacity(0, 8)?;
+        entry.raw_set("count", stat.count)?;
+        if let Some([left, top, right, bottom]) = stat.extent {
+            entry.raw_set("left", left)?;
+            entry.raw_set("top", top)?;
+            entry.raw_set("right", right)?;
+            entry.raw_set("bottom", bottom)?;
+        }
+        if let Some([r, g, b]) = stat.mean {
+            entry.raw_set("r", f64::from(r))?;
+            entry.raw_set("g", f64::from(g))?;
+            entry.raw_set("b", f64::from(b))?;
+        }
+        stats.raw_push(entry)?;
+    }
+    Ok(stats)
+}
+
 /// `frames:distances`.
 fn distances(lua: &Lua, this: &Frames, (mask, reference): (AnyUserData, i64)) -> Result<Table> {
     let mask = mask.borrow::<Mask>()?;
@@ -458,30 +609,14 @@ impl UserData for Frames {
                     None => (0..this.0.count()).collect(),
                 };
                 let counts = lua.create_table_with_capacity(indices.len(), 0)?;
-                for i in indices {
-                    check_clock(lua)?;
-                    counts.raw_push(this.near_count(i, near, step))?;
+                for count in each_frame(lua, &indices, |i| this.near_count(i, near, step))? {
+                    counts.raw_push(count)?;
                 }
                 Ok(counts)
             },
         );
-        methods.add_method("mask", |_, this, (i, rgb, tolerance): (i64, Table, i64)| {
-            let i = this.index(i)?;
-            let near = Near::new(&rgb, tolerance)?;
-            let set = this
-                .0
-                .frame(i)
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .map(|&p| near.holds(p))
-                .collect();
-            Ok(Mask {
-                width: this.0.width(),
-                height: this.0.height(),
-                set,
-            })
-        });
+        methods.add_method("near_stats", near_stats);
+        methods.add_method("mask", |_, this, args: (i64, Table, i64)| this.mask(args));
         methods.add_method("brightness", |lua, this, opts: Option<Table>| {
             let channel: Option<String> = opts.as_ref().map_or(Ok(None), |o| o.get("channel"))?;
             let channel = match channel.as_deref() {
@@ -516,9 +651,10 @@ impl UserData for Frames {
             let mask = mask.borrow::<Mask>()?;
             this.fits(&mask)?;
             let colors = lua.create_table_with_capacity(this.0.count(), 0)?;
+            let positions = mask.positions();
             for i in 0..this.0.count() {
                 check_clock(lua)?;
-                match this.mean_color(i, &mask) {
+                match this.mean_color_over(i, &positions) {
                     Some(rgb) => colors.raw_push(rgb_table(lua, rgb)?)?,
                     None => return Err(mlua::Error::runtime("mean_colors: the mask is empty")),
                 }
@@ -565,6 +701,15 @@ impl Mask {
             height: h,
             set,
         }
+    }
+
+    /// Where its pixels are, in order.
+    fn positions(&self) -> Vec<usize> {
+        self.set
+            .iter()
+            .enumerate()
+            .filter_map(|(at, &set)| set.then_some(at))
+            .collect()
     }
 
     /// The set pixels' columns (`by_row` false) or rows, counted by
@@ -636,12 +781,8 @@ impl UserData for Mask {
                 return Ok((None, None, None, None));
             }
             let (columns, rows) = (this.histogram(false), this.histogram(true));
-            Ok((
-                Some(percentile(&columns, total, low)),
-                Some(percentile(&rows, total, low)),
-                Some(percentile(&columns, total, high)),
-                Some(percentile(&rows, total, high)),
-            ))
+            let [left, top, right, bottom] = extent(&columns, &rows, total, low, high);
+            Ok((Some(left), Some(top), Some(right), Some(bottom)))
         });
     }
 }
@@ -781,6 +922,51 @@ pub(crate) const FRAMES: Group = Group {
             methods: &[],
         },
         Class {
+            name: "moosub.NearStatsOpts",
+            scope: Scope::Script,
+            since: 7,
+            doc: "Which percentiles and frames `frames:near_stats` reports, \
+                  and when a frame has too few pixels to.",
+            fields: lua_fields![scope Script since 7;
+                /// The low percentile of `left` and `top`, 0 to 100 (1).
+                low: "number?",
+                /// The high percentile of `right` and `bottom` (99).
+                high: "number?",
+                /// Frames with fewer pixels get only their `count` (1).
+                min: "integer?",
+                /// These frames only, in this order (all).
+                frames: "integer[]?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.NearStat",
+            scope: Scope::Script,
+            since: 7,
+            doc: "What `frames:near_stats` found in one frame.",
+            fields: lua_fields![scope Script since 7;
+                /// How many pixels are near the colour.
+                count: "integer",
+                /// The columns' low percentile, as `Mask:bbox`'s `left`
+                /// (nil below `min` pixels).
+                left: "number?",
+                /// The rows' low percentile.
+                top: "number?",
+                /// The columns' high percentile.
+                right: "number?",
+                /// The rows' high percentile.
+                bottom: "number?",
+                /// The pixels' mean red, as `mean_color_at`'s (nil
+                /// below `min` pixels).
+                r: "number?",
+                /// Their mean green.
+                g: "number?",
+                /// Their mean blue.
+                b: "number?",
+            ],
+            methods: &[],
+        },
+        Class {
             name: "moosub.Frames",
             scope: Scope::Script,
             since: 5,
@@ -813,6 +999,24 @@ pub(crate) const FRAMES: Group = Group {
                 )
                 example r"local rough = frames:near_counts({255, 255, 255}, 48, {step = 2})"
                 scope Script since 5;
+
+                /// What `mask`, `Mask:count`, `Mask:bbox` and
+                /// `mean_color_at` tell of each frame's pixels near
+                /// `rgb`, in one pass: for a script that reads every
+                /// frame's mask, an order of magnitude quicker.
+                fn "near_stats"(
+                    /// The colour.
+                    rgb: "integer[]",
+                    /// How far each channel may be from it.
+                    tolerance: "integer",
+                    /// Which percentiles and frames.
+                    opts: "moosub.NearStatsOpts?",
+                ) -> (
+                    /// A table a frame, in the order asked.
+                    stats: "moosub.NearStat[]",
+                )
+                example r"local stats = frames:near_stats({255, 255, 255}, 48, {min = 50})"
+                scope Script since 7;
 
                 /// The pixels of frame `i` near `rgb`, as `near_counts`
                 /// counts them.
@@ -1088,6 +1292,18 @@ mod tests {
             -- frame 1 has two of the mask's three pixels blue, 230 off red
             assert(table.concat(f:distances(mask, 3), ",") == "460,230,0")
             assert(table.concat(f:projections(mask, 3, 1), ",") == "0.0,0.5,1.0")
+            -- near_stats tells what the mask, bbox and mean tell, in one call
+            local stats = f:near_stats({190, 5, 0}, 10, {low = 0, high = 100, min = 2})
+            assert(#stats == 3 and stats[1].count == 1 and stats[1].left == nil)
+            for i = 2, 3 do
+                local m = f:mask(i, {190, 5, 0}, 10)
+                local l, t, r2, b2 = m:bbox(0, 100)
+                local r, g, b = f:mean_color_at(i, m)
+                local s = stats[i]
+                assert(s.count == m:count() and s.left == l and s.top == t)
+                assert(s.right == r2 and s.bottom == b2 and s.r == r and s.g == g and s.b == b)
+            end
+            assert(f:near_stats({0, 255, 0}, 0)[1].count == 0)
             "#,
         )
         .exec()

@@ -537,6 +537,28 @@ function Outline:warped(field, t) end
 ---@field step? integer Every `step`th row and column only (1).
 ---@field frames? integer[] These frames only, in this order (all).
 
+---Which percentiles and frames `frames:near_stats` reports, and when a frame has too few pixels to.
+---
+---*For document scripts only.*
+---@class moosub.NearStatsOpts
+---@field low? number The low percentile of `left` and `top`, 0 to 100 (1).
+---@field high? number The high percentile of `right` and `bottom` (99).
+---@field min? integer Frames with fewer pixels get only their `count` (1).
+---@field frames? integer[] These frames only, in this order (all).
+
+---What `frames:near_stats` found in one frame.
+---
+---*For document scripts only.*
+---@class moosub.NearStat
+---@field count integer How many pixels are near the colour.
+---@field left? number The columns' low percentile, as `Mask:bbox`'s `left` (nil below `min` pixels).
+---@field top? number The rows' low percentile.
+---@field right? number The columns' high percentile.
+---@field bottom? number The rows' high percentile.
+---@field r? number The pixels' mean red, as `mean_color_at`'s (nil below `min` pixels).
+---@field g? number Their mean green.
+---@field b? number Their mean blue.
+
 ---A span of decoded frames, RGB, kept in Rust.
 ---
 ---*For document scripts only.*
@@ -562,6 +584,23 @@ local Frames = {}
 ---@param opts? moosub.NearOpts Which pixels and frames.
 ---@return integer[] counts A count a frame, in the order asked.
 function Frames:near_counts(rgb, tolerance, opts) end
+
+---What `mask`, `Mask:count`, `Mask:bbox` and
+---`mean_color_at` tell of each frame's pixels near
+---`rgb`, in one pass: for a script that reads every
+---frame's mask, an order of magnitude quicker.
+---
+---*For document scripts only.*
+---
+---Example:
+---```lua
+---local stats = frames:near_stats({255, 255, 255}, 48, {min = 50})
+---```
+---@param rgb integer[] The colour.
+---@param tolerance integer How far each channel may be from it.
+---@param opts? moosub.NearStatsOpts Which percentiles and frames.
+---@return moosub.NearStat[] stats A table a frame, in the order asked.
+function Frames:near_stats(rgb, tolerance, opts) end
 
 ---The pixels of frame `i` near `rgb`, as `near_counts`
 ---counts them.

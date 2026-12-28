@@ -1140,6 +1140,36 @@ Which pixels and frames `frames:near_counts` counts.
 | `step` | `integer?` | Every `step`th row and column only (1). |
 | `frames` | `integer[]?` | These frames only, in this order (all). |
 
+### `moosub.NearStatsOpts`
+
+*For document scripts, since API 7.*
+
+Which percentiles and frames `frames:near_stats` reports, and when a frame has too few pixels to.
+
+| field | type | |
+|---|---|---|
+| `low` | `number?` | The low percentile of `left` and `top`, 0 to 100 (1). |
+| `high` | `number?` | The high percentile of `right` and `bottom` (99). |
+| `min` | `integer?` | Frames with fewer pixels get only their `count` (1). |
+| `frames` | `integer[]?` | These frames only, in this order (all). |
+
+### `moosub.NearStat`
+
+*For document scripts, since API 7.*
+
+What `frames:near_stats` found in one frame.
+
+| field | type | |
+|---|---|---|
+| `count` | `integer` | How many pixels are near the colour. |
+| `left` | `number?` | The columns' low percentile, as `Mask:bbox`'s `left` (nil below `min` pixels). |
+| `top` | `number?` | The rows' low percentile. |
+| `right` | `number?` | The columns' high percentile. |
+| `bottom` | `number?` | The rows' high percentile. |
+| `r` | `number?` | The pixels' mean red, as `mean_color_at`'s (nil below `min` pixels). |
+| `g` | `number?` | Their mean green. |
+| `b` | `number?` | Their mean blue. |
+
 ### `moosub.Frames`
 
 *For document scripts, since API 5.*
@@ -1179,6 +1209,35 @@ and 255.
 
 ```lua
 local rough = frames:near_counts({255, 255, 255}, 48, {step = 2})
+```
+
+#### `moosub.Frames:near_stats`
+
+*For document scripts, since API 7.*
+
+```lua
+function moosub.Frames:near_stats(rgb: integer[], tolerance: integer, opts: moosub.NearStatsOpts?): moosub.NearStat[]
+```
+
+What `mask`, `Mask:count`, `Mask:bbox` and
+`mean_color_at` tell of each frame's pixels near
+`rgb`, in one pass: for a script that reads every
+frame's mask, an order of magnitude quicker.
+
+**Parameters**
+
+- `rgb` (`integer[]`): The colour.
+- `tolerance` (`integer`): How far each channel may be from it.
+- `opts` (`moosub.NearStatsOpts?`): Which percentiles and frames.
+
+**Returns**
+
+- `stats` (`moosub.NearStat[]`): A table a frame, in the order asked.
+
+**Example**
+
+```lua
+local stats = frames:near_stats({255, 255, 255}, 48, {min = 50})
 ```
 
 #### `moosub.Frames:mask`
