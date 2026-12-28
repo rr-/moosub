@@ -625,6 +625,7 @@ impl Audio {
         let width = rect.width().max(0.0) as usize;
         let (Some(band), false, true) = (band, times.is_empty(), width > 0) else {
             painter.rect_filled(rect, 0.0, colors.video_band_loading_bg);
+            paint::top_separator(&painter, rect, colors.window_fg);
             paint::bottom_separator(&painter, rect, colors.window_fg);
             return;
         };
@@ -682,6 +683,7 @@ impl Audio {
                 colors.playhead,
             );
         }
+        paint::top_separator(&painter, rect, colors.window_fg);
         paint::bottom_separator(&painter, rect, colors.window_fg);
     }
 

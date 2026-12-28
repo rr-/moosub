@@ -529,6 +529,11 @@ pub(crate) fn bottom_separator(painter: &Painter, rect: Rect, color: Color32) {
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, color));
 }
 
+/// A 1 px line along `rect`'s top edge, inside it.
+pub(crate) fn top_separator(painter: &Painter, rect: Rect, color: Color32) {
+    painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, color));
+}
+
 /// A snapshot run: `x0..x1` points across, whether current.
 pub(crate) type Run = (f32, f32, bool);
 
