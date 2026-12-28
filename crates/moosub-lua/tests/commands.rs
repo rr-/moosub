@@ -3077,3 +3077,93 @@ mod cycle {
         assert_eq!(flash(&core), Some("No other actors"));
     }
 }
+
+mod lint {
+    use std::rc::Rc;
+
+    use moosub_core::problems::{LineChecker, LineContext, Problem, TextChecker};
+
+    use super::*;
+
+    /// Flags `...`, fixed by `…`.
+    struct Ellipsis;
+
+    impl TextChecker for Ellipsis {
+        fn check(&self, text: &str, _: &str, found: &mut Vec<Problem>) {
+            for (start, _) in text.match_indices("...") {
+                found.push(Problem::new(start, start + 3, "bad ellipsis").with_fix("…"));
+            }
+        }
+    }
+
+    /// Says how many scene cuts it was shown.
+    struct CutCount;
+
+    impl LineChecker for CutCount {
+        fn check(&self, context: &LineContext<'_>, found: &mut Vec<Problem>) {
+            let message = format!("{} cuts", context.scene_changes_ms.len());
+            found.push(Problem::new(0, 1, message));
+        }
+    }
+
+    fn machine(lines: &[&str]) -> (Core, Registry, Plugins) {
+        let (core, registry, plugins) = setup(lines);
+        core.editor
+            .services
+            .problems
+            .borrow_mut()
+            .register_text_checker("ellipsis", Rc::new(Ellipsis));
+        (core, registry, plugins)
+    }
+
+    /// The popup's title and rows.
+    fn popup(core: &Core) -> (&str, &[String]) {
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
+        (&overlay.title, &overlay.rows)
+    }
+
+    #[test]
+    fn lint_lists_problems_with_their_lines_and_fixes() {
+        let (mut core, registry, _plugins) = machine(&["ok", "ok", "x... y"]);
+        run(&mut core, &registry, "lint");
+        let (title, rows) = popup(&core);
+        assert_eq!(title, "Problems (1)");
+        assert_eq!(rows, ["   3  bad ellipsis  [fix]  x... y"]);
+    }
+
+    #[test]
+    fn lint_shows_the_checkers_the_videos_scene_cuts() {
+        let (mut core, registry, _plugins) = machine(&["ok"]);
+        core.editor
+            .services
+            .problems
+            .borrow_mut()
+            .register_line_checker("cuts", Rc::new(CutCount));
+        core.editor.services.media.set_scene_cuts(&[500, 900]);
+        run(&mut core, &registry, "lint");
+        let (_, rows) = popup(&core);
+        assert!(rows.iter().any(|row| row.contains("2 cuts")), "{rows:?}");
+    }
+
+    #[test]
+    fn lint_without_problems_has_an_empty_row() {
+        let (mut core, registry, _plugins) = machine(&["ok"]);
+        run(&mut core, &registry, "lint");
+        let (title, rows) = popup(&core);
+        assert_eq!(title, "Problems (0)");
+        assert_eq!(rows, ["no problems"]);
+    }
+
+    #[test]
+    fn an_excerpt_shows_the_surroundings_and_marks_the_cuts() {
+        let text = format!("{}...{}\nz", "a".repeat(30), "b".repeat(30));
+        let (mut core, registry, _plugins) = machine(&[&text, "a\nb...", "żółć..."]);
+        run(&mut core, &registry, "lint");
+        let (_, rows) = popup(&core);
+        let shown = rows[0].rsplit("  ").next().unwrap();
+        assert!(shown.starts_with('…') && shown.ends_with('…'), "{shown}");
+        assert_eq!(shown.chars().count(), 2 + 18 + 3 + 18);
+        assert!(rows[1].ends_with("  a⏎b..."), "{}", rows[1]);
+        assert!(rows[2].ends_with("  żółć..."), "{}", rows[2]);
+    }
+}

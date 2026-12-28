@@ -727,6 +727,29 @@ pub(crate) const HOOKS: Group = Group {
             ],
             methods: &[],
         },
+        Class {
+            name: "moosub.DocumentProblem",
+            scope: Scope::Plugin,
+            since: 7,
+            doc: "A problem `cx:problems()` found: a `moosub.Problem` and \
+                  the line it is on.",
+            fields: lua_fields![scope Plugin since 7;
+                /// The line, from 1.
+                line: "integer",
+                /// Where the span starts in the line's text: a byte
+                /// position, from 1.
+                first: "integer",
+                /// Where it ends: the position of its last byte,
+                /// inclusive.
+                last: "integer",
+                /// What is wrong.
+                message: "string",
+                /// What the span should be instead, if that is safe to
+                /// apply without looking.
+                fix: "string?",
+            ],
+            methods: &[],
+        },
     ],
 };
 

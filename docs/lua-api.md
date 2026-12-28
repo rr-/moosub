@@ -280,6 +280,20 @@ A problem a checker found, as a table: the span of the line's text it is about, 
 | `message` | `string` | What is wrong, shown to the user. |
 | `fix` | `string?` | What the span should be instead, when that is safe to apply without looking (`:fix` applies it). |
 
+### `moosub.DocumentProblem`
+
+*For plugins.*
+
+A problem `cx:problems()` found: a `moosub.Problem` and the line it is on.
+
+| field | type | |
+|---|---|---|
+| `line` | `integer` | The line, from 1. |
+| `first` | `integer` | Where the span starts in the line's text: a byte position, from 1. |
+| `last` | `integer` | Where it ends: the position of its last byte, inclusive. |
+| `message` | `string` | What is wrong. |
+| `fix` | `string?` | What the span should be instead, if that is safe to apply without looking. |
+
 ## Lines and styles
 
 Lines have the field names Aegisub's Lua gives them. Times are integers in milliseconds from the start of the video, and a table that sets a time or another integer field must hold a Lua integer: `x / 2` is a float, refused even when whole, so write `x // 2` or `math.floor(x / 2)`. Text is UTF-8, with ASS override tags and `\N` line breaks as written in the file. A line is read field by field as a script asks, never copied whole into a table.
@@ -2649,6 +2663,32 @@ the user closes.
 
 ```lua
 cx:show_list("Actors", {"Mako (2)", "Guy (1)"})
+```
+
+#### `moosub.Cx:problems`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:problems(): moosub.DocumentProblem[]
+```
+
+Everything the checkers (the editor's and the plugins') find
+in the document, the lines top first and each line's
+problems in the order its checkers found them. A checker
+sees the video's scene cuts and the document's language, as
+it does while the editor marks the grid.
+
+**Returns**
+
+- `found` (`moosub.DocumentProblem[]`): The problems.
+
+**Example**
+
+```lua
+for _, found in ipairs(cx:problems()) do
+  print(found.line, found.message)
+end
 ```
 
 #### `moosub.Cx:playback`

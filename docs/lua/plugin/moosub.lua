@@ -612,6 +612,16 @@ function moosub.stop_job(name) end
 ---@field message string What is wrong, shown to the user.
 ---@field fix? string What the span should be instead, when that is safe to apply without looking (`:fix` applies it).
 
+---A problem `cx:problems()` found: a `moosub.Problem` and the line it is on.
+---
+---*For plugins only.*
+---@class moosub.DocumentProblem
+---@field line integer The line, from 1.
+---@field first integer Where the span starts in the line's text: a byte position, from 1.
+---@field last integer Where it ends: the position of its last byte, inclusive.
+---@field message string What is wrong.
+---@field fix? string What the span should be instead, if that is safe to apply without looking.
+
 ---A line of the document, read-only: what `cx:line(i)` and `context.lines[i]` give. It keeps the line as it was when read; editing the document afterwards doesn't change it. Unlike `moosub.ScriptLine`, `text` is the line's text in the language being edited.
 ---@class moosub.Line
 ---@field text string Its text.
@@ -1241,6 +1251,23 @@ function Cx:clear_flash() end
 ---@param title string The popup's title.
 ---@param rows string[] Its rows, top first.
 function Cx:show_list(title, rows) end
+
+---Everything the checkers (the editor's and the plugins') find
+---in the document, the lines top first and each line's
+---problems in the order its checkers found them. A checker
+---sees the video's scene cuts and the document's language, as
+---it does while the editor marks the grid.
+---
+---*For plugins only.*
+---
+---Example:
+---```lua
+---for _, found in ipairs(cx:problems()) do
+---  print(found.line, found.message)
+---end
+---```
+---@return moosub.DocumentProblem[] found The problems.
+function Cx:problems() end
 
 ---The player's speed, volume and mute.
 ---

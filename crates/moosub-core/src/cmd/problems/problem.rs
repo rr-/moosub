@@ -1,5 +1,6 @@
 //! Moving between, listing and fixing what problem checkers flag (see
-//! [`crate::problems`]): `]p`/`[p`, `:lint` and `:fix`.
+//! [`crate::problems`]): `]p`/`[p` and `:fix` (`:lint` is Lua, in
+//! `commands/problems.lua`).
 //!
 //! Differences from Python:
 //!
@@ -22,12 +23,9 @@ use crate::cmd::{
     Spec, no_args,
 };
 use crate::document::Document;
-use crate::editor::{Editor, Overlay};
+use crate::editor::Editor;
 use crate::field_edit::FieldName;
 use crate::problems::{Problem, apply_fixes};
-
-/// How much of the text around a problem `:lint` shows, in characters.
-const EXCERPT_RADIUS: usize = 18;
 
 /// How often `:fix` runs over a line: a fix can uncover another
 /// (`....` to `….` to `…`).
@@ -142,65 +140,6 @@ impl Edit for ProblemInText {
     }
 }
 
-/// `text` around `problem`, `…` where it is cut, hand breaks as `⏎`.
-fn excerpt(text: &str, problem: &Problem) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let start = text[..problem.start]
-        .chars()
-        .count()
-        .saturating_sub(EXCERPT_RADIUS);
-    let end = (text[..problem.end].chars().count() + EXCERPT_RADIUS).min(chars.len());
-    let body: String = chars[start..end]
-        .iter()
-        .map(|&character| if character == '\n' { '⏎' } else { character })
-        .collect();
-    format!(
-        "{}{body}{}",
-        if start > 0 { "…" } else { "" },
-        if end < chars.len() { "…" } else { "" }
-    )
-}
-
-/// `:lint`: every problem in the document, one row each.
-#[derive(Default)]
-struct Lint;
-
-command!(Lint, AsEdit, "lint", "list every problem the checkers find");
-
-no_args!(Lint);
-
-impl Edit for Lint {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let Some(document) = document.map(|document| &*document) else {
-            editor.flash("No active document");
-            return Ok(());
-        };
-        let found = line_problems(editor, document, 0..document.subs.count());
-        let mut rows: Vec<String> = found
-            .iter()
-            .flat_map(|(index, problems)| {
-                let text = &document.subs.line(*index).text;
-                problems.iter().map(move |problem| {
-                    format!(
-                        "{:>4}  {}{}  {}",
-                        index + 1,
-                        problem.message,
-                        if problem.fix.is_some() { "  [fix]" } else { "" },
-                        excerpt(text, problem)
-                    )
-                })
-            })
-            .collect();
-        let title = format!("Problems ({})", rows.len());
-        if rows.is_empty() {
-            rows.push(NO_PROBLEMS.to_owned());
-        }
-        editor.enter_overlay_mode(Overlay::new(title, rows));
-        Ok(())
-    }
-}
-
 /// `:fix`: the checkers' safe fixes on the current line or selection.
 #[derive(Default)]
 struct Fix;
@@ -279,7 +218,6 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Handler::edit(ProblemInText { backward: true }),
         ),
     ])?;
-    registry.add::<Lint>()?;
     registry.add::<Fix>()?;
     Ok(())
 }
@@ -290,7 +228,7 @@ mod tests {
     use crate::cmd::testing::{self, ex, texts};
     use crate::cmd::{CommandId, run};
     use crate::field_edit::FieldEdit;
-    use crate::problems::{LineChecker, LineContext, TextChecker};
+    use crate::problems::TextChecker;
     use crate::session::Core;
 
     /// Flags `...`, fixed by `…`.
@@ -403,57 +341,5 @@ mod tests {
         assert_eq!(texts(&core), ["a…", "b..."]);
         ex(&mut core, &registry, "fix");
         assert_eq!(core.editor.flash.as_deref(), Some("nothing to fix"));
-    }
-
-    #[test]
-    fn lint_lists_problems_with_their_lines_and_fixes() {
-        let (mut core, registry) = machine(&["ok", "ok", "x... y"]);
-        ex(&mut core, &registry, "lint");
-        let overlay = core.editor.modal.overlay.as_ref().unwrap();
-        assert_eq!(overlay.title, "Problems (1)");
-        assert!(overlay.rows[0].starts_with("   3  bad ellipsis  [fix]  x... y"));
-    }
-
-    /// Says how many scene cuts it was shown.
-    struct CutCount;
-
-    impl LineChecker for CutCount {
-        fn check(&self, context: &LineContext<'_>, found: &mut Vec<Problem>) {
-            let message = format!("{} cuts", context.scene_changes_ms.len());
-            found.push(Problem::new(0, 1, message));
-        }
-    }
-
-    #[test]
-    fn lint_shows_the_checkers_the_videos_scene_cuts() {
-        let (mut core, registry) = machine(&["ok"]);
-        core.editor
-            .services
-            .problems
-            .borrow_mut()
-            .register_line_checker("cuts", Rc::new(CutCount));
-        core.editor.services.media.set_scene_cuts(&[500, 900]);
-        ex(&mut core, &registry, "lint");
-        let rows = &core.editor.modal.overlay.as_ref().unwrap().rows;
-        assert!(rows.iter().any(|row| row.contains("2 cuts")), "{rows:?}");
-    }
-
-    #[test]
-    fn lint_without_problems_has_an_empty_row() {
-        let (mut core, registry) = machine(&["ok"]);
-        ex(&mut core, &registry, "lint");
-        let overlay = core.editor.modal.overlay.as_ref().unwrap();
-        assert_eq!(overlay.title, "Problems (0)");
-        assert_eq!(overlay.rows, ["no problems"]);
-    }
-
-    #[test]
-    fn an_excerpt_shows_the_surroundings_and_marks_the_cuts() {
-        let text = format!("{}...{}\nz", "a".repeat(30), "b".repeat(30));
-        let problem = Problem::new(30, 33, "m");
-        let shown = excerpt(&text, &problem);
-        assert!(shown.starts_with('…') && shown.ends_with('…'), "{shown}");
-        assert_eq!(shown.chars().count(), 2 + 18 + 3 + 18);
-        assert_eq!(excerpt("a\nb...", &Problem::new(3, 6, "m")), "a⏎b...");
     }
 }

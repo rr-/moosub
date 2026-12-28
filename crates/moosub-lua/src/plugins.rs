@@ -47,6 +47,7 @@ use moosub_core::karaoke::{
     join_syllable, move_boundary, parse_syllables, split_on_karaoke_tags, split_syllable,
 };
 use moosub_core::media::managers;
+use moosub_core::problems::{Environment, checking_language};
 use moosub_core::quote::quoted;
 use moosub_core::settings::Value as SettingValue;
 use moosub_core::state::VimMode;
@@ -944,6 +945,20 @@ cx:insert(i + 1, {
             )
             example r#"cx:show_list("Actors", {"Mako (2)", "Guy (1)"})"#
             scope Plugin since 6;
+
+            /// Everything the checkers (the editor's and the plugins') find
+            /// in the document, the lines top first and each line's
+            /// problems in the order its checkers found them. A checker
+            /// sees the video's scene cuts and the document's language, as
+            /// it does while the editor marks the grid.
+            fn "problems"() -> (
+                /// The problems.
+                found: "moosub.DocumentProblem[]",
+            )
+            example r"for _, found in ipairs(cx:problems()) do
+  print(found.line, found.message)
+end"
+            scope Plugin since 7;
 
             /// The player's speed, volume and mute.
             fn "playback"() -> (
@@ -2700,6 +2715,30 @@ impl LuaCx<'_, '_> {
     /// player and the frontend.
     /// What the command reads of the text and the media.
     fn add_reading_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("problems", |lua, this, ()| {
+            let (document, editor, _) = this.cx.parts();
+            let document = document.ok_or_else(|| mlua::Error::runtime("no document"))?;
+            let language = checking_language(document);
+            let environment = Environment::for_editor(document, &language, editor);
+            let by_line = editor.services.problems.borrow_mut().line_problems(
+                document.subs.lines(),
+                0..document.subs.count(),
+                &environment,
+            );
+            let list = lua.create_table()?;
+            for (index, found) in by_line {
+                for problem in found.iter() {
+                    let row = lua.create_table()?;
+                    row.set("line", index + 1)?;
+                    row.set("first", problem.start + 1)?;
+                    row.set("last", problem.end)?;
+                    row.set("message", &*problem.message)?;
+                    row.set("fix", problem.fix.as_deref())?;
+                    list.raw_push(row)?;
+                }
+            }
+            Ok(list)
+        });
         methods.add_method_mut("soft_broken", |_, this, at: i64| {
             if this.soft.is_none() {
                 let (document, editor, _) = this.cx.parts();
