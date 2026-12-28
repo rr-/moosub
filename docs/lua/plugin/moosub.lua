@@ -1230,6 +1230,17 @@ function Cx:viewport() end
 ---@param top integer The line to show first, from 1.
 function Cx:set_viewport_top(top) end
 
+---Moves text normal mode's edit to line `i`, as a click on
+---that line does: what was typed is written back to the old
+---line, `i` becomes the current line, and the same field of it
+---opens for editing. Does nothing in any other mode.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`.
+---@param i integer The line's number, from 1.
+function Cx:reopen_field_edit(i) end
+
 ---Returns to normal mode, as an edit made from visual mode
 ---does once it's done.
 ---

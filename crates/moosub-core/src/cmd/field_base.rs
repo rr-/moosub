@@ -91,6 +91,20 @@ pub(super) fn commit(cx: &mut Cx<'_>) -> CommandResult {
     Ok(())
 }
 
+/// What a click on another line does to text normal mode's edit: it
+/// follows to line `index`, in the same field (`open_on_line`). Nothing
+/// happens in any other mode, or with no edit open.
+pub fn reopen_field_edit(cx: &mut Cx<'_>, index: usize) -> CommandResult {
+    let editor = cx.editor();
+    if editor.modal.mode != VimMode::TextNormal {
+        return Ok(());
+    }
+    match editor.modal.field_edit.as_ref().map(|edit| edit.field) {
+        Some(field) => open_on_line(cx, index, field),
+        None => Ok(()),
+    }
+}
+
 /// Makes `index` the current line and opens the edit on its `field`, for a
 /// command that jumps to a text on another line (Python's
 /// `Editor.sync_merged_edit` after `subs.set_current`). What was typed

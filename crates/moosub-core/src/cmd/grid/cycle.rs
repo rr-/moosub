@@ -252,8 +252,10 @@ mod tests {
         let (mut core, registry) = setup(0);
         with_actors(&mut core, &["Alice", "Bob", ""]);
         subs(&mut core).set_current(Some(1));
-        ex(&mut core, &registry, "select_subtitle_number 1 --toggle");
-        ex(&mut core, &registry, "select_subtitle_number 3 --toggle");
+        for index in [0, 2] {
+            subs(&mut core).set_current(Some(index));
+            ex(&mut core, &registry, "toggle_current_selection");
+        }
         ex(&mut core, &registry, "cycle_actor");
         assert_eq!(subs(&mut core).line(0).actor, "Bob");
         assert_eq!(subs(&mut core).line(2).actor, "Bob");

@@ -131,7 +131,12 @@ mod tests {
     }
 
     /// The invoked commands that are Lua's.
-    const LUA_COMMANDS: [&str; 3] = ["scroll_grid", "scroll_waveform", "zoom_waveform"];
+    const LUA_COMMANDS: [&str; 4] = [
+        "scroll_grid",
+        "scroll_waveform",
+        "select_subtitle_number",
+        "zoom_waveform",
+    ];
 
     /// How many variants [`slot`] numbers.
     const VARIANTS: usize = 9;
@@ -209,17 +214,20 @@ mod tests {
     fn running_one_does_what_its_ex_line_does() {
         let (mut typed, registry) = setup(3);
         let (mut line, _) = setup(3);
-        Invoke::SelectSubtitleNumber {
-            number: 2,
-            toggle: false,
+        Invoke::ResizeSub {
+            boundary: Boundary::Start,
+            pts: 1500,
         }
         .run(&mut typed, &registry)
         .unwrap();
-        crate::cmd::ex::execute(&mut line, &registry, "select_subtitle_number 2").unwrap();
-        let current = |core: &crate::session::Core| {
-            core.documents.active().unwrap().document.subs.current_sub()
+        crate::cmd::ex::execute(&mut line, &registry, "resize_sub --start 1500").unwrap();
+        let times = |core: &crate::session::Core| {
+            let subs = &core.documents.active().unwrap().document.subs;
+            subs.iter()
+                .map(|line| (line.start_time_ms, line.end_time_ms))
+                .collect::<Vec<_>>()
         };
-        assert_eq!(current(&typed), current(&line));
-        assert_eq!(current(&typed), Some(1));
+        assert_eq!(times(&typed), times(&line));
+        assert_eq!(times(&typed)[0].0, 1500);
     }
 }

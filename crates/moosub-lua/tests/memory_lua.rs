@@ -255,6 +255,23 @@ fn shifting_a_selection_costs_the_lines_it_moved() {
 }
 
 #[test]
+fn going_to_a_line_number_allocates_only_the_call() {
+    let (mut core, registry, plugins) = commands();
+    // the call alone; each was 0 in Rust
+    for (line, budget) in [
+        ("goto_subtitle_number 4000", 29),            // measured 24
+        ("select_subtitle_number 4001", 32),          // measured 27
+        ("select_subtitle_number 4002 --toggle", 36), // measured 31
+    ] {
+        run(&mut core, &registry, line);
+        let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+        eprintln!("{line}: {usage:?}");
+        assert!(usage.allocations <= budget, "{line}: {usage:?}");
+        assert_eq!(usage.retained, 0, "{line}: {usage:?}");
+    }
+}
+
+#[test]
 fn the_playback_commands_allocate_nothing_per_line() {
     let (mut core, registry, plugins) = commands();
     for line in [

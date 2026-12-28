@@ -34,7 +34,8 @@ use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
 use moosub_core::cmd::argparse::{ArgType, ArgValue, Argument, Namespace, Nargs, Parser};
 use moosub_core::cmd::{
     ArgError, Argv, CommandError, CommandResult, Cx, Edge, Edit, Handler, ParseArgs, Registry,
-    Spec, marks, nearest_frame, no_video, preview_around, set_boundary, step_frames,
+    Spec, marks, nearest_frame, no_video, preview_around, reopen_field_edit, set_boundary,
+    step_frames,
 };
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document, Selection};
@@ -852,6 +853,17 @@ cx:insert(i + 1, {
                 top: "integer",
             )
             errors "When `top` is less than 1."
+            scope Plugin since 7;
+
+            /// Moves text normal mode's edit to line `i`, as a click on
+            /// that line does: what was typed is written back to the old
+            /// line, `i` becomes the current line, and the same field of it
+            /// opens for editing. Does nothing in any other mode.
+            fn "reopen_field_edit"(
+                /// The line's number, from 1.
+                i: "integer",
+            )
+            errors "When there's no line `i`."
             scope Plugin since 7;
 
             /// Returns to normal mode, as an edit made from visual mode
@@ -2205,6 +2217,10 @@ impl LuaCx<'_, '_> {
         methods.add_method_mut("viewport", |_, this, ()| {
             let viewport = &this.cx.editor_mut().viewport;
             Ok((viewport.top + 1, viewport.height))
+        });
+        methods.add_method_mut("reopen_field_edit", |_, this, at: i64| {
+            let at = Self::index(at, this.document()?.subs.count())?;
+            reopen_field_edit(this.cx, at).map_err(|e| mlua::Error::external(Fail(e.to_string())))
         });
         methods.add_method_mut("set_viewport_top", |_, this, top: i64| {
             let top = usize::try_from(top)

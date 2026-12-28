@@ -1,18 +1,14 @@
-//! The grid's commands that move the cursor or the selection by number, and
-//! `request_quit`.
+//! The grid's commands that move the cursor or the selection by count, and
+//! `request_quit`. Going to a line by its number is Lua: the repo's
+//! `commands/navigation.lua`.
 
 use crate::cmd::ArgError;
-use crate::cmd::field_base::open_on_line;
-use crate::cmd::grid::args::{number, words};
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top, TopLevel,
     no_args,
 };
-use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<GotoNumber<false>>()?;
-    registry.add::<GotoNumber<true>>()?;
     registry.add::<GotoCounted>()?;
     registry.register_all([
         (
@@ -46,59 +42,6 @@ fn go(cx: &mut Cx<'_>, index: usize) -> Result<bool, CommandError> {
     subs.set_current(Some(index));
     editor.clear_flash();
     Ok(true)
-}
-
-/// `goto_subtitle_number N`, or with `select`, `select_subtitle_number
-/// N [--toggle]`: that one drops the selection, or toggles the line in it.
-#[derive(Default)]
-struct GotoNumber<const SELECT: bool>;
-
-command!(
-    GotoNumber<false>,
-    AsEdit,
-    "goto_subtitle_number",
-    "move to the subtitle line at the given 1-based number"
-);
-command!(
-    GotoNumber<true>,
-    AsEdit,
-    "select_subtitle_number",
-    "move to and select the subtitle line at the given 1-based number"
-);
-
-impl<const SELECT: bool> ParseArgs for GotoNumber<SELECT> {
-    type Args<'a> = (i64, bool);
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(i64, bool), ArgError> {
-        let words = words(argv, ["--toggle"], 1)?;
-        if words.has(0) && !SELECT {
-            return Err(ArgError::Invalid("unknown option: --toggle".to_owned()));
-        }
-        Ok((number(words.required(0, "a number")?)?, words.has(0)))
-    }
-}
-
-impl<const SELECT: bool> Edit for GotoNumber<SELECT> {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (number, toggle): (i64, bool)) -> CommandResult {
-        let index = index_of(number);
-        if !go(cx, index)? || !SELECT {
-            return Ok(());
-        }
-        // A click takes text normal mode's edit along (Python's
-        // `sync_merged_edit`).
-        if cx.editor().modal.mode == VimMode::TextNormal
-            && let Some(field) = cx.editor().modal.field_edit.as_ref().map(|edit| edit.field)
-        {
-            open_on_line(cx, index, field)?;
-        }
-        let subs = &mut cx.document()?.subs;
-        if toggle {
-            subs.toggle_current_in_selection();
-        } else {
-            subs.selection = None;
-        }
-        Ok(())
-    }
 }
 
 /// `goto_counted_subtitle`: `12<enter>` goes to line 12.
@@ -189,9 +132,7 @@ mod tests {
     use crate::cmd::testing::setup;
     use crate::cmd::{self, Argv};
     use crate::document::{Selection, SubsNamespace};
-    use crate::field_edit::{CursorAt, FieldEdit, FieldName};
     use crate::session::Core;
-    use crate::state::VimMode;
 
     fn subs(core: &mut Core) -> &mut SubsNamespace {
         &mut core.documents.active_mut().unwrap().document.subs
@@ -200,76 +141,6 @@ mod tests {
     fn selected(core: &mut Core) -> Option<Vec<usize>> {
         let selection = subs(core).selection.as_ref()?;
         Some(selection.ordered_indices().to_vec())
-    }
-
-    #[test]
-    fn select_subtitle_number_goes_there_and_drops_the_selection() {
-        let (mut core, registry) = setup(4);
-        ex(&mut core, &registry, "select_subtitle_number 1 --toggle");
-        ex(&mut core, &registry, "select_subtitle_number 3 --toggle");
-        assert_eq!(selected(&mut core), Some(vec![0, 2]));
-        ex(&mut core, &registry, "select_subtitle_number 2");
-        assert_eq!(subs(&mut core).current_sub(), Some(1));
-        assert_eq!(selected(&mut core), None);
-    }
-
-    #[test]
-    fn select_subtitle_number_takes_a_text_normal_edit_along() {
-        let (mut core, registry) = setup(3);
-        let mut edit = FieldEdit::start(subs(&mut core), FieldName::Text, false, CursorAt::End);
-        edit.as_mut().unwrap().insert_text("typed");
-        core.editor.modal.field_edit = edit;
-        core.editor.modal.mode = VimMode::TextNormal;
-        ex(&mut core, &registry, "select_subtitle_number 3");
-        assert_eq!(subs(&mut core).line(0).text, "0typed");
-        let edit = core.editor.modal.field_edit.as_ref().unwrap();
-        assert_eq!((edit.subtitle_index, edit.buffer()), (2, "2"));
-        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
-    }
-
-    #[test]
-    fn select_subtitle_number_toggles_lines_in_and_out() {
-        let (mut core, registry) = setup(4);
-        let steps: [(&str, &[usize]); 3] = [("2", &[1]), ("3", &[1, 2]), ("2", &[2])];
-        for (number, expected) in steps {
-            ex(
-                &mut core,
-                &registry,
-                &format!("select_subtitle_number {number} --toggle"),
-            );
-            assert_eq!(selected(&mut core).as_deref(), Some(expected), "{number}");
-        }
-    }
-
-    #[test]
-    fn goto_subtitle_number_keeps_the_selection_and_clamps() {
-        let (mut core, registry) = setup(4);
-        subs(&mut core).selection = Some(Selection::range(0, 1));
-        core.editor.flash("old");
-        ex(&mut core, &registry, "goto_subtitle_number 3");
-        assert_eq!(subs(&mut core).current_sub(), Some(2));
-        assert_eq!(selected(&mut core), Some(vec![0, 1]));
-        assert_eq!(core.editor.flash, None);
-        for (number, index) in [("0", 0), ("99", 3), ("-4", 0)] {
-            ex(
-                &mut core,
-                &registry,
-                &format!("goto_subtitle_number {number}"),
-            );
-            assert_eq!(subs(&mut core).current_sub(), Some(index), "{number}");
-        }
-        ex(&mut core, &registry, "goto_subtitle_number x");
-        assert_eq!(
-            core.editor.flash.as_deref(),
-            Some("goto_subtitle_number: not a number: x")
-        );
-    }
-
-    #[test]
-    fn goto_without_lines_says_so() {
-        let (mut core, registry) = setup(0);
-        ex(&mut core, &registry, "goto_subtitle_number 1");
-        assert_eq!(core.editor.flash.as_deref(), Some("No subtitles"));
     }
 
     #[test]

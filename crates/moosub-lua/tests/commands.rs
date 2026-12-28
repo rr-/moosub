@@ -350,6 +350,132 @@ fn the_grid_invokes_the_lua_scroll() {
     assert_eq!(core.editor.viewport.top, 4);
 }
 
+mod subtitle_number {
+    use moosub_core::field_edit::{CursorAt, FieldEdit, FieldName};
+    use moosub_core::state::VimMode;
+
+    use super::*;
+
+    fn subs(core: &mut Core) -> &mut SubsNamespace {
+        &mut document(core).subs
+    }
+
+    fn selected(core: &mut Core) -> Option<Vec<usize>> {
+        let selection = subs(core).selection.as_ref()?;
+        Some(selection.ordered_indices().to_vec())
+    }
+
+    #[test]
+    fn select_subtitle_number_goes_there_and_drops_the_selection() {
+        let (mut core, registry, _plugins) = setup(&["a"; 4]);
+        run(&mut core, &registry, "select_subtitle_number 1 --toggle");
+        run(&mut core, &registry, "select_subtitle_number 3 --toggle");
+        assert_eq!(selected(&mut core), Some(vec![0, 2]));
+        run(&mut core, &registry, "select_subtitle_number 2");
+        assert_eq!(subs(&mut core).current_sub(), Some(1));
+        assert_eq!(selected(&mut core), None);
+    }
+
+    #[test]
+    fn select_subtitle_number_takes_a_text_normal_edit_along() {
+        let (mut core, registry, _plugins) = setup(&["0", "1", "2"]);
+        let mut edit = FieldEdit::start(subs(&mut core), FieldName::Text, false, CursorAt::End);
+        edit.as_mut().unwrap().insert_text("typed");
+        core.editor.modal.field_edit = edit;
+        core.editor.modal.mode = VimMode::TextNormal;
+        run(&mut core, &registry, "select_subtitle_number 3");
+        assert_eq!(subs(&mut core).line(0).text, "0typed");
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
+        assert_eq!((edit.subtitle_index, edit.buffer()), (2, "2"));
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
+    }
+
+    #[test]
+    fn select_subtitle_number_leaves_other_modes_edits_alone() {
+        let (mut core, registry, _plugins) = setup(&["0", "1", "2"]);
+        let edit = FieldEdit::start(subs(&mut core), FieldName::Text, false, CursorAt::End);
+        core.editor.modal.field_edit = edit;
+        core.editor.modal.mode = VimMode::TextInsert;
+        run(&mut core, &registry, "select_subtitle_number 3");
+        assert_eq!(subs(&mut core).current_sub(), Some(2));
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
+        assert_eq!(edit.subtitle_index, 0);
+        assert_eq!(core.editor.modal.mode, VimMode::TextInsert);
+    }
+
+    #[test]
+    fn select_subtitle_number_toggles_lines_in_and_out() {
+        let (mut core, registry, _plugins) = setup(&["a"; 4]);
+        let steps: [(&str, &[usize]); 3] = [("2", &[1]), ("3", &[1, 2]), ("2", &[2])];
+        for (number, expected) in steps {
+            run(
+                &mut core,
+                &registry,
+                &format!("select_subtitle_number {number} --toggle"),
+            );
+            assert_eq!(selected(&mut core).as_deref(), Some(expected), "{number}");
+        }
+    }
+
+    #[test]
+    fn goto_subtitle_number_keeps_the_selection_and_clamps() {
+        let (mut core, registry, _plugins) = setup(&["a"; 4]);
+        subs(&mut core).selection = Some(Selection::range(0, 1));
+        core.editor.flash("old");
+        run(&mut core, &registry, "goto_subtitle_number 3");
+        assert_eq!(subs(&mut core).current_sub(), Some(2));
+        assert_eq!(selected(&mut core), Some(vec![0, 1]));
+        assert_eq!(core.editor.flash, None);
+        for (number, index) in [("0", 0), ("99", 3), ("-4", 0)] {
+            run(
+                &mut core,
+                &registry,
+                &format!("goto_subtitle_number {number}"),
+            );
+            assert_eq!(subs(&mut core).current_sub(), Some(index), "{number}");
+        }
+        run(&mut core, &registry, "goto_subtitle_number x");
+        let flash = core.editor.flash.clone().unwrap();
+        assert!(flash.contains("goto_subtitle_number"), "{flash}");
+        assert!(flash.contains('x'), "{flash}");
+    }
+
+    #[test]
+    fn goto_subtitle_number_takes_no_toggle() {
+        let (mut core, registry, _plugins) = setup(&["a"; 4]);
+        run(&mut core, &registry, "goto_subtitle_number 2 --toggle");
+        assert_eq!(subs(&mut core).current_sub(), Some(0));
+        assert!(core.editor.flash.is_some());
+    }
+
+    #[test]
+    fn going_without_lines_says_so() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        for command in [
+            "goto_subtitle_number 1",
+            "select_subtitle_number 1 --toggle",
+        ] {
+            core.editor.clear_flash();
+            run(&mut core, &registry, command);
+            assert_eq!(core.editor.flash.as_deref(), Some("No subtitles"));
+        }
+        assert_eq!(selected(&mut core), None);
+    }
+
+    /// What the grid's clicks invoke.
+    #[test]
+    fn the_grid_invokes_the_lua_select() {
+        let (mut core, registry, _plugins) = setup(&["a"; 4]);
+        for (number, toggle) in [(2, true), (4, true), (3, false)] {
+            Invoke::SelectSubtitleNumber { number, toggle }
+                .run(&mut core, &registry)
+                .unwrap();
+        }
+        assert_eq!(subs(&mut core).current_sub(), Some(2));
+        assert_eq!(selected(&mut core), None);
+    }
+}
+
 mod sub_insert {
     use super::*;
 

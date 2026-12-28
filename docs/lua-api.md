@@ -2632,6 +2632,25 @@ nothing.
 
 **Errors**: When `top` is less than 1.
 
+#### `moosub.Cx:reopen_field_edit`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:reopen_field_edit(i: integer)
+```
+
+Moves text normal mode's edit to line `i`, as a click on
+that line does: what was typed is written back to the old
+line, `i` becomes the current line, and the same field of it
+opens for editing. Does nothing in any other mode.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+
+**Errors**: When there's no line `i`.
+
 #### `moosub.Cx:normal_mode`
 
 *For plugins.*

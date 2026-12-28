@@ -35,9 +35,7 @@ fn run(session: &mut Session, registry: &Registry, name: &str, words: &[&str]) {
 #[test]
 fn the_cursor_and_view_commands_allocate_nothing() {
     let (mut session, registry) = big_session();
-    let calls: [(&str, &[&str]); 4] = [
-        ("goto_subtitle_number", &["4000"]),
-        ("select_subtitle_number", &["4001"]),
+    let calls: [(&str, &[&str]); 2] = [
         ("scroll_cursor", &["--middle"]),
         ("scroll_cursor", &["--bottom"]),
     ];
