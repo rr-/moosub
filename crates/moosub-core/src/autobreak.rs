@@ -69,6 +69,11 @@ const OVERFLOW: f64 = 10.0;
 /// How far past the margins a row may reach before it counts as too wide.
 const SLACK: f64 = 1.05;
 const IN_PHRASE: f64 = 1.0;
+/// What a row ending on the lone first word of a new sentence costs ("…was
+/// scared. What / happened…"): more than a comma and the corpus counts can
+/// win back, since those count a word, not where in its sentence it sits
+/// ("to," ends a clause, but "To, co…" opens one).
+const LONE_START: f64 = 0.3;
 const CALIBRATE_MIN: usize = 20;
 const CALIBRATE_PERCENTILE: f64 = 0.03;
 const ABBREVIATIONS: [&str; 15] = [
@@ -391,10 +396,14 @@ fn best_rows<'a>(
             score += weights.top_longer;
         }
         let plain_top = plain(top, scratch);
-        if ends_sentence(plain_top) {
+        let top_ends_sentence = ends_sentence(plain_top);
+        if top_ends_sentence {
             score -= weights.sentence;
         } else if END_CLAUSE.is_match(plain_top) {
             score -= weights.comma;
+        }
+        if !top_ends_sentence && i >= 2 && ends_sentence(plain(words[i - 2], scratch)) {
+            score += LONE_START;
         }
         let ends_phrase = spans.iter().any(|&(_, end)| end == i);
         let (key_top, key_below) = (key(top, scratch), key(below, scratch));
@@ -881,6 +890,29 @@ mod tests {
             let words: Vec<&str> = text.split_whitespace().collect();
             let mut width_of = |t: &str| 10 * i64::try_from(t.chars().count()).unwrap();
             let rows = best_rows(&words, avail, &mut width_of, "en", &mut String::new(), 0);
+            let rows: Vec<String> = rows.iter().map(|r| join(r)).collect();
+            assert_eq!(rows, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_row_doesnt_end_on_a_sentences_first_word() {
+        for (text, expected) in [
+            // the corpus likes a break after "to," and before "co", but
+            // here "To," opens the sentence after it
+            (
+                "Nigdy tak się nie bała. To, co stało się na morzu,",
+                ["Nigdy tak się nie bała.", "To, co stało się na morzu,"],
+            ),
+            // a one-word sentence may end a row
+            (
+                "Głupia dziewczyna. Nie. Po co się męczy?",
+                ["Głupia dziewczyna. Nie.", "Po co się męczy?"],
+            ),
+        ] {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let mut width_of = |t: &str| 10 * i64::try_from(t.chars().count()).unwrap();
+            let rows = best_rows(&words, 400, &mut width_of, "pl", &mut String::new(), 0);
             let rows: Vec<String> = rows.iter().map(|r| join(r)).collect();
             assert_eq!(rows, expected, "{text}");
         }
