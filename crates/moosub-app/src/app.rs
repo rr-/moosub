@@ -33,7 +33,6 @@ use moosub_core::cmd::Registry;
 use moosub_core::config::Paths;
 use moosub_core::furigana_dict;
 use moosub_core::headless::{self, Headless, HeadlessError};
-use moosub_core::media::host::Media;
 use moosub_core::media::span_frames::{self, SpanFrames};
 use moosub_core::problems::DocumentLinter;
 use moosub_core::script_cache::{self, ScriptCache};
@@ -232,11 +231,6 @@ impl App {
     /// The editor without its Lua runtimes, for `run`'s printing.
     pub(crate) fn headless_mut(&mut self) -> &mut Headless {
         &mut self.headless
-    }
-
-    /// The media the active document opened.
-    pub fn media_mut(&mut self) -> &mut Media {
-        &mut self.headless.core_mut().editor.services.media
     }
 
     /// Runs `command` as typed after `:`, without waiting for jobs;

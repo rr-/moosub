@@ -96,11 +96,6 @@ fn stamp_of_path(path: &Path) -> Option<Stamp> {
     Some((meta.len(), meta.modified().ok()?))
 }
 
-/// The size and mtime of `path`, if it can be read.
-pub fn stamp_of(path: &Path) -> Option<(u64, SystemTime)> {
-    stamp_of_path(path)
-}
-
 /// The paths `document`'s `Include` header lists, resolved.
 fn listed_paths(document: &Document) -> Vec<PathBuf> {
     document
@@ -434,11 +429,4 @@ pub fn origin_of(included: &Document) -> Result<i64, IncludeError> {
         return Ok(0);
     }
     parse_time(origin).ok_or_else(|| IncludeError(format!("{ORIGIN_KEY}: not a time: {origin}")))
-}
-
-pub fn placeholders(document: &Document) -> impl Iterator<Item = &SubtitleLine> {
-    document
-        .subs
-        .iter()
-        .filter(|line| !line.extras().include.is_empty())
 }

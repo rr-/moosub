@@ -33,12 +33,6 @@ impl Fonts {
         Self(Arc::new(Mutex::new(FontBook::new(dir))))
     }
 
-    /// Fonts from a book of the caller's, such as one with a stand-in
-    /// matcher.
-    pub fn from_book(book: FontBook) -> Self {
-        Self(Arc::new(Mutex::new(book)))
-    }
-
     /// Makes these the fonts `lua`'s scripts lay text out with.
     pub(crate) fn install(&self, lua: &Lua) {
         lua.set_app_data(self.clone());

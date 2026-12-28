@@ -698,10 +698,6 @@ impl MeasurerSlot {
         *self.0.borrow_mut() = measurer;
     }
 
-    pub fn is_set(&self) -> bool {
-        self.0.borrow().is_some()
-    }
-
     /// [`soft_broken_texts`] with this measurer; `None` without one.
     ///
     /// # Panics
