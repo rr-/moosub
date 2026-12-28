@@ -49,7 +49,8 @@ use std::sync::LazyLock;
 use crate::palette::{Palette, PaletteValue};
 use moosub_base::config::write_atomic;
 use moosub_base::event_hook::Outbox;
-use moosub_base::pytext::{PyFloat, splitlines};
+use moosub_text::lines::split_lines;
+use moosub_text::numbers::FloatText;
 
 /// Settings that no longer exist: a saved config that still has them
 /// loads without a warning, and loses them on its next save.
@@ -151,7 +152,7 @@ impl fmt::Display for Value {
             Self::Bool(true) => out.write_str("True"),
             Self::Bool(false) => out.write_str("False"),
             Self::Int(value) => write!(out, "{value}"),
-            Self::Float(value) => write!(out, "{}", PyFloat(*value)),
+            Self::Float(value) => write!(out, "{}", FloatText(*value)),
             Self::Text(value) => out.write_str(value),
             Self::Color(value) => write!(out, "{value}"),
             Self::Xterm(value) => write!(out, "{value}"),
@@ -961,7 +962,7 @@ pub fn load_settings(path: &Path) -> Loaded<Settings> {
 /// warnings.
 pub fn parse_settings(text: &str, origin: &str) -> Loaded<Settings> {
     let mut loaded = Loaded::<Settings>::default();
-    for (at, raw_line) in splitlines(text).enumerate() {
+    for (at, raw_line) in split_lines(text).enumerate() {
         let lineno = at + 1;
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {

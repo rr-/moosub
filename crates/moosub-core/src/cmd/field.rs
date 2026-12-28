@@ -25,7 +25,7 @@ use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Spec};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
-use crate::pytext;
+use crate::lines::split_lines;
 use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
@@ -110,7 +110,7 @@ fn cut(edit: &mut FieldEdit, clipboard: &mut Clipboard, range: Range<usize>) {
 /// characters.
 fn flash_yanked(editor: &mut Editor) {
     let text = editor.clipboard.text();
-    let preview = pytext::splitlines(text).next().unwrap_or_default();
+    let preview = split_lines(text).next().unwrap_or_default();
     let message = match preview.char_indices().nth(24) {
         _ if preview.is_empty() => "yanked".to_owned(),
         Some((at, _)) => format!("yanked: {}", &preview[..at]),

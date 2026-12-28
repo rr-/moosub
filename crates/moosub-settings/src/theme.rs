@@ -19,7 +19,7 @@ use crate::settings::{
     Entry, Loaded, SettingChanged, Settings, SettingsStore, Value, dump_where, entry,
 };
 use moosub_base::config::Paths;
-use moosub_base::pytext::splitlines;
+use moosub_text::lines::split_lines;
 
 const BUNDLED: [(&str, &str); 2] = [
     ("dark", crate::palette::DARK),
@@ -69,7 +69,7 @@ pub fn apply_theme(
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'));
     let mut pairs: Vec<(&'static Entry, Value)> = Vec::with_capacity(settings.count());
-    for (at, raw_line) in splitlines(text).enumerate() {
+    for (at, raw_line) in split_lines(text).enumerate() {
         let lineno = at + 1;
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -107,7 +107,7 @@ pub fn apply_theme(
 /// go stale, so a bad line is skipped and reported, not an error.
 pub fn apply_theme_overlay(settings: &mut Settings, text: &str, origin: &str) -> Vec<String> {
     let mut warnings = Vec::new();
-    for (at, raw_line) in splitlines(text).enumerate() {
+    for (at, raw_line) in split_lines(text).enumerate() {
         let lineno = at + 1;
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {

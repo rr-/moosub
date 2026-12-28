@@ -7,8 +7,8 @@
 //! an edit rewrites only their numbers, so the syllables' texts and the
 //! other override tags in their blocks stay as they were.
 //!
-//! Spans are byte offsets into the line's text (Python's are character
-//! offsets); they are only ever used to slice that same text.
+//! Spans are byte offsets into the line's text; they are only ever used
+//! to slice that same text.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -105,11 +105,11 @@ impl Syllable {
     }
 }
 
-/// Python's `round` of a half-integer division: ties to even.
+/// `value / by` rounded, ties to even.
 #[expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
-    reason = "Python's float division; times in ms are far below 2^52"
+    reason = "times in ms are far below 2^52"
 )]
 fn round_div(value: i64, by: i64) -> i64 {
     (value as f64 / by as f64).round_ties_even() as i64
@@ -257,7 +257,7 @@ pub fn split_syllable(text: &str, offset_ms: i64) -> Option<(String, usize)> {
     let position = if chars.len() >= 2 {
         #[expect(
             clippy::cast_precision_loss,
-            reason = "Python's float share; times and lengths are far below 2^52"
+            reason = "times and lengths are far below 2^52"
         )]
         let share = (offset_ms - syllable.start_ms) as f64 / syllable.duration_ms() as f64;
         #[expect(

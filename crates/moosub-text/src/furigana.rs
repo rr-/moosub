@@ -1,21 +1,20 @@
 //! The readings of the kanji in Japanese text, for showing above it (the
 //! `furigana` setting).
 //!
-//! Python gets the readings from `MeCab`'s analysis of the whole text
-//! (fugashi with UniDic-lite), so a kanji is read in its context; words
-//! the dictionary doesn't know (names, mostly) get none. Here the
-//! analyzer is a [`Morphology`], which a frontend backs with a
-//! dictionary, and which tests fake: moosub-core carries no dictionary.
-//! With none, [`Furigana::readings`] has nothing to say.
+//! The readings come from a morphological analysis of the whole text, so
+//! a kanji is read in its context; words the dictionary doesn't know
+//! (names, mostly) get none. The analyzer is a [`Morphology`], which a
+//! frontend backs with a dictionary and tests fake: this crate carries
+//! no dictionary. With none, [`Furigana::readings`] has nothing to say.
 //!
-//! Differences from Python: a [`Ruby`] counts bytes of the text, not
-//! characters, so `&text[ruby.start..ruby.end]` is what it goes above;
-//! the cache of recent texts is a plain map that starts over when full.
+//! A [`Ruby`] counts bytes of the text, so `&text[ruby.start..ruby.end]`
+//! is what it goes above. The cache of recent texts is a plain map that
+//! starts over when full.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// How many texts' readings are kept (Python's `lru_cache` size).
+/// How many texts' readings are kept.
 const CACHE_SIZE: usize = 4096;
 
 /// 一 and 二 counting something with a native (wago) word are read the
@@ -42,7 +41,7 @@ pub struct Word<'t> {
     pub native: bool,
 }
 
-/// What reads text: Python's fugashi tagger.
+/// What reads text: a morphological analyzer over a dictionary.
 pub trait Morphology {
     /// Whether there is a dictionary to read with.
     fn available(&self) -> bool;

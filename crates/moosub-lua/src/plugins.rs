@@ -37,7 +37,7 @@ use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document};
 use moosub_core::editor::Editor;
 use moosub_core::includes::IncludeCache;
-use moosub_core::pytext::repr;
+use moosub_core::quote::quoted;
 use moosub_core::settings::Value as SettingValue;
 use moosub_core::state::VimMode;
 use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
@@ -1213,7 +1213,7 @@ fn lua_convert(convert: &Function, word: &str) -> Result<ArgValue, String> {
     let (value, message): (Value, Option<String>) =
         convert.call(word).map_err(|e| e.to_string())?;
     match value {
-        Value::Nil => Err(message.unwrap_or_else(|| format!("invalid value: {}", repr(word)))),
+        Value::Nil => Err(message.unwrap_or_else(|| format!("invalid value: {}", quoted(word)))),
         value => lua_arg_value(&value, ArgType::Str),
     }
 }

@@ -9,7 +9,7 @@
 use std::sync::{Arc, LazyLock};
 
 use crate::settings::Color;
-use moosub_base::pytext::splitlines;
+use moosub_text::lines::split_lines;
 
 /// The bundled dark theme: the palette's names and defaults.
 pub(crate) const DARK: &str = include_str!("../../../themes/dark.txt");
@@ -66,7 +66,7 @@ pub(crate) fn theme_lines<'a>(
     text: &'a str,
     prefix: &'a str,
 ) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
-    splitlines(text).filter_map(move |line| {
+    split_lines(text).filter_map(move |line| {
         let line = line.trim();
         if line.starts_with('#') {
             return None;

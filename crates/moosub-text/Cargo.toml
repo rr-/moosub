@@ -1,0 +1,13 @@
+[package]
+name = "moosub-text"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+moosub-hack = { path = "../moosub-hack" }
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl", "unicode-gencat", "perf"] }
+
+[lints]
+workspace = true

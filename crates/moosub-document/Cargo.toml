@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 moosub-hack = { path = "../moosub-hack" }
 moosub-base = { path = "../moosub-base" }
+moosub-text = { path = "../moosub-text" }
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl", "unicode-gencat", "perf"] }
 
 [lints]

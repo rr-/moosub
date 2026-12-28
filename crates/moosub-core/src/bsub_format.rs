@@ -37,7 +37,7 @@ use crate::document::Document;
 use crate::document::languages::{ALL_COLUMNS, NEUTRAL, NOTE, apply_view, first_side};
 use crate::document::subtitle::{LineKind, SharedView, SubtitleLine};
 use crate::includes::IncludeCache;
-use crate::pytext::splitlines;
+use crate::lines::split_lines;
 
 pub const SUFFIX: &str = ".bsub";
 const LANGUAGES_KEY: &str = "Languages";
@@ -343,7 +343,7 @@ fn language_of(document: &Document) -> String {
 #[expect(clippy::too_many_lines, reason = "one pass over the file")]
 pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, ParseError> {
     let text = strip_bom(text);
-    let mut lines = splitlines(text);
+    let mut lines = split_lines(text);
     let mut head = text;
     let mut events = "";
     while let Some(line) = lines.next() {
@@ -355,7 +355,7 @@ pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, Pa
             break;
         }
     }
-    let mut document = parse_ass_lines(splitlines(head), source_path)?;
+    let mut document = parse_ass_lines(split_lines(head), source_path)?;
     document.subs.set_lines([]);
     if let Some(kept) = document.extra_sections.remove(KEPT_EVENTS_SECTION)
         && !kept.is_empty()
@@ -366,7 +366,7 @@ pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, Pa
     // first pass: the languages found, and how many lines there are
     let mut found: Vec<&str> = Vec::new();
     let mut count = 0;
-    for raw in splitlines(events) {
+    for raw in split_lines(events) {
         if raw.trim().is_empty() {
             continue;
         }
@@ -449,7 +449,7 @@ pub fn parse_bsub(text: &str, source_path: Option<&Path>) -> Result<Document, Pa
     let mut fields: Vec<(&str, String)> = Vec::new();
     let mut pending: Option<SubtitleLine> = None;
     document.subs.reserve_exact(count);
-    for raw in splitlines(events) {
+    for raw in split_lines(events) {
         if raw.trim().is_empty() {
             continue;
         }

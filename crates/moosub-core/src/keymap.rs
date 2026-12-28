@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::config::write_atomic;
-use crate::pytext::splitlines;
+use crate::lines::split_lines;
 
 /// The bundled bindings, `bindings.txt`.
 pub const BUNDLED_BINDINGS: &str = include_str!("bindings.txt");
@@ -461,7 +461,7 @@ pub fn load_keymap(
     catalog: &dyn CommandCatalog,
 ) -> Result<Keymap, KeymapError> {
     let mut keymap = Keymap::new();
-    for (at, raw_line) in splitlines(text).enumerate() {
+    for (at, raw_line) in split_lines(text).enumerate() {
         let lineno = at + 1;
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -491,7 +491,7 @@ pub fn load_keymap_overlay(
     catalog: &dyn CommandCatalog,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
-    for (at, raw_line) in splitlines(text).enumerate() {
+    for (at, raw_line) in split_lines(text).enumerate() {
         let lineno = at + 1;
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -634,7 +634,7 @@ impl UserBindings {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error),
         };
-        Ok(splitlines(&text)
+        Ok(split_lines(&text)
             .filter(|line| {
                 line_target(line).is_none_or(|(line_mode, line_keys)| {
                     (line_mode, line_keys.as_slice()) != (mode, keys)

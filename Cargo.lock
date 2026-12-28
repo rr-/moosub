@@ -1834,7 +1834,6 @@ dependencies = [
  "log",
  "moosub-hack",
  "notify",
- "regex",
 ]
 
 [[package]]
@@ -1847,6 +1846,7 @@ dependencies = [
  "moosub-document",
  "moosub-hack",
  "moosub-settings",
+ "moosub-text",
  "regex",
  "rustfft",
  "rustls",
@@ -1866,6 +1866,7 @@ version = "0.1.0"
 dependencies = [
  "moosub-base",
  "moosub-hack",
+ "moosub-text",
  "regex",
 ]
 
@@ -1953,6 +1954,7 @@ version = "0.1.0"
 dependencies = [
  "moosub-base",
  "moosub-hack",
+ "moosub-text",
  "serde",
  "serde_json",
 ]
@@ -1964,6 +1966,14 @@ dependencies = [
  "fontdue",
  "softbuffer",
  "winit",
+]
+
+[[package]]
+name = "moosub-text"
+version = "0.1.0"
+dependencies = [
+ "moosub-hack",
+ "regex",
 ]
 
 [[package]]

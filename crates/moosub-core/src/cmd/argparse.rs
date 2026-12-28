@@ -18,8 +18,9 @@
 use std::fmt::{self, Write};
 use std::rc::Rc;
 
-use moosub_base::pytext::{parse_float, parse_int, repr};
-use moosub_base::timeparse::{TimeArg, parse_time_arg};
+use moosub_text::numbers::{parse_float, parse_int};
+use moosub_text::quote::quoted;
+use moosub_text::timeparse::{TimeArg, parse_time_arg};
 
 use crate::cmd::ArgError;
 
@@ -291,7 +292,7 @@ impl Argument {
 
     /// `word` read as its type and checked against its choices.
     fn convert(&self, word: &str) -> Result<ArgValue, String> {
-        let invalid = |what: &str| format!("invalid {what} value: {}", repr(word));
+        let invalid = |what: &str| format!("invalid {what} value: {}", quoted(word));
         let value = match (&self.custom, self.ty) {
             (Some(Converter(convert)), _) => convert(word)?,
             (None, ty) => match ty {
@@ -307,7 +308,7 @@ impl Argument {
             let choices: Vec<String> = self.choices.iter().map(ToString::to_string).collect();
             return Err(format!(
                 "invalid choice: {} (choose from {})",
-                repr(word),
+                quoted(word),
                 choices.join(", ")
             ));
         }
@@ -669,7 +670,7 @@ impl Parser {
                 return Ok(());
             };
             if !short || value.is_empty() || sep || value.starts_with('-') {
-                let message = format!("ignored explicit argument {}", repr(value));
+                let message = format!("ignored explicit argument {}", quoted(value));
                 return Err(self.arg_error(arg, &message));
             }
             let split = value.char_indices().nth(1).map_or(value.len(), |(i, _)| i);
@@ -912,7 +913,7 @@ mod tests {
         }
         let digits = text.strip_prefix('#').unwrap_or(text);
         if digits.len() != 6 || u32::from_str_radix(digits, 16).is_err() {
-            return Err(format!("unknown color {}", repr(text)));
+            return Err(format!("unknown color {}", quoted(text)));
         }
         Ok(ArgValue::Str(digits.to_uppercase()))
     }

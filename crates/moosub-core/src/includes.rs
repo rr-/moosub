@@ -350,7 +350,7 @@ impl IncludeCache {
         if !source.is_empty() {
             context.extra_sections.insert(
                 SCRIPTS_SECTION,
-                crate::pytext::splitlines(&source)
+                crate::lines::split_lines(&source)
                     .map(str::to_owned)
                     .collect(),
             );

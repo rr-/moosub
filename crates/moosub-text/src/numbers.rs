@@ -1,61 +1,16 @@
-//! The few Python string behaviours the file formats depend on, so a
-//! file written back comes out as Python writes it.
+//! Numbers as the file formats and commands spell them: writing floats
+//! so a file written back reads the same, and reading what a field or a
+//! command's argument holds.
 
 use std::fmt::{self, Write};
 
-/// Python's `str.splitlines()`: breaks at `\n`, `\r`, `\r\n`, `\v`, `\f`,
-/// `\x1c`-`\x1e`, `\x85`, ` ` and ` `, dropping them and any
-/// empty last piece. Borrows from `text`.
-pub fn splitlines(text: &str) -> SplitLines<'_> {
-    SplitLines { rest: text }
-}
-
-#[derive(Debug, Clone)]
-pub struct SplitLines<'a> {
-    rest: &'a str,
-}
-
-const fn is_break(c: char) -> bool {
-    matches!(
-        c,
-        '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
-    )
-}
-
-impl<'a> SplitLines<'a> {
-    /// The text after the lines handed out so far.
-    pub const fn remainder(&self) -> &'a str {
-        self.rest
-    }
-}
-
-impl<'a> Iterator for SplitLines<'a> {
-    type Item = &'a str;
-
-    fn next(&mut self) -> Option<&'a str> {
-        if self.rest.is_empty() {
-            return None;
-        }
-        let Some(at) = self.rest.find(is_break) else {
-            return Some(std::mem::take(&mut self.rest));
-        };
-        let line = &self.rest[..at];
-        let after = &self.rest[at..];
-        let skip = if after.starts_with("\r\n") {
-            2
-        } else {
-            after.chars().next().map_or(0, char::len_utf8)
-        };
-        self.rest = &after[skip..];
-        Some(line)
-    }
-}
-
-/// `repr(float)` as Python prints it (`20.0`, `0.5`, `1e-05`, `1e+16`).
+/// A float as the file formats write it: the shortest digits that read
+/// back the same, always with a fraction or an exponent (`20.0`, `0.5`,
+/// `1e-05`, `1e+16`).
 #[derive(Debug)]
-pub struct PyFloat(pub f64);
+pub struct FloatText(pub f64);
 
-impl fmt::Display for PyFloat {
+impl fmt::Display for FloatText {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         let value = self.0;
         if value.is_nan() {
@@ -113,49 +68,19 @@ impl fmt::Display for PyFloat {
     }
 }
 
-/// `int(text)` for the plain cases ASS files hold; 0 when it isn't one,
-/// as `ass._parse_int`.
+/// An ASS file's integer field; 0 when it isn't one.
 pub fn parse_int_or_zero(text: &str) -> i32 {
     text.trim().parse().unwrap_or(0)
 }
 
+/// An ASS file's float field; 0 when it isn't one.
 pub fn parse_float_or_zero(text: &str) -> f64 {
     text.trim().parse().unwrap_or(0.0)
 }
 
-/// Python's `repr()` of a string: in single quotes, or double ones when
-/// it holds a single quote and no double one, with backslashes, that quote
-/// and unprintable characters escaped.
-pub fn repr(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push(quote);
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if u32::from(c) < 0x20 || u32::from(c) == 0x7f => {
-                let _ = write!(out, "\\x{:02x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
-}
-
-/// Python's `int(text)`: surrounding whitespace, a sign, and digits that
-/// single underscores may group; None when it isn't one (or is too big).
+/// An integer a user typed: surrounding whitespace, a sign, and digits
+/// that single underscores may group; None when it isn't one (or is too
+/// big).
 pub fn parse_int(text: &str) -> Option<i64> {
     let text = text.trim();
     let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
@@ -165,7 +90,7 @@ pub fn parse_int(text: &str) -> Option<i64> {
     text.replace('_', "").parse().ok()
 }
 
-/// Python's `float(text)`: as Rust reads it, with surrounding whitespace
+/// A float a user typed: as Rust reads it, with surrounding whitespace
 /// and underscores between digits allowed.
 pub fn parse_float(text: &str) -> Option<f64> {
     let text = text.trim();
@@ -198,22 +123,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repr_quotes_as_python() {
-        let cases = [
-            ("x", "'x'"),
-            ("it's", "\"it's\""),
-            ("'\"", "'\\'\"'"),
-            ("a\\b\n", "'a\\\\b\\n'"),
-            ("\x01", "'\\x01'"),
-            ("ł", "'ł'"),
-        ];
-        for (text, expected) in cases {
-            assert_eq!(repr(text), expected, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn numbers_parse_as_python() {
+    fn typed_numbers_allow_grouping_underscores() {
         assert_eq!(parse_int(" +1_000 "), Some(1000));
         assert_eq!(parse_int("-5"), Some(-5));
         for bad in ["", "1__0", "_1", "1_", "1.0", "- 1", "x"] {
@@ -227,24 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn splitlines_matches_python() {
-        let cases: [(&str, &[&str]); 8] = [
-            ("", &[]),
-            ("a", &["a"]),
-            ("a\n", &["a"]),
-            ("a\n\nb", &["a", "", "b"]),
-            ("a\r\nb\rc", &["a", "b", "c"]),
-            ("a\u{2028}b\u{85}c\x0cd", &["a", "b", "c", "d"]),
-            ("\n", &[""]),
-            ("a\r\n\r\n", &["a", ""]),
-        ];
-        for (text, expected) in cases {
-            assert_eq!(splitlines(text).collect::<Vec<_>>(), expected, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn floats_print_as_python_repr() {
+    fn floats_keep_a_fraction_or_an_exponent() {
         let cases = [
             (20.0, "20.0"),
             (0.0, "0.0"),
@@ -262,7 +155,7 @@ mod tests {
             (f64::INFINITY, "inf"),
         ];
         for (value, expected) in cases {
-            assert_eq!(PyFloat(value).to_string(), expected, "{value}");
+            assert_eq!(FloatText(value).to_string(), expected, "{value}");
         }
     }
 }

@@ -14,7 +14,7 @@ use crate::ass::{
 };
 use crate::command_line::CommandLineState;
 use crate::document::AssStyle;
-use crate::pytext::PyFloat;
+use crate::numbers::FloatText;
 
 /// Hue steps in fractions of a turn (10 degrees).
 const HUE_STEP: f64 = 1.0 / 36.0;
@@ -291,7 +291,7 @@ impl StyleEdit {
         match (field.kind(), field.slot_ref(&self.working_copy)) {
             (Kind::Colour, SlotRef::Text(colour)) => ass_color_to_rgb_hex(colour),
             (_, SlotRef::Text(text)) => text.clone(),
-            (_, SlotRef::Float(value)) => PyFloat(*value).to_string(),
+            (_, SlotRef::Float(value)) => FloatText(*value).to_string(),
             (_, SlotRef::Int(value)) => value.to_string(),
         }
     }

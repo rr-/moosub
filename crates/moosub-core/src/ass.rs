@@ -8,7 +8,7 @@
 //! autobreak or export writes each line straight from the document.
 //!
 //! Round trip, as Python's: numbers are written the way Python prints
-//! them (`Fontsize: 20` comes back as `20.0`, see `pytext::PyFloat`),
+//! them (`Fontsize: 20` comes back as `20.0`, see `numbers::FloatText`),
 //! times are cut to centiseconds, values lose surrounding blanks, soft
 //! breaks (`\n`) become spaces, and `\r\n` or any other Python line
 //! break ends a line.
@@ -28,7 +28,8 @@ use crate::document::ordered_map::OrderedMap;
 use crate::document::subtitle::{LineKind, SubtitleLine};
 use crate::document::{AssStyle, Document};
 use crate::includes::{INCLUDE_KEY, IncludeCache, IncludeError};
-use crate::pytext::{self, PyFloat, parse_float_or_zero, parse_int_or_zero};
+use crate::lines::split_lines;
+use crate::numbers::{FloatText, parse_float_or_zero, parse_int_or_zero};
 use crate::scripting::{SECTION as SCRIPTS_SECTION, ScriptHost};
 
 pub const DEFAULT_STYLE_FORMAT: [&str; 23] = [
@@ -298,7 +299,7 @@ struct Parser<'a> {
 }
 
 pub fn parse_ass(text: &str, source_path: Option<&Path>) -> Result<Document, ParseError> {
-    parse_ass_lines(pytext::splitlines(strip_bom(text)), source_path)
+    parse_ass_lines(split_lines(strip_bom(text)), source_path)
 }
 
 /// `text` without a leading byte order mark. Python's reader keeps it, so
@@ -493,7 +494,7 @@ fn trim_blank_edges(document: &mut Document) {
 /// The style in the first `Style:` line of `text`, as [`style_line`]
 /// writes it or copied out of any ASS file.
 pub fn parse_style_line(text: &str) -> Option<AssStyle> {
-    pytext::splitlines(text).find_map(|raw| {
+    split_lines(text).find_map(|raw| {
         let (key, value) = split_key_value(raw.trim())?;
         (key == "Style").then(|| {
             let format: Vec<String> = DEFAULT_STYLE_FORMAT
@@ -655,7 +656,7 @@ fn write_style_value(out: &mut impl Write, column: &str, style: &AssStyle) -> fm
     match column {
         "Name" => out.write_str(&style.name),
         "Fontname" => out.write_str(&style.font_name),
-        "Fontsize" => write!(out, "{}", PyFloat(style.font_size)),
+        "Fontsize" => write!(out, "{}", FloatText(style.font_size)),
         "PrimaryColour" => out.write_str(&style.primary_colour),
         "SecondaryColour" => out.write_str(&style.secondary_colour),
         "OutlineColour" => out.write_str(&style.outline_colour),
@@ -664,13 +665,13 @@ fn write_style_value(out: &mut impl Write, column: &str, style: &AssStyle) -> fm
         "Italic" => write!(out, "{}", style.italic),
         "Underline" => write!(out, "{}", style.underline),
         "StrikeOut" => write!(out, "{}", style.strike_out),
-        "ScaleX" => write!(out, "{}", PyFloat(style.scale_x)),
-        "ScaleY" => write!(out, "{}", PyFloat(style.scale_y)),
-        "Spacing" => write!(out, "{}", PyFloat(style.spacing)),
-        "Angle" => write!(out, "{}", PyFloat(style.angle)),
+        "ScaleX" => write!(out, "{}", FloatText(style.scale_x)),
+        "ScaleY" => write!(out, "{}", FloatText(style.scale_y)),
+        "Spacing" => write!(out, "{}", FloatText(style.spacing)),
+        "Angle" => write!(out, "{}", FloatText(style.angle)),
         "BorderStyle" => write!(out, "{}", style.border_style),
-        "Outline" => write!(out, "{}", PyFloat(style.outline)),
-        "Shadow" => write!(out, "{}", PyFloat(style.shadow)),
+        "Outline" => write!(out, "{}", FloatText(style.outline)),
+        "Shadow" => write!(out, "{}", FloatText(style.shadow)),
         "Alignment" => write!(out, "{}", style.alignment),
         "MarginL" => write!(out, "{}", style.margin_l),
         "MarginR" => write!(out, "{}", style.margin_r),

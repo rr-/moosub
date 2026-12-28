@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 moosub-hack = { version = "0.1.0", path = "../moosub-hack" }
 moosub-base = { version = "0.1.0", path = "../moosub-base" }
+moosub-text = { version = "0.1.0", path = "../moosub-text" }
 moosub-document = { version = "0.1.0", path = "../moosub-document" }
 moosub-settings = { version = "0.1.0", path = "../moosub-settings" }
 serde = { version = "1", features = ["derive"] }

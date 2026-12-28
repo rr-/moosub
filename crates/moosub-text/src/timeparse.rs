@@ -5,13 +5,11 @@
 //! Frames, by the video's own frame times (so VFR counts real frames):
 //! `+4f`, `-1f` move by whole frames, `120f` is when frame 120 shows.
 //!
-//! Differences from Python: the regexes are hand-written parsers (ASCII
-//! digits only, where Python's `\d` also takes other scripts' digits), and
-//! rounding is half-to-even like Python's `round`. `argparse` types become
-//! `FromStr`: [`TimeArg`] is `time_arg_type`, [`AbsoluteTime`] is
-//! `absolute_time_type`.
+//! Only ASCII digits count, and fractions of a millisecond round half
+//! to even. [`TimeArg`] and [`AbsoluteTime`] parse with `FromStr`, for
+//! commands' arguments.
 
-use crate::pytext::repr;
+use crate::quote::quoted;
 use std::fmt;
 use std::str::FromStr;
 
@@ -125,7 +123,7 @@ fn is_integer(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Round half to even, like Python's `round`.
+/// Round half to even.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "parsed times are far inside i64 and `as` saturates"
@@ -168,7 +166,7 @@ fn magnitude_ms(text: &str) -> Option<i64> {
 
 /// Parse a time, absolute or (with a leading `+`/`-`) relative.
 pub fn parse_time_arg(text: &str) -> Result<TimeArg, TimeParseError> {
-    let invalid = || TimeParseError(format!("invalid time {}", repr(text)));
+    let invalid = || TimeParseError(format!("invalid time {}", quoted(text)));
     let stripped = text.trim();
     let (sign, body) = match stripped.chars().next() {
         Some(sign @ ('+' | '-')) => (Some(sign), &stripped[1..]),
@@ -254,7 +252,7 @@ mod tests {
             ("120f", TimeArg::in_frames(120, false)),
             (".5", TimeArg::new(500, false)),
             ("  2s ", TimeArg::new(2000, false)),
-            ("0.5ms", TimeArg::new(0, false)), // half to even, like Python
+            ("0.5ms", TimeArg::new(0, false)), // half to even
             ("1.5ms", TimeArg::new(2, false)),
         ];
         for (text, expected) in cases {

@@ -10,7 +10,6 @@ moosub-hack = { path = "../moosub-hack" }
 directories = "6.0.0"
 log = "0.4"
 notify = "9.0.1"
-regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl", "unicode-gencat", "perf"] }
 
 [lints]
 workspace = true

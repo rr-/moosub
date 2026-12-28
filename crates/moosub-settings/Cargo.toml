@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 moosub-hack = { path = "../moosub-hack" }
 moosub-base = { path = "../moosub-base" }
+moosub-text = { path = "../moosub-text" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
