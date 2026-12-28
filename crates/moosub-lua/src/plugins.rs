@@ -729,6 +729,11 @@ cx:insert(i + 1, {
             fn "fit_video"()
             scope Plugin since 6;
 
+            /// Asks the frontend to switch its window in or out of
+            /// fullscreen; a frontend without a window ignores it.
+            fn "toggle_fullscreen"()
+            scope Plugin since 6;
+
             /// The style `name` as the document's lines use it: its own, or
             /// one its includes bring in (only its own while an include
             /// can't be read).
@@ -1731,6 +1736,10 @@ impl LuaCx<'_, '_> {
         });
         methods.add_method_mut("fit_video", |_, this, ()| {
             this.cx.editor_mut().fit_video_requested = true;
+            Ok(())
+        });
+        methods.add_method_mut("toggle_fullscreen", |_, this, ()| {
+            this.cx.editor_mut().fullscreen_toggle_requested = true;
             Ok(())
         });
     }

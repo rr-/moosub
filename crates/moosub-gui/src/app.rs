@@ -57,10 +57,11 @@ pub(crate) struct MoosubApp {
     /// The modifiers of the last key event, for a text event arriving
     /// without one in its frame.
     held: Modifiers,
-    /// While the window is still opening maximized: until when its state
-    /// is not saved. Some window managers (xfwm4) ignore the maximized
-    /// hint at creation, so the first frame asks again, and the frames
-    /// before the window manager obeys would otherwise save it restored.
+    /// While the window is still opening maximized, or coming back to it
+    /// from fullscreen: until when its state is not saved. Some window
+    /// managers (xfwm4) ignore the maximized hint at creation, so the
+    /// first frame asks again, and the frames before the window manager
+    /// obeys would otherwise save it restored.
     opening_maximized: Option<Instant>,
     /// Whether a frame has been laid out: the first is logged.
     shown: bool,
@@ -196,12 +197,28 @@ const MAXIMIZE_GRACE: Duration = Duration::from_secs(2);
 impl MoosubApp {
     /// Saves the window's maximized state and unmaximized size when
     /// they change, so the next start opens the window the same way.
+    /// Switches the window in or out of fullscreen. Leaving it, winit
+    /// restores the window unmaximized, so a window that was maximized
+    /// is maximized again: the setting still says so, as the state isn't
+    /// saved while fullscreen.
+    fn toggle_fullscreen(&mut self, ctx: &egui::Context) {
+        let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+        ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!fullscreen));
+        if fullscreen && self.session().core.editor.settings.ui.window_maximized {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+            self.opening_maximized = Some(Instant::now() + MAXIMIZE_GRACE);
+        }
+    }
+
     fn remember_window(&mut self, ctx: &egui::Context) {
         let (maximized, size, settling) = ctx.input(|input| {
             let viewport = input.viewport();
-            // closing or minimized, the window manager may report it
-            // unmaximized: that is not the state to open in next time
-            let settling = viewport.close_requested() || viewport.minimized == Some(true);
+            // closing, minimized or fullscreen, the window manager may
+            // report it unmaximized: that is not the state to open in next
+            // time
+            let settling = viewport.close_requested()
+                || viewport.minimized == Some(true)
+                || viewport.fullscreen == Some(true);
             (
                 viewport.maximized,
                 viewport.inner_rect.map(|rect| rect.size()),
@@ -258,6 +275,9 @@ impl eframe::App for MoosubApp {
         let media = self.session().core.editor.services.media.drive();
         let topics = pump(self.session()) | media | std::mem::take(&mut self.pending);
         self.flash_failures();
+        if std::mem::take(&mut self.session().core.editor.fullscreen_toggle_requested) {
+            self.toggle_fullscreen(ctx);
+        }
         let core = &self.app.session().core;
         if core.editor.quit_requested {
             self.exit_code.set(core.editor.exit_code);

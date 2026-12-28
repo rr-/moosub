@@ -2058,6 +2058,17 @@ Asks the frontend to size the video pane to the picture's
 aspect, so it shows no bars; a frontend without panes
 ignores it.
 
+#### `moosub.Cx:toggle_fullscreen`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:toggle_fullscreen()
+```
+
+Asks the frontend to switch its window in or out of
+fullscreen; a frontend without a window ignores it.
+
 #### `moosub.Cx:style`
 
 *For plugins.*

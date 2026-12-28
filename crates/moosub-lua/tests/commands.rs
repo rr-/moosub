@@ -79,6 +79,13 @@ fn fit_video_asks_the_frontend() {
     assert!(core.editor.fit_video_requested);
 }
 
+#[test]
+fn toggle_fullscreen_asks_the_frontend() {
+    let (mut core, registry, _plugins) = setup(&["a"]);
+    run(&mut core, &registry, "toggle_fullscreen");
+    assert!(core.editor.fullscreen_toggle_requested);
+}
+
 mod fade {
     use super::*;
 

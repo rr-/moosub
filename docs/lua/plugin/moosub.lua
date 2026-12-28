@@ -860,6 +860,12 @@ function Cx:set_playback(fields) end
 ---*For plugins only.*
 function Cx:fit_video() end
 
+---Asks the frontend to switch its window in or out of
+---fullscreen; a frontend without a window ignores it.
+---
+---*For plugins only.*
+function Cx:toggle_fullscreen() end
+
 ---The style `name` as the document's lines use it: its own, or
 ---one its includes bring in (only its own while an include
 ---can't be read).

@@ -90,6 +90,7 @@ pub(crate) fn key_token(key: Key, modifiers: Modifiers) -> Option<KeyToken> {
         Key::ArrowDown if alt => "<a-down>",
         Key::Enter if ctrl && shift => "<c-s-enter>",
         Key::Enter if ctrl => "<c-enter>",
+        Key::Enter if alt => "<a-enter>",
         _ => named(key, shift).unwrap_or(""),
     };
     if !fixed.is_empty() {
@@ -125,6 +126,18 @@ fn named(key: Key, shift: bool) -> Option<&'static str> {
         Key::Tab => "<tab>",
         Key::Enter => "<enter>",
         Key::Escape => "<esc>",
+        Key::F1 => "<f1>",
+        Key::F2 => "<f2>",
+        Key::F3 => "<f3>",
+        Key::F4 => "<f4>",
+        Key::F5 => "<f5>",
+        Key::F6 => "<f6>",
+        Key::F7 => "<f7>",
+        Key::F8 => "<f8>",
+        Key::F9 => "<f9>",
+        Key::F10 => "<f10>",
+        Key::F11 => "<f11>",
+        Key::F12 => "<f12>",
         _ => return None,
     })
 }
@@ -231,6 +244,9 @@ mod tests {
             (Key::Tab, "<tab>"),
             (Key::Enter, "<enter>"),
             (Key::Escape, "<esc>"),
+            (Key::F1, "<f1>"),
+            (Key::F11, "<f11>"),
+            (Key::F12, "<f12>"),
         ] {
             assert_eq!(key(k, NONE).as_deref(), Some(expected), "{k:?}");
         }
@@ -247,6 +263,7 @@ mod tests {
             (Key::ArrowDown, ALT, "<a-down>"),
             (Key::Enter, CTRL, "<c-enter>"),
             (Key::Enter, CTRL | SHIFT, "<c-s-enter>"),
+            (Key::Enter, ALT, "<a-enter>"),
             (Key::Tab, SHIFT, "<s-tab>"),
             // the named keys ignore other modifiers, as Qt's table did
             (Key::ArrowUp, CTRL, "<up>"),

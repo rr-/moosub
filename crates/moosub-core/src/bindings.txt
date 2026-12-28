@@ -2,6 +2,8 @@
 any <esc> enter_mode normal
 any <c-q> q
 any <c-s> w
+any <f11> toggle_fullscreen
+any <a-enter> toggle_fullscreen
 # one timing-mode key (or chord) from any mode, then back, as vim's <c-o>
 any <c-t> timing_once
 # ctrl is for text and the app, alt for time and media: the alt keys
