@@ -442,7 +442,19 @@ fn sorting_a_selection_costs_the_lines_it_sorted() {
 fn placing_and_aligning_a_line_allocate_only_the_call() {
     // each was 0 in Rust
     playhead_usage(&[
-        ("sub_place_at_frame", 14), // measured 10
-        ("align", 33),              // measured 29
+        ("sub_place_at_frame", 14),             // measured 10
+        ("align", 33),                          // measured 29
+        ("snap_sub_boundary --end --next", 48), // measured 44
     ]);
+}
+
+#[test]
+fn resizing_a_line_allocates_only_the_call() {
+    let (mut core, registry, plugins) = timed_commands();
+    // the second resize swaps the crossed ends, so it edits too
+    let line = "resize_sub --start 7000";
+    run_collected(&mut core, &registry, &plugins, line);
+    let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+    assert!(usage.allocations <= 51, "{usage:?}"); // measured 47
+    assert_eq!(usage.retained, 0, "{usage:?}");
 }

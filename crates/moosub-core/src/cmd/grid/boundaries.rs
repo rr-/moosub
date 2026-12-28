@@ -1,25 +1,22 @@
-//! The grid's commands that move lines' timing: `snap_sub_boundary`,
-//! `resize_sub`, `snap_to_keyframe` and
+//! The grid's commands that move lines' timing: `snap_to_keyframe` and
 //! `snap_to_scene_change` move one end through [`set_boundary`], so a
-//! glued neighbour goes along, and most then preview it
-//! (`timing_preview`). `sub_place_at_frame` and `align`, which move
-//! both, are Lua with them: the repo's `commands/boundaries.lua`.
+//! glued neighbour goes along, and then preview it (`timing_preview`).
+//! `snap_sub_boundary`, `resize_sub`, `sub_place_at_frame` and `align`
+//! are Lua: the repo's `commands/boundaries.lua`.
 //! `sub_shift_time` is Lua: the repo's `commands/timing.lua`.
 //!
 //! Differences from Python: `--frames` steps through the loaded video's
 //! frame times (and moves nothing with no video, as Python), and
-//! `resize_sub` takes the pts as given. Autoglue is the `timing_autoglue`
+//! the pts is taken as given. Autoglue is the `timing_autoglue`
 //! setting, unless `unglue_next` turned it off for this command.
 
 use crate::cmd::ArgError;
-use crate::cmd::grid::args::{Words, number, words};
+use crate::cmd::grid::args::{Words, words};
 use crate::cmd::util::{Edge, failed, marks, preview_edge, set_boundary};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<SnapSubBoundary>()?;
-    registry.add::<ResizeSub>()?;
     registry.add::<SnapToMark<false>>()?;
     registry.add::<SnapToMark<true>>()?;
     Ok(())
@@ -38,102 +35,6 @@ const fn edge_ms(line: &SubtitleLine, edge: Edge) -> i64 {
     match edge {
         Edge::Start => line.start_time_ms,
         Edge::End => line.end_time_ms,
-    }
-}
-
-/// `snap_sub_boundary --start|--end --prev|--next`: the current line's
-/// start to the previous line's end, or its end to the next one's start
-/// (and the other way round).
-#[derive(Default)]
-struct SnapSubBoundary;
-
-command!(
-    SnapSubBoundary,
-    AsEdit,
-    "snap_sub_boundary",
-    "snap the current subtitle's boundary to a neighboring one"
-);
-
-impl ParseArgs for SnapSubBoundary {
-    type Args<'a> = (Edge, bool);
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(Edge, bool), ArgError> {
-        let words = words(argv, ["--start", "--end", "--prev", "--next"], 0)?;
-        let edge = edge(&words, 0)?;
-        Ok((edge, words.one_of(&[2, 3], true)? == Some(2)))
-    }
-}
-
-impl Edit for SnapSubBoundary {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (edge, prev): (Edge, bool)) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let Some(current) = subs.current_sub().filter(|_| !subs.is_empty()) else {
-            return Ok(());
-        };
-        let neighbour = if prev {
-            current.checked_sub(1)
-        } else {
-            Some(current + 1)
-        };
-        let Some(adjacent) = neighbour.and_then(|index| subs.get(index)) else {
-            return Ok(());
-        };
-        let other_edge = match edge {
-            Edge::Start => Edge::End,
-            Edge::End => Edge::Start,
-        };
-        let target = edge_ms(adjacent, other_edge);
-        set_boundary(
-            subs,
-            current,
-            edge,
-            target,
-            editor.autoglue(),
-            editor.services.media.frame_times(),
-        );
-        preview_edge(editor, subs, edge);
-        Ok(())
-    }
-}
-
-/// `resize_sub --start|--end PTS`: the boundary to `PTS`, swapping the
-/// ends if they cross.
-#[derive(Default)]
-struct ResizeSub;
-
-command!(
-    ResizeSub,
-    AsEdit,
-    "resize_sub",
-    "set the selected subtitles' start or end time to a given pts",
-    takes_range
-);
-
-impl ParseArgs for ResizeSub {
-    type Args<'a> = (Edge, i64);
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(Edge, i64), ArgError> {
-        let words = words(argv, ["--start", "--end"], 1)?;
-        Ok((edge(&words, 0)?, number(words.required(0, "a pts")?)?))
-    }
-}
-
-impl Edit for ResizeSub {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (edge, pts): (Edge, i64)) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let autoglue = editor.autoglue();
-        let frames = editor.services.media.frame_times();
-        for index in subs.target_indices() {
-            set_boundary(subs, index, edge, pts, autoglue, frames);
-            let line = subs.line(index);
-            if line.start_time_ms > line.end_time_ms {
-                let line = subs.line_mut(index);
-                (line.start_time_ms, line.end_time_ms) = (line.end_time_ms, line.start_time_ms);
-            }
-        }
-        Ok(())
     }
 }
 
@@ -206,10 +107,7 @@ impl<const SCENE: bool> Edit for SnapToMark<SCENE> {
 
 #[cfg(test)]
 mod tests {
-    use crate::cmd::Registry;
-    use crate::cmd::grid::testing::ex;
     use crate::cmd::media::fixture::Machine;
-    use crate::cmd::testing::setup;
     use crate::document::{Selection, SubsNamespace, SubtitleLine};
     use crate::session::Core;
 
@@ -222,50 +120,6 @@ mod tests {
             .iter()
             .map(|line| (line.start_time_ms, line.end_time_ms))
             .collect()
-    }
-
-    /// Three lines, the first two glued, on the middle one.
-    fn glued() -> (Core, Registry) {
-        let (mut core, registry) = setup(0);
-        let line = |start_time_ms, end_time_ms| SubtitleLine {
-            start_time_ms,
-            end_time_ms,
-            ..SubtitleLine::default()
-        };
-        subs(&mut core).set_lines([line(0, 1000), line(1000, 2000), line(2500, 3000)]);
-        subs(&mut core).set_current(Some(1));
-        (core, registry)
-    }
-
-    #[test]
-    fn snap_sub_boundary_meets_a_neighbour() {
-        let cases: [(&str, [(i64, i64); 3]); 4] = [
-            ("--end --next", [(0, 1000), (1000, 2500), (2500, 3000)]),
-            ("--start --prev", [(0, 1000), (1000, 2000), (2500, 3000)]),
-            // a start goes to an end, glued neighbour and all
-            ("--start --next", [(0, 3000), (3000, 2000), (2500, 3000)]),
-            ("--end --prev", [(0, 1000), (1000, 0), (2500, 3000)]),
-        ];
-        for (flags, expected) in cases {
-            let (mut core, registry) = glued();
-            ex(&mut core, &registry, &format!("snap_sub_boundary {flags}"));
-            assert_eq!(times(&mut core), expected, "{flags}");
-        }
-        let (mut core, registry) = glued();
-        subs(&mut core).set_current(Some(2));
-        ex(&mut core, &registry, "snap_sub_boundary --end --next");
-        assert_eq!(times(&mut core)[2], (2500, 3000));
-    }
-
-    // test_video.py, without video
-
-    #[test]
-    fn resize_sub_takes_the_raw_pts_and_swaps_crossed_ends() {
-        let (mut core, registry) = glued();
-        ex(&mut core, &registry, "resize_sub --start 1037");
-        assert_eq!(times(&mut core)[..2], [(0, 1037), (1037, 2000)]);
-        ex(&mut core, &registry, "resize_sub --start 2100");
-        assert_eq!(times(&mut core)[1], (2000, 2100));
     }
 
     /// A video and lines of `spans`, on line `current`, paused at `pts`.
@@ -281,40 +135,6 @@ mod tests {
         subs(&mut m.core).set_current(Some(current));
         assert!(m.core.editor.services.media.seek(pts, true));
         m
-    }
-
-    /// What `toggle_pause` (Lua) does.
-    fn toggle_pause(m: &mut Machine) {
-        let (playback, target) = m.core.editor.services.media.playback_with_target();
-        assert!(playback.toggle_pause(target));
-    }
-
-    fn preview(m: &Machine) -> (Option<i64>, Option<i64>) {
-        let playback = &m.core.editor.services.media.playback;
-        (playback.active_range_end_ms(), playback.restore_ms())
-    }
-
-    #[test]
-    fn timing_preview_auditions_the_edge_and_puts_the_playhead_back() {
-        let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
-        m.ex("snap_sub_boundary --start --prev");
-        assert_eq!(preview(&m), (Some(18500), Some(7000)));
-        assert_eq!(m.core.editor.services.media.position_ms(), Some(17500));
-        // a second nudge while the first preview plays: back to the same place
-        m.ex("snap_sub_boundary --start --prev");
-        assert_eq!(preview(&m), (Some(18500), Some(7000)));
-    }
-
-    #[test]
-    fn timing_preview_stays_quiet_while_playing_or_turned_off() {
-        let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
-        toggle_pause(&mut m);
-        m.ex("snap_sub_boundary --start --prev");
-        assert_eq!(preview(&m), (None, None));
-        let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
-        m.core.editor.settings.edit(|s| s.timing_preview = false);
-        m.ex("snap_sub_boundary --start --prev");
-        assert_eq!(preview(&m), (None, None));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use moosub_core::cmd::invoke::Invoke;
+use moosub_core::cmd::invoke::{Boundary, Invoke};
 use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::keymap::{BUNDLED_BINDINGS, check_target};
@@ -1759,6 +1759,96 @@ mod playhead {
         assert_eq!(document(&mut core).subs.count(), 1);
     }
 
+    /// The active range and the playhead's place after a preview, if one
+    /// played.
+    fn preview(m: &Machine) -> (Option<i64>, Option<i64>) {
+        let playback = &m.core.editor.services.media.playback;
+        (playback.active_range_end_ms(), playback.restore_ms())
+    }
+
+    /// Three lines, the first two glued, on the middle one.
+    fn glued() -> (Machine, Plugins) {
+        timed(&[(0, 1000), (1000, 2000), (2500, 3000)], 1, 0)
+    }
+
+    #[test]
+    fn snap_sub_boundary_meets_a_neighbour() {
+        let cases: [(&str, [(i64, i64); 3]); 4] = [
+            ("--end --next", [(0, 1000), (1000, 2500), (2500, 3000)]),
+            ("--start --prev", [(0, 1000), (1000, 2000), (2500, 3000)]),
+            // a start goes to an end, glued neighbour and all
+            ("--start --next", [(0, 3000), (3000, 2000), (2500, 3000)]),
+            ("--end --prev", [(0, 1000), (1000, 0), (2500, 3000)]),
+        ];
+        for (flags, expected) in cases {
+            let (mut m, _plugins) = glued();
+            m.ex(&format!("snap_sub_boundary {flags}"));
+            assert_eq!(times(&mut m), expected, "{flags}");
+        }
+    }
+
+    #[test]
+    fn snap_sub_boundary_without_a_neighbour_does_nothing() {
+        for (current, flags) in [(2, "--end --next"), (0, "--start --prev")] {
+            let (mut m, _plugins) = glued();
+            subs(&mut m).set_current(Some(current));
+            m.ex(&format!("snap_sub_boundary {flags}"));
+            assert_eq!(
+                times(&mut m)[current],
+                [(0, 1000), (1000, 2000), (2500, 3000)][current]
+            );
+            assert_eq!(preview(&m), (None, None), "{flags}");
+        }
+        let (mut core, registry, _plugins) = setup(&[]);
+        run(&mut core, &registry, "snap_sub_boundary --end --next");
+        assert_eq!(core.editor.flash, None);
+    }
+
+    #[test]
+    fn snap_sub_boundary_without_autoglue_leaves_the_neighbour() {
+        let (mut m, _plugins) = glued();
+        m.core.editor.settings.edit(|s| s.timing_autoglue = false);
+        m.ex("snap_sub_boundary --start --next");
+        assert_eq!(times(&mut m), [(0, 1000), (3000, 2000), (2500, 3000)]);
+    }
+
+    #[test]
+    fn resize_sub_takes_the_raw_pts_and_swaps_crossed_ends() {
+        let (mut m, _plugins) = glued();
+        m.ex("resize_sub --start 1037");
+        assert_eq!(times(&mut m)[..2], [(0, 1037), (1037, 2000)]);
+        m.ex("resize_sub --start 2100");
+        assert_eq!(times(&mut m)[1], (2000, 2100));
+        // each selected line is moved, a negative time given
+        subs(&mut m).selection = Some(Selection::range(0, 2));
+        m.ex("resize_sub --end -50");
+        assert_eq!(times(&mut m)[..], [(-50, 0), (-50, 2000), (-50, 2500)]);
+    }
+
+    #[test]
+    fn timing_preview_auditions_the_edge_and_puts_the_playhead_back() {
+        let (mut m, _plugins) = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
+        m.ex("snap_sub_boundary --start --prev");
+        assert_eq!(preview(&m), (Some(18500), Some(7000)));
+        assert_eq!(pts(&m), Some(17500));
+        // a second nudge while the first preview plays: back to the same place
+        m.ex("snap_sub_boundary --start --prev");
+        assert_eq!(preview(&m), (Some(18500), Some(7000)));
+    }
+
+    #[test]
+    fn timing_preview_stays_quiet_while_playing_or_turned_off() {
+        let (mut m, _plugins) = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
+        let (playback, target) = m.core.editor.services.media.playback_with_target();
+        assert!(playback.toggle_pause(target));
+        m.ex("snap_sub_boundary --start --prev");
+        assert_eq!(preview(&m), (None, None));
+        let (mut m, _plugins) = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        m.ex("snap_sub_boundary --start --prev");
+        assert_eq!(preview(&m), (None, None));
+    }
+
     #[test]
     fn sub_place_at_frame_starts_the_lines_at_the_playhead() {
         let (mut m, _plugins) = timed(&[(0, 1000), (2000, 2500)], 1, 4000);
@@ -1949,5 +2039,11 @@ mod new_lines {
         .run(&mut core, &registry)
         .unwrap();
         assert_eq!(times(&mut core)[2], (2500, 5000));
+        for (boundary, pts) in [(Boundary::Start, -20), (Boundary::End, 700)] {
+            Invoke::ResizeSub { boundary, pts }
+                .run(&mut core, &registry)
+                .unwrap();
+        }
+        assert_eq!(times(&mut core)[2], (-20, 700));
     }
 }

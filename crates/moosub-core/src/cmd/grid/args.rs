@@ -110,12 +110,6 @@ impl<'a, const F: usize> Words<'a, F> {
     }
 }
 
-/// Parses `word` as a number, saying which word was wrong.
-pub(super) fn number<T: std::str::FromStr>(word: &str) -> Result<T, ArgError> {
-    word.parse()
-        .map_err(|_| ArgError::NotANumber(word.to_owned()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

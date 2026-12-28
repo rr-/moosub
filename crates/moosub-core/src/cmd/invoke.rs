@@ -112,7 +112,7 @@ impl Invoke {
 mod tests {
     use super::{Boundary, Invoke};
     use crate::cmd::testing::setup;
-    use crate::cmd::{Argv, Registry};
+    use crate::cmd::{Argv, CommandError, Registry};
 
     /// Each variant's place in [`VARIANTS`]; adding a variant stops this
     /// match from compiling until it is given a place and a sample.
@@ -131,8 +131,9 @@ mod tests {
     }
 
     /// The invoked commands that are Lua's.
-    const LUA_COMMANDS: [&str; 6] = [
+    const LUA_COMMANDS: [&str; 7] = [
         "new_sub_at_pts",
+        "resize_sub",
         "scroll_grid",
         "scroll_waveform",
         "select_subtitle_number",
@@ -214,22 +215,13 @@ mod tests {
 
     #[test]
     fn running_one_does_what_its_ex_line_does() {
+        // the Lua commands aren't in this registry, so a karaoke one
         let (mut typed, registry) = setup(3);
         let (mut line, _) = setup(3);
-        Invoke::ResizeSub {
-            boundary: Boundary::Start,
-            pts: 1500,
-        }
-        .run(&mut typed, &registry)
-        .unwrap();
-        crate::cmd::ex::execute(&mut line, &registry, "resize_sub --start 1500").unwrap();
-        let times = |core: &crate::session::Core| {
-            let subs = &core.documents.active().unwrap().document.subs;
-            subs.iter()
-                .map(|line| (line.start_time_ms, line.end_time_ms))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(times(&typed), times(&line));
-        assert_eq!(times(&typed)[0].0, 1500);
+        let invoked = Invoke::KaraokePlaySyllable { syllable: 5 }.run(&mut typed, &registry);
+        let executed = crate::cmd::ex::execute(&mut line, &registry, "karaoke_play_syllable 5");
+        let error = |result: Result<(), CommandError>| result.unwrap_err().to_string();
+        assert_eq!(error(invoked), error(executed));
+        assert_eq!(typed.editor.flash, line.editor.flash);
     }
 }
