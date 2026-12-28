@@ -15,9 +15,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use crate::settings::{
-    Entry, Loaded, SettingChanged, Settings, SettingsStore, Value, dump_where, entry,
-};
+use crate::settings::{Entry, Loaded, SettingChanged, Settings, SettingsStore, Value, entry};
 use moosub_base::config::Paths;
 use moosub_text::lines::split_lines;
 
@@ -145,11 +143,6 @@ pub fn apply_theme_overlay_file(settings: &mut Settings, path: &Path) -> Vec<Str
     }
 }
 
-/// The palette fields of `settings` in theme-file format.
-pub fn dump_theme(settings: &Settings) -> String {
-    dump_where(settings, |name| name.starts_with(THEME_PREFIX))
-}
-
 /// Switches to bundled theme `name`, then applies the user's overlay of
 /// that name. `Loaded::value` is false for a name with no bundled theme,
 /// which leaves everything as it was.
@@ -192,7 +185,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::settings::Color;
+    use crate::settings::{Color, dump_where};
     use moosub_base::event_hook::EventBus;
     use moosub_base::temp_dir::TempDir;
 
@@ -262,7 +255,7 @@ mod tests {
 
     #[test]
     fn the_dark_theme_matches_the_defaults() {
-        let dumped = dump_theme(&Settings::default());
+        let dumped = dump_where(&Settings::default(), |name| name.starts_with(THEME_PREFIX));
         assert_eq!(settings_lines(dark()), settings_lines(&dumped));
         assert_eq!(Settings::default().theme, "dark");
     }

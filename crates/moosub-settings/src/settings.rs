@@ -117,11 +117,6 @@ impl fmt::Display for Color {
     }
 }
 
-/// Whether `value` is `#rrggbb` or `#rrggbbaa`.
-pub fn is_valid_color(value: &str) -> bool {
-    Color::parse(value).is_some()
-}
-
 /// What a setting's value is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -713,11 +708,6 @@ pub fn is_bool_setting(name: &str) -> Result<bool, SettingsError> {
     entry(name).map(|entry| entry.kind == Kind::Bool)
 }
 
-/// Parses and validates `raw` for setting `name`, without applying it.
-pub fn parse_setting(name: &str, raw: &str) -> Result<Value, SettingsError> {
-    entry(name)?.parse(raw)
-}
-
 impl Settings {
     pub fn get_by_name(&self, name: &str) -> Result<Value, SettingsError> {
         entry(name).map(|entry| entry.get(self))
@@ -726,12 +716,6 @@ impl Settings {
     /// `name=value`, as `:set name` shows it.
     pub fn format(&self, name: &str) -> Result<String, SettingsError> {
         Ok(format!("{name}={}", self.get_by_name(name)?))
-    }
-
-    /// Assigns an already parsed `value`, clamped, without any event: for
-    /// a [`SettingsStore`]'s own use and for loading.
-    pub fn apply_setting(&mut self, name: &str, value: Value) -> Result<(), SettingsError> {
-        entry(name)?.apply(self, value)
     }
 
     /// The `name = value` lines of every setting, in file order.
@@ -1013,7 +997,7 @@ mod tests {
             ("", false),
         ];
         for (value, expected) in cases {
-            assert_eq!(is_valid_color(value), expected, "{value:?}");
+            assert_eq!(Color::parse(value).is_some(), expected, "{value:?}");
         }
     }
 
@@ -1364,7 +1348,9 @@ mod tests {
     #[test]
     fn a_value_of_the_wrong_kind_is_refused() {
         let mut settings = Settings::default();
-        let error = settings.apply_setting("scrolloff", Value::Bool(true));
+        let error = entry("scrolloff")
+            .unwrap()
+            .apply(&mut settings, Value::Bool(true));
         assert!(matches!(error, Err(SettingsError::WrongKind { .. })));
         assert_eq!(settings.scrolloff, 5);
     }
