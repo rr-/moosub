@@ -874,7 +874,7 @@ mod tests {
     use crate::engine::Engine;
     use crate::line::{LINE_FIELDS, LineView, ScriptLine};
     use crate::plugins::Plugins;
-    use crate::runner::{LintContext, LintInput};
+    use crate::runner::{LintContext, LintInput, SoftBroken};
 
     fn keys(table: &Table) -> BTreeSet<String> {
         table
@@ -1254,6 +1254,7 @@ mod tests {
             language: "en",
             scene_changes_ms: &[],
             frame_times_ms: &[],
+            soft_broken: Some(SoftBroken(&|| None)),
         };
         let found = lua
             .scope(|scope| {

@@ -82,6 +82,7 @@ fn lint_usage(lines: usize) -> common::Usage {
         language: "en",
         scene_changes_ms: &[],
         frame_times_ms: &[],
+        soft_broken: None,
     };
     // the first call loads the scripts
     assert_eq!(

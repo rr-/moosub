@@ -9,7 +9,7 @@ use moosub_core::cmd::{Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, SubsNamespace, SubtitleLine};
 use moosub_core::media_entries::MediaEntry;
 use moosub_core::session::Core;
-use moosub_lua::{LintInput, Plugins};
+use moosub_lua::{LintInput, Plugins, SoftBroken};
 
 fn setup(texts: &[&str]) -> (Core, Registry) {
     let mut registry = Registry::new();
@@ -225,6 +225,46 @@ moosub.command{name = "pass_on", run = function(cx) cx:run("refuse") end}
 }
 
 #[test]
+fn a_checker_asks_for_the_soft_breaks_of_its_line() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("rows.lua"),
+        r#"moosub.lint(function(context)
+  local broken = context.soft_broken()
+  if not broken then return {} end
+  local _, breaks = broken:gsub("\\n", "")
+  return {{first = 1, last = 0, message = breaks .. " breaks in " .. broken}}
+end)"#,
+    )
+    .unwrap();
+    let (core, mut registry) = setup(&["one two three", "short"]);
+    let mut plugins = load(dir.path(), &mut registry);
+    let document = &core.documents.active().unwrap().document;
+    let find = || Some("one\\ntwo\\nthree".to_owned());
+    let input = |index, soft_broken| LintInput {
+        index,
+        language: "en",
+        scene_changes_ms: &[],
+        frame_times_ms: &[],
+        soft_broken,
+    };
+    let found = plugins.lint(document, input(0, Some(SoftBroken(&find))));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].message, "2 breaks in one\\ntwo\\nthree");
+    // without a measurer there is no answer, and with no source at all
+    // there is no function
+    let none = || None;
+    assert!(
+        plugins
+            .lint(document, input(1, Some(SoftBroken(&none))))
+            .is_empty()
+    );
+    assert!(plugins.lint(document, input(0, None)).is_empty());
+    let failed = plugins.take_failures();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+}
+
+#[test]
 fn a_plugin_lints_every_document() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
@@ -246,6 +286,7 @@ moosub.lint(function(context) error("broken checker") end)"#,
         language: "en",
         scene_changes_ms: &[],
         frame_times_ms: &[],
+        soft_broken: None,
     };
     let found = plugins.lint(document, input(0));
     assert_eq!(found.len(), 1);
@@ -303,6 +344,7 @@ end)"#,
         language: "en",
         scene_changes_ms: &[],
         frame_times_ms: &[],
+        soft_broken: None,
     };
     let document = &core.documents.active().unwrap().document;
     let found = plugins.lint(document, input);

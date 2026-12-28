@@ -308,6 +308,7 @@ fn the_lint_example_finds_doubled_spaces_and_missing_styles() {
         language: "en",
         scene_changes_ms: &[],
         frame_times_ms: &[],
+        soft_broken: None,
     };
     let problem = |start, end, message: &str, fix: Option<&str>| LintProblem {
         start,

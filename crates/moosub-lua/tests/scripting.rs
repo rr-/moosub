@@ -404,6 +404,7 @@ fn input(index: usize) -> LintInput<'static> {
         language: "en",
         scene_changes_ms: &[],
         frame_times_ms: &[],
+        soft_broken: None,
     }
 }
 

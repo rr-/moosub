@@ -210,6 +210,7 @@ impl Bench<'_> {
                 language: &language,
                 scene_changes_ms: &[],
                 frame_times_ms: &[],
+                soft_broken: None,
             });
             let began = Instant::now();
             let problems = runner.lint_lines(document, inputs, &self.trust, true);

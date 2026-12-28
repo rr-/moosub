@@ -12,14 +12,17 @@
 //! has what failed, each once, for the caller to print.
 
 use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use moosub_core::app_setup::PluginHost;
 use moosub_core::ass::{AutoBreaker, DumpError, DumpOptions, dump_ass};
+use moosub_core::autobreak::MeasurerSlot;
 use moosub_core::cmd::Registry;
-use moosub_core::document::Document;
+use moosub_core::document::{Document, SubtitleLine};
 use moosub_core::includes::IncludeCache;
 use moosub_core::media::preview::{PreviewContext, PreviewScripts};
 use moosub_core::media::span_frames::SpanFrames;
@@ -28,7 +31,9 @@ use moosub_core::problems::{
 };
 use moosub_core::scripting::{TRUST_FILE, TrustStore, runnable_source, source_digest};
 use moosub_core::session::Core;
-use moosub_lua::{Background, Fonts, LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner};
+use moosub_lua::{
+    Background, Fonts, LintInput, LintProblem, Plugins, ScriptEvent, ScriptRunner, SoftBroken,
+};
 
 /// Loads the plugins and hands their checkers to the problems engine.
 #[derive(Debug)]
@@ -68,7 +73,11 @@ impl PluginHost for LuaPlugins {
         let plugins = Plugins::load(dir, self.config_dir.as_deref(), registry);
         let errors = plugins.errors().to_vec();
         let plugins = Rc::new(RefCell::new(plugins));
-        let checker = Rc::new(PluginChecker(Rc::clone(&plugins)));
+        let checker = Rc::new(PluginChecker {
+            plugins: Rc::clone(&plugins),
+            measurer: Rc::clone(&core.editor.services.measurer),
+            broken: RefCell::new(None),
+        });
         let problems = core.editor.services.problems.get_mut();
         problems.register_line_checker("plugins", checker);
         self.plugins = Some(plugins);
@@ -77,17 +86,58 @@ impl PluginHost for LuaPlugins {
 }
 
 /// The plugins' `moosub.lint` checkers as one line checker.
-struct PluginChecker(Rc<RefCell<Plugins>>);
+struct PluginChecker {
+    plugins: Rc<RefCell<Plugins>>,
+    measurer: Rc<MeasurerSlot>,
+    /// The soft breaks of the last document asked about, found when a
+    /// checker first wants them (they depend on all the lines).
+    broken: RefCell<Option<Broken>>,
+}
+
+/// A document's soft-broken texts, by line, and which content they are
+/// of.
+struct Broken {
+    key: (u64, usize, usize, usize),
+    texts: HashMap<usize, String>,
+}
+
+impl PluginChecker {
+    /// Line `context.index` as autobreak breaks it; `None` when it
+    /// needs no breaks or there is no measurer.
+    fn soft_broken(&self, context: &LineContext<'_>) -> Option<String> {
+        let document = context.document?;
+        let end = |at: Option<&Arc<SubtitleLine>>| at.map_or(0, |line| Arc::as_ptr(line).addr());
+        let key = (
+            context.content_version,
+            context.lines.len(),
+            end(context.lines.first()),
+            end(context.lines.last()),
+        );
+        let mut broken = self.broken.borrow_mut();
+        if broken.as_ref().is_none_or(|known| known.key != key) {
+            let texts = self
+                .measurer
+                .soft_broken_texts(document, &mut IncludeCache::new())
+                .unwrap_or_default();
+            *broken = Some(Broken { key, texts });
+        }
+        broken.as_ref()?.texts.get(&context.index).cloned()
+    }
+}
 
 impl LineChecker for PluginChecker {
     fn check(&self, context: &LineContext<'_>, found: &mut Vec<Problem>) {
         let Some(document) = context.document else {
             return;
         };
-        let problems = self
-            .0
-            .borrow_mut()
-            .lint(document, input(context, context.index));
+        let find = || self.soft_broken(context);
+        let problems = self.plugins.borrow_mut().lint(
+            document,
+            LintInput {
+                soft_broken: Some(SoftBroken(&find)),
+                ..input(context, context.index)
+            },
+        );
         found.extend(problems.into_iter().map(problem));
     }
 
@@ -278,6 +328,7 @@ fn input<'a>(context: &LineContext<'a>, index: usize) -> LintInput<'a> {
         language: context.language,
         scene_changes_ms: context.scene_changes_ms,
         frame_times_ms: context.frame_times_ms,
+        soft_broken: None,
     }
 }
 

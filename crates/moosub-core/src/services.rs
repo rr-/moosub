@@ -6,6 +6,7 @@
 //! command's modal state depends on them.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::autobreak::MeasurerSlot;
 use crate::include_snap::CutSource;
@@ -30,7 +31,7 @@ pub struct Services {
     pub cuts: Option<Box<dyn CutSource>>,
     /// How wide text draws, for autobreak when a document is written; set
     /// by a frontend that has a renderer.
-    pub measurer: MeasurerSlot,
+    pub measurer: Rc<MeasurerSlot>,
     /// What the video was last given to show over the frame.
     pub preview: PreviewSync,
     /// The spell checker of the active document's language, made on first

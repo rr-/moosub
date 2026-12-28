@@ -28,4 +28,4 @@ pub use engine::{Engine, TIME_LIMIT};
 pub use outline::Fonts;
 pub use plugins::Plugins;
 pub use previewing::Background;
-pub use runner::{LintInput, LintProblem, RunnerHost, ScriptEvent, ScriptRunner};
+pub use runner::{LintInput, LintProblem, RunnerHost, ScriptEvent, ScriptRunner, SoftBroken};

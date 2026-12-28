@@ -83,6 +83,18 @@ pub struct LintProblem {
     pub fix: Option<String>,
 }
 
+/// The line's text with the soft breaks autobreak would put in, found
+/// when a checker asks: `None` when the line isn't broken or there is
+/// no measurer.
+#[derive(Clone, Copy)]
+pub struct SoftBroken<'a>(pub &'a dyn Fn() -> Option<String>);
+
+impl std::fmt::Debug for SoftBroken<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SoftBroken")
+    }
+}
+
 /// What a line checker gets besides the document.
 #[derive(Debug, Clone, Copy)]
 pub struct LintInput<'a> {
@@ -90,6 +102,9 @@ pub struct LintInput<'a> {
     pub language: &'a str,
     pub scene_changes_ms: &'a [i64],
     pub frame_times_ms: &'a [i64],
+    /// Where `context.soft_broken` gets its answer; `None` leaves the
+    /// function out (a document's own `lint` never has it).
+    pub soft_broken: Option<SoftBroken<'a>>,
 }
 
 #[derive(Debug, Default)]
@@ -664,7 +679,14 @@ pub(crate) const HOOKS: Group = Group {
                 scene_changes_ms: "integer[]",
                 /// When each video frame starts, in ms, sorted; empty without
                 /// a video.
-                frame_times_ms: "integer[]",
+                frame_times_ms: "integer[]";
+                scope Plugin since 2;
+                /// The line's text as autobreak would break it to fit the
+                /// room between the margins, with a literal backslash and
+                /// `n` for each soft break; nil when the line needs none,
+                /// or when no measurer is loaded (no fonts). Only a
+                /// plugin's checker has it.
+                soft_broken: "fun(): string?"
             ],
             methods: &[],
         },
@@ -747,6 +769,11 @@ impl LintContext {
             "frame_times_ms",
             scope.create_userdata(Times(input.frame_times_ms))?,
         )?;
+        let soft_broken = match input.soft_broken {
+            Some(SoftBroken(find)) => Some(scope.create_function(move |_, ()| Ok(find()))?),
+            None => None,
+        };
+        context.set("soft_broken", soft_broken)?;
         Ok(context)
     }
 }

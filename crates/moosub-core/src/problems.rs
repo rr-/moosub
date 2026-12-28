@@ -122,6 +122,9 @@ pub struct LineContext<'a> {
     /// The document the lines are of, for checks that need all of it (how
     /// autobreak breaks a line depends on the rest); `None` outside one.
     pub document: Option<&'a Document>,
+    /// Identifies the document's content, as
+    /// [`Environment::content_version`] does; 0 when not known.
+    pub content_version: u64,
 }
 
 impl LineContext<'_> {
@@ -455,6 +458,7 @@ impl Problems {
             scene_changes_ms: environment.scene_changes_ms,
             frame_times_ms: environment.frame_times_ms,
             document: environment.document,
+            content_version: environment.content_version,
         };
         let before = found.len();
         for (_, checker) in &self.line_checkers {

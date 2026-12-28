@@ -506,6 +506,7 @@ function moosub.stop_job(name) end
 ---@field styles table<string, moosub.Style> The styles lines can use, by name: the document's own, and its includes' it lacks (only its own while an include can't be read).
 ---@field scene_changes_ms integer[] The video's scene changes, in ms, sorted; empty without a video.
 ---@field frame_times_ms integer[] When each video frame starts, in ms, sorted; empty without a video.
+---@field soft_broken? fun(): string The line's text as autobreak would break it to fit the room between the margins, with a literal backslash and `n` for each soft break; nil when the line needs none, or when no measurer is loaded (no fonts). Only a plugin's checker has it.
 
 ---A problem a checker found, as a table: the span of the line's text it is about, why, and optionally the text that should replace the span. Spans are byte positions as `string.find` returns them, so `first, last = text:find(...)` fits as is. Positions past the text are clamped to it.
 ---@class moosub.Problem

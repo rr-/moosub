@@ -253,6 +253,7 @@ What a line checker gets: the line, where it is, and its document. Within one pa
 | `styles` | `table<string, moosub.Style>` | The styles lines can use, by name: the document's own, and its includes' it lacks (only its own while an include can't be read). |
 | `scene_changes_ms` | `integer[]` | The video's scene changes, in ms, sorted; empty without a video. |
 | `frame_times_ms` | `integer[]` | When each video frame starts, in ms, sorted; empty without a video. |
+| `soft_broken` | `fun(): string?` | The line's text as autobreak would break it to fit the room between the margins, with a literal backslash and `n` for each soft break; nil when the line needs none, or when no measurer is loaded (no fonts). Only a plugin's checker has it. (plugins only) |
 
 ### `moosub.Problem`
 
