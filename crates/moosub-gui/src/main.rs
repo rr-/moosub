@@ -5,6 +5,11 @@
 //! Not ported: the history file and the usage log, which the core has
 //! not got yet.
 
+// A release build on Windows has no console window of its own. `moosub`
+// (the console program: `run`, `export`, `--help`) stays a console
+// program and starts this one for `moosub FILE`.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 // pins the workspace's dependency features: see its Cargo.toml
 use moosub_hack as _;
 
