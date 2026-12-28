@@ -136,12 +136,11 @@ fn commands() -> (Core, Registry, Plugins) {
     (core, registry, plugins)
 }
 
-/// What any Lua command allocates, whatever it does: the call's scope,
-/// its arguments and context. Once Lua's garbage is collected it keeps
-/// none of them. The context's metatable is built anew for each call (a
-/// scoped, non-'static userdata), so this grows by about 11 with each
-/// `cx` method.
-const CALL_ALLOCATIONS: usize = 660; // measured 607-615
+/// What any Lua command allocates, whatever it does: its arguments and a
+/// handle on the context. Once Lua's garbage is collected it keeps none of
+/// them. The context's methods are registered once, not per call, so this
+/// does not grow with the `cx` methods; the bare commands measure 13 to 36.
+const CALL_ALLOCATIONS: usize = 48; // measured 13-36
 
 fn run(core: &mut Core, registry: &Registry, line: &str) {
     ex::execute(core, registry, line).unwrap();
@@ -165,7 +164,7 @@ fn toggling_one_comment_costs_one_line() {
         common::measure(|| run_collected(&mut core, &registry, &plugins, "toggle_comment"));
     eprintln!("toggle_comment: {usage:?}");
     // the call, the line's copy and the undo step holding the old one
-    assert!(usage.allocations <= CALL_ALLOCATIONS, "{usage:?}"); // measured 287
+    assert!(usage.allocations <= CALL_ALLOCATIONS, "{usage:?}"); // measured 28
     assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
 }
 

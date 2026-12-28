@@ -499,3 +499,68 @@ fn a_line_inserted_in_a_multilingual_document_takes_its_languages() {
         plugins.take_failures()
     );
 }
+
+/// A plugin that keeps `cx` where a later call, a coroutine or the same
+/// call reaching itself again can find it.
+const KEEPS_CX: &str = r#"
+local kept
+local thread
+moosub.command{
+  name = "keep",
+  args = {},
+  run = function(cx)
+    kept = cx
+    thread = coroutine.create(function() return cx:count() end)
+  end,
+}
+moosub.command{
+  name = "use_kept",
+  args = {},
+  run = function(cx)
+    local ok, err = pcall(function() return kept:count() end)
+    cx:flash(tostring(ok) .. ": " .. tostring(err))
+  end,
+}
+moosub.command{
+  name = "use_thread",
+  args = {},
+  run = function(cx)
+    local ok, err = coroutine.resume(thread)
+    cx:flash(tostring(ok) .. ": " .. tostring(err))
+  end,
+}
+moosub.command{
+  name = "reenter",
+  args = {},
+  run = function(cx)
+    -- `lines` calls back into cx while its own method is not running, so
+    -- this is the nested case that is allowed
+    local n = 0
+    for _ in cx:lines() do n = n + 1 end
+    local ok, err = pcall(function() return kept:count() end)
+    cx:flash(n .. " " .. tostring(ok) .. " " .. tostring(err))
+  end,
+}
+"#;
+
+#[test]
+fn a_cx_kept_past_its_command_raises_instead_of_working() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("keeps.lua"), KEEPS_CX).unwrap();
+    let (mut core, mut registry) = setup(&["a", "b"]);
+    let plugins = load(dir.path(), &mut registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    run(&mut core, &registry, "keep");
+    for command in ["use_kept", "use_thread"] {
+        run(&mut core, &registry, command);
+        let flash = core.editor.flash.clone().unwrap();
+        assert!(
+            flash.starts_with("false: ") && flash.contains("kept past the call"),
+            "{command}: {flash}"
+        );
+    }
+    // a later call's own cx still works
+    run(&mut core, &registry, "reenter");
+    let flash = core.editor.flash.clone().unwrap();
+    assert!(flash.starts_with("2 false "), "{flash}");
+}

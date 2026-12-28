@@ -22,9 +22,12 @@
 //! `moosub.fail`'s message shows as it is, as Python's `CommandError`.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
@@ -1547,7 +1550,7 @@ impl Edit for LuaCommand {
         let lua = &self.lua;
         let host = jobs::host(lua).map_err(|e| CommandError::Failed(e.to_string()))?;
         host.enter(cx.editor_mut().services.jobs.poster(), cx.document_key());
-        let ran = lua.scope(|scope| {
+        let ran = (|| {
             let arguments = lua.create_sequence_from(argv.iter())?;
             if let Some(count) = count {
                 arguments.set("count", count)?;
@@ -1557,13 +1560,8 @@ impl Edit for LuaCommand {
                     arguments.set(dest, arg_value(lua, value)?)?;
                 }
             }
-            let handle = scope.create_userdata(LuaCx {
-                cx,
-                styles: None,
-                soft: None,
-            })?;
-            self.run.call::<()>((handle, arguments))
-        });
+            lend(lua, cx, |handle| self.run.call::<()>((handle, arguments)))
+        })();
         host.leave();
         ran.map_err(|e| match cause::<Usage>(&e) {
             Some(usage) => CommandError::Args {
@@ -1626,15 +1624,144 @@ pub(crate) fn call_with_cx(
     function: &Function,
     extra: Value,
 ) -> CommandResult {
-    lua.scope(|scope| {
-        let handle = scope.create_userdata(LuaCx {
-            cx,
-            styles: None,
-            soft: None,
-        })?;
-        function.call::<()>((handle, extra))
-    })
-    .map_err(|e| CommandError::Failed(failure(&e)))
+    lend(lua, cx, |handle| function.call::<()>((handle, extra)))
+        .map_err(|e| CommandError::Failed(failure(&e)))
+}
+
+/// The `cx` a command's Lua sees: a handle on the `LuaCx` of the call
+/// that made it, which works until that call returns.
+///
+/// It is a plain `'static` userdata, so mlua builds its metatable once
+/// for all calls; a scoped one is rebuilt, method by method, on every call.
+struct CxHandle {
+    slot: Rc<Slot>,
+}
+
+/// Where a call's `LuaCx` is lent to its handle.
+#[derive(Default)]
+struct Slot {
+    /// The call's `LuaCx`, while the call runs and no method of this
+    /// handle is running; its lifetimes are erased.
+    cx: Cell<Option<NonNull<LuaCx<'static, 'static>>>>,
+    /// Whether the call has returned.
+    ended: Cell<bool>,
+}
+
+/// Ends a call's loan when dropped, on every way out of the call.
+struct Loan(Rc<Slot>);
+
+impl Drop for Loan {
+    fn drop(&mut self) {
+        self.0.ended.set(true);
+        self.0.cx.set(None);
+    }
+}
+
+/// Puts the `LuaCx` back in its slot when a method returns or unwinds.
+struct Return<'s>(&'s Slot, NonNull<LuaCx<'static, 'static>>);
+
+impl Drop for Return<'_> {
+    fn drop(&mut self) {
+        // not after the call ended: the loan has been settled
+        if !self.0.ended.get() {
+            self.0.cx.set(Some(self.1));
+        }
+    }
+}
+
+impl CxHandle {
+    /// Runs `method` on the call's `LuaCx`, or raises when the call has
+    /// returned (a `cx` kept past it) or when this handle's `cx` is
+    /// already in use (a method of it reached itself again).
+    fn with<R>(
+        &self,
+        method: impl for<'c, 'a> FnOnce(&mut LuaCx<'c, 'a>) -> mlua::Result<R>,
+    ) -> mlua::Result<R> {
+        let slot = &*self.slot;
+        let Some(mut cx) = slot.cx.take() else {
+            let message = if slot.ended.get() {
+                "cx works only while its command runs: it was kept past the call"
+            } else {
+                "cx is already in use"
+            };
+            return Err(mlua::Error::runtime(message));
+        };
+        let _back = Return(slot, cx);
+        #[expect(
+            unsafe_code,
+            reason = "lends the call's LuaCx to a 'static userdata; see the SAFETY note"
+        )]
+        // SAFETY: the pointer was made from the call's `&mut LuaCx` in
+        // `lend`, which clears it (`Loan`) before the `LuaCx` goes away, so
+        // while it is in the slot the `LuaCx` is alive; it was taken out of
+        // the slot above, so no other reference to it is made until
+        // `_back` puts it back, after `method` is done with this one. The
+        // erased lifetimes don't leak: `method` must work for any lifetimes
+        // of `LuaCx`, so it can't keep a borrow of it past its own run.
+        let cx = unsafe { cx.as_mut() };
+        method(cx)
+    }
+}
+
+/// What the `LuaCx` methods register themselves with: the methods of
+/// [`CxHandle`], each run on the call's `LuaCx`.
+trait CxMethods {
+    fn add_method_mut<M, A, R>(&mut self, name: &str, method: M)
+    where
+        M: for<'c, 'a> Fn(&Lua, &mut LuaCx<'c, 'a>, A) -> mlua::Result<R> + 'static,
+        A: mlua::FromLuaMulti,
+        R: mlua::IntoLuaMulti;
+
+    fn add_function<F, A, R>(&mut self, name: &str, function: F)
+    where
+        F: Fn(&Lua, A) -> mlua::Result<R> + 'static,
+        A: mlua::FromLuaMulti,
+        R: mlua::IntoLuaMulti;
+}
+
+struct Adapter<'m, M>(&'m mut M);
+
+impl<M: UserDataMethods<CxHandle>> CxMethods for Adapter<'_, M> {
+    fn add_method_mut<F, A, R>(&mut self, name: &str, method: F)
+    where
+        F: for<'c, 'a> Fn(&Lua, &mut LuaCx<'c, 'a>, A) -> mlua::Result<R> + 'static,
+        A: mlua::FromLuaMulti,
+        R: mlua::IntoLuaMulti,
+    {
+        self.0
+            .add_method(name, move |lua, handle: &CxHandle, args| {
+                handle.with(|cx| method(lua, cx, args))
+            });
+    }
+
+    fn add_function<F, A, R>(&mut self, name: &str, function: F)
+    where
+        F: Fn(&Lua, A) -> mlua::Result<R> + 'static,
+        A: mlua::FromLuaMulti,
+        R: mlua::IntoLuaMulti,
+    {
+        self.0.add_function(name, function);
+    }
+}
+
+/// Runs `call` with a `cx` for `cx`, valid until `call` returns.
+fn lend<R>(
+    lua: &Lua,
+    cx: &mut Cx<'_>,
+    call: impl FnOnce(mlua::AnyUserData) -> mlua::Result<R>,
+) -> mlua::Result<R> {
+    let mut lua_cx = LuaCx {
+        cx,
+        styles: None,
+        soft: None,
+    };
+    let slot = Rc::new(Slot::default());
+    // the lifetimes are erased: `Loan` takes the pointer back before
+    // `lua_cx` goes, however `call` ends
+    slot.cx.set(Some(NonNull::from(&mut lua_cx).cast()));
+    let _loan = Loan(Rc::clone(&slot));
+    let handle = lua.create_userdata(CxHandle { slot })?;
+    call(handle)
 }
 
 /// `cx` in a plugin's command.
@@ -1663,21 +1790,22 @@ impl LuaCx<'_, '_> {
     }
 }
 
-impl UserData for LuaCx<'_, '_> {
+impl UserData for CxHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        Self::add_document_methods(methods);
-        Self::add_range_methods(methods);
-        Self::add_visual_methods(methods);
-        Self::add_editor_methods(methods);
-        Self::add_reading_methods(methods);
-        Self::add_media_methods(methods);
+        let mut methods = Adapter(methods);
+        LuaCx::add_document_methods(&mut methods);
+        LuaCx::add_range_methods(&mut methods);
+        LuaCx::add_visual_methods(&mut methods);
+        LuaCx::add_editor_methods(&mut methods);
+        LuaCx::add_reading_methods(&mut methods);
+        LuaCx::add_media_methods(&mut methods);
     }
 }
 
 impl LuaCx<'_, '_> {
     /// The methods that read or change the active document.
     /// The playhead, the video's frames and marks, and the settings.
-    fn add_media_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+    fn add_media_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut("position", |_, this, ()| {
             Ok(this.cx.editor_mut().services.media.position_ms())
         });
@@ -1782,7 +1910,7 @@ impl LuaCx<'_, '_> {
 
     /// The range, the order of lines and their times.
     /// The visual selection, read and set.
-    fn add_visual_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+    fn add_visual_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut("visual", |_, this, ()| {
             let selection = this.document()?.subs.selection.as_ref();
             Ok(selection.map_or((None, None), |selection| {
@@ -1809,7 +1937,7 @@ impl LuaCx<'_, '_> {
         );
     }
 
-    fn add_range_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+    fn add_range_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut("range", |_, this, ()| {
             let range = this.document()?.subs.effective_range();
             Ok(range.map_or((None, None), |(first, last)| {
@@ -1896,7 +2024,7 @@ impl LuaCx<'_, '_> {
         });
     }
 
-    fn add_document_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+    fn add_document_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut("count", |_, this, ()| Ok(this.document()?.subs.count()));
         methods.add_method_mut("line", |_, this, at: i64| {
             let lines = this.document()?.subs.lines();
@@ -1992,7 +2120,7 @@ impl LuaCx<'_, '_> {
     /// The methods that reach the editor: commands, flashes, modes, the
     /// player and the frontend.
     /// What the command reads of the text and the media.
-    fn add_reading_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+    fn add_reading_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut("soft_broken", |_, this, at: i64| {
             if this.soft.is_none() {
                 let (document, editor, _) = this.cx.parts();
@@ -2051,7 +2179,7 @@ impl LuaCx<'_, '_> {
         });
     }
 
-    fn add_editor_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+    fn add_editor_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut(
             "run",
             |_, this, (name, words): (String, Variadic<String>)| {
