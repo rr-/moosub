@@ -981,6 +981,27 @@ mod tests {
     }
 
     #[test]
+    fn an_undo_shows_in_the_edit_so_the_next_change_keeps_it() {
+        let mut m = Machine::new(1);
+        m.press("$ x x u");
+        let buffer = |m: &Machine| {
+            m.core
+                .editor
+                .modal
+                .field_edit
+                .as_ref()
+                .unwrap()
+                .buffer()
+                .to_owned()
+        };
+        assert_eq!((m.texts(), buffer(&m)), (vec!["line "], "line ".to_owned()));
+        m.press("x");
+        assert_eq!(m.texts(), ["lin "]);
+        m.press("<c-r>");
+        assert_eq!(buffer(&m), m.texts()[0]);
+    }
+
+    #[test]
     fn j_flows_through_text_lines_into_the_next_sub() {
         let mut m = Machine::new(3);
         m.core

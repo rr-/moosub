@@ -1,7 +1,5 @@
-//! `:undo` and `:redo`.
-//!
-//! Differences from Python: there is no field editor to resync after an
-//! undo yet.
+//! `:undo` and `:redo`. An open field edit picks up the restored text
+//! when the merged edit is synced after the command.
 
 use crate::cmd::ArgError;
 use crate::cmd::{
