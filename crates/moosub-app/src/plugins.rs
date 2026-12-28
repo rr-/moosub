@@ -27,7 +27,7 @@ use moosub_core::includes::IncludeCache;
 use moosub_core::media::preview::{PreviewContext, PreviewScripts};
 use moosub_core::media::span_frames::SpanFrames;
 use moosub_core::problems::{
-    DocumentLinter, Environment, LineChecker, LineContext, Problem, Reads,
+    DocumentLinter, Environment, LineChecker, LineContext, Problem, Reads, TextChecker,
 };
 use moosub_core::scripting::{TRUST_FILE, TrustStore, runnable_source, source_digest};
 use moosub_core::session::Core;
@@ -80,6 +80,12 @@ impl PluginHost for LuaPlugins {
         });
         let problems = core.editor.services.problems.get_mut();
         problems.register_line_checker("plugins", checker);
+        problems.register_text_checker(
+            "plugins",
+            Rc::new(PluginTextChecker {
+                plugins: Rc::clone(&plugins),
+            }),
+        );
         self.plugins = Some(plugins);
         errors
     }
@@ -144,6 +150,18 @@ impl LineChecker for PluginChecker {
     fn reads(&self) -> Reads {
         // a plugin may look at any line
         Reads::Document
+    }
+}
+
+/// The plugins' `moosub.lint_text` checkers as one text checker.
+struct PluginTextChecker {
+    plugins: Rc<RefCell<Plugins>>,
+}
+
+impl TextChecker for PluginTextChecker {
+    fn check(&self, text: &str, language: &str, found: &mut Vec<Problem>) {
+        let problems = self.plugins.borrow_mut().lint_text(text, language);
+        found.extend(problems.into_iter().map(problem));
     }
 }
 

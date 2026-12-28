@@ -626,6 +626,19 @@ pub(crate) const HOOKS: Group = Group {
                   message.",
             ty: "fun(context: moosub.LintContext): moosub.Problem[]",
         },
+        Alias {
+            name: "moosub.TextChecker",
+            scope: Scope::Plugin,
+            since: 2,
+            doc: "A text checker: a function given to `moosub.lint_text` by \
+                  a plugin. It gets a line's text and the language it is \
+                  checked as, and returns the problems in it.\n\n\
+                  It runs often, after every edit and keystroke, so keep it \
+                  fast. One that raises an error finds nothing, and the \
+                  editor says `Text checker failed: <message>` once per \
+                  message.",
+            ty: "fun(text: string, language: string): moosub.Problem[]",
+        },
     ],
     functions: &[],
     fields: &[],

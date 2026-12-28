@@ -263,6 +263,38 @@ end)"#
             })?;
             Ok(Value::Function(lint))
         };
+
+        /// Adds a text checker, which runs on the text of every line the
+        /// editor checks, and on the text being typed in the editing field.
+        ///
+        /// The checker gets the text as the document holds it (a hard line
+        /// break is `\N`) and the language it is checked as, and returns
+        /// problems as `moosub.lint` does. Unlike a line checker it sees no
+        /// context, so the editor can ask it about text that isn't in the
+        /// document yet, and applies the `fix` of its problems with `:fix`.
+        /// One that raises an error, or returns something that isn't a list
+        /// of problems, finds nothing; the editor says why once per message.
+        fn "moosub.lint_text"(
+            /// The checker.
+            checker: "moosub.TextChecker",
+        )
+        errors "When `checker` isn't a function."
+        example r#"moosub.lint_text(function(text, language)
+  local first, last = text:find("%.%.%.")
+  if not first then return {} end
+  return {{first = first, last = last, message = "use an ellipsis", fix = "…"}}
+end)"#
+        scope Plugin since 2
+        = |lua, _| {
+            let lint = lua.create_function(|lua, checker: Function| {
+                lua.app_data_mut::<Gathered>()
+                    .expect("installed")
+                    .text_checkers
+                    .push(checker);
+                Ok(())
+            })?;
+            Ok(Value::Function(lint))
+        };
     },
     fields: lua_fields![scope Plugin since 1;
         /// The editor's configuration directory, where `plugins/` is: the
@@ -947,6 +979,7 @@ const FAILURES_KEPT: usize = 256;
 pub struct Plugins {
     lua: Lua,
     checkers: Vec<Function>,
+    text_checkers: Vec<Function>,
     errors: Vec<String>,
     failures: Vec<String>,
     told: HashSet<String>,
@@ -970,6 +1003,7 @@ struct Gathered {
     /// Each command, in the order the plugin registered them.
     commands: Vec<Gathering>,
     checkers: Vec<Function>,
+    text_checkers: Vec<Function>,
 }
 
 impl Plugins {
@@ -981,6 +1015,7 @@ impl Plugins {
         let mut plugins = Self {
             lua,
             checkers: Vec::new(),
+            text_checkers: Vec::new(),
             errors: Vec::new(),
             failures: Vec::new(),
             told: HashSet::new(),
@@ -1067,6 +1102,28 @@ impl Plugins {
         found
     }
 
+    /// The problems the plugins' text checkers find in `text`; one that
+    /// fails finds none.
+    pub fn lint_text(&mut self, text: &str, language: &str) -> Vec<LintProblem> {
+        let mut found = Vec::new();
+        let mut failed = Vec::new();
+        for checker in &self.text_checkers {
+            match checker
+                .call::<Value>((text, language))
+                .map_err(|e| failure(&e))
+                .and_then(|v| problems(text, v).map_err(|e| format!("Error: {e}")))
+            {
+                Ok(problems) => found.extend(problems),
+                Err(message) => failed.push(message),
+            }
+        }
+        for message in failed {
+            self.tell(format!("Text checker failed: {message}"));
+        }
+        found.sort_by_key(|p| (p.start, p.end));
+        found
+    }
+
     fn tell(&mut self, message: String) {
         if self.told.contains(&message) {
             return;
@@ -1147,6 +1204,7 @@ impl Plugins {
                 .map_err(|e| format!("command {name}: {e}"))?;
         }
         self.checkers.extend(gathered.checkers);
+        self.text_checkers.extend(gathered.text_checkers);
         Ok(())
     }
 }

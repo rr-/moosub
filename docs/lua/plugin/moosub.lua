@@ -10,6 +10,13 @@
 ---It runs often, after every edit, so keep it fast. One that raises an error finds nothing for that line, and the editor says `Line checker failed: <message>` once per message.
 ---@alias moosub.Checker fun(context: moosub.LintContext): moosub.Problem[]
 
+---A text checker: a function given to `moosub.lint_text` by a plugin. It gets a line's text and the language it is checked as, and returns the problems in it.
+---
+---It runs often, after every edit and keystroke, so keep it fast. One that raises an error finds nothing, and the editor says `Text checker failed: <message>` once per message.
+---
+---*For plugins only.*
+---@alias moosub.TextChecker fun(text: string, language: string): moosub.Problem[]
+
 ---The host's API: helpers, and for plugins the editor.
 ---@class moosub
 ---@field color moosub.color
@@ -421,6 +428,32 @@ function moosub.format_time(ms) end
 ---```
 ---@param checker moosub.Checker The checker.
 function moosub.lint(checker) end
+
+---Adds a text checker, which runs on the text of every line the
+---editor checks, and on the text being typed in the editing field.
+---
+---The checker gets the text as the document holds it (a hard line
+---break is `\N`) and the language it is checked as, and returns
+---problems as `moosub.lint` does. Unlike a line checker it sees no
+---context, so the editor can ask it about text that isn't in the
+---document yet, and applies the `fix` of its problems with `:fix`.
+---One that raises an error, or returns something that isn't a list
+---of problems, finds nothing; the editor says why once per message.
+---
+---*For plugins only.*
+---
+---Errors: When `checker` isn't a function.
+---
+---Example:
+---```lua
+---moosub.lint_text(function(text, language)
+---  local first, last = text:find("%.%.%.")
+---  if not first then return {} end
+---  return {{first = first, last = last, message = "use an ellipsis", fix = "…"}}
+---end)
+---```
+---@param checker moosub.TextChecker The checker.
+function moosub.lint_text(checker) end
 
 ---Starts a job, which runs after the command that started it
 ---ended.

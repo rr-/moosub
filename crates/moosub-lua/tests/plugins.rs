@@ -441,3 +441,30 @@ fn a_command_reads_the_media_it_works_on() {
     assert_eq!(texts(&core), [wanted]);
     drop(plugins.take_failures());
 }
+
+#[test]
+fn a_text_checker_sees_only_the_text() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("dots.lua"),
+        r#"moosub.lint_text(function(text, language)
+  local first, last = text:find("%.%.%.")
+  if not first then return {} end
+  return {{first = first, last = last, message = language .. " dots", fix = "…"}}
+end)
+moosub.lint_text(function() error("boom") end)"#,
+    )
+    .unwrap();
+    let (_, mut registry) = setup(&["one"]);
+    let mut plugins = load(dir.path(), &mut registry);
+    let found = plugins.lint_text("wait... what", "pl");
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].start, found[0].end), (4, 7));
+    assert_eq!(found[0].message, "pl dots");
+    assert_eq!(found[0].fix.as_deref(), Some("…"));
+    assert!(plugins.lint_text("wait", "pl").is_empty());
+    // the failing checker is told once, whatever the text
+    let failed = plugins.take_failures();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].starts_with("Text checker failed"), "{failed:?}");
+}
