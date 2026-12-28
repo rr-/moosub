@@ -17,7 +17,6 @@ mod cmd_grid;
 mod cmd_grid_motion;
 mod cmd_media;
 mod cmd_style;
-mod cmd_timing;
 mod formats;
 mod harness;
 mod headless;

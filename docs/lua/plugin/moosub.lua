@@ -417,6 +417,58 @@ function moosub.format_time(ms) end
 ---@return string[]? texts What each one holds: its text, behind a block of the other tags it had.
 function moosub.split_karaoke(text) end
 
+---Where each syllable of `text` ends, in ms after the line's
+---start: its karaoke tags (`\k`, `\K`, `\kf`, `\ko`) time the
+---text that follows them, one syllable each. Empty without tags.
+---Syllable `n` lasts from `ends[n - 1]` (0 for the first) to
+---`ends[n]`; boundary `n` is between syllables `n` and `n + 1`, at
+---`ends[n]`.
+---
+---*For plugins only.*
+---@param text string The line's text.
+---@return integer[] ends The syllables' ends.
+function moosub.karaoke_ends(text) end
+
+---`text` with karaoke boundary `boundary` moved to `offset_ms` after
+---the line's start, to the nearest centisecond.
+---
+---Only the two syllables on either side of it change, and the
+---boundary stays between them: a syllable can shrink to nothing,
+---never turn inside out. The last syllable then ends where the
+---line does (`duration_ms`), taking up or giving back whatever the
+---tags were off by. A boundary that doesn't exist leaves `text`
+---as it is.
+---
+---*For plugins only.*
+---@param text string The line's text.
+---@param boundary integer The boundary, from 1.
+---@param offset_ms integer Where it goes, in ms after the line's start.
+---@param duration_ms integer How long the line lasts, in ms.
+---@return string text The new text.
+function moosub.karaoke_move_boundary(text, boundary, offset_ms, duration_ms) end
+
+---`text` with the karaoke syllable that `offset_ms` after the
+---line's start falls in cut in two there; the new tag goes in a
+---block of its own. A syllable of one character (or none) keeps it
+---and the right half is a held note with no text.
+---
+---*For plugins only.*
+---@param text string The line's text.
+---@param offset_ms integer Where to cut, in ms after the line's start.
+---@return string? text The new text; nil when no syllable runs there, or a half would last nothing.
+---@return integer? boundary The boundary the cut made, from 1.
+function moosub.karaoke_split_syllable(text, offset_ms) end
+
+---`text` with karaoke syllable `syllable` and the one after it made
+---one: their durations add up in the first's tag and the second's
+---tag goes. Nil without both.
+---
+---*For plugins only.*
+---@param text string The line's text.
+---@param syllable integer The first of the two syllables, from 1.
+---@return string? text The new text.
+function moosub.karaoke_join_syllable(text, syllable) end
+
 ---Adds a line checker, which runs on every line of every document
 ---the editor checks.
 ---
@@ -1506,6 +1558,27 @@ function Cx:first_starting_after(ms) end
 ---Errors: When there's no line `i`.
 ---@param i integer The line's number, from 1.
 function Cx:duplicate(i) end
+
+---The karaoke boundary picked on line `i` (`sl`, `sh` in timing
+---mode), from 1 between the first two syllables; nil when none
+---is picked, or the pick is on another line.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`.
+---@param i integer The line's number, from 1.
+---@return integer? boundary The boundary.
+function Cx:picked_boundary(i) end
+
+---Picks karaoke boundary `boundary` of line `i`, as the pick
+---keys do: the next ones work from it.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`.
+---@param i integer The line's number, from 1.
+---@param boundary integer The boundary, from 1 between the first two syllables.
+function Cx:pick_boundary(i, boundary) end
 
 ---Cuts line `i` into `pieces`: the first one is line `i`
 ---itself with new times and text, the others new lines after

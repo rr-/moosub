@@ -1855,6 +1855,102 @@ karaoke tags.
 - `durations` (`integer[]?`): How long each syllable lasts, in ms.
 - `texts` (`string[]?`): What each one holds: its text, behind a block of the other tags it had.
 
+### `moosub.karaoke_ends`
+
+*For plugins.*
+
+```lua
+function moosub.karaoke_ends(text: string): integer[]
+```
+
+Where each syllable of `text` ends, in ms after the line's
+start: its karaoke tags (`\k`, `\K`, `\kf`, `\ko`) time the
+text that follows them, one syllable each. Empty without tags.
+Syllable `n` lasts from `ends[n - 1]` (0 for the first) to
+`ends[n]`; boundary `n` is between syllables `n` and `n + 1`, at
+`ends[n]`.
+
+**Parameters**
+
+- `text` (`string`): The line's text.
+
+**Returns**
+
+- `ends` (`integer[]`): The syllables' ends.
+
+### `moosub.karaoke_move_boundary`
+
+*For plugins.*
+
+```lua
+function moosub.karaoke_move_boundary(text: string, boundary: integer, offset_ms: integer, duration_ms: integer): string
+```
+
+`text` with karaoke boundary `boundary` moved to `offset_ms` after
+the line's start, to the nearest centisecond.
+
+Only the two syllables on either side of it change, and the
+boundary stays between them: a syllable can shrink to nothing,
+never turn inside out. The last syllable then ends where the
+line does (`duration_ms`), taking up or giving back whatever the
+tags were off by. A boundary that doesn't exist leaves `text`
+as it is.
+
+**Parameters**
+
+- `text` (`string`): The line's text.
+- `boundary` (`integer`): The boundary, from 1.
+- `offset_ms` (`integer`): Where it goes, in ms after the line's start.
+- `duration_ms` (`integer`): How long the line lasts, in ms.
+
+**Returns**
+
+- `text` (`string`): The new text.
+
+### `moosub.karaoke_split_syllable`
+
+*For plugins.*
+
+```lua
+function moosub.karaoke_split_syllable(text: string, offset_ms: integer): string?, integer?
+```
+
+`text` with the karaoke syllable that `offset_ms` after the
+line's start falls in cut in two there; the new tag goes in a
+block of its own. A syllable of one character (or none) keeps it
+and the right half is a held note with no text.
+
+**Parameters**
+
+- `text` (`string`): The line's text.
+- `offset_ms` (`integer`): Where to cut, in ms after the line's start.
+
+**Returns**
+
+- `text` (`string?`): The new text; nil when no syllable runs there, or a half would last nothing.
+- `boundary` (`integer?`): The boundary the cut made, from 1.
+
+### `moosub.karaoke_join_syllable`
+
+*For plugins.*
+
+```lua
+function moosub.karaoke_join_syllable(text: string, syllable: integer): string?
+```
+
+`text` with karaoke syllable `syllable` and the one after it made
+one: their durations add up in the first's tag and the second's
+tag goes. Nil without both.
+
+**Parameters**
+
+- `text` (`string`): The line's text.
+- `syllable` (`integer`): The first of the two syllables, from 1.
+
+**Returns**
+
+- `text` (`string?`): The new text.
+
 ### `moosub.lint`
 
 *For plugins.*
@@ -3169,6 +3265,46 @@ line and the selection stay as they are.
 **Parameters**
 
 - `i` (`integer`): The line's number, from 1.
+
+**Errors**: When there's no line `i`.
+
+#### `moosub.Cx:picked_boundary`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:picked_boundary(i: integer): integer?
+```
+
+The karaoke boundary picked on line `i` (`sl`, `sh` in timing
+mode), from 1 between the first two syllables; nil when none
+is picked, or the pick is on another line.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+
+**Returns**
+
+- `boundary` (`integer?`): The boundary.
+
+**Errors**: When there's no line `i`.
+
+#### `moosub.Cx:pick_boundary`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:pick_boundary(i: integer, boundary: integer)
+```
+
+Picks karaoke boundary `boundary` of line `i`, as the pick
+keys do: the next ones work from it.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+- `boundary` (`integer`): The boundary, from 1 between the first two syllables.
 
 **Errors**: When there's no line `i`.
 

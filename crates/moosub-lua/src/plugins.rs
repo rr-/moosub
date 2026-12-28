@@ -43,7 +43,9 @@ use moosub_core::document::{AssStyle, Document, Selection};
 use moosub_core::editor::{Editor, Overlay};
 use moosub_core::include_snap::snap;
 use moosub_core::includes::{IncludeCache, format_snap};
-use moosub_core::karaoke::split_on_karaoke_tags;
+use moosub_core::karaoke::{
+    join_syllable, move_boundary, parse_syllables, split_on_karaoke_tags, split_syllable,
+};
 use moosub_core::media::managers;
 use moosub_core::quote::quoted;
 use moosub_core::settings::Value as SettingValue;
@@ -268,6 +270,110 @@ pub(crate) const REGISTRATION: Group = Group {
                 Ok((Value::Table(durations), Value::Table(texts)))
             })?;
             Ok(Value::Function(split))
+        };
+
+        /// Where each syllable of `text` ends, in ms after the line's
+        /// start: its karaoke tags (`\k`, `\K`, `\kf`, `\ko`) time the
+        /// text that follows them, one syllable each. Empty without tags.
+        /// Syllable `n` lasts from `ends[n - 1]` (0 for the first) to
+        /// `ends[n]`; boundary `n` is between syllables `n` and `n + 1`, at
+        /// `ends[n]`.
+        fn "moosub.karaoke_ends"(
+            /// The line's text.
+            text: "string",
+        ) -> (
+            /// The syllables' ends.
+            ends: "integer[]",
+        )
+        scope Plugin since 7
+        = |lua, _| {
+            let ends = lua.create_function(|lua, text: mlua::String| {
+                let syllables = parse_syllables(&text.to_str()?);
+                let ends = lua.create_sequence_from(syllables.iter().map(|s| s.end_ms))?;
+                Ok(ends)
+            })?;
+            Ok(Value::Function(ends))
+        };
+
+        /// `text` with karaoke boundary `boundary` moved to `offset_ms` after
+        /// the line's start, to the nearest centisecond.
+        ///
+        /// Only the two syllables on either side of it change, and the
+        /// boundary stays between them: a syllable can shrink to nothing,
+        /// never turn inside out. The last syllable then ends where the
+        /// line does (`duration_ms`), taking up or giving back whatever the
+        /// tags were off by. A boundary that doesn't exist leaves `text`
+        /// as it is.
+        fn "moosub.karaoke_move_boundary"(
+            /// The line's text.
+            text: "string",
+            /// The boundary, from 1.
+            boundary: "integer",
+            /// Where it goes, in ms after the line's start.
+            offset_ms: "integer",
+            /// How long the line lasts, in ms.
+            duration_ms: "integer",
+        ) -> (
+            /// The new text.
+            text: "string",
+        )
+        scope Plugin since 7
+        = |lua, _| {
+            let moved = lua.create_function(
+                |_, (text, boundary, offset, duration): (mlua::String, i64, i64, i64)| {
+                    let boundary = usize::try_from(boundary - 1).unwrap_or(usize::MAX);
+                    Ok(move_boundary(&text.to_str()?, boundary, offset, duration))
+                },
+            )?;
+            Ok(Value::Function(moved))
+        };
+
+        /// `text` with the karaoke syllable that `offset_ms` after the
+        /// line's start falls in cut in two there; the new tag goes in a
+        /// block of its own. A syllable of one character (or none) keeps it
+        /// and the right half is a held note with no text.
+        fn "moosub.karaoke_split_syllable"(
+            /// The line's text.
+            text: "string",
+            /// Where to cut, in ms after the line's start.
+            offset_ms: "integer",
+        ) -> (
+            /// The new text; nil when no syllable runs there, or a half
+            /// would last nothing.
+            text: "string?",
+            /// The boundary the cut made, from 1.
+            boundary: "integer?",
+        )
+        scope Plugin since 7
+        = |lua, _| {
+            let split = lua.create_function(|_, (text, offset): (mlua::String, i64)| {
+                Ok(match split_syllable(&text.to_str()?, offset) {
+                    Some((text, boundary)) => (Some(text), Some(boundary + 1)),
+                    None => (None, None),
+                })
+            })?;
+            Ok(Value::Function(split))
+        };
+
+        /// `text` with karaoke syllable `syllable` and the one after it made
+        /// one: their durations add up in the first's tag and the second's
+        /// tag goes. Nil without both.
+        fn "moosub.karaoke_join_syllable"(
+            /// The line's text.
+            text: "string",
+            /// The first of the two syllables, from 1.
+            syllable: "integer",
+        ) -> (
+            /// The new text.
+            text: "string?",
+        )
+        scope Plugin since 7
+        = |lua, _| {
+            let join = lua.create_function(|_, (text, syllable): (mlua::String, i64)| {
+                let syllable = usize::try_from(syllable - 1).unwrap_or(usize::MAX);
+                Ok(join_syllable(&text.to_str()?, syllable))
+            })?;
+            Ok(Value::Function(join))
         };
 
         /// Adds a line checker, which runs on every line of every document
@@ -1197,6 +1303,30 @@ cx:insert(i + 1, {
             errors "When there's no line `i`."
             scope Plugin since 6;
 
+            /// The karaoke boundary picked on line `i` (`sl`, `sh` in timing
+            /// mode), from 1 between the first two syllables; nil when none
+            /// is picked, or the pick is on another line.
+            fn "picked_boundary"(
+                /// The line's number, from 1.
+                i: "integer",
+            ) -> (
+                /// The boundary.
+                boundary: "integer?",
+            )
+            errors "When there's no line `i`."
+            scope Plugin since 7;
+
+            /// Picks karaoke boundary `boundary` of line `i`, as the pick
+            /// keys do: the next ones work from it.
+            fn "pick_boundary"(
+                /// The line's number, from 1.
+                i: "integer",
+                /// The boundary, from 1 between the first two syllables.
+                boundary: "integer",
+            )
+            errors "When there's no line `i`."
+            scope Plugin since 7;
+
             /// Cuts line `i` into `pieces`: the first one is line `i`
             /// itself with new times and text, the others new lines after
             /// it, copies of it with their own times and text. They get no
@@ -2029,6 +2159,7 @@ impl UserData for CxHandle {
         LuaCx::add_playhead_methods(&mut methods);
         LuaCx::add_line_search_methods(&mut methods);
         LuaCx::add_line_cut_methods(&mut methods);
+        LuaCx::add_karaoke_methods(&mut methods);
     }
 }
 
@@ -2166,6 +2297,28 @@ impl LuaCx<'_, '_> {
             let at = Self::index(at, subs.count())?;
             let copy = subs.line(at).duplicate();
             subs.insert(at + 1, copy);
+            Ok(())
+        });
+    }
+
+    /// The karaoke boundary the pick keys work from.
+    fn add_karaoke_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("picked_boundary", |_, this, at: i64| {
+            let subs = &this.document()?.subs;
+            let at = Self::index(at, subs.count())?;
+            let picked = this.cx.editor().karaoke_boundary;
+            let line = this.document()?.subs.line(at);
+            Ok(picked
+                .filter(|(id, _)| *id == line.id)
+                .map(|(_, boundary)| boundary + 1))
+        });
+        methods.add_method_mut("pick_boundary", |_, this, (at, boundary): (i64, i64)| {
+            let subs = &this.document()?.subs;
+            let at = Self::index(at, subs.count())?;
+            let id = subs.line(at).id;
+            let boundary = usize::try_from(boundary - 1)
+                .map_err(|_| mlua::Error::runtime(format!("no boundary {boundary}")))?;
+            this.cx.editor_mut().karaoke_boundary = Some((id, boundary));
             Ok(())
         });
     }

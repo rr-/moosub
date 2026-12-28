@@ -1,151 +1,15 @@
-//! Timing commands: karaoke ([`karaoke`]) and merged lines ([`merged`]).
+//! Timing commands: merged lines ([`merged`]).
 //!
-//! Differences from Python: each command reads the playhead and the frame
-//! times from [`Media`], a view of a snapshot of the editor's media
-//! services (the video the backend has open, if any); with none they act as
-//! Python's do with no video (`No karaoke boundary picked`, times in frames
-//! fail). Each command's logic takes a [`Media`], so the tests run it
-//! against a fake one; the seeks, plays and previews go to the media
-//! services.
-//!
-//! `:fade`, `:shift`, `:stretch`, `:start`, `:end_time` and `:dur` are
-//! Lua now: the repo's `commands/fade.lua` and `commands/timing.lua`;
-//! `:merge_next` is too, in `commands/lines.lua`, and `:seek`, in
-//! `commands/playhead.lua`.
+//! The karaoke commands, `:fade`, `:shift`, `:stretch`, `:start`,
+//! `:end_time` and `:dur` are Lua now: the repo's `commands/karaoke.lua`,
+//! `commands/fade.lua` and `commands/timing.lua`; `:merge_next` is too, in
+//! `commands/lines.lua`, and `:seek`, in `commands/playhead.lua`.
 
-mod karaoke;
 mod merged;
 
 use crate::cmd::{CommandError, Registry};
-use crate::media::host::MediaSnapshot;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    karaoke::register(registry)?;
     merged::register(registry)
-}
-
-/// What the commands read from the video and playback.
-#[derive(Debug, Clone, Copy)]
-struct Media<'a> {
-    /// The playhead.
-    pts_ms: Option<i64>,
-    /// When each frame shows, sorted.
-    frame_times: &'a [i64],
-}
-
-impl MediaSnapshot {
-    /// The borrowed view the commands' helpers take.
-    fn view(&self) -> Media<'_> {
-        Media {
-            pts_ms: self.pts_ms,
-            frame_times: &self.frame_times,
-        }
-    }
-}
-
-impl Media<'_> {
-    /// No video open.
-    #[cfg(test)]
-    const NONE: Media<'static> = Media {
-        pts_ms: None,
-        frame_times: &[],
-    };
-
-    /// The first frame at or after `ms`.
-    fn next_frame_ms(&self, ms: i64) -> Option<i64> {
-        let at = self.frame_times.partition_point(|&t| t < ms);
-        self.frame_times.get(at).copied()
-    }
-
-    /// The last frame at or before `ms`.
-    fn previous_frame_ms(&self, ms: i64) -> Option<i64> {
-        let at = self.frame_times.partition_point(|&t| t <= ms);
-        at.checked_sub(1).map(|at| self.frame_times[at])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::cmd::media::fixture::Machine;
-
-    #[test]
-    fn frames_step_to_the_nearest_frame_either_way() {
-        let frames = [0, 40, 80];
-        let media = Media {
-            pts_ms: None,
-            frame_times: &frames,
-        };
-        assert_eq!(media.next_frame_ms(41), Some(80));
-        assert_eq!(media.next_frame_ms(40), Some(40));
-        assert_eq!(media.next_frame_ms(81), None);
-        assert_eq!(media.previous_frame_ms(79), Some(40));
-        assert_eq!(media.previous_frame_ms(-1), None);
-        assert_eq!(Media::NONE.next_frame_ms(0), None);
-    }
-
-    /// A document with a video loaded from the fake backend, whose frames
-    /// show every 250 ms, and `lines` lines of 5 s a line starting at 0.
-    fn with_video(lines: usize) -> Machine {
-        let mut m = Machine::new(lines);
-        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
-        for index in 0..lines {
-            let line = subs.line_mut(index);
-            line.start_time_ms = i64::try_from(index).unwrap() * 5000;
-            line.end_time_ms = line.start_time_ms + 5000;
-        }
-        m
-    }
-
-    #[test]
-    fn the_media_services_survive_a_command() {
-        let mut m = with_video(1);
-        assert!(m.core.editor.services.media.seek(1000, true));
-        m.ex("karaoke_split_syllable");
-        assert_eq!(m.core.editor.services.media.position_ms(), Some(1000));
-        assert!(!m.core.editor.services.media.frame_times().is_empty());
-    }
-
-    #[test]
-    fn a_snapshot_holds_the_playhead_and_shares_the_frame_times() {
-        let mut m = with_video(1);
-        assert!(m.core.editor.services.media.seek(1000, true));
-        let snapshot = m.core.editor.services.media.snapshot();
-        assert_eq!(snapshot.pts_ms, Some(1000));
-        assert_eq!(snapshot.view().next_frame_ms(1), Some(250));
-        assert_eq!(
-            &*snapshot.frame_times,
-            m.core.editor.services.media.frame_times()
-        );
-    }
-
-    #[test]
-    fn splitting_at_the_playhead_reads_the_players_position() {
-        let mut m = with_video(1);
-        let line = m
-            .core
-            .documents
-            .active_mut()
-            .unwrap()
-            .document
-            .subs
-            .line_mut(0);
-        line.text = r"{\k100}ab".to_owned();
-        line.end_time_ms = 1000;
-        m.ex("karaoke_split_syllable");
-        assert!(m.flash().contains("playhead"), "{}", m.flash());
-        assert!(m.core.editor.services.media.seek(500, true));
-        m.ex("karaoke_split_syllable");
-        let text = &m
-            .core
-            .documents
-            .active()
-            .unwrap()
-            .document
-            .subs
-            .line(0)
-            .text;
-        assert_ne!(text, r"{\k100}ab", "{}", m.flash());
-    }
 }

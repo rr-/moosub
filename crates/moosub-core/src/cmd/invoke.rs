@@ -112,7 +112,7 @@ impl Invoke {
 mod tests {
     use super::{Boundary, Invoke};
     use crate::cmd::testing::setup;
-    use crate::cmd::{Argv, CommandError, Registry};
+    use crate::cmd::{Argv, Registry};
 
     /// Each variant's place in [`VARIANTS`]; adding a variant stops this
     /// match from compiling until it is given a place and a sample.
@@ -131,7 +131,9 @@ mod tests {
     }
 
     /// The invoked commands that are Lua's.
-    const LUA_COMMANDS: [&str; 7] = [
+    const LUA_COMMANDS: [&str; 9] = [
+        "karaoke_play_syllable",
+        "karaoke_set_boundary",
         "new_sub_at_pts",
         "resize_sub",
         "scroll_grid",
@@ -211,17 +213,5 @@ mod tests {
                 .check(Argv::Words(&words))
                 .unwrap_or_else(|error| panic!("{invoke:?}: {error}"));
         }
-    }
-
-    #[test]
-    fn running_one_does_what_its_ex_line_does() {
-        // the Lua commands aren't in this registry, so a karaoke one
-        let (mut typed, registry) = setup(3);
-        let (mut line, _) = setup(3);
-        let invoked = Invoke::KaraokePlaySyllable { syllable: 5 }.run(&mut typed, &registry);
-        let executed = crate::cmd::ex::execute(&mut line, &registry, "karaoke_play_syllable 5");
-        let error = |result: Result<(), CommandError>| result.unwrap_err().to_string();
-        assert_eq!(error(invoked), error(executed));
-        assert_eq!(typed.editor.flash, line.editor.flash);
     }
 }

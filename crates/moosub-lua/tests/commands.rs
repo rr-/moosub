@@ -2437,3 +2437,438 @@ Editing: ja
         assert_eq!(text_of(subs.line(0), NEUTRAL), r"{\k50}ど{\k50}こ");
     }
 }
+
+/// The karaoke commands of timing mode's `s<key>` grammar.
+mod boundaries {
+    use moosub_core::document::languages::{NEUTRAL, text_of};
+    use moosub_core::testing::machine::Machine;
+
+    use super::*;
+
+    const SONG: &str = r"{\k20}ど{\b1\k15}こ{\kf18}か{\K22}ら";
+
+    /// Boundaries at 10200, 10350 and 10530.
+    fn song() -> SubtitleLine {
+        SubtitleLine {
+            start_time_ms: 10000,
+            end_time_ms: 10750,
+            ..SubtitleLine::with_text(SONG)
+        }
+    }
+
+    /// The song and a plain line, no video.
+    fn bare() -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = setup(&[]);
+        let mut plain = SubtitleLine::with_text("plain");
+        plain.start_time_ms = 12000;
+        plain.end_time_ms = 13000;
+        document(&mut core).subs = SubsNamespace::new(vec![song(), plain]);
+        (core, registry, plugins)
+    }
+
+    /// The song and a plain line on the fake video, paused at `pts`: it
+    /// shows a frame every 250 ms.
+    fn on_video(pts: i64) -> (Machine, Plugins) {
+        let mut m = Machine::new(0);
+        let plugins = Plugins::load(None, None, &mut m.registry);
+        assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+        let subs = &mut document(&mut m.core).subs;
+        subs.set_lines([song()]);
+        subs.set_current(Some(0));
+        assert!(m.core.editor.services.media.seek(pts, true));
+        (m, plugins)
+    }
+
+    fn text(core: &Core) -> String {
+        texts(core).remove(0)
+    }
+
+    /// The picked boundary, 0-based, as the pane reads it.
+    fn picked(core: &Core) -> Option<usize> {
+        core.editor.karaoke_boundary.map(|(_, boundary)| boundary)
+    }
+
+    fn flash(core: &Core) -> Option<&str> {
+        core.editor.flash.as_deref()
+    }
+
+    fn pick(core: &mut Core, registry: &Registry, count: u32, name: &str) {
+        with_count(core, registry, name, count, &[]);
+    }
+
+    #[test]
+    fn next_and_previous_pick_boundaries() {
+        let (mut core, registry, _plugins) = bare();
+        run(&mut core, &registry, "karaoke_next_boundary");
+        assert_eq!(picked(&core), Some(0));
+        pick(&mut core, &registry, 2, "karaoke_next_boundary");
+        assert_eq!(picked(&core), Some(2));
+        // no further: stays on the last
+        run(&mut core, &registry, "karaoke_next_boundary");
+        assert_eq!(picked(&core), Some(2));
+        run(&mut core, &registry, "karaoke_previous_boundary");
+        assert_eq!(picked(&core), Some(1));
+        assert_eq!(text(&core), SONG);
+    }
+
+    #[test]
+    fn previous_with_nothing_picked_picks_the_last() {
+        let (mut core, registry, _plugins) = bare();
+        run(&mut core, &registry, "karaoke_previous_boundary");
+        assert_eq!(picked(&core), Some(2));
+    }
+
+    #[test]
+    fn the_pick_belongs_to_its_line() {
+        let (mut core, registry, _plugins) = bare();
+        run(&mut core, &registry, "karaoke_next_boundary");
+        document(&mut core).subs.set_current(Some(1));
+        run(&mut core, &registry, "karaoke_next_boundary");
+        assert_eq!(flash(&core), Some("No karaoke tags on this line"));
+        document(&mut core).subs.set_current(Some(0));
+        run(&mut core, &registry, "karaoke_next_boundary");
+        assert_eq!(picked(&core), Some(1));
+    }
+
+    #[test]
+    fn nudging_the_picked_boundary() {
+        let cases = [
+            (
+                "karaoke_shift_boundary 10 --ms",
+                1,
+                r"{\k21}ど{\b1\k14}こ{\kf18}か{\K22}ら",
+            ),
+            (
+                "karaoke_shift_boundary -10 --ms",
+                1,
+                r"{\k19}ど{\b1\k16}こ{\kf18}か{\K22}ら",
+            ),
+            (
+                "karaoke_shift_boundary 10 --ms",
+                3,
+                r"{\k23}ど{\b1\k12}こ{\kf18}か{\K22}ら",
+            ),
+            // no video: a frame is a centisecond
+            (
+                "karaoke_shift_boundary 1 --frames",
+                1,
+                r"{\k21}ど{\b1\k14}こ{\kf18}か{\K22}ら",
+            ),
+            (
+                "karaoke_shift_boundary -1 --frames",
+                1,
+                r"{\k19}ど{\b1\k16}こ{\kf18}か{\K22}ら",
+            ),
+        ];
+        for (line, count, expected) in cases {
+            let (mut core, registry, _plugins) = bare();
+            run(&mut core, &registry, "karaoke_next_boundary");
+            let words: Vec<&str> = line.split(' ').skip(1).collect();
+            let id = registry.resolve("karaoke_shift_boundary").unwrap();
+            cmd::run(&mut core, &registry, id, Some(count), Argv::Strs(&words)).unwrap();
+            assert_eq!(text(&core), expected, "{line} x{count}");
+        }
+    }
+
+    #[test]
+    fn nudging_by_frames_goes_to_the_next_frame() {
+        // frames every 250 ms: the boundary at 10200 goes to 10250 or 10000
+        let cases = [
+            (1, r"{\k25}ど{\b1\k10}こ{\kf18}か{\K22}ら"),
+            (-1, r"{\k0}ど{\b1\k35}こ{\kf18}か{\K22}ら"),
+        ];
+        for (delta, expected) in cases {
+            let (mut m, _plugins) = on_video(0);
+            m.ex("karaoke_next_boundary");
+            m.ex(&format!("karaoke_shift_boundary {delta} --frames"));
+            assert_eq!(text(&m.core), expected, "{delta}");
+        }
+    }
+
+    #[test]
+    fn a_nudge_is_one_undo_step() {
+        let (mut core, registry, _plugins) = bare();
+        run(&mut core, &registry, "karaoke_next_boundary");
+        run(&mut core, &registry, "karaoke_shift_boundary 10 --ms");
+        run(&mut core, &registry, "karaoke_shift_boundary 10 --ms");
+        assert!(text(&core).starts_with(r"{\k22}"));
+        run(&mut core, &registry, "undo");
+        assert!(text(&core).starts_with(r"{\k21}"));
+        run(&mut core, &registry, "undo");
+        assert_eq!(text(&core), SONG);
+    }
+
+    #[test]
+    fn set_boundary_moves_the_picked_boundary_to_the_playhead() {
+        let (mut m, _plugins) = on_video(10400);
+        m.ex("karaoke_next_boundary");
+        m.ex("karaoke_next_boundary");
+        assert!(m.core.editor.services.media.seek(10400, true));
+        m.ex("karaoke_set_boundary");
+        assert_eq!(text(&m.core), r"{\k20}ど{\b1\k20}こ{\kf13}か{\K22}ら");
+    }
+
+    #[test]
+    fn set_boundary_takes_a_boundary_and_pts() {
+        let (mut core, registry, _plugins) = bare();
+        run(
+            &mut core,
+            &registry,
+            "karaoke_set_boundary --boundary 3 --pts 10700",
+        );
+        assert_eq!(text(&core), r"{\k20}ど{\b1\k15}こ{\kf35}か{\K5}ら");
+        assert_eq!(picked(&core), Some(2));
+        run(
+            &mut core,
+            &registry,
+            "karaoke_set_boundary --boundary=4 --pts 10700",
+        );
+        assert_eq!(flash(&core), Some("No karaoke boundary 4"));
+    }
+
+    #[test]
+    fn nudging_with_nothing_picked_takes_the_nearest_boundary() {
+        let cases = [
+            (9000, 0, r"{\k21}ど{\b1\k14}こ{\kf18}か{\K22}ら"),
+            (10300, 1, r"{\k20}ど{\b1\k16}こ{\kf17}か{\K22}ら"),
+            (10600, 2, r"{\k20}ど{\b1\k15}こ{\kf19}か{\K21}ら"),
+        ];
+        for (pts, boundary, expected) in cases {
+            let (mut m, _plugins) = on_video(pts);
+            m.ex("karaoke_shift_boundary 10 --ms");
+            assert_eq!(text(&m.core), expected, "{pts}");
+            assert_eq!(picked(&m.core), Some(boundary), "{pts}");
+        }
+    }
+
+    #[test]
+    fn the_nearest_boundary_stays_picked() {
+        let (mut m, _plugins) = on_video(10300);
+        m.ex("karaoke_shift_boundary 10 --ms");
+        // nearer boundary 0 now, but the pick holds
+        assert!(m.core.editor.services.media.seek(10000, true));
+        m.ex("karaoke_shift_boundary 10 --ms");
+        assert_eq!(text(&m.core), r"{\k20}ど{\b1\k17}こ{\kf16}か{\K22}ら");
+        assert_eq!(picked(&m.core), Some(1));
+    }
+
+    #[test]
+    fn a_pick_on_another_line_gives_way_to_the_nearest() {
+        let (mut m, _plugins) = on_video(10600);
+        document(&mut m.core).subs.push(song());
+        m.ex("karaoke_next_boundary"); // boundary 0 of line 0
+        document(&mut m.core).subs.set_current(Some(1));
+        assert!(m.core.editor.services.media.seek(10600, true));
+        m.ex("karaoke_set_boundary");
+        assert_eq!(picked(&m.core), Some(2));
+    }
+
+    #[test]
+    fn set_boundary_with_nothing_picked_moves_the_nearest_boundary() {
+        let (mut m, _plugins) = on_video(10400);
+        m.ex("karaoke_set_boundary");
+        assert_eq!(text(&m.core), r"{\k20}ど{\b1\k20}こ{\kf13}か{\K22}ら");
+        assert_eq!(picked(&m.core), Some(1));
+    }
+
+    #[test]
+    fn what_the_boundary_commands_say_when_they_cannot_work() {
+        // (line made current, its text, command, message)
+        let cases = [
+            (
+                0,
+                SONG,
+                "karaoke_shift_boundary 10 --ms",
+                "No karaoke boundary picked",
+            ),
+            (
+                1,
+                "plain",
+                "karaoke_shift_boundary 10 --ms",
+                "No karaoke tags on this line",
+            ),
+            (
+                1,
+                r"{\k100}ら",
+                "karaoke_set_boundary",
+                "No karaoke boundary on this line",
+            ),
+            (
+                0,
+                SONG,
+                "karaoke_split_syllable",
+                "No karaoke syllable at the playhead",
+            ),
+            (1, "plain", "karaoke_join_syllable", "No karaoke syllables"),
+        ];
+        for (index, line_text, command, message) in cases {
+            let (mut core, registry, _plugins) = bare();
+            let subs = &mut document(&mut core).subs;
+            subs.line_mut(index).text = line_text.to_owned();
+            subs.set_current(Some(index));
+            run(&mut core, &registry, command);
+            assert_eq!(texts(&core)[index], line_text, "{command}");
+            assert_eq!(flash(&core), Some(message), "{command}");
+        }
+    }
+
+    #[test]
+    fn splitting_a_syllable_at_the_playhead() {
+        let (mut m, _plugins) = on_video(10400);
+        m.ex("karaoke_split_syllable");
+        assert_eq!(text(&m.core), r"{\k20}ど{\b1\k15}こ{\kf5}か{\kf13}{\K22}ら");
+        assert_eq!(picked(&m.core), Some(2));
+    }
+
+    #[test]
+    fn splitting_off_a_syllable_changes_nothing() {
+        for pts in [9000, 10200, 10800] {
+            let (mut m, _plugins) = on_video(pts);
+            m.ex("karaoke_split_syllable");
+            assert_eq!(text(&m.core), SONG, "{pts}");
+            assert!(flash(&m.core).is_some(), "{pts}");
+        }
+    }
+
+    #[test]
+    fn joining_the_syllable_after_the_picked_boundary() {
+        let (mut core, registry, _plugins) = bare();
+        run(&mut core, &registry, "karaoke_next_boundary");
+        run(&mut core, &registry, "karaoke_join_syllable");
+        assert_eq!(text(&core), r"{\k20}ど{\b1\k33}こか{\K22}ら");
+        assert_eq!(picked(&core), Some(0));
+        run(&mut core, &registry, "undo");
+        assert_eq!(text(&core), SONG);
+    }
+
+    #[test]
+    fn joining_without_a_pick_takes_the_syllable_at_the_playhead() {
+        let (mut m, _plugins) = on_video(10100);
+        m.ex("karaoke_join_syllable");
+        assert_eq!(text(&m.core), r"{\k35}ど{\b1}こ{\kf18}か{\K22}ら");
+
+        let (mut m, _plugins) = on_video(10600);
+        m.ex("karaoke_join_syllable");
+        assert_eq!(flash(&m.core), Some("No karaoke syllable after it to join"));
+        assert_eq!(text(&m.core), SONG);
+    }
+
+    #[test]
+    fn what_the_waveform_pane_invokes_does_what_the_ex_line_does() {
+        // the boundary is 1-based, the pts a time
+        let (mut core, registry, _plugins) = bare();
+        Invoke::KaraokeSetBoundary {
+            boundary: 3,
+            pts: 10700,
+        }
+        .run(&mut core, &registry)
+        .unwrap();
+        assert_eq!(text(&core), r"{\k20}ど{\b1\k15}こ{\kf35}か{\K5}ら");
+        assert_eq!(picked(&core), Some(2));
+        let invoked = Invoke::KaraokeSetBoundary {
+            boundary: 4,
+            pts: 10700,
+        }
+        .run(&mut core, &registry);
+        assert_eq!(invoked.unwrap_err().to_string(), "No karaoke boundary 4");
+
+        // with no video both fail the same way, and so does a missing syllable
+        for (syllable, message) in [(2, "No active video"), (5, "No karaoke syllable 5")] {
+            let (mut typed, registry, _plugins) = bare();
+            let invoked = Invoke::KaraokePlaySyllable { syllable }.run(&mut typed, &registry);
+            let (mut line, registry, _plugins) = bare();
+            let ex_line = format!("karaoke_play_syllable {syllable}");
+            let executed = ex::execute(&mut line, &registry, &ex_line);
+            assert_eq!(invoked.unwrap_err().to_string(), message);
+            assert_eq!(executed.unwrap_err().to_string(), message);
+            assert_eq!(typed.editor.flash, line.editor.flash);
+        }
+
+        // on a video, it plays the syllable's range
+        let (mut m, _plugins) = on_video(0);
+        Invoke::KaraokePlaySyllable { syllable: 2 }
+            .run(&mut m.core, &m.registry)
+            .unwrap();
+        let playback = &m.core.editor.services.media.playback;
+        assert_eq!(playback.active_range_end_ms(), Some(10350));
+        assert!(!playback.paused());
+    }
+
+    #[test]
+    fn playing_a_syllable_needs_one_and_a_video() {
+        let (mut core, registry, _plugins) = bare();
+        run(&mut core, &registry, "karaoke_play_syllable 5");
+        assert_eq!(flash(&core), Some("No karaoke syllable 5"));
+        run(&mut core, &registry, "karaoke_play_syllable 2");
+        assert_eq!(flash(&core), Some("No active video"));
+    }
+
+    #[test]
+    fn a_neutral_line_is_timed_in_its_neutral_text() {
+        let document = moosub_core::bsub_format::parse_bsub(NEUTRAL_BSUB, None).unwrap();
+        let (mut core, registry, _plugins) = bare();
+        core.documents.close(0).unwrap();
+        core.open(document);
+        run(&mut core, &registry, "karaoke_next_boundary");
+        run(&mut core, &registry, "karaoke_shift_boundary 10 --ms");
+        let subs = &self::document(&mut core).subs;
+        assert_eq!(
+            text_of(subs.line(0), NEUTRAL),
+            r"{\k21}ど{\b1\k14}こ{\kf18}か{\K22}ら"
+        );
+        assert_eq!(text_of(subs.line(0), "en"), "Where from");
+    }
+
+    const NEUTRAL_BSUB: &str = "[Script Info]
+Languages: ja, en
+Editing: ja
+
+[Events]
+
+0:00:10.000 0:00:10.750 Karaoke | [karaoke]
+  all: {\\k20}ど{\\b1\\k15}こ{\\kf18}か{\\K22}ら
+  en: Where from
+";
+
+    #[test]
+    fn shift_boundary_needs_one_unit() {
+        let (mut core, registry, _plugins) = bare();
+        for line in [
+            "karaoke_shift_boundary 10",
+            "karaoke_shift_boundary 10 --ms --frames",
+            "karaoke_shift_boundary x --ms",
+        ] {
+            assert!(ex::execute(&mut core, &registry, line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn picking_a_boundary_seeks_to_it_paused() {
+        let (mut m, _plugins) = on_video(0);
+        m.ex("karaoke_next_boundary");
+        m.ex("karaoke_next_boundary");
+        let media = &m.core.editor.services.media;
+        assert_eq!(media.position_ms(), Some(10350));
+        assert!(media.playback.paused());
+    }
+
+    #[test]
+    fn play_boundary_plays_around_the_nearest_boundary() {
+        let (mut m, _plugins) = on_video(10500);
+        m.ex("karaoke_play_boundary");
+        assert_eq!(picked(&m.core), Some(2));
+        let playback = &m.core.editor.services.media.playback;
+        assert_eq!(playback.active_range_end_ms(), Some(11030));
+        assert!(!playback.paused());
+    }
+
+    #[test]
+    fn a_nudge_previews_the_moved_boundary() {
+        let (mut m, _plugins) = on_video(0);
+        m.ex("karaoke_next_boundary");
+        m.ex("karaoke_shift_boundary 30 --ms");
+        let playback = &m.core.editor.services.media.playback;
+        assert_eq!(playback.active_range_end_ms(), Some(10730));
+        assert_eq!(playback.restore_ms(), Some(10200));
+    }
+}

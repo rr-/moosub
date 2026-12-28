@@ -573,3 +573,30 @@ fn splitting_a_line_on_its_karaoke_costs_its_pieces() {
     // no Rust test before; the peak, 83 KB, is the splice of the 10k lines
     karaoke_usage(&[("sub_split_karaoke", 96, 32)]); // measured 91, 24
 }
+
+#[test]
+fn picking_a_karaoke_boundary_allocates_a_small_constant() {
+    // Picking changes no line: once warm it costs the line's syllables
+    // (a table each) and the seek, whatever the document's size, and
+    // keeps nothing. It is measured on the last boundary, where the
+    // pick stays: the fake player's own queues grow by a seek that moves
+    // the playhead, which no command's cost is.
+    let mut machine = Machine::new(10_000);
+    let plugins = Plugins::load(None, None, &mut machine.registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    let subs = &mut machine.core.documents.active_mut().unwrap().document.subs;
+    let line = subs.line_mut(5000);
+    SONG.clone_into(&mut line.text);
+    line.start_time_ms = 10000;
+    line.end_time_ms = 10750;
+    subs.set_current(Some(5000));
+    let (core, registry) = (&mut machine.core, &machine.registry);
+    for _ in 0..12 {
+        run_collected(core, registry, &plugins, "karaoke_next_boundary");
+    }
+    let ((), usage) =
+        common::measure(|| run_collected(core, registry, &plugins, "karaoke_next_boundary"));
+    assert!(usage.allocations <= 43, "{usage:?}"); // measured 39
+    assert!(usage.peak <= 1400, "{usage:?}"); // measured 1297 B
+    assert_eq!(usage.retained, 0, "{usage:?}");
+}
