@@ -5,8 +5,11 @@
 //! where it is long). While the player is idle a thread of its own
 //! decodes the chunks nearest the playhead first, then those around the
 //! frames the frontend hints at (the selected subtitle and its
-//! neighbours), then outward, into whole-chunk entries of shared
-//! [`VideoFrame`]s. A seek into a warm chunk is a lookup. The thread
+//! neighbours, with the half second either side a region play reaches),
+//! then outward, into whole-chunk entries of shared [`VideoFrame`]s. A
+//! chunk deep in a long group of pictures is reached through the cold
+//! chunks before it, which are kept on the way rather than decoded and
+//! dropped. A seek into a warm chunk is a lookup. The thread
 //! stands aside the moment the player is busy (a seek, playing, a
 //! decode of its own) and drops the chunk it was on, so warming never
 //! delays what the user sees. Chunks furthest from the playhead make
@@ -33,6 +36,10 @@ use crate::video::{PlaybackConverter, VideoDecoder};
 const MAX_CHUNK_FRAMES: usize = 48;
 /// How long the warming thread waits when it has nothing to do.
 const HOLD: Duration = Duration::from_millis(30);
+/// How far either side of a hinted time the region plays reach
+/// (`play_region_around`'s half second), in ms: every chunk within it
+/// is warmed with the time's own.
+const REACH_MS: i64 = 500;
 /// The default memory budget, in MiB.
 pub const DEFAULT_CACHE_MIB: usize = 1024;
 
@@ -40,6 +47,8 @@ pub const DEFAULT_CACHE_MIB: usize = 1024;
 #[derive(Debug)]
 struct Chunks {
     starts: Vec<usize>,
+    /// Each chunk's group of pictures' first chunk.
+    gops: Vec<usize>,
     frames: usize,
 }
 
@@ -55,14 +64,22 @@ impl Chunks {
         keys.insert(0, 0);
         keys.dedup();
         let mut starts = Vec::new();
+        let mut gops = Vec::new();
         for (i, &from) in keys.iter().enumerate() {
             let to = keys.get(i + 1).copied().unwrap_or(frames);
+            let first = starts.len();
             starts.extend((from..to).step_by(MAX_CHUNK_FRAMES));
+            gops.resize(starts.len(), first);
         }
         if frames == 0 {
             starts.clear();
+            gops.clear();
         }
-        Self { starts, frames }
+        Self {
+            starts,
+            gops,
+            frames,
+        }
     }
 
     fn len(&self) -> usize {
@@ -73,6 +90,18 @@ impl Chunks {
         self.starts
             .partition_point(|&start| start <= frame)
             .saturating_sub(1)
+    }
+
+    /// The chunk to decode on the way to `chunk`: the first of the cold
+    /// chunks right before it in its group of pictures, since reaching
+    /// `chunk` decodes those anyway; `chunk` itself if there are none.
+    fn lead_in(&self, chunk: usize, warm: impl Fn(usize) -> bool) -> usize {
+        let gop = self.gops[chunk];
+        (gop..chunk)
+            .rev()
+            .take_while(|&c| !warm(c))
+            .last()
+            .unwrap_or(chunk)
     }
 
     fn range(&self, chunk: usize) -> Range<usize> {
@@ -243,7 +272,11 @@ impl Warm {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .map(|&ms| chunks.of(Self::frame_of(&cache.times, ms)))
+            .flat_map(|&ms| {
+                let chunk = |ms| chunks.of(Self::frame_of(&cache.times, ms));
+                let reach = chunk(ms - REACH_MS)..=chunk(ms + REACH_MS);
+                std::iter::once(chunk(ms)).chain(reach)
+            })
             .collect();
         let rank = ranks(chunks.len(), chunks.of(playhead), &focus);
         let budget = self.budget.load(Ordering::Relaxed);
@@ -274,6 +307,7 @@ impl Warm {
                 }
             }
         }
+        let found = found.map(|chunk| chunks.lead_in(chunk, |c| cache.held.contains_key(&c)));
         if changed {
             cache.refresh_ranges();
             drop(cache);
@@ -330,7 +364,7 @@ pub(crate) fn spawn(
 }
 
 fn run(warm: &Warm, path: &std::path::Path, index: &Arc<VideoIndex>) {
-    let Ok(mut decoder) = VideoDecoder::open(path, Arc::clone(index), false) else {
+    let Ok(mut decoder) = VideoDecoder::open(path, Arc::clone(index), true) else {
         return;
     };
     let mut converter = PlaybackConverter::new();
@@ -393,6 +427,21 @@ mod tests {
         let rank = ranks(10, 5, &[1]);
         // 5, 1; 6, 4, 2, 0; 7, 3; 8; 9
         assert_eq!(rank, [5, 1, 4, 7, 3, 0, 2, 6, 8, 9]);
+    }
+
+    #[test]
+    fn a_chunk_is_reached_through_its_cold_lead_in() {
+        let chunks = Chunks {
+            starts: vec![0, 48, 96, 120, 168],
+            gops: vec![0, 0, 0, 3, 3],
+            frames: 200,
+        };
+        assert_eq!(chunks.lead_in(2, |_| false), 0);
+        assert_eq!(chunks.lead_in(2, |c| c == 0), 1);
+        assert_eq!(chunks.lead_in(2, |c| c == 1), 2);
+        // never across a keyframe
+        assert_eq!(chunks.lead_in(3, |_| false), 3);
+        assert_eq!(chunks.lead_in(4, |_| false), 3);
     }
 
     #[test]

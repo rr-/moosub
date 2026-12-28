@@ -201,3 +201,67 @@ fn replay_figures() {
     println!("held key: 15 seeks over {held:?}, last shown after {reached:?}");
     player.stop();
 }
+
+/// Plays `[at - 500, at]` as `play_region_around --before` does: how long
+/// until its first frame shows, and until it ends.
+fn play_before(player: &mut FfmpegPlayer, at: i64) -> (Option<Duration>, Duration) {
+    let start = at - 500;
+    let sent = Instant::now();
+    let before = player.frame();
+    player.apply(PlayerCommand::RangeEnd(Some(at)));
+    player.apply(PlayerCommand::Seek(start));
+    player.apply(PlayerCommand::Paused(false));
+    let (_, landed) = events_until(player, before.as_ref(), Some(start), |e| {
+        *e == PlayerEvent::Paused(true)
+    });
+    (landed.map(|t| t.duration_since(sent)), sent.elapsed())
+}
+
+/// A long line selected, then Alt+1 and Alt+3 in turns: the half second
+/// before its start, then before its end. `MOOSUB_BENCH_LINE` is the
+/// line's `start,end` in ms; `MOOSUB_BENCH_REACT` how long after the
+/// selection the first key comes (ms, default 300).
+#[test]
+#[ignore = "needs MOOSUB_BENCH_MEDIA"]
+fn alternate_boundaries_figures() {
+    let Some(path) = media() else { return };
+    let line = std::env::var("MOOSUB_BENCH_LINE").unwrap_or_else(|_| "285327,289414".into());
+    let (start, end) = line.split_once(',').unwrap();
+    let (start, end): (i64, i64) = (start.parse().unwrap(), end.parse().unwrap());
+    let react = std::env::var("MOOSUB_BENCH_REACT").map_or(300, |ms| ms.parse().unwrap());
+    let mut player = FfmpegPlayer::spawn(&path, OPTIONS).unwrap();
+    events_until(&mut player, None, None, |e| {
+        matches!(e, PlayerEvent::BackendCreated)
+    });
+    // the selection: the follow seek, then the hint
+    let selected = Instant::now();
+    player.apply(PlayerCommand::Paused(true));
+    let shown = seek_time(&mut player, start);
+    player.apply(PlayerCommand::Warm([
+        Some(start),
+        Some(end),
+        None,
+        None,
+        None,
+        None,
+    ]));
+    println!("select: frame at the start shown after {shown:?}");
+    let mut outbox = Outbox::new();
+    let mut last = Vec::new();
+    while selected.elapsed() < Duration::from_millis(react) {
+        let now = player.warm_ranges();
+        if *now != *last {
+            println!("warm after {:?}: {now:?}", selected.elapsed());
+            last = now.to_vec();
+        }
+        player.poll_events(&mut outbox);
+        outbox.clear();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for round in 0..6 {
+        let at = if round % 2 == 0 { start } else { end };
+        let (first, done) = play_before(&mut player, at);
+        println!("round {round} before {at}: first frame {first:?}, ended after {done:?}");
+    }
+    player.stop();
+}
