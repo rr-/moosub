@@ -96,7 +96,7 @@ moosub --lua-api-docs               print the Lua API
 ## Contributing
 
 Run `scripts/lint.sh` and `cargo test` before every commit. The
-conventions are in [CLAUDE.md](CLAUDE.md), and
+conventions are in [AGENTS.md](AGENTS.md), and
 [RECIPES.md](docs/RECIPES.md) walks through the changes made most
 often, such as adding a command.
 
