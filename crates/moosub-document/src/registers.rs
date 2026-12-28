@@ -20,14 +20,19 @@
 //! delete), and `+` and `*`, which are the OS clipboard that the frontend
 //! keeps in step with `"` (see `clipboard_sync` in the GUI).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::document::SubtitleLine;
 
 /// What one register holds.
 #[derive(Debug, Clone, Default)]
 pub struct Register {
+    /// The text, while there are no subtitles.
     text: String,
+    /// The subtitles' texts a row each, joined the first time they are
+    /// asked for: yanking 5000 lines keeps 5000 shared lines, not a copy
+    /// of their text as well.
+    joined: OnceLock<String>,
     /// The whole subtitles a grid yank took, timing and all; `None` after
     /// a text yank, which is how `sub_paste` tells there is nothing
     /// subtitle-shaped to paste.
@@ -37,7 +42,20 @@ pub struct Register {
 
 impl Register {
     pub fn text(&self) -> &str {
-        &self.text
+        match &self.lines {
+            Some(lines) => self.joined.get_or_init(|| {
+                let mut joined =
+                    String::with_capacity(lines.iter().map(|l| l.text.len() + 1).sum());
+                for (at, line) in lines.iter().enumerate() {
+                    if at > 0 {
+                        joined.push('\n');
+                    }
+                    joined.push_str(&line.text);
+                }
+                joined
+            }),
+            None => &self.text,
+        }
     }
 
     /// Whether it holds whole lines (vim's `yy`, `dd`), which a paste
@@ -53,7 +71,9 @@ impl Register {
 
     /// Whether nothing was ever put in it (or only empty text).
     pub fn is_empty(&self) -> bool {
-        self.text.is_empty() && self.lines.as_ref().is_none_or(Vec::is_empty)
+        self.lines
+            .as_ref()
+            .map_or_else(|| self.text.is_empty(), Vec::is_empty)
     }
 
     /// Holds `text` from now on, reusing the old text's storage.
@@ -61,22 +81,18 @@ impl Register {
         self.text.clear();
         self.text.push_str(text);
         self.lines = None;
+        self.joined.take();
         self.linewise = linewise;
     }
 
     /// Holds `lines` from now on, and their texts a row each as the
-    /// text. Shares the subtitles; reuses the old storage.
+    /// text (made when asked for). Shares the subtitles; reuses the old
+    /// storage.
     pub fn set_lines<'a>(&mut self, lines: impl IntoIterator<Item = &'a Arc<SubtitleLine>>) {
         let kept = self.lines.get_or_insert_with(Vec::new);
         kept.clear();
         kept.extend(lines.into_iter().map(Arc::clone));
-        self.text.clear();
-        for (at, line) in kept.iter().enumerate() {
-            if at > 0 {
-                self.text.push('\n');
-            }
-            self.text.push_str(&line.text);
-        }
+        self.joined.take();
         self.linewise = true;
     }
 
@@ -89,7 +105,11 @@ impl Register {
             self.set_text(text, linewise);
             return;
         }
-        self.lines = None;
+        if self.lines.is_some() {
+            self.text = self.text().to_owned();
+            self.lines = None;
+            self.joined.take();
+        }
         let wholes = self.linewise || linewise;
         if wholes && !self.text.ends_with('\n') {
             self.text.push('\n');
@@ -108,11 +128,8 @@ impl Register {
         if self.is_empty() {
             self.set_lines(lines);
         } else if let Some(kept) = self.lines.as_mut() {
-            for line in lines {
-                self.text.push('\n');
-                self.text.push_str(&line.text);
-                kept.push(Arc::clone(line));
-            }
+            kept.extend(lines.into_iter().map(Arc::clone));
+            self.joined.take();
         } else {
             let mut joined = String::new();
             for (at, line) in lines.into_iter().enumerate() {

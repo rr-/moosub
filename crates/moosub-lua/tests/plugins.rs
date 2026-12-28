@@ -8,6 +8,7 @@ use moosub_core::autobreak::TextMeasurer;
 use moosub_core::cmd::{Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, SubsNamespace, SubtitleLine};
 use moosub_core::media_entries::MediaEntry;
+use moosub_core::registers::RegisterName;
 use moosub_core::session::Core;
 use moosub_lua::{LintInput, Plugins, SoftBroken};
 
@@ -694,6 +695,119 @@ fn yank_lines_and_delete_lines_take_any_lines() {
             .collect::<Vec<_>>(),
         ["d", "b"]
     );
+}
+
+const REGISTER_SCRIPT: &str = r#"
+moosub.command{
+  name = "yankto",
+  run = function(cx, args) cx:yank_lines({1, 2}, args[1]) end,
+}
+moosub.command{
+  name = "deleteto",
+  run = function(cx, args) cx:delete_lines({1}, args[1]) end,
+}
+moosub.operator{
+  name = "taking",
+  run = function(cx, span, args)
+    cx:flash(("%d-%d n=%d contiguous=%s register=%s"):format(
+      span.first, span.last, span.count, tostring(span.contiguous), tostring(args.register)))
+    cx:yank_lines(span, args.register)
+    cx:delete_lines(span)
+  end,
+}
+"#;
+
+fn with_registers(lines: &[&str]) -> (Core, Registry) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("regs.lua"), REGISTER_SCRIPT).unwrap();
+    let (core, mut registry) = setup(lines);
+    let plugins = load(dir.path(), &mut registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    (core, registry)
+}
+
+fn register(core: &Core, name: char) -> String {
+    let name = RegisterName::from_char(name).unwrap();
+    core.editor.registers.get(name).text().to_owned()
+}
+
+#[test]
+fn yank_lines_writes_the_register_it_is_given() {
+    // (words, then what ", 0, a and b hold)
+    let cases = [
+        ("", ["a\nb", "a\nb", "", ""]),
+        ("a", ["a\nb", "", "a\nb", ""]),
+        ("0", ["a\nb", "a\nb", "", ""]),
+        ("_", ["", "", "", ""]),
+    ];
+    for (words, held) in cases {
+        let (mut core, registry) = with_registers(&["a", "b", "c"]);
+        run(&mut core, &registry, &format!("yankto {words}"));
+        let got = ['"', '0', 'a', 'b'].map(|name| register(&core, name));
+        assert_eq!(got, held, "{words:?}");
+    }
+}
+
+#[test]
+fn an_uppercase_reg_appends() {
+    let (mut core, registry) = with_registers(&["a", "b", "c"]);
+    run(&mut core, &registry, "yankto a");
+    run(&mut core, &registry, "yankto A");
+    assert_eq!(register(&core, 'a'), "a\nb\na\nb");
+    let lines = core.editor.registers.get(RegisterName::Named(0)).lines();
+    assert_eq!(lines.map(<[_]>::len), Some(4));
+}
+
+#[test]
+fn delete_lines_keeps_the_lines_only_when_given_a_register() {
+    let (mut core, registry) = with_registers(&["a", "b", "c"]);
+    run(&mut core, &registry, "deleteto");
+    assert_eq!(texts(&core), ["b", "c"]);
+    assert_eq!(register(&core, '"'), "");
+    run(&mut core, &registry, "deleteto b");
+    assert_eq!(texts(&core), ["c"]);
+    assert_eq!(register(&core, 'b'), "b");
+    assert_eq!(register(&core, '"'), "b", "a delete sets \"");
+    assert_eq!(register(&core, '0'), "", "but not 0");
+}
+
+#[test]
+fn an_unknown_reg_is_an_error_and_changes_nothing() {
+    for command in ["yankto 1", "yankto ab", "deleteto -", "deleteto 1"] {
+        let (mut core, registry) = with_registers(&["a", "b"]);
+        run(&mut core, &registry, command);
+        let flash = core.editor.flash.clone().unwrap_or_default();
+        assert!(flash.contains("no register '"), "{command}: {flash}");
+        assert_eq!(texts(&core), ["a", "b"], "{command}");
+        assert_eq!(register(&core, '"'), "", "{command}");
+    }
+}
+
+#[test]
+fn a_span_goes_to_the_line_methods_whole() {
+    let (mut core, registry) = with_registers(&["a", "b", "c", "d"]);
+    core.documents.active_mut().unwrap().document.subs.selection =
+        Some(moosub_core::document::Selection::range(1, 2));
+    run(&mut core, &registry, "taking");
+    assert_eq!(
+        core.editor.flash.as_deref(),
+        Some("2-3 n=2 contiguous=false register=nil")
+    );
+    assert_eq!(texts(&core), ["a", "d"]);
+    assert_eq!(register(&core, '"'), "b\nc");
+}
+
+#[test]
+fn a_contiguous_span_says_so_and_a_typed_register_reaches_args() {
+    let (mut core, registry) = with_registers(&["a", "b", "c", "d"]);
+    core.editor.modal.input.register = RegisterName::parse("q");
+    run(&mut core, &registry, "taking");
+    assert_eq!(
+        core.editor.flash.as_deref(),
+        Some("1-1 n=1 contiguous=true register=q")
+    );
+    assert_eq!(register(&core, 'q'), "a");
+    assert_eq!(texts(&core), ["b", "c", "d"]);
 }
 
 #[test]

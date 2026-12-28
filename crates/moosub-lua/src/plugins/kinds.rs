@@ -84,7 +84,8 @@ impl Motion for LuaMotion {
                     Ok((seen.viewport.top + 1, seen.viewport.height))
                 })?,
             )?;
-            let arguments = command.arguments(argv, count, parsed.as_ref())?;
+            let arguments =
+                command.arguments(argv, count, parsed.as_ref(), seen.modal.input.register)?;
             command.run.call::<Option<i64>>((cx, arguments))
         });
         match called {
@@ -112,28 +113,35 @@ impl Operator for LuaOperator {
         (argv, parsed): <Self as ParseArgs>::Args<'_>,
     ) -> CommandResult {
         let command = &self.0;
+        let register = cx.editor().modal.input.register;
         let (document, _, _) = cx.parts();
         let subs = &document.ok_or(CommandError::NoDocument)?.subs;
         let Some(current) = subs.current_sub() else {
             return Ok(());
         };
         let lines = match span {
-            Span::Doubled if subs.selection.is_some() => subs.target_indices(),
+            Span::Doubled if subs.selection.is_some() => SpanView::List(subs.target_indices()),
             Span::Doubled => {
                 let count = count.unwrap_or(1).max(1) as usize;
-                (current..=subs.clamp_index(current.saturating_add(count - 1))).collect()
+                SpanView::Range {
+                    first: current,
+                    last: subs.clamp_index(current.saturating_add(count - 1)),
+                }
             }
             Span::To(target) => {
                 let target = subs.clamp_index(target);
-                (current.min(target)..=current.max(target)).collect()
+                SpanView::Range {
+                    first: current.min(target),
+                    last: current.max(target),
+                }
             }
         };
         let lua = &command.lua;
         let host = jobs::host(lua).map_err(|e| CommandError::Failed(e.to_string()))?;
         host.enter(cx.editor_mut().services.jobs.poster(), cx.document_key());
         let ran = (|| {
-            let arguments = command.arguments(argv, count, parsed.as_ref())?;
-            let span = lua.create_userdata(SpanView(lines))?;
+            let arguments = command.arguments(argv, count, parsed.as_ref(), register)?;
+            let span = lua.create_userdata(lines)?;
             lend(lua, cx, |handle| {
                 command.run.call::<()>((handle, span, arguments))
             })
@@ -149,18 +157,54 @@ impl Operator for LuaOperator {
     }
 }
 
-/// `span` in a plugin's operator: the 0-based lines, ascending.
-struct SpanView(Vec<usize>);
+/// `span` in a plugin's operator: the 0-based lines, ascending. A
+/// range for what a motion or a count covers, so a big one is two
+/// numbers; a list only for a selection, which need not be contiguous.
+pub(super) enum SpanView {
+    Range { first: usize, last: usize },
+    List(Vec<usize>),
+}
+
+impl SpanView {
+    fn first(&self) -> Option<usize> {
+        match self {
+            Self::Range { first, .. } => Some(*first),
+            Self::List(lines) => lines.first().copied(),
+        }
+    }
+
+    fn last(&self) -> Option<usize> {
+        match self {
+            Self::Range { last, .. } => Some(*last),
+            Self::List(lines) => lines.last().copied(),
+        }
+    }
+
+    /// How many lines it covers.
+    pub(super) fn count(&self) -> usize {
+        match self {
+            Self::Range { first, last } => last - first + 1,
+            Self::List(lines) => lines.len(),
+        }
+    }
+}
 
 impl UserData for SpanView {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("first", |_, this| Ok(this.0.first().map(|at| at + 1)));
-        fields.add_field_method_get("last", |_, this| Ok(this.0.last().map(|at| at + 1)));
+        fields.add_field_method_get("first", |_, this| Ok(this.first().map(|at| at + 1)));
+        fields.add_field_method_get("last", |_, this| Ok(this.last().map(|at| at + 1)));
+        fields.add_field_method_get("count", |_, this| Ok(this.count()));
+        fields.add_field_method_get("contiguous", |_, this| {
+            Ok(matches!(this, SpanView::Range { .. }))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("lines", |_, this, ()| {
-            Ok(this.0.iter().map(|at| at + 1).collect::<Vec<_>>())
+            Ok(match this {
+                SpanView::Range { first, last } => (first + 1..=last + 1).collect::<Vec<_>>(),
+                SpanView::List(lines) => lines.iter().map(|at| at + 1).collect(),
+            })
         });
     }
 }

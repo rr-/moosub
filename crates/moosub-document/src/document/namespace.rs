@@ -287,7 +287,16 @@ impl SubsNamespace {
             return;
         }
         let (a, b) = (self.clamp_index(start), self.clamp_index(end));
-        self.delete_indices(a.min(b)..=a.max(b));
+        let (first, last) = (a.min(b), a.max(b));
+        // one drain, not a list of the lines to remove: `d5000j` is not
+        // 5000 numbers
+        self.lines.drain(first..=last);
+        self.selection = None;
+        if self.lines.is_empty() {
+            self.set_current_sub(None);
+        } else {
+            self.set_current_sub(Some(first.min(self.lines.len() - 1)));
+        }
     }
 
     /// Deletes the lines at `indices` (out-of-range ones are ignored),

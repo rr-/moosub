@@ -671,7 +671,7 @@ fn j_and_k_allocate_only_the_call_and_keep_nothing() {
 
 #[test]
 fn a_count_of_5000_j_costs_what_one_j_does() {
-    let usage = key_usage(&["5000 j"]);
+    let usage = key_usage(&["5 0 0 0 j"]);
     assert!(usage.allocations <= 64, "{usage:?}"); // measured 49
     assert_eq!(usage.retained, 0, "{usage:?}");
 }
@@ -692,4 +692,61 @@ fn dd_keeps_only_the_deleted_line_in_its_undo_step() {
     // undone, nothing is kept: the Lua side leaks nothing
     let undone = key_usage(&["d d", "u"]);
     assert_eq!(undone.retained, 0, "{undone:?}");
+}
+
+/// What one run of `presses` costs on a fresh document after `warm_up`
+/// ran, for the ones (`dG`) a second run would find nothing left to act on.
+fn once_usage(warm_up: &str, presses: &[&str]) -> common::Usage {
+    let (mut core, registry, plugins) = keys();
+    type_keys(&mut core, &registry, &plugins, &[warm_up]);
+    let ((), usage) = common::measure(|| type_keys(&mut core, &registry, &plugins, presses));
+    eprintln!("{presses:?}: {usage:?}");
+    usage
+}
+
+/// The lines a long operator acts on are two numbers, not a list: it costs
+/// what the short one does, however many lines it covers.
+#[test]
+fn a_long_yank_costs_what_a_short_one_does() {
+    // (keys, the short one it is measured against, after the same warm-up)
+    let cases = [
+        ("y 5 0 0 0 j", "y j"),
+        ("y G", "y j"),
+        ("\" a y y", "y y"),
+        ("\" a y 5 0 0 0 j", "y j"),
+    ];
+    for (keys, short) in cases {
+        let base = once_usage(short, &[short]);
+        let usage = once_usage(short, &[keys]);
+        assert!(
+            usage.allocations <= base.allocations + 12,
+            "{keys}: {usage:?} vs {base:?}"
+        );
+        // the register's vector of shared lines: 8 bytes a line, no text
+        assert!(usage.retained <= 8 * 5001 + 256, "{keys}: {usage:?}");
+    }
+}
+
+#[test]
+fn a_long_delete_costs_what_a_short_one_does_and_keeps_only_its_undo_step() {
+    let cases = [
+        ("d 5 0 0 0 j", "d j"),
+        ("d G", "d j"),
+        ("\" a d d", "d d"),
+        ("\" a d G", "d j"),
+    ];
+    for (keys, short) in cases {
+        let base = once_usage(short, &[short]);
+        let usage = once_usage(short, &[keys]);
+        assert!(
+            usage.allocations <= base.allocations + 12,
+            "{keys}: {usage:?} vs {base:?}"
+        );
+        // the undo step holds the lines it removed, as `Arc`s: 8 bytes each;
+        // with a register they are shared with it, not copied again
+        assert!(
+            usage.retained <= 8 * 5001 + 8 * 5001 + 512,
+            "{keys}: {usage:?}"
+        );
+    }
 }

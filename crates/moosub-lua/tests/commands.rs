@@ -8,6 +8,7 @@ use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::input::dispatch_key;
 use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, check_target, load_keymap_overlay};
+use moosub_core::registers::RegisterName;
 use moosub_core::session::Core;
 use moosub_core::state::VimMode;
 use moosub_lua::Plugins;
@@ -3451,6 +3452,57 @@ fn yank_copies_the_lines_flashes_and_leaves_visual_mode() {
     let lines = keys.core.editor.registers.unnamed().lines().unwrap();
     let yanked: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
     assert_eq!(yanked, ["line 1", "line 2"]);
+}
+
+fn held(keys: &Keys, name: char) -> (String, usize) {
+    let register = keys
+        .core
+        .editor
+        .registers
+        .get(RegisterName::from_char(name).unwrap());
+    (
+        register.text().to_owned(),
+        register.lines().map_or(0, <[_]>::len),
+    )
+}
+
+#[test]
+fn a_typed_register_names_where_yank_and_delete_put_the_lines() {
+    let cases = [
+        // (keys, register, what it holds, lines left)
+        ("\" a y y", 'a', "line 0", 5),
+        ("\" a 2 y y", 'a', "line 0\nline 1", 5),
+        ("2 \" a y y", 'a', "line 0\nline 1", 5),
+        ("\" a y 2 j", 'a', "line 0\nline 1\nline 2", 5),
+        ("\" a d d", 'a', "line 0", 4),
+        ("2 \" a d d", 'a', "line 0\nline 1", 3),
+        ("\" a d G", 'a', "line 0\nline 1\nline 2\nline 3\nline 4", 0),
+    ];
+    for (typed, name, text, left) in cases {
+        let mut keys = Keys::new(5);
+        keys.press(typed);
+        assert_eq!(held(&keys, name).0, text, "{typed}");
+        assert_eq!(texts(&keys.core).len(), left, "{typed}");
+    }
+}
+
+#[test]
+fn dd_keeps_nothing_unless_a_register_is_typed_and_yy_sets_both() {
+    let mut keys = Keys::new(4);
+    keys.press("d d");
+    assert_eq!(held(&keys, '"'), (String::new(), 0));
+    keys.press("y y");
+    assert_eq!(held(&keys, '"'), ("line 1".to_owned(), 1));
+    assert_eq!(held(&keys, '0'), ("line 1".to_owned(), 1));
+    keys.press("\" b d d");
+    assert_eq!(held(&keys, '"'), ("line 1".to_owned(), 1));
+    assert_eq!(
+        held(&keys, '0'),
+        ("line 1".to_owned(), 1),
+        "a delete leaves 0"
+    );
+    keys.press("j \" B d d");
+    assert_eq!(held(&keys, 'b').0, "line 1\nline 3");
 }
 
 #[test]

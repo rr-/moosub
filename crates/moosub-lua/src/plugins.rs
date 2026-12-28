@@ -30,6 +30,7 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use self::line_set::{LineSet, Picked};
 use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
 use moosub_core::cmd::argparse::{ArgType, ArgValue, Argument, Namespace, Nargs, Parser};
 use moosub_core::cmd::{
@@ -63,6 +64,7 @@ use crate::line::{self, LineView, style_table};
 use crate::runner::{LintContext, LintInput, LintProblem, problems};
 
 mod kinds;
+mod line_set;
 
 include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
 
@@ -735,6 +737,16 @@ end)"#
                     since: 1,
                     install: None,
                 },
+                Field {
+                    name: "register",
+                    ty: "string?",
+                    doc: "The register typed before the command (`\"a` gives \
+                          `\"a\"`), for it to pass on to `cx:yank_lines` and \
+                          `cx:delete_lines`; nil when none was typed.",
+                    scope: Scope::Plugin,
+                    since: 7,
+                    install: None,
+                },
             ],
             methods: &[],
         },
@@ -999,25 +1011,37 @@ cx:insert(i + 1, {
                 errors "When there's no line `i`."
                 scope Plugin since 1;
 
-                /// Puts lines on the clipboard, as yanking them does: whole
+                /// Puts lines in a register, as yanking them does: whole
                 /// subtitles, pasted back as lines. They need not be next to
-                /// each other.
+                /// each other. The lines are shared with the document, not
+                /// copied, so a long span costs the same as a short one.
                 fn "yank_lines"(
-                    /// The lines' numbers, from 1; kept in this order.
-                    lines: "integer[]",
+                    /// The lines' numbers, from 1, kept in this order; or a
+                    /// `moosub.Span`, which is faster for a long one.
+                    lines: "integer[]|moosub.Span",
+                    /// The register's name: `"a"` to `"z"`, `"A"` to `"Z"` to
+                    /// add to one, `"0"`, `"_"` or `"\""` (the default). Like
+                    /// a yank, it sets `"0"` unless it is named.
+                    reg: "string?",
                 )
-                errors "When one is not a line."
+                errors "When one is not a line, or `reg` names no register."
                 scope Plugin since 7;
 
                 /// Removes lines, all at once and as one edit: the cursor goes
                 /// to the first removed position (or the last line if that is
                 /// gone), and the selection is dropped. Unlike `cx:remove` the
-                /// lines need not be next to each other.
+                /// lines need not be next to each other. With `reg` the
+                /// lines are also put in that register, as a delete does
+                /// (it sets `"\""` but not `"0"`); without, they are not kept.
                 fn "delete_lines"(
-                    /// The lines' numbers, from 1, in any order.
-                    lines: "integer[]",
+                    /// The lines' numbers, from 1, in any order; or a
+                    /// `moosub.Span`, which is faster for a long one.
+                    lines: "integer[]|moosub.Span",
+                    /// The register to keep them in, as for `cx:yank_lines`;
+                    /// nil to keep nothing.
+                    reg: "string?",
                 )
-                errors "When one is not a line."
+                errors "When one is not a line, or `reg` names no register."
                 scope Plugin since 7;
 
                 /// A `[Script Info]` value.
@@ -1642,9 +1666,16 @@ end"
                 first: "integer",
                 /// The last line, from 1.
                 last: "integer",
+                /// How many lines it covers.
+                count: "integer",
+                /// Whether it is every line from `first` to `last`. False
+                /// for a selection, which need not be.
+                contiguous: "boolean",
             ],
             methods: lua_api! {
-                /// Every line of the span, in order. A selection need not be
+                /// Every line of the span, in order, as a list: for a long
+                /// span prefer passing it to `cx:yank_lines` or
+                /// `cx:delete_lines` whole. A selection need not be
                 /// contiguous: `first` and `last` are only its ends.
                 fn "lines"() -> (
                     /// The lines' numbers, from 1, ascending.
@@ -2218,10 +2249,14 @@ impl LuaCommand {
         argv: Argv<'_>,
         count: Option<u32>,
         parsed: Option<&Namespace>,
+        register: Option<RegisterName>,
     ) -> mlua::Result<Table> {
         let arguments = self.lua.create_sequence_from(argv.iter())?;
         if let Some(count) = count {
             arguments.set("count", count)?;
+        }
+        if let Some(register) = register {
+            arguments.set("register", register.as_char().to_string())?;
         }
         for (dest, value) in parsed.into_iter().flat_map(Namespace::iter) {
             if let Some(value) = value {
@@ -2243,7 +2278,8 @@ impl Edit for LuaCommand {
         let host = jobs::host(lua).map_err(|e| CommandError::Failed(e.to_string()))?;
         host.enter(cx.editor_mut().services.jobs.poster(), cx.document_key());
         let ran = (|| {
-            let arguments = self.arguments(argv, count, parsed.as_ref())?;
+            let register = cx.editor().modal.input.register;
+            let arguments = self.arguments(argv, count, parsed.as_ref(), register)?;
             lend(lua, cx, |handle| self.run.call::<()>((handle, arguments)))
         })();
         host.leave();
@@ -2484,7 +2520,16 @@ impl LuaCx<'_, '_> {
     }
 
     /// The 0-based index of line `at` (from 1), checked against `len`.
-    fn index(at: i64, len: usize) -> mlua::Result<usize> {
+    /// The register a `reg` argument names; nil is none.
+    fn register(reg: Option<String>) -> mlua::Result<Option<RegisterName>> {
+        reg.map(|name| {
+            RegisterName::parse(&name)
+                .ok_or_else(|| mlua::Error::runtime(format!("no register '{name}'")))
+        })
+        .transpose()
+    }
+
+    pub(super) fn index(at: i64, len: usize) -> mlua::Result<usize> {
         usize::try_from(at - 1)
             .ok()
             .filter(|&i| i < len)
@@ -2513,29 +2558,42 @@ impl UserData for CxHandle {
 impl LuaCx<'_, '_> {
     /// The methods that take lines by number, any of them.
     fn add_line_list_methods<M: CxMethods>(methods: &mut M) {
-        methods.add_method_mut("yank_lines", |_, this, wanted: Vec<i64>| {
-            let subs = &this.document()?.subs;
-            let all = subs.lines();
-            let picked = wanted
-                .iter()
-                .map(|&at| Self::index(at, all.len()).map(|i| Arc::clone(&all[i])))
-                .collect::<mlua::Result<Vec<_>>>()?;
-            this.cx.editor_mut().registers.set_lines(
-                RegisterName::Unnamed,
-                WriteKind::Yank,
-                &picked,
-            );
-            Ok(())
-        });
-        methods.add_method_mut("delete_lines", |_, this, wanted: Vec<i64>| {
-            let subs = &mut this.document()?.subs;
-            let indices = wanted
-                .iter()
-                .map(|&at| Self::index(at, subs.count()))
-                .collect::<mlua::Result<Vec<_>>>()?;
-            subs.delete_indices(indices);
-            Ok(())
-        });
+        methods.add_method_mut(
+            "yank_lines",
+            |_, this, (wanted, reg): (LineSet, Option<String>)| {
+                let name = Self::register(reg)?.unwrap_or(RegisterName::Unnamed);
+                let (document, editor, _) = this.cx.parts();
+                let subs = &document.ok_or_else(no_document)?.subs;
+                let all = subs.lines();
+                let picked = wanted.indices(all.len())?;
+                editor
+                    .registers
+                    .set_lines(name, WriteKind::Yank, picked.iter().map(|at| &all[at]));
+                Ok(())
+            },
+        );
+        methods.add_method_mut(
+            "delete_lines",
+            |_, this, (wanted, reg): (LineSet, Option<String>)| {
+                let name = Self::register(reg)?;
+                let (document, editor, _) = this.cx.parts();
+                let subs = &mut document.ok_or_else(no_document)?.subs;
+                let picked = wanted.indices(subs.count())?;
+                if let Some(name) = name {
+                    let all = subs.lines();
+                    editor.registers.set_lines(
+                        name,
+                        WriteKind::Delete,
+                        picked.iter().map(|at| &all[at]),
+                    );
+                }
+                match picked {
+                    Picked::Range(first, last) => subs.delete_range(first, last),
+                    Picked::List(indices) => subs.delete_indices(indices),
+                }
+                Ok(())
+            },
+        );
     }
 
     /// The methods that read or change the active document.

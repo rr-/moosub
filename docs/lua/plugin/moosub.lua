@@ -1056,6 +1056,7 @@ function Regex:replace(text, with, limit) end
 ---@class moosub.CommandArgs
 ---@field [integer] string A word, from 1.
 ---@field count? integer The count the command was run with, as a key binding passes one; nil when there is none (a command typed after `:` has none).
+---@field register? string The register typed before the command (`"a` gives `"a"`), for it to pass on to `cx:yank_lines` and `cx:delete_lines`; nil when none was typed.
 
 ---A command's handle on the editor (see above).
 ---
@@ -1289,26 +1290,31 @@ function Cx:insert(i, fields) end
 ---@param n? integer How many; default 1.
 function Cx:remove(i, n) end
 
----Puts lines on the clipboard, as yanking them does: whole
+---Puts lines in a register, as yanking them does: whole
 ---subtitles, pasted back as lines. They need not be next to
----each other.
+---each other. The lines are shared with the document, not
+---copied, so a long span costs the same as a short one.
 ---
 ---*For plugins only.*
 ---
----Errors: When one is not a line.
----@param lines integer[] The lines' numbers, from 1; kept in this order.
-function Cx:yank_lines(lines) end
+---Errors: When one is not a line, or `reg` names no register.
+---@param lines integer[]|moosub.Span The lines' numbers, from 1, kept in this order; or a `moosub.Span`, which is faster for a long one.
+---@param reg? string The register's name: `"a"` to `"z"`, `"A"` to `"Z"` to add to one, `"0"`, `"_"` or `"\""` (the default). Like a yank, it sets `"0"` unless it is named.
+function Cx:yank_lines(lines, reg) end
 
 ---Removes lines, all at once and as one edit: the cursor goes
 ---to the first removed position (or the last line if that is
 ---gone), and the selection is dropped. Unlike `cx:remove` the
----lines need not be next to each other.
+---lines need not be next to each other. With `reg` the
+---lines are also put in that register, as a delete does
+---(it sets `"\""` but not `"0"`); without, they are not kept.
 ---
 ---*For plugins only.*
 ---
----Errors: When one is not a line.
----@param lines integer[] The lines' numbers, from 1, in any order.
-function Cx:delete_lines(lines) end
+---Errors: When one is not a line, or `reg` names no register.
+---@param lines integer[]|moosub.Span The lines' numbers, from 1, in any order; or a `moosub.Span`, which is faster for a long one.
+---@param reg? string The register to keep them in, as for `cx:yank_lines`; nil to keep nothing.
+function Cx:delete_lines(lines, reg) end
 
 ---A `[Script Info]` value.
 ---
@@ -1856,9 +1862,13 @@ function MotionCx:viewport() end
 ---@class moosub.Span
 ---@field first integer The first line, from 1.
 ---@field last integer The last line, from 1.
+---@field count integer How many lines it covers.
+---@field contiguous boolean Whether it is every line from `first` to `last`. False for a selection, which need not be.
 local Span = {}
 
----Every line of the span, in order. A selection need not be
+---Every line of the span, in order, as a list: for a long
+---span prefer passing it to `cx:yank_lines` or
+---`cx:delete_lines` whole. A selection need not be
 ---contiguous: `first` and `last` are only its ends.
 ---
 ---*For plugins only.*

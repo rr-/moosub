@@ -2340,6 +2340,7 @@ What a command's `run` gets after `cx`: the words typed after its name, `args[1]
 |---|---|---|
 | `[integer]` | `string` | A word, from 1. |
 | `count` | `integer?` | The count the command was run with, as a key binding passes one; nil when there is none (a command typed after `:` has none). |
+| `register` | `string?` | The register typed before the command (`"a` gives `"a"`), for it to pass on to `cx:yank_lines` and `cx:delete_lines`; nil when none was typed. |
 
 ## Command context
 
@@ -2746,37 +2747,42 @@ one.
 *For plugins.*
 
 ```lua
-function moosub.Cx:yank_lines(lines: integer[])
+function moosub.Cx:yank_lines(lines: integer[]|moosub.Span, reg: string?)
 ```
 
-Puts lines on the clipboard, as yanking them does: whole
+Puts lines in a register, as yanking them does: whole
 subtitles, pasted back as lines. They need not be next to
-each other.
+each other. The lines are shared with the document, not
+copied, so a long span costs the same as a short one.
 
 **Parameters**
 
-- `lines` (`integer[]`): The lines' numbers, from 1; kept in this order.
+- `lines` (`integer[]|moosub.Span`): The lines' numbers, from 1, kept in this order; or a `moosub.Span`, which is faster for a long one.
+- `reg` (`string?`): The register's name: `"a"` to `"z"`, `"A"` to `"Z"` to add to one, `"0"`, `"_"` or `"\""` (the default). Like a yank, it sets `"0"` unless it is named.
 
-**Errors**: When one is not a line.
+**Errors**: When one is not a line, or `reg` names no register.
 
 #### `moosub.Cx:delete_lines`
 
 *For plugins.*
 
 ```lua
-function moosub.Cx:delete_lines(lines: integer[])
+function moosub.Cx:delete_lines(lines: integer[]|moosub.Span, reg: string?)
 ```
 
 Removes lines, all at once and as one edit: the cursor goes
 to the first removed position (or the last line if that is
 gone), and the selection is dropped. Unlike `cx:remove` the
-lines need not be next to each other.
+lines need not be next to each other. With `reg` the
+lines are also put in that register, as a delete does
+(it sets `"\""` but not `"0"`); without, they are not kept.
 
 **Parameters**
 
-- `lines` (`integer[]`): The lines' numbers, from 1, in any order.
+- `lines` (`integer[]|moosub.Span`): The lines' numbers, from 1, in any order; or a `moosub.Span`, which is faster for a long one.
+- `reg` (`string?`): The register to keep them in, as for `cx:yank_lines`; nil to keep nothing.
 
-**Errors**: When one is not a line.
+**Errors**: When one is not a line, or `reg` names no register.
 
 #### `moosub.Cx:info`
 
@@ -3818,6 +3824,8 @@ The lines an operator acts on, worked out as the editor does: the selected lines
 |---|---|---|
 | `first` | `integer` | The first line, from 1. |
 | `last` | `integer` | The last line, from 1. |
+| `count` | `integer` | How many lines it covers. |
+| `contiguous` | `boolean` | Whether it is every line from `first` to `last`. False for a selection, which need not be. |
 
 #### `moosub.Span:lines`
 
@@ -3827,7 +3835,9 @@ The lines an operator acts on, worked out as the editor does: the selected lines
 function moosub.Span:lines(): integer[]
 ```
 
-Every line of the span, in order. A selection need not be
+Every line of the span, in order, as a list: for a long
+span prefer passing it to `cx:yank_lines` or
+`cx:delete_lines` whole. A selection need not be
 contiguous: `first` and `last` are only its ends.
 
 **Returns**
