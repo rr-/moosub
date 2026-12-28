@@ -1,7 +1,8 @@
 -- The timing ex commands that take times (frames too): :shift, :stretch,
 -- :start, :end_time and :dur. All act on the selection's span, an ex range
 -- or the current line, and are one undo step each. Then :sub_shift_time,
--- which moves one edge of each selected line.
+-- which moves one edge of each selected line, and :sub_set_time, which
+-- moves it to the playhead.
 --
 -- A word starting with `-` is a time, not an option (positional_only):
 -- these commands take no options.
@@ -176,5 +177,39 @@ moosub.command {
       local at = cx:current()
       if at then cx:preview(cx:line(at)[field]) end
     end
+  end,
+}
+
+moosub.command {
+  name = "sub_set_time",
+  description = "set the selected subtitles' start or end time to the current pts",
+  range = true,
+  args = {
+    { one_of = { "--start", "--end" }, required = true },
+    "--chain",
+  },
+  run = function(cx, args)
+    local pts = cx:position()
+    if not pts or cx:count() == 0 then return end
+    local edge = args.start and "start" or "end"
+    for _, i in ipairs(cx:selection()) do
+      cx:set_boundary(i, edge, pts)
+    end
+    local at = cx:current()
+    -- spotting lines while playing: on to the next one, without the seek
+    -- (and pause) that changing lines brings
+    if
+      args.chain
+      and args["end"]
+      and cx:setting("timing_autochain")
+      and cx:playing()
+      and not cx:visual()
+      and at
+      and at < cx:count()
+    then
+      cx:set_current(at + 1, false)
+      return
+    end
+    if at then cx:preview(cx:line(at)[args.start and "start_time" or "end_time"]) end
   end,
 }

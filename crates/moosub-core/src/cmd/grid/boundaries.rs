@@ -1,5 +1,5 @@
 //! The grid's commands that move lines' timing: `snap_sub_boundary`,
-//! `resize_sub`, `sub_set_time`, `snap_to_keyframe` and
+//! `resize_sub`, `snap_to_keyframe` and
 //! `snap_to_scene_change` move one end through [`set_boundary`], so a
 //! glued neighbour goes along, and most then preview it
 //! (`timing_preview`); `sub_place_at_frame` and `align` move both.
@@ -19,7 +19,6 @@ use crate::document::SubtitleLine;
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SnapSubBoundary>()?;
     registry.add::<ResizeSub>()?;
-    registry.add::<SetTime>()?;
     registry.add::<SnapToMark<false>>()?;
     registry.add::<SnapToMark<true>>()?;
     registry.add::<PlaceAtFrame>()?;
@@ -135,73 +134,6 @@ impl Edit for ResizeSub {
                 (line.start_time_ms, line.end_time_ms) = (line.end_time_ms, line.start_time_ms);
             }
         }
-        Ok(())
-    }
-}
-
-/// `sub_set_time --start|--end [--chain]`: the boundary to the playhead.
-/// With `--chain --end`, while playing with `timing_autochain` on, the
-/// next line becomes the current one and playback runs on.
-#[derive(Default)]
-struct SetTime;
-
-command!(
-    SetTime,
-    AsEdit,
-    "sub_set_time",
-    "set the selected subtitles' start or end time to the current pts",
-    takes_range
-);
-
-impl ParseArgs for SetTime {
-    type Args<'a> = (Edge, bool);
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(Edge, bool), ArgError> {
-        let words = words(argv, ["--start", "--end", "--chain"], 0)?;
-        Ok((edge(&words, 0)?, words.has(2)))
-    }
-}
-
-impl Edit for SetTime {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (edge, chain): (Edge, bool)) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let Some(pts) = editor
-            .services
-            .media
-            .position_ms()
-            .filter(|_| !subs.is_empty())
-        else {
-            return Ok(());
-        };
-        let indices = subs.target_indices();
-        if indices.is_empty() {
-            return Ok(());
-        }
-        let autoglue = editor.autoglue();
-        let frames = editor.services.media.frame_times();
-        for index in indices {
-            set_boundary(subs, index, edge, pts, autoglue, frames);
-        }
-        let media = &mut editor.services.media;
-        let next = subs
-            .current_sub()
-            .map(|current| current + 1)
-            .filter(|&next| next < subs.count());
-        if chain
-            && edge == Edge::End
-            && editor.settings.timing_autochain
-            && !media.playback.paused()
-            && subs.selection.is_none()
-            && let Some(next) = next
-        {
-            // on to the next line, without the seek (and pause) that
-            // changing lines brings
-            media.skip_next_follow();
-            subs.set_current(Some(next));
-            return Ok(());
-        }
-        preview_edge(editor, subs, edge);
         Ok(())
     }
 }
@@ -432,39 +364,6 @@ mod tests {
     fn preview(m: &Machine) -> (Option<i64>, Option<i64>) {
         let playback = &m.core.editor.services.media.playback;
         (playback.active_range_end_ms(), playback.restore_ms())
-    }
-
-    #[test]
-    fn sub_set_time_moves_the_edge_to_the_playhead() {
-        let mut m = timed(&[(0, 1000), (1000, 2000), (5000, 6000)], 1, 1500);
-        m.core.editor.settings.edit(|s| s.timing_preview = false);
-        m.ex("sub_set_time --end");
-        m.ex("sub_set_time");
-        assert!(m.flash().contains("one of --start, --end"), "{}", m.flash());
-        assert!(m.core.editor.services.media.seek(800, true));
-        m.ex("sub_set_time --start");
-        // the glued end went along
-        assert_eq!(times(&mut m.core), [(0, 800), (800, 1500), (5000, 6000)]);
-        assert_eq!(subs(&mut m.core).current_sub(), Some(1));
-    }
-
-    #[test]
-    fn sub_set_time_chains_on_while_playing_with_autochain() {
-        for autochain in [true, false] {
-            let mut m = timed(&[(0, 1000), (1000, 2000), (5000, 6000)], 1, 1500);
-            m.core
-                .editor
-                .settings
-                .edit(|s| s.timing_autochain = autochain);
-            toggle_pause(&mut m);
-            m.ex("sub_set_time --end --chain");
-            assert_eq!(subs(&mut m.core).line(1).end_time_ms, 1500);
-            let expected = if autochain { 2 } else { 1 };
-            assert_eq!(subs(&mut m.core).current_sub(), Some(expected));
-            assert_eq!(m.core.editor.services.media.take_follow_skip(), autochain);
-            // nor previews while spotting
-            assert_eq!(preview(&m), (None, None));
-        }
     }
 
     #[test]

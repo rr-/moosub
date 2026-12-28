@@ -351,6 +351,12 @@ fn the_play_commands_allocate_only_the_call() {
 }
 
 #[test]
+fn setting_a_time_from_the_playhead_allocates_only_the_call() {
+    // was 0 in Rust
+    playhead_usage(&[("sub_set_time --end", 30)]); // measured 26
+}
+
+#[test]
 fn the_seeks_allocate_only_the_call() {
     // each was 0 in Rust
     playhead_usage(&[

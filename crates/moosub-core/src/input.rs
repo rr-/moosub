@@ -607,7 +607,10 @@ mod tests {
     use std::ops::Range;
     use std::rc::Rc;
 
-    use crate::cmd::{ArgError, FieldMotion, Handler, ParseArgs, Spec, builtin};
+    use crate::cmd::{
+        ArgError, AsEdit, Command, CommandResult, Cx, Edge, Edit, FieldMotion, Handler, ParseArgs,
+        Spec, StaticSpec, builtin, set_boundary,
+    };
     use crate::document::{Document, SubsNamespace, SubtitleLine};
     use crate::field_edit::{CursorAt, FieldName};
     use crate::keymap::{BUNDLED_BINDINGS, parse_binding_fields};
@@ -1315,8 +1318,51 @@ mod tests {
         (edit.buffer(), edit.cursor(), edit.subtitle_index)
     }
 
-    /// `m` with a video from the fake backend, the playhead at `pts`.
+    /// What `sub_set_time --start` (Lua, so not in this registry) does:
+    /// the selected lines' start to the playhead.
+    #[derive(Default)]
+    struct SetStart;
+
+    impl Command for SetStart {
+        const SPEC: StaticSpec =
+            StaticSpec::named("sub_set_time").about("stand-in for the Lua one");
+        type Kind = AsEdit;
+    }
+
+    impl ParseArgs for SetStart {
+        type Args<'a> = ();
+
+        fn parse(&self, _: Argv<'_>) -> Result<(), ArgError> {
+            Ok(())
+        }
+    }
+
+    impl Edit for SetStart {
+        fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+            let (document, editor, _) = cx.parts();
+            let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+            let autoglue = editor.autoglue();
+            let frames = editor.services.media.frame_times();
+            if let Some(pts) = editor.services.media.position_ms() {
+                for index in subs.target_indices() {
+                    set_boundary(subs, index, Edge::Start, pts, autoglue, frames);
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// `m` with a video from the fake backend, the playhead at `pts`, and
+    /// the timing keys `b` and `B` setting a start from it.
     fn with_video(mut m: Machine, pts: i64) -> (Machine, TempDir) {
+        m.registry.add::<SetStart>().unwrap();
+        let keymap = Arc::get_mut(&mut m.core.editor.keymap).unwrap();
+        for keys in ["bb", "B"] {
+            keymap.add(
+                parse_binding_fields(&m.registry, "timing", keys, &["sub_set_time", "--start"])
+                    .unwrap(),
+            );
+        }
         let dir = TempDir::new();
         fs::write(dir.path().join("clip.mkv"), b"").unwrap();
         let document = &mut m.core.documents.active_mut().unwrap().document;

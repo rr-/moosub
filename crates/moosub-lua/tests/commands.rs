@@ -1653,4 +1653,80 @@ mod playhead {
         run(&mut core, &registry, "seek_to_keyframe --next");
         assert_eq!(core.editor.flash.as_deref(), Some("No keyframes"));
     }
+
+    /// Lines of `spans`, on line `current`, the video paused at `pts`.
+    fn timed(spans: &[(i64, i64)], current: usize, pts: i64) -> (Machine, Plugins) {
+        let (mut m, plugins) = machine(spans.len());
+        for (index, &(start, end)) in spans.iter().enumerate() {
+            set_times(&mut m, index, start, end);
+        }
+        subs(&mut m).set_current(Some(current));
+        seek_to(&mut m, pts);
+        (m, plugins)
+    }
+
+    fn times(m: &mut Machine) -> Vec<(i64, i64)> {
+        let subs = subs(m);
+        (0..subs.count())
+            .map(|i| (subs.line(i).start_time_ms, subs.line(i).end_time_ms))
+            .collect()
+    }
+
+    #[test]
+    fn sub_set_time_moves_the_edge_to_the_playhead() {
+        let (mut m, _plugins) = timed(&[(0, 1000), (1000, 2000), (5000, 6000)], 1, 1500);
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        m.ex("sub_set_time --end");
+        m.ex("sub_set_time");
+        assert!(
+            m.flash().contains("one of the arguments --start"),
+            "{}",
+            m.flash()
+        );
+        seek_to(&mut m, 800);
+        m.ex("sub_set_time --start");
+        // the glued end went along
+        assert_eq!(times(&mut m), [(0, 800), (800, 1500), (5000, 6000)]);
+        assert_eq!(subs(&mut m).current_sub(), Some(1));
+    }
+
+    #[test]
+    fn sub_set_time_chains_on_while_playing_with_autochain() {
+        for autochain in [true, false] {
+            let (mut m, _plugins) = timed(&[(0, 1000), (1000, 2000), (5000, 6000)], 1, 1500);
+            m.core
+                .editor
+                .settings
+                .edit(|s| s.timing_autochain = autochain);
+            m.ex("toggle_pause");
+            m.ex("sub_set_time --end --chain");
+            assert_eq!(subs(&mut m).line(1).end_time_ms, 1500);
+            let expected = if autochain { 2 } else { 1 };
+            assert_eq!(subs(&mut m).current_sub(), Some(expected));
+            assert_eq!(m.core.editor.services.media.take_follow_skip(), autochain);
+            // nor previews while spotting
+            assert_eq!(
+                m.core.editor.services.media.playback.active_range_end_ms(),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn sub_set_time_previews_the_edge_when_paused() {
+        let (mut m, _plugins) = timed(&[(10000, 18000), (20000, 25000)], 1, 21000);
+        m.ex("sub_set_time --end");
+        assert_eq!(times(&mut m)[1], (20000, 21000));
+        assert!(range_end(&m).is_some());
+    }
+
+    #[test]
+    fn sub_set_time_does_nothing_without_a_video_or_lines() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "sub_set_time --end");
+        assert_eq!(core.editor.flash, None);
+        let (mut m, _plugins) = machine(0);
+        m.ex("sub_set_time --end");
+        assert_eq!(m.flash(), "");
+    }
 }
