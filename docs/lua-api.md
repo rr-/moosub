@@ -1761,6 +1761,7 @@ One match of a regular expression.
 | `text` | `string` | The matched text. |
 | `groups` | `(string\|false)[]` | The groups by number, from 1: their text, or `false` for one that took no part in the match. |
 | `named` | `table<string, string>` | The named groups' text, `(?<name>...)`; a name whose group took no part is left out. |
+| `first` | `integer` | The same as `start`, as `moosub.Span` and the other ranges call their first number. |
 
 ## Plugin registration
 

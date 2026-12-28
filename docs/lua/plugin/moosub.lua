@@ -948,6 +948,7 @@ function Regex:replace(text, with, limit) end
 ---@field text string The matched text.
 ---@field groups (string|false)[] The groups by number, from 1: their text, or `false` for one that took no part in the match.
 ---@field named table<string, string> The named groups' text, `(?<name>...)`; a name whose group took no part is left out.
+---@field first integer The same as `start`, as `moosub.Span` and the other ranges call their first number.
 
 ---A time argument, as `moosub.time` reads it; `cx:resolve_time` turns it into ms.
 ---

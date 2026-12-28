@@ -107,7 +107,11 @@ end"#
                 groups: "(string|false)[]",
                 /// The named groups' text, `(?<name>...)`; a name whose group
                 /// took no part is left out.
-                named: "table<string, string>",
+                named: "table<string, string>";
+            scope Plugin since 7;
+                /// The same as `start`, as `moosub.Span` and the other ranges
+                /// call their first number.
+                first: "integer",
             ],
             methods: &[],
         },
@@ -158,8 +162,9 @@ fn failed(error: &fancy_regex::Error) -> mlua::Error {
 /// `captures` as a Lua `moosub.Match`; `None` when group 0 is missing.
 fn match_table(lua: &Lua, regex: &Regex, captures: &Captures<'_, str>) -> mlua::Result<Table> {
     let whole = captures.get(0).expect("group 0 always takes part");
-    let table = lua.create_table_with_capacity(0, 5)?;
+    let table = lua.create_table_with_capacity(0, 6)?;
     table.set("start", whole.start() + 1)?;
+    table.set("first", whole.start() + 1)?;
     table.set("last", whole.end())?;
     table.set("text", whole.as_str())?;
     let groups = lua.create_table()?;
@@ -272,7 +277,8 @@ mod tests {
             r#"local m = moosub.regex.compile("b"):find("éb")
             local again = moosub.regex.compile("b"):find("bab", 2)
             local past = moosub.regex.compile("b"):find("é", 2)
-            return m.start == 3 and m.last == 3 and again.start == 3 and past == nil"#,
+            return m.start == 3 and m.first == m.start and m.last == 3
+              and again.start == 3 and past == nil"#,
         )
         .unwrap();
         assert!(ok);
