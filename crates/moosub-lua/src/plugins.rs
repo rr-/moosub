@@ -902,6 +902,14 @@ cx:insert(i + 1, {
         if broken then cx:flash(broken) end"
             scope Plugin since 7;
 
+            /// The language (or `"note"`) the side column shows next to the
+            /// text being edited, which `line.note` holds in each line.
+            fn "side_column"() -> (
+                /// The key; nil in a single-language document.
+                side: "string?",
+            )
+            scope Plugin since 7;
+
             /// The document's audio file, as the spectrogram would load it
             /// (no fallback to the video).
             fn "audio_path"() -> (
@@ -1871,6 +1879,9 @@ impl LuaCx<'_, '_> {
                 .as_ref()
                 .and_then(|soft| soft.get(&index))
                 .cloned())
+        });
+        methods.add_method_mut("side_column", |_, this, ()| {
+            Ok(this.document()?.view.as_ref().map(|view| view.1.clone()))
         });
         methods.add_method_mut("audio_path", |_, this, ()| {
             Ok(managers::audio_entry(this.document()?)

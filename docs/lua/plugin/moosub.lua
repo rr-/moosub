@@ -566,6 +566,7 @@ function moosub.stop_job(name) end
 ---@field kind string Its event type, as the file writes it: `"Dialogue"`, `"Comment"`, or another type kept as it was.
 ---@field texts table<string, string> Its text in each language of a multilingual document, by language, without the empty ones: the language edited and the others alike (`text` is the one edited). Empty in a single-language document.
 ---@field neutral string Its text for every language without its own; `""` when none.
+---@field own_note string Its translator's note itself. `note` is what the side column shows, which is the note only while it shows the notes (always in a single-language document); this is the note whatever it shows. `""` when none.
 
 ---The fields `cx:edit` and `cx:insert` set, as a table: any of `moosub.Line`'s. A name lines don't have, or a value of the wrong type, is an error; a float in an integer field (`1000.0` included) is the wrong type.
 ---
@@ -587,6 +588,7 @@ function moosub.stop_job(name) end
 ---@field kind? string Its event type: `"Dialogue"`, `"Comment"`, or another.
 ---@field texts? table<string, string> Languages' texts to set, by language: a language not named keeps its text and `""` removes one. An error in a single-language document, and with `text` or `note`.
 ---@field neutral? string Its text for every language without its own.
+---@field own_note? string Its translator's note itself; see `moosub.Line`. An error with `note`.
 
 ---A style of the document's `[V4+ Styles]`, as a table of its fields. Colours are ASS colour strings as written (`"&H00FFFFFF"`, alpha then blue, green, red).
 ---@class moosub.Style
@@ -1272,6 +1274,13 @@ function Cx:mark(kind, ms, direction) end
 ---@param i integer The line's number, from 1.
 ---@return string? text The text with breaks; nil when it stays as it is.
 function Cx:soft_broken(i) end
+
+---The language (or `"note"`) the side column shows next to the
+---text being edited, which `line.note` holds in each line.
+---
+---*For plugins only.*
+---@return string? side The key; nil in a single-language document.
+function Cx:side_column() end
 
 ---The document's audio file, as the spectrogram would load it
 ---(no fallback to the video).

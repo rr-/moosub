@@ -194,7 +194,13 @@ pub(crate) const LINES: Group = Group {
                 texts: "table<string, string>",
                 /// Its text for every language without its own; `""` when
                 /// none.
-                neutral: "string",
+                neutral: "string";
+                scope Plugin since 2;
+                /// Its translator's note itself. `note` is what the side
+                /// column shows, which is the note only while it shows
+                /// the notes (always in a single-language document);
+                /// this is the note whatever it shows. `""` when none.
+                own_note: "string",
             ],
             methods: &[],
         },
@@ -242,7 +248,11 @@ pub(crate) const LINES: Group = Group {
                 /// a single-language document, and with `text` or `note`.
                 texts: "table<string, string>?",
                 /// Its text for every language without its own.
-                neutral: "string?",
+                neutral: "string?";
+                scope Plugin since 2;
+                /// Its translator's note itself; see `moosub.Line`. An
+                /// error with `note`.
+                own_note: "string?",
             ],
             methods: &[],
         },
@@ -526,6 +536,7 @@ pub(crate) const LINE_FIELDS: &[&str] = &[
     "kind",
     "texts",
     "neutral",
+    "own_note",
 ];
 
 /// The fields a script reads and an event sets, Python's `Event`: what
@@ -576,6 +587,7 @@ pub(crate) fn field(lua: &Lua, line: &SubtitleLine, key: &str) -> Result<Value> 
             texts.into_lua(lua)
         }
         "neutral" => line.text_in(NEUTRAL).into_lua(lua),
+        "own_note" => line.text_in(NOTE).into_lua(lua),
         _ => Ok(Value::Nil),
     }
 }
@@ -667,6 +679,7 @@ pub(crate) fn matches(line: &SubtitleLine, wanted: &[(String, Value)]) -> bool {
             "comment" => value.as_boolean() == Some(line.kind == LineKind::Comment),
             "kind" => text(line.kind.as_str()),
             "neutral" => text(line.text_in(NEUTRAL)),
+            "own_note" => text(line.text_in(NOTE)),
             "texts" => value.as_table().is_some_and(|wanted| {
                 wanted
                     .pairs::<String, String>()
@@ -689,6 +702,9 @@ pub(crate) fn apply(line: &mut SubtitleLine, fields: &Table) -> std::result::Res
     let has = |key: &str| fields.contains_key(key).unwrap_or(false);
     if (has("texts") || has("neutral")) && (has("text") || has("note")) {
         return Err("set texts or neutral, not text or note".to_owned());
+    }
+    if has("own_note") && has("note") {
+        return Err("set own_note or note, not both".to_owned());
     }
     for pair in fields.pairs::<String, Value>() {
         let (key, value) = pair.map_err(|e| e.to_string())?;
@@ -716,6 +732,18 @@ fn set_language_text(
     contents.retain(|_, text| !text.is_empty());
     languages::arrange(line, &view, contents);
     Ok(())
+}
+
+/// Sets the note itself, wherever the side column shows something else.
+fn set_own_note(line: &mut SubtitleLine, note: String) {
+    let Some(view) = line.view.clone() else {
+        line.note = note;
+        return;
+    };
+    let mut contents = line.contents();
+    contents.insert(NOTE.to_owned(), note);
+    contents.retain(|_, text| !text.is_empty());
+    languages::arrange(line, &view, contents);
 }
 
 fn set(line: &mut SubtitleLine, key: &str, value: &Value) -> std::result::Result<(), &'static str> {
@@ -758,6 +786,7 @@ fn set(line: &mut SubtitleLine, key: &str, value: &Value) -> std::result::Result
             };
         }
         "neutral" => set_language_text(line, vec![(NEUTRAL.to_owned(), text(value)?)])?,
+        "own_note" => set_own_note(line, text(value)?),
         "texts" => {
             let table = value.as_table().ok_or("a table of strings by language")?;
             let changes = table
@@ -939,6 +968,44 @@ mod tests {
         assert_eq!(line.text_in("en"), "");
         assert_eq!(line.text_in(NEUTRAL), "~");
         assert_eq!(line.note, "greeting");
+    }
+
+    #[test]
+    fn own_note_is_the_note_whatever_the_side_column_shows() {
+        let lua = Lua::new();
+        let text = |line: &SubtitleLine, key: &str| {
+            field(&lua, line, key)
+                .unwrap()
+                .as_string()
+                .map(|s| s.to_str().unwrap().to_owned())
+                .unwrap()
+        };
+        let mut line = bilingual();
+        assert_eq!(text(&line, "own_note"), "greeting");
+        // the side column shows Japanese: `note` is that, the note is hidden
+        let mut sided = bilingual();
+        sided.view = Some(Arc::new(("en".to_owned(), "ja".to_owned())));
+        sided.note = "konnichiwa".to_owned();
+        sided.texts = vec![(NOTE.to_owned(), "greeting".to_owned())];
+        assert_eq!(text(&sided, "note"), "konnichiwa");
+        assert_eq!(text(&sided, "own_note"), "greeting");
+        let fields: Table = lua
+            .load(r#"return {own_note = "heard: hi"}"#)
+            .eval()
+            .unwrap();
+        apply(&mut sided, &fields).unwrap();
+        assert_eq!(text(&sided, "own_note"), "heard: hi");
+        assert_eq!(text(&sided, "note"), "konnichiwa");
+        apply(&mut line, &fields).unwrap();
+        assert_eq!(line.note, "heard: hi");
+        // a single-language line has the one note
+        let mut single = SubtitleLine::with_text("a");
+        apply(&mut single, &fields).unwrap();
+        assert_eq!(single.note, "heard: hi");
+        assert_eq!(
+            apply_lua("{own_note = 'a', note = 'b'}").unwrap_err(),
+            "set own_note or note, not both"
+        );
     }
 
     #[test]
