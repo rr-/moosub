@@ -1850,6 +1850,69 @@ mod playhead {
     }
 
     #[test]
+    fn snap_to_scene_change_moves_the_edge_to_the_nearest_cut_that_way() {
+        let (mut m, _plugins) = timed(&[(1000, 2000), (3000, 4000)], 0, 0);
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        m.ex("snap_to_scene_change --end --next");
+        assert_eq!(m.flash(), "No scene changes (yet)");
+        m.core
+            .editor
+            .services
+            .media
+            .set_scene_cuts(&[500, 2000, 2400]);
+        m.ex("snap_to_scene_change --end --next");
+        assert_eq!(times(&mut m), [(1000, 2400), (3000, 4000)]);
+        m.ex("snap_to_scene_change --start --prev");
+        assert_eq!(times(&mut m), [(500, 2400), (3000, 4000)]);
+        m.ex("snap_to_scene_change --start --prev");
+        assert_eq!(m.flash(), "No scene change in that direction");
+        // a selection snaps each line
+        subs(&mut m).selection = Some(Selection::range(0, 1));
+        m.ex("snap_to_scene_change --end --prev");
+        assert_eq!(times(&mut m), [(500, 2000), (3000, 2400)]);
+    }
+
+    #[test]
+    fn snap_to_keyframe_moves_the_edge_to_the_keyframe_that_way() {
+        let (mut m, _plugins) = timed(&[(1000, 2000)], 0, 0);
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        let keyframes = m.core.editor.services.media.keyframes().to_vec();
+        assert!(keyframes.len() > 3);
+        let middle = i64::midpoint(keyframes[1], keyframes[2]);
+        set_times(&mut m, 0, middle, middle + 5);
+        m.ex("snap_to_keyframe --start --next");
+        assert_eq!(times(&mut m), [(keyframes[2], middle + 5)]);
+        m.ex("snap_to_keyframe --start --prev");
+        assert_eq!(times(&mut m), [(keyframes[1], middle + 5)]);
+        // strictly before or after: an edge on a keyframe moves off it
+        m.ex("snap_to_keyframe --start --next");
+        assert_eq!(times(&mut m)[0].0, keyframes[2]);
+    }
+
+    #[test]
+    fn snapping_to_a_keyframe_says_when_there_is_none_that_way() {
+        let (mut m, _plugins) = timed(&[(0, 100)], 0, 0);
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        m.ex("snap_to_keyframe --start --prev");
+        assert_eq!(m.flash(), "No keyframe in that direction");
+        assert_eq!(times(&mut m), [(0, 100)]);
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "snap_to_keyframe --end --next");
+        assert_eq!(core.editor.flash.as_deref(), Some("No keyframes"));
+        let (mut core, registry, _plugins) = setup(&[]);
+        run(&mut core, &registry, "snap_to_keyframe --end --next");
+        assert_eq!(core.editor.flash, None);
+    }
+
+    #[test]
+    fn snapping_to_a_mark_auditions_the_edge() {
+        let (mut m, _plugins) = timed(&[(1000, 2000)], 0, 7000);
+        m.core.editor.services.media.set_scene_cuts(&[3000]);
+        m.ex("snap_to_scene_change --end --next");
+        assert_eq!(preview(&m), (Some(3500), Some(7000)));
+    }
+
+    #[test]
     fn sub_place_at_frame_starts_the_lines_at_the_playhead() {
         let (mut m, _plugins) = timed(&[(0, 1000), (2000, 2500)], 1, 4000);
         m.ex("sub_place_at_frame");

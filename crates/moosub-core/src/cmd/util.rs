@@ -198,19 +198,6 @@ pub fn preview_around(editor: &mut Editor, boundary_ms: i64) {
     );
 }
 
-/// [`preview_around`] the current line's `edge`: Python's
-/// `_maybe_preview_boundary`.
-pub(crate) fn preview_edge(editor: &mut Editor, subs: &SubsNamespace, edge: Edge) {
-    let Some(line) = subs.current_sub().and_then(|index| subs.get(index)) else {
-        return;
-    };
-    let boundary_ms = match edge {
-        Edge::Start => line.start_time_ms,
-        Edge::End => line.end_time_ms,
-    };
-    preview_around(editor, boundary_ms);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

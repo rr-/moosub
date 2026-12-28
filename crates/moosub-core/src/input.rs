@@ -1447,7 +1447,7 @@ mod tests {
             .document
             .subs
             .set_current(Some(1));
-        m.press("A x <c-t> b <esc>");
+        m.press("A x <c-t> ] <esc>");
         assert_eq!(m.mode(), VimMode::TextInsert);
         assert!(m.core.editor.modal.timing_once.is_none());
         assert!(m.core.editor.modal.input.keys.is_empty());

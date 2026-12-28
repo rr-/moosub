@@ -1,6 +1,7 @@
 -- The commands that move a line's edges: :snap_sub_boundary and :resize_sub
 -- (through cx:set_boundary, so a glued neighbour goes along),
--- :sub_place_at_frame and :align.
+-- :snap_to_keyframe and :snap_to_scene_change, :sub_place_at_frame and
+-- :align.
 
 local FIELDS = { start = "start_time", ["end"] = "end_time" }
 
@@ -42,6 +43,52 @@ moosub.command {
       end
     end
   end,
+}
+
+-- Moves the edge of each selected line to the nearest keyframe or scene
+-- change (`kind`, as cx:mark takes it) before or after it, and fails when
+-- no line had one that way.
+local function snap_to_mark(kind, label)
+  return function(cx, args)
+    local lines = cx:selection()
+    if #lines == 0 then return end
+    local edge = args.start and "start" or "end"
+    local direction = args.prev and "prev" or "next"
+    local moved = false
+    for _, i in ipairs(lines) do
+      local target, err = cx:mark(kind, cx:line(i)[FIELDS[edge]], direction)
+      if err then moosub.fail(err) end
+      if target then
+        cx:set_boundary(i, edge, target)
+        moved = true
+      end
+    end
+    if not moved then moosub.fail(("No %s in that direction"):format(label)) end
+    cx:clear_flash()
+    local current = cx:current()
+    if current then cx:preview(cx:line(current)[FIELDS[edge]]) end
+  end
+end
+
+local MARK_ARGS = {
+  { one_of = { "--start", "--end" }, required = true },
+  { one_of = { "--prev", "--next" }, required = true },
+}
+
+moosub.command {
+  name = "snap_to_keyframe",
+  description = "snap the selected subtitles' boundary to a nearby keyframe",
+  range = true,
+  args = MARK_ARGS,
+  run = snap_to_mark("keyframe", "keyframe"),
+}
+
+moosub.command {
+  name = "snap_to_scene_change",
+  description = "snap the selected subtitles' boundary to a nearby scene change (found in the video band)",
+  range = true,
+  args = MARK_ARGS,
+  run = snap_to_mark("scene", "scene change"),
 }
 
 moosub.command {

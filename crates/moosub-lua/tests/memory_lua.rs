@@ -348,6 +348,16 @@ fn adding_a_line_finds_its_place_without_copying_the_lines() {
 /// Each of `commands` run twice in a document of 10k lines with 1000 scene
 /// cuts, the second measured: allocations within its budget, nothing kept.
 fn playhead_usage(commands: &[(&str, usize)]) {
+    let commands: Vec<_> = commands
+        .iter()
+        .map(|&(line, budget)| (line, budget, 0))
+        .collect();
+    playhead_usage_keeping(&commands);
+}
+
+/// [`playhead_usage`], with a budget in bytes for what each keeps (an
+/// undo step, for a command that edits).
+fn playhead_usage_keeping(commands: &[(&str, usize, usize)]) {
     let mut machine = Machine::new(10_000);
     let plugins = Plugins::load(None, None, &mut machine.registry);
     assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
@@ -355,13 +365,13 @@ fn playhead_usage(commands: &[(&str, usize)]) {
     subs.set_current(Some(5000));
     let cuts: Vec<i64> = (0..1000).map(|i| i * 1000).collect();
     machine.core.editor.services.media.set_scene_cuts(&cuts);
-    for &(line, budget) in commands {
+    for &(line, budget, kept) in commands {
         run_collected(&mut machine.core, &machine.registry, &plugins, line);
         let ((), usage) = common::measure(|| {
             run_collected(&mut machine.core, &machine.registry, &plugins, line);
         });
         assert!(usage.allocations <= budget, "{line}: {usage:?}");
-        assert_eq!(usage.retained, 0, "{line}: {usage:?}");
+        assert!(usage.retained <= kept, "{line}: {usage:?}");
     }
 }
 
@@ -457,4 +467,10 @@ fn resizing_a_line_allocates_only_the_call() {
     let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
     assert!(usage.allocations <= 51, "{usage:?}"); // measured 47
     assert_eq!(usage.retained, 0, "{usage:?}");
+}
+
+#[test]
+fn snapping_to_a_mark_keeps_only_its_undo_step() {
+    // each was 0 in Rust, whose undo step the same lines made
+    playhead_usage_keeping(&[("snap_to_scene_change --end --next", 54, 420)]); // measured 50, 380
 }
