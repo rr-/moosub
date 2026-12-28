@@ -59,6 +59,7 @@ Two things to keep in view:
 ---@field name string
 ---@field description string?
 ---@field aliases string[]?
+---@field hidden boolean?
 ---@field args (string|moosub.Arg|moosub.ArgGroup)[]?
 ---@field target fun(cx: moosub.MotionCx, args: moosub.CommandArgs): integer?
 function moosub.motion(spec: moosub.MotionSpec)
@@ -74,6 +75,7 @@ not edit; `args.count` is the count typed (nil when none).
 ---@field name string
 ---@field description string?
 ---@field aliases string[]?
+---@field hidden boolean?
 ---@field args (string|moosub.Arg|moosub.ArgGroup)[]?
 ---@field run fun(cx: moosub.Cx, span: moosub.Span, args: moosub.CommandArgs)
 function moosub.operator(spec: moosub.OperatorSpec)
@@ -87,8 +89,21 @@ the undo step of the key that finished it.
 ---@class moosub.Span
 ---@field first integer   first line, 1-based
 ---@field last integer    last line, inclusive, first <= last
-function moosub.Span:lines(): integer[]   -- the lines, as cx:selection() gives them
+function moosub.Span:lines(): integer[]   -- every line, ascending
 ```
+
+`lines()` is the whole truth: a selection can be non-contiguous
+(`toggle_current_selected`), so `first` and `last` are only its ends,
+kept as a convenience for the operators that act on a run. The
+operator machinery resolves the span before `run` is called, as
+`SubYank` and `SubDelete` do: with a selection, the selected lines;
+`Span::To`, from the current line to the target; doubled, the current
+line and `count - 1` after it, clamped. An operator on a document with
+no current line is not run.
+
+`hidden = true` on any of the specs (and on `moosub.command`) is
+`Spec::hidden`: the command can be dispatched (bound to a key, run by
+`cx:run`) but is not listed, completed or typable after `:`.
 
 `Span` is what `Span::Doubled` and `Span::To` plus the selection and the
 count collapse to in `SubYank` (`grid_motion.rs`). It has no `doubled`
@@ -124,15 +139,13 @@ gives `navigate`.
 ---@class moosub.MotionCx   -- read only
 function moosub.MotionCx:count(): integer
 function moosub.MotionCx:line(i: integer): moosub.Line
-function moosub.MotionCx:lines(): iterator
 function moosub.MotionCx:current(): integer?
-function moosub.MotionCx:setting(name: string): any
-function moosub.MotionCx:viewport(): {top: integer, height: integer}
-function moosub.MotionCx:set_viewport_top(top: integer)
-function moosub.MotionCx:flash(message: string)
-function moosub.MotionCx:search(): moosub.SearchState
-function moosub.MotionCx:problems(): moosub.Problem[]
+function moosub.MotionCx:viewport(): integer, integer   -- top, height
 ```
+
+Round 1 has only these four, what `relative` needs and the obvious
+reads; the rest (`setting`, `search`, `problems`, `flash`, scrolling) is
+added with the motion that needs it. It has no writes.
 
 These are the `Cx` methods of the same names that `MotionCx` can do in
 Rust (it holds the whole editor to read, and only the viewport and the
@@ -202,12 +215,16 @@ subtitles it held, so a `sub_paste` after it finds nothing subtitle-shaped.
 `linewise` false by default.
 
 ```lua
-function moosub.Cx:yank_lines(first: integer, last: integer)
+function moosub.Cx:yank_lines(lines: integer[])
+function moosub.Cx:delete_lines(lines: integer[])
 ```
 
-Puts copies of the lines `first..last` in the register, timing and all
-(`Clipboard::set_lines`), sharing them with the document as the Rust
-yank does (no text is copied).
+`yank_lines` puts the lines in the register, timing and all
+(`Clipboard::set_lines`), in the order given, sharing them with the
+document as the Rust yank does (no text is copied). The lines need not
+be contiguous. `delete_lines` removes them in one call (`delete_indices`):
+one undo step, the cursor at the first removed position and the
+selection dropped, as `sub_delete` does; never loop `cx:remove` for it.
 
 ```lua
 function moosub.Cx:paste_lines(at: integer, where: "before"|"after"): integer, integer
@@ -354,6 +371,8 @@ moosub.motion {
   name = "relative",
   description = "move the cursor by N lines",
   args = { { "delta", type = "int" } },
+  hidden = true,
+  positional_only = true,                     -- `relative -1`
   target = function(cx, args)
     local n = cx:count()                      -- the lines in the document
     if n == 0 then return nil end
@@ -372,11 +391,11 @@ moosub.operator {
   name = "sub_yank",
   description = "yank the lines covered by a motion",
   run = function(cx, span)
-    cx:yank_lines(span.first, span.last)
-    local n = span.last - span.first + 1
+    local lines = span:lines()
+    cx:yank_lines(lines)
+    local n = #lines
     cx:flash(("yanked %d sub%s"):format(n, n == 1 and "" or "s"))
     if cx:mode() == "visual" then cx:normal_mode() end   -- as the Rust does
-    cx:set_current(span.first)
   end,
 }
 ```
@@ -526,3 +545,10 @@ Answers from the review of this proposal.
    `\g<x>` and `\n` for `:s`' replacement syntax.
 4. `cx:run_counted(count, name, ...)`, keeping `cx:run`'s signature; a
    nil count stays nil (no count is not 1).
+5. `span:lines()` is the sorted index list, since a selection can be
+   non-contiguous; `cx:yank_lines(list)` and `cx:delete_lines(list)`
+   take it whole, and a delete stays one call.
+6. `MotionCx` is its own class with `count`, `line`, `current` and
+   `viewport` for now; no writes.
+7. `hidden` is a field of every spec: dispatchable, not listed or
+   completed, as in Rust.

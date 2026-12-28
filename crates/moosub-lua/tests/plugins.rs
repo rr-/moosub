@@ -585,3 +585,135 @@ fn run_counted_passes_the_count_and_nil_is_no_count() {
     run(&mut core, &registry, "hop");
     assert_eq!(texts(&core), ["a", "b", "c", "here"], "clamped at the end");
 }
+
+/// The cursor's line, from 0.
+fn cursor(core: &Core) -> Option<usize> {
+    core.documents.active().unwrap().document.subs.current_sub()
+}
+
+#[test]
+fn a_motion_returns_the_line_to_go_to_and_nil_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("motions.lua"),
+        r#"moosub.motion{
+  name = "hop",
+  args = {{"by", type = "int", nargs = "?"}},
+  target = function(cx, args)
+    if args.by == 0 then return nil end
+    return cx:current() + (args.by or 1) * (args.count or 1)
+  end,
+}"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a", "b", "c", "d"]);
+    let plugins = load(dir.path(), &mut registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    run(&mut core, &registry, "hop");
+    assert_eq!(cursor(&core), Some(1));
+    run(&mut core, &registry, "hop 0");
+    assert_eq!(cursor(&core), Some(1), "nil stays");
+    run(&mut core, &registry, "hop 9");
+    assert_eq!(cursor(&core), Some(3), "past the end is clamped");
+}
+
+#[test]
+fn a_motion_cannot_change_the_document_and_its_errors_flash() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("motions.lua"),
+        r#"moosub.motion{
+  name = "bad",
+  target = function(cx) cx:edit(1, {text = "x"}) end,
+}"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a", "b"]);
+    load(dir.path(), &mut registry);
+    run(&mut core, &registry, "bad");
+    assert_eq!(texts(&core), ["a", "b"]);
+    assert_eq!(cursor(&core), Some(0));
+    assert!(
+        core.editor
+            .flash
+            .as_deref()
+            .is_some_and(|m| m.contains("edit"))
+    );
+}
+
+#[test]
+fn an_operator_gets_the_lines_it_acts_on() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("ops.lua"),
+        r#"moosub.operator{
+  name = "mark",
+  run = function(cx, span, args)
+    local seen = {}
+    for _, i in ipairs(span:lines()) do
+      seen[#seen + 1] = i
+      cx:edit(i, {text = "x"})
+    end
+    cx:flash(("%d-%d:%s"):format(span.first, span.last, table.concat(seen, ",")))
+  end,
+}"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a", "b", "c", "d"]);
+    let plugins = load(dir.path(), &mut registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    run(&mut core, &registry, "mark");
+    assert_eq!(texts(&core), ["x", "b", "c", "d"], "the current line");
+    assert_eq!(core.editor.flash.as_deref(), Some("1-1:1"));
+}
+
+#[test]
+fn yank_lines_and_delete_lines_take_any_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("ops.lua"),
+        r#"moosub.command{
+  name = "pull",
+  run = function(cx)
+    cx:yank_lines({4, 2})
+    cx:delete_lines({3, 1})
+  end,
+}"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a", "b", "c", "d"]);
+    load(dir.path(), &mut registry);
+    run(&mut core, &registry, "pull");
+    assert_eq!(texts(&core), ["b", "d"]);
+    let clip = &core.editor.clipboard;
+    assert_eq!(
+        clip.lines()
+            .unwrap()
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>(),
+        ["d", "b"]
+    );
+}
+
+#[test]
+fn a_hidden_command_is_run_by_name_but_not_typed_or_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("h.lua"),
+        r#"moosub.command{name = "quiet", hidden = true, run = function(cx) cx:flash("ran") end}
+moosub.command{name = "loud", run = function(cx) cx:run("quiet") end}"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a"]);
+    load(dir.path(), &mut registry);
+    run(&mut core, &registry, "quiet");
+    assert_ne!(core.editor.flash.as_deref(), Some("ran"), "not typable");
+    run(&mut core, &registry, "loud");
+    assert_eq!(core.editor.flash.as_deref(), Some("ran"));
+    let names = registry.ex_names();
+    assert!(
+        names.contains(&"loud") && !names.contains(&"quiet"),
+        "{names:?}"
+    );
+}

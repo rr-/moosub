@@ -1805,6 +1805,78 @@ moosub.command{
 }
 ```
 
+### `moosub.motion`
+
+*For plugins.*
+
+```lua
+function moosub.motion(spec: moosub.MotionSpec)
+```
+
+Registers a motion: a command that says where the cursor goes,
+for a key to move by, or for an operator to act up to
+(`dj`).
+
+`spec.target(cx, args)` gets a read-only `moosub.MotionCx` and
+returns the line to go to, from 1, or nil to stay. A line past
+the document's ends is clamped. It cannot change the document.
+An error shows as the editor's own commands' do and the cursor
+stays. Names are as `moosub.command`'s.
+
+**Parameters**
+
+- `spec` (`moosub.MotionSpec`): The motion's name, aliases, description and `run`.
+
+**Errors**: When `spec.name` or `spec.target` is missing or of the wrong type, or `spec.args` doesn't declare arguments.
+
+**Example**
+
+```lua
+moosub.motion{
+  name = "jump_ten",
+  target = function(cx, args)
+    local n = (args.count or 1) * 10
+    return math.min((cx:current() or 1) + n, cx:count())
+  end,
+}
+```
+
+### `moosub.operator`
+
+*For plugins.*
+
+```lua
+function moosub.operator(spec: moosub.OperatorSpec)
+```
+
+Registers an operator: a command that acts on the lines a
+motion covers (`dj`), the lines selected, or with the key
+typed twice (`dd`), the current line and as many after it as
+the count says.
+
+`spec.run(cx, span, args)` gets the ordinary `cx` and the
+`moosub.Span` it acts on, and is one undo step, as a command is.
+Names are as `moosub.command`'s.
+
+**Parameters**
+
+- `spec` (`moosub.OperatorSpec`): The operator's name, aliases, description and `run`.
+
+**Errors**: When `spec.name` or `spec.run` is missing or of the wrong type, or `spec.args` doesn't declare arguments.
+
+**Example**
+
+```lua
+moosub.operator{
+  name = "shout",
+  run = function(cx, span, args)
+    for _, i in ipairs(span:lines()) do
+      cx:edit(i, {text = cx:line(i).text:upper()})
+    end
+  end,
+}
+```
+
 ### `moosub.fail`
 
 *For plugins.*
@@ -2194,6 +2266,7 @@ What `moosub.command` registers.
 | `complete` | `string[]?` | The words the command line offers after the name, besides the options and choices `args` declares. |
 | `args` | `(string\|moosub.Arg\|moosub.ArgGroup)[]?` | The arguments the command takes, declared as Python's argparse does (without abbreviations or `-h`): the words typed are read by them, a bad one refused with argparse's message and the usage line (`sort_subs: argument field: invalid choice: 'x' (choose from actor, end) (usage: sort_subs [--reverse] {actor,end})`), and `run`'s `args` holds each one's value by its `dest`. Without it, `run` gets the words as they are. |
 | `positional_only` | `boolean?` | With `args`: every word is a positional, even one starting with `-` (`:shift -1.2s`), as after argparse's `--`. Default false. |
+| `hidden` | `boolean?` | Whether the command is left out of the command list and completion; it can still be run by name or key. Default false. |
 
 ### `moosub.Arg`
 
@@ -2222,6 +2295,40 @@ Options of which at most one may be given (argparse's mutually exclusive group),
 |---|---|---|
 | `one_of` | `(string\|moosub.Arg)[]` | The options, each as in a command's `args`. |
 | `required` | `boolean?` | Whether one must be given. Default false. |
+
+### `moosub.MotionSpec`
+
+*For plugins.*
+
+What `moosub.motion` registers.
+
+| field | type | |
+|---|---|---|
+| `name` | `string` | The motion's name, typed after `:` or bound to a key. |
+| `target` | `fun(cx: moosub.MotionCx, args: moosub.CommandArgs): integer?` | Returns the line to go to, from 1; nil to stay. `args` is as a command's, with `args.count` the count typed. |
+| `aliases` | `string[]?` | Other names the motion answers to. |
+| `description` | `string?` | One line for the command list and completion. |
+| `hidden` | `boolean?` | Whether it is left out of the command list and completion. Default false. |
+| `complete` | `string[]?` | The words completion offers after the name. |
+| `args` | `(string\|moosub.Arg\|moosub.ArgGroup)[]?` | The arguments it takes, declared as a command's `args` are. |
+| `positional_only` | `boolean?` | With `args`: every word is a positional, even one starting with `-` (`:relative -1`). Default false. |
+
+### `moosub.OperatorSpec`
+
+*For plugins.*
+
+What `moosub.operator` registers.
+
+| field | type | |
+|---|---|---|
+| `name` | `string` | The operator's name, typed after `:` or bound to a key. |
+| `run` | `fun(cx: moosub.Cx, span: moosub.Span, args: moosub.CommandArgs)` | Acts on `span`; `args` is as a command's. |
+| `aliases` | `string[]?` | Other names the operator answers to. |
+| `description` | `string?` | One line for the command list and completion. |
+| `hidden` | `boolean?` | Whether it is left out of the command list and completion. Default false. |
+| `complete` | `string[]?` | The words completion offers after the name. |
+| `args` | `(string\|moosub.Arg\|moosub.ArgGroup)[]?` | The arguments it takes, declared as a command's `args` are. |
+| `positional_only` | `boolean?` | With `args`: every word is a positional, even one starting with `-`. Default false. |
 
 ### `moosub.CommandArgs`
 
@@ -2633,6 +2740,43 @@ one.
 - `n` (`integer?`): How many; default 1.
 
 **Errors**: When there's no line `i`.
+
+#### `moosub.Cx:yank_lines`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:yank_lines(lines: integer[])
+```
+
+Puts lines on the clipboard, as yanking them does: whole
+subtitles, pasted back as lines. They need not be next to
+each other.
+
+**Parameters**
+
+- `lines` (`integer[]`): The lines' numbers, from 1; kept in this order.
+
+**Errors**: When one is not a line.
+
+#### `moosub.Cx:delete_lines`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:delete_lines(lines: integer[])
+```
+
+Removes lines, all at once and as one edit: the cursor goes
+to the first removed position (or the last line if that is
+gone), and the selection is dropped. Unlike `cx:remove` the
+lines need not be next to each other.
+
+**Parameters**
+
+- `lines` (`integer[]`): The lines' numbers, from 1, in any order.
+
+**Errors**: When one is not a line.
 
 #### `moosub.Cx:info`
 
@@ -3595,6 +3739,100 @@ or, given `restore`, goes back to `restore` and pauses.
 **Returns**
 
 - `done` (`boolean`): False, and nothing done, with no video ready.
+
+### `moosub.MotionCx`
+
+*For plugins.*
+
+A motion's handle on the editor: what `moosub.motion`'s `run` gets. It only reads, and is valid only while `run` runs. Lines are numbered from 1.
+
+#### `moosub.MotionCx:count`
+
+*For plugins.*
+
+```lua
+function moosub.MotionCx:count(): integer
+```
+
+How many lines the document has.
+
+**Returns**
+
+- `n` (`integer`): The number of lines.
+
+#### `moosub.MotionCx:line`
+
+*For plugins.*
+
+```lua
+function moosub.MotionCx:line(i: integer): moosub.Line?
+```
+
+Line `i`, as it is now.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+
+**Returns**
+
+- `line` (`moosub.Line?`): The line; nil when there's no line `i`.
+
+#### `moosub.MotionCx:current`
+
+*For plugins.*
+
+```lua
+function moosub.MotionCx:current(): integer?
+```
+
+The line the cursor is on.
+
+**Returns**
+
+- `i` (`integer?`): Its number, from 1; nil when the document has no lines.
+
+#### `moosub.MotionCx:viewport`
+
+*For plugins.*
+
+```lua
+function moosub.MotionCx:viewport(): integer, integer
+```
+
+The grid's visible window: the line at its top and how
+many rows it shows.
+
+**Returns**
+
+- `top` (`integer`): The first visible line, from 1.
+- `height` (`integer`): How many rows the grid shows.
+
+### `moosub.Span`
+
+*For plugins.*
+
+The lines an operator acts on, worked out as the editor does: the selected lines; or up to the motion's target; or for the key typed twice, the current line and as many after it as the count says. An operator is not run on a document without lines.
+
+| field | type | |
+|---|---|---|
+| `first` | `integer` | The first line, from 1. |
+| `last` | `integer` | The last line, from 1. |
+
+#### `moosub.Span:lines`
+
+*For plugins.*
+
+```lua
+function moosub.Span:lines(): integer[]
+```
+
+Every line of the span, in order. A selection need not be
+contiguous: `first` and `last` are only its ends.
+
+**Returns**
+
+- `lines` (`integer[]`): The lines' numbers, from 1, ascending.
 
 ## Jobs and processes
 

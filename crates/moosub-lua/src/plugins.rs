@@ -61,6 +61,8 @@ use crate::jobs;
 use crate::line::{self, LineView, style_table};
 use crate::runner::{LintContext, LintInput, LintProblem, problems};
 
+mod kinds;
+
 include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
 
 /// Iterates `cx:lines()` without copying them: `(next, cx, 0)`.
@@ -124,47 +126,63 @@ pub(crate) const REGISTRATION: Group = Group {
 }"#
         scope Plugin since 1
         = |lua, _| {
-            let command = lua.create_function(|lua, spec: Table| {
-                let name: String = spec.get("name")?;
-                let run: Function = spec.get("run")?;
-                let mut command = Spec::new(&name);
-                if let Some(aliases) = spec.get::<Option<Vec<String>>>("aliases")? {
-                    for alias in &aliases {
-                        command = command.alias(alias);
-                    }
-                }
-                if let Some(description) = spec.get::<Option<String>>("description")? {
-                    command = command.describe(&description);
-                }
-                if spec.get::<Option<bool>>("range")?.unwrap_or(false) {
-                    command = command.takes_range();
-                }
-                let complete = spec.get::<Option<Vec<String>>>("complete")?;
-                let parser = match spec.get::<Option<Table>>("args")? {
-                    Some(args) => {
-                        let parser = arg_parser(&name, &args);
-                        let parser = parser
-                            .map_err(|e| mlua::Error::runtime(format!("{name}: args: {e}")))?;
-                        let positional = spec.get::<Option<bool>>("positional_only")?;
-                        Some(if positional.unwrap_or(false) {
-                            parser.positional_only()
-                        } else {
-                            parser
-                        })
-                    }
-                    None => None,
-                };
-                let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
-                gathered.commands.push(Gathering {
-                    spec: command,
-                    name,
-                    run,
-                    complete: complete.unwrap_or_default(),
-                    parser,
-                });
-                Ok(())
-            })?;
+            let command = lua.create_function(|lua, spec: Table| gather(lua, &spec, Kind::Edit))?;
             Ok(Value::Function(command))
+        };
+
+        /// Registers a motion: a command that says where the cursor goes,
+        /// for a key to move by, or for an operator to act up to
+        /// (`dj`).
+        ///
+        /// `spec.target(cx, args)` gets a read-only `moosub.MotionCx` and
+        /// returns the line to go to, from 1, or nil to stay. A line past
+        /// the document's ends is clamped. It cannot change the document.
+        /// An error shows as the editor's own commands' do and the cursor
+        /// stays. Names are as `moosub.command`'s.
+        fn "moosub.motion"(
+            /// The motion's name, aliases, description and `run`.
+            spec: "moosub.MotionSpec",
+        )
+        errors "When `spec.name` or `spec.target` is missing or of the wrong type, or `spec.args` doesn't declare arguments."
+        example r#"moosub.motion{
+  name = "jump_ten",
+  target = function(cx, args)
+    local n = (args.count or 1) * 10
+    return math.min((cx:current() or 1) + n, cx:count())
+  end,
+}"#
+        scope Plugin since 7
+        = |lua, _| {
+            let motion = lua.create_function(|lua, spec: Table| gather(lua, &spec, Kind::Motion))?;
+            Ok(Value::Function(motion))
+        };
+
+        /// Registers an operator: a command that acts on the lines a
+        /// motion covers (`dj`), the lines selected, or with the key
+        /// typed twice (`dd`), the current line and as many after it as
+        /// the count says.
+        ///
+        /// `spec.run(cx, span, args)` gets the ordinary `cx` and the
+        /// `moosub.Span` it acts on, and is one undo step, as a command is.
+        /// Names are as `moosub.command`'s.
+        fn "moosub.operator"(
+            /// The operator's name, aliases, description and `run`.
+            spec: "moosub.OperatorSpec",
+        )
+        errors "When `spec.name` or `spec.run` is missing or of the wrong type, or `spec.args` doesn't declare arguments."
+        example r#"moosub.operator{
+  name = "shout",
+  run = function(cx, span, args)
+    for _, i in ipairs(span:lines()) do
+      cx:edit(i, {text = cx:line(i).text:upper()})
+    end
+  end,
+}"#
+        scope Plugin since 7
+        = |lua, _| {
+            let operator =
+                lua.create_function(|lua, spec: Table| gather(lua, &spec, Kind::Operator))?;
+            Ok(Value::Function(operator))
         };
 
         /// Stops the running command and shows `message` as it is.
@@ -578,7 +596,12 @@ end)"#
                 /// With `args`: every word is a positional, even one starting
                 /// with `-` (`:shift -1.2s`), as after argparse's `--`.
                 /// Default false.
-                positional_only: "boolean?",
+                positional_only: "boolean?";
+                scope Plugin since 7;
+                /// Whether the command is left out of the command list and
+                /// completion; it can still be run by name or key. Default
+                /// false.
+                hidden: "boolean?",
             ],
             methods: &[],
         },
@@ -637,6 +660,61 @@ end)"#
             methods: &[],
         },
         Class {
+            name: "moosub.MotionSpec",
+            scope: Scope::Plugin,
+            since: 7,
+            doc: "What `moosub.motion` registers.",
+            fields: lua_fields![scope Plugin since 7;
+                /// The motion's name, typed after `:` or bound to a key.
+                name: "string",
+                /// Returns the line to go to, from 1; nil to stay. `args`
+                /// is as a command's, with `args.count` the count typed.
+                target: "fun(cx: moosub.MotionCx, args: moosub.CommandArgs): integer?",
+                /// Other names the motion answers to.
+                aliases: "string[]?",
+                /// One line for the command list and completion.
+                description: "string?",
+                /// Whether it is left out of the command list and
+                /// completion. Default false.
+                hidden: "boolean?",
+                /// The words completion offers after the name.
+                complete: "string[]?",
+                /// The arguments it takes, declared as a command's `args` are.
+                args: "(string|moosub.Arg|moosub.ArgGroup)[]?",
+                /// With `args`: every word is a positional, even one
+                /// starting with `-` (`:relative -1`). Default false.
+                positional_only: "boolean?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.OperatorSpec",
+            scope: Scope::Plugin,
+            since: 7,
+            doc: "What `moosub.operator` registers.",
+            fields: lua_fields![scope Plugin since 7;
+                /// The operator's name, typed after `:` or bound to a key.
+                name: "string",
+                /// Acts on `span`; `args` is as a command's.
+                run: "fun(cx: moosub.Cx, span: moosub.Span, args: moosub.CommandArgs)",
+                /// Other names the operator answers to.
+                aliases: "string[]?",
+                /// One line for the command list and completion.
+                description: "string?",
+                /// Whether it is left out of the command list and
+                /// completion. Default false.
+                hidden: "boolean?",
+                /// The words completion offers after the name.
+                complete: "string[]?",
+                /// The arguments it takes, declared as a command's `args` are.
+                args: "(string|moosub.Arg|moosub.ArgGroup)[]?",
+                /// With `args`: every word is a positional, even one
+                /// starting with `-`. Default false.
+                positional_only: "boolean?",
+            ],
+            methods: &[],
+        },
+        Class {
             name: "moosub.CommandArgs",
             scope: Scope::Plugin,
             since: 1,
@@ -676,813 +754,905 @@ pub(crate) const COMMAND_CONTEXT: Group = Group {
     aliases: &[],
     functions: &[],
     fields: &[],
-    classes: &[Class {
-        name: "moosub.Cx",
-        scope: Scope::Plugin,
-        since: 1,
-        doc: "A command's handle on the editor (see above).",
-        fields: &[],
-        methods: lua_api! {
-            /// How many lines the document has.
-            fn "count"() -> (
-                /// The number of lines.
-                n: "integer",
-            )
-            scope Plugin since 1;
+    classes: &[
+        Class {
+            name: "moosub.Cx",
+            scope: Scope::Plugin,
+            since: 1,
+            doc: "A command's handle on the editor (see above).",
+            fields: &[],
+            methods: lua_api! {
+                /// How many lines the document has.
+                fn "count"() -> (
+                    /// The number of lines.
+                    n: "integer",
+                )
+                scope Plugin since 1;
 
-            /// Line `i`, as it is now.
-            ///
-            /// The view keeps the line as it was read: after `cx:edit(i, ...)`
-            /// read it again for the new values.
-            fn "line"(
-                /// The line's number, from 1.
-                i: "integer",
-            ) -> (
-                /// The line; nil when there's no line `i`.
-                line: "moosub.Line?",
-            )
-            scope Plugin since 1;
+                /// Line `i`, as it is now.
+                ///
+                /// The view keeps the line as it was read: after `cx:edit(i, ...)`
+                /// read it again for the new values.
+                fn "line"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                ) -> (
+                    /// The line; nil when there's no line `i`.
+                    line: "moosub.Line?",
+                )
+                scope Plugin since 1;
 
-            /// Every line, for a generic `for`, without copying them.
-            fn "lines"() -> (
-                /// The iterator function.
-                next: "fun(cx: moosub.Cx, i: integer): integer?, moosub.Line?",
-                /// Its state, `cx`.
-                cx: "moosub.Cx",
-                /// Its start, 0.
-                start: "integer",
-            )
-            example r#"for i, line in cx:lines() do
+                /// Every line, for a generic `for`, without copying them.
+                fn "lines"() -> (
+                    /// The iterator function.
+                    next: "fun(cx: moosub.Cx, i: integer): integer?, moosub.Line?",
+                    /// Its state, `cx`.
+                    cx: "moosub.Cx",
+                    /// Its start, 0.
+                    start: "integer",
+                )
+                example r#"for i, line in cx:lines() do
   if line.text == "" then cx:flash(("line %d is empty"):format(i)) end
 end"#
-            scope Plugin since 1;
+                scope Plugin since 1;
 
-            /// The lines whose fields have all the values given, compared
-            /// without reading every line into Lua: a whole-document search
-            /// that costs only the lines it finds.
-            fn "find"(
-                /// The values to look for, as `cx:edit` takes them.
-                fields: "moosub.LineFields",
-            ) -> (
-                /// Their numbers, from 1, in order; empty when none match.
-                lines: "integer[]",
-            )
-            errors "When a field is as `cx:edit` refuses."
-            example r#"for _, i in ipairs(cx:find({actor = "Bob"})) do
+                /// The lines whose fields have all the values given, compared
+                /// without reading every line into Lua: a whole-document search
+                /// that costs only the lines it finds.
+                fn "find"(
+                    /// The values to look for, as `cx:edit` takes them.
+                    fields: "moosub.LineFields",
+                ) -> (
+                    /// Their numbers, from 1, in order; empty when none match.
+                    lines: "integer[]",
+                )
+                errors "When a field is as `cx:edit` refuses."
+                example r#"for _, i in ipairs(cx:find({actor = "Bob"})) do
   cx:edit(i, {actor = "Carol"})
 end"#
-            scope Plugin since 6;
+                scope Plugin since 6;
 
-            /// The line the cursor is on.
-            fn "current"() -> (
-                /// Its number, from 1; nil when the document has no lines.
-                i: "integer?",
-            )
-            scope Plugin since 1;
+                /// The line the cursor is on.
+                fn "current"() -> (
+                    /// Its number, from 1; nil when the document has no lines.
+                    i: "integer?",
+                )
+                scope Plugin since 1;
 
-            /// The lines the command works on: the selection, the range of
-            /// `:A,Bname`, or the current line when nothing is selected.
-            fn "selection"() -> (
-                /// Their numbers, from 1, in order; empty when there are none.
-                lines: "integer[]",
-            )
-            scope Plugin since 1;
+                /// The lines the command works on: the selection, the range of
+                /// `:A,Bname`, or the current line when nothing is selected.
+                fn "selection"() -> (
+                    /// Their numbers, from 1, in order; empty when there are none.
+                    lines: "integer[]",
+                )
+                scope Plugin since 1;
 
-            /// The span of lines the command works on: from the selection's
-            /// first line to its last, the range of `:A,Bname`, or the
-            /// current line when nothing is selected.
-            fn "range"() -> (
-                /// Its first line, from 1; nil when there are no lines.
-                first: "integer?",
-                /// Its last line.
-                last: "integer?",
-            )
-            scope Plugin since 6;
+                /// The span of lines the command works on: from the selection's
+                /// first line to its last, the range of `:A,Bname`, or the
+                /// current line when nothing is selected.
+                fn "range"() -> (
+                    /// Its first line, from 1; nil when there are no lines.
+                    first: "integer?",
+                    /// Its last line.
+                    last: "integer?",
+                )
+                scope Plugin since 6;
 
-            /// The time `time` names, from `from_ms` when it's relative:
-            /// frames count on the video's frame times.
-            fn "resolve_time"(
-                /// The time.
-                time: "moosub.Time",
-                /// What a relative time moves from, in ms.
-                from_ms: "integer",
-            ) -> (
-                /// The time in ms (a relative one in ms stops at 0); nil
-                /// when it's in frames and no video is open.
-                ms: "integer?",
-                /// Why not (`times in frames need a video`).
-                error: "string?",
-            )
-            scope Plugin since 6;
+                /// The time `time` names, from `from_ms` when it's relative:
+                /// frames count on the video's frame times.
+                fn "resolve_time"(
+                    /// The time.
+                    time: "moosub.Time",
+                    /// What a relative time moves from, in ms.
+                    from_ms: "integer",
+                ) -> (
+                    /// The time in ms (a relative one in ms stops at 0); nil
+                    /// when it's in frames and no video is open.
+                    ms: "integer?",
+                    /// Why not (`times in frames need a video`).
+                    error: "string?",
+                )
+                scope Plugin since 6;
 
-            /// Moves line `i`'s start or end to `ms`, as the timing
-            /// commands do: with the `timing_autoglue` setting, the
-            /// neighbour ending (or starting) on the same frame goes along.
-            fn "set_boundary"(
-                /// The line's number, from 1.
-                i: "integer",
-                /// `"start"` or `"end"`.
-                edge: "string",
-                /// The new time in ms.
-                ms: "integer",
-            )
-            errors "When there's no line `i`, or `edge` is neither."
-            scope Plugin since 6;
+                /// Moves line `i`'s start or end to `ms`, as the timing
+                /// commands do: with the `timing_autoglue` setting, the
+                /// neighbour ending (or starting) on the same frame goes along.
+                fn "set_boundary"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                    /// `"start"` or `"end"`.
+                    edge: "string",
+                    /// The new time in ms.
+                    ms: "integer",
+                )
+                errors "When there's no line `i`, or `edge` is neither."
+                scope Plugin since 6;
 
-            /// The visual selection's first and last line; nil when there's
-            /// none. Unlike `range`, never the current line alone.
-            fn "visual"() -> (
-                /// Its first line, from 1.
-                first: "integer?",
-                /// Its last line.
-                last: "integer?",
-            )
-            scope Plugin since 6;
+                /// The visual selection's first and last line; nil when there's
+                /// none. Unlike `range`, never the current line alone.
+                fn "visual"() -> (
+                    /// Its first line, from 1.
+                    first: "integer?",
+                    /// Its last line.
+                    last: "integer?",
+                )
+                scope Plugin since 6;
 
-            /// Makes lines `first` to `last` the visual selection, or
-            /// clears it when called with no lines. The lines aren't
-            /// checked against the document: a selection can outlast the
-            /// lines it covered.
-            fn "set_visual"(
-                /// Where it starts, from 1.
-                first: "integer?",
-                /// Where it ends.
-                last: "integer?",
-            )
-            scope Plugin since 7;
+                /// Makes lines `first` to `last` the visual selection, or
+                /// clears it when called with no lines. The lines aren't
+                /// checked against the document: a selection can outlast the
+                /// lines it covered.
+                fn "set_visual"(
+                    /// Where it starts, from 1.
+                    first: "integer?",
+                    /// Where it ends.
+                    last: "integer?",
+                )
+                scope Plugin since 7;
 
-            /// Makes the other end of the visual selection the active one,
-            /// and the current line: where the cursor goes on `o`. Does
-            /// nothing without a selection.
-            fn "swap_visual_ends"()
-            scope Plugin since 7;
+                /// Makes the other end of the visual selection the active one,
+                /// and the current line: where the cursor goes on `o`. Does
+                /// nothing without a selection.
+                fn "swap_visual_ends"()
+                scope Plugin since 7;
 
-            /// Toggles the current line in the selection: selected when it
-            /// was not, left out when it was, the selection gone when it
-            /// ends up empty.
-            fn "toggle_current_selected"()
-            scope Plugin since 7;
+                /// Toggles the current line in the selection: selected when it
+                /// was not, left out when it was, the selection gone when it
+                /// ends up empty.
+                fn "toggle_current_selected"()
+                scope Plugin since 7;
 
-            /// Moves `lines` one slot up (`direction` -1) or down (1) each,
-            /// past whatever line is there, keeping their order; the current
-            /// line and the selection go with them.
-            fn "move_lines"(
-                /// The lines' numbers, from 1.
-                lines: "integer[]",
-                /// -1 or 1.
-                direction: "integer",
-            ) -> (
-                /// False when a line was already at the edge: nothing moved.
-                moved: "boolean",
-            )
-            example r"local lines = cx:selection()
+                /// Moves `lines` one slot up (`direction` -1) or down (1) each,
+                /// past whatever line is there, keeping their order; the current
+                /// line and the selection go with them.
+                fn "move_lines"(
+                    /// The lines' numbers, from 1.
+                    lines: "integer[]",
+                    /// -1 or 1.
+                    direction: "integer",
+                ) -> (
+                    /// False when a line was already at the edge: nothing moved.
+                    moved: "boolean",
+                )
+                example r"local lines = cx:selection()
     if cx:move_lines(lines, -1) then
       for k, i in ipairs(lines) do lines[k] = i - 1 end
     end"
-            scope Plugin since 6;
+                scope Plugin since 6;
 
-            /// Reorders the lines from `first` on: the line now `order[1]`
-            /// goes first, and so on. Each line keeps its fields, and the
-            /// current line and the selection stay where they are.
-            fn "permute"(
-                /// Where the reordered lines start, from 1.
-                first: "integer",
-                /// Line numbers from `first` to `first + #order - 1`, each
-                /// once.
-                order: "integer[]",
-            )
-            errors "When `order` isn't such a reordering."
-            example r"-- reverses lines 3 to 5
-        cx:permute(3, {5, 4, 3})"
-            scope Plugin since 6;
+                /// Reorders the lines from `first` on: the line now `order[1]`
+                /// goes first, and so on. Each line keeps its fields, and the
+                /// current line and the selection stay where they are.
+                fn "permute"(
+                    /// Where the reordered lines start, from 1.
+                    first: "integer",
+                    /// Line numbers from `first` to `first + #order - 1`, each
+                    /// once.
+                    order: "integer[]",
+                )
+                errors "When `order` isn't such a reordering."
+                example r"-- reverses lines 3 to 5
+            cx:permute(3, {5, 4, 3})"
+                scope Plugin since 6;
 
-            /// Changes some of line `i`'s fields.
-            fn "edit"(
-                /// The line's number, from 1.
-                i: "integer",
-                /// The fields to set; the others stay as they are.
-                fields: "moosub.LineFields",
-            )
-            errors "When there's no line `i`, when a field isn't one lines \
-                    have, or when a value has the wrong type (`start_time \
-                    wants an integer`)."
-            example r#"local line = cx:line(i)
-        cx:edit(i, {end_time = line.end_time + 500, note = "extended"})"#
-            scope Plugin since 1;
+                /// Changes some of line `i`'s fields.
+                fn "edit"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                    /// The fields to set; the others stay as they are.
+                    fields: "moosub.LineFields",
+                )
+                errors "When there's no line `i`, when a field isn't one lines \
+                        have, or when a value has the wrong type (`start_time \
+                        wants an integer`)."
+                example r#"local line = cx:line(i)
+            cx:edit(i, {end_time = line.end_time + 500, note = "extended"})"#
+                scope Plugin since 1;
 
-            /// Inserts a blank line before line `i`, as the editor's own
-            /// insert does: it takes the gap's times (up to five seconds
-            /// after the line before, ending by the line after), becomes
-            /// the current line, and the selection is cleared.
-            ///
-            /// `i` may be one past the last line, to append; a document
-            /// with no lines takes `i` 1.
-            fn "new_line"(
-                /// The line to insert before, from 1.
-                i: "integer",
-            )
-            errors "When `i` is past the end by more than one."
-            scope Plugin since 7;
+                /// Inserts a blank line before line `i`, as the editor's own
+                /// insert does: it takes the gap's times (up to five seconds
+                /// after the line before, ending by the line after), becomes
+                /// the current line, and the selection is cleared.
+                ///
+                /// `i` may be one past the last line, to append; a document
+                /// with no lines takes `i` 1.
+                fn "new_line"(
+                    /// The line to insert before, from 1.
+                    i: "integer",
+                )
+                errors "When `i` is past the end by more than one."
+                scope Plugin since 7;
 
-            /// Inserts a new line before line `i`.
-            ///
-            /// The new line is an empty dialogue line with the fields given.
-            /// In a multilingual document it takes `texts` and `neutral`
-            /// like the others, and its `text` is the language being
-            /// edited. `i` may be one past the last line, to append.
-            fn "insert"(
-                /// Where the new line goes, from 1 to `cx:count() + 1`.
-                i: "integer",
-                /// Its fields; nil for an empty line.
-                fields: "moosub.LineFields?",
-            )
-            errors "When `i` is out of range, or a field is as `cx:edit` refuses."
-            example r#"local line = cx:line(i)
+                /// Inserts a new line before line `i`.
+                ///
+                /// The new line is an empty dialogue line with the fields given.
+                /// In a multilingual document it takes `texts` and `neutral`
+                /// like the others, and its `text` is the language being
+                /// edited. `i` may be one past the last line, to append.
+                fn "insert"(
+                    /// Where the new line goes, from 1 to `cx:count() + 1`.
+                    i: "integer",
+                    /// Its fields; nil for an empty line.
+                    fields: "moosub.LineFields?",
+                )
+                errors "When `i` is out of range, or a field is as `cx:edit` refuses."
+                example r#"local line = cx:line(i)
 cx:insert(i + 1, {
   text = "(continued)",
   start_time = line.end_time,
   end_time = line.end_time + 1000,
   style = line.style,
 })"#
-            scope Plugin since 1;
+                scope Plugin since 1;
 
-            /// Removes `n` lines starting at line `i`.
-            ///
-            /// Fewer go when the document ends first; an `n` under 1 removes
-            /// one.
-            fn "remove"(
-                /// The first line to remove, from 1.
-                i: "integer",
-                /// How many; default 1.
-                n: "integer?",
-            )
-            errors "When there's no line `i`."
-            scope Plugin since 1;
+                /// Removes `n` lines starting at line `i`.
+                ///
+                /// Fewer go when the document ends first; an `n` under 1 removes
+                /// one.
+                fn "remove"(
+                    /// The first line to remove, from 1.
+                    i: "integer",
+                    /// How many; default 1.
+                    n: "integer?",
+                )
+                errors "When there's no line `i`."
+                scope Plugin since 1;
 
-            /// A `[Script Info]` value.
-            fn "info"(
-                /// Its key, as written in the file: `"PlayResX"`.
-                key: "string",
-            ) -> (
-                /// The value; nil when the key isn't there.
-                value: "string?",
-            )
-            scope Plugin since 1;
+                /// Puts lines on the clipboard, as yanking them does: whole
+                /// subtitles, pasted back as lines. They need not be next to
+                /// each other.
+                fn "yank_lines"(
+                    /// The lines' numbers, from 1; kept in this order.
+                    lines: "integer[]",
+                )
+                errors "When one is not a line."
+                scope Plugin since 7;
 
-            /// Sets or removes a `[Script Info]` value.
-            fn "set_info"(
-                /// Its key.
-                key: "string",
-                /// The new value; nil removes the key.
-                value: "string?",
-            )
-            scope Plugin since 1;
+                /// Removes lines, all at once and as one edit: the cursor goes
+                /// to the first removed position (or the last line if that is
+                /// gone), and the selection is dropped. Unlike `cx:remove` the
+                /// lines need not be next to each other.
+                fn "delete_lines"(
+                    /// The lines' numbers, from 1, in any order.
+                    lines: "integer[]",
+                )
+                errors "When one is not a line."
+                scope Plugin since 7;
 
-            /// The document's file.
-            fn "path"() -> (
-                /// Its path; nil for a document never saved.
-                path: "string?",
-            )
-            scope Plugin since 1;
+                /// A `[Script Info]` value.
+                fn "info"(
+                    /// Its key, as written in the file: `"PlayResX"`.
+                    key: "string",
+                ) -> (
+                    /// The value; nil when the key isn't there.
+                    value: "string?",
+                )
+                scope Plugin since 1;
 
-            /// Runs another command, as `:name words...` would, within this
-            /// command's undo step.
-            fn "run"(
-                /// The command's name or alias.
-                name: "string",
-                /// Its words.
-                vararg: "string",
-            )
-            errors "When the command doesn't exist or fails: the error is its \
-                    message, shown as it is if not caught."
-            example r#"cx:run("sub_delete")"#
-            scope Plugin since 1;
+                /// Sets or removes a `[Script Info]` value.
+                fn "set_info"(
+                    /// Its key.
+                    key: "string",
+                    /// The new value; nil removes the key.
+                    value: "string?",
+                )
+                scope Plugin since 1;
 
-            /// Runs another command with a count, as a key typed after
-            /// `count` would, within this command's undo step.
-            fn "run_counted"(
-                /// The count; nil for none (which is not 1: some commands
-                /// tell the two apart).
-                count: "integer?",
-                /// The command's name or alias.
-                name: "string",
-                /// Its words.
-                vararg: "string",
-            )
-            errors "When the command doesn't exist or fails: the error is its \
-                    message, shown as it is if not caught."
-            example r#"cx:run_counted(3, "relative", "1") -- three lines down"#
-            scope Plugin since 7;
+                /// The document's file.
+                fn "path"() -> (
+                    /// Its path; nil for a document never saved.
+                    path: "string?",
+                )
+                scope Plugin since 1;
 
-            /// Shows `message` in the editor's footer.
-            fn "flash"(
-                /// What to show.
-                message: "string",
-            )
-            scope Plugin since 1;
+                /// Runs another command, as `:name words...` would, within this
+                /// command's undo step.
+                fn "run"(
+                    /// The command's name or alias.
+                    name: "string",
+                    /// Its words.
+                    vararg: "string",
+                )
+                errors "When the command doesn't exist or fails: the error is its \
+                        message, shown as it is if not caught."
+                example r#"cx:run("sub_delete")"#
+                scope Plugin since 1;
 
-            /// Clears the message line.
-            fn "clear_flash"()
-            scope Plugin since 6;
+                /// Runs another command with a count, as a key typed after
+                /// `count` would, within this command's undo step.
+                fn "run_counted"(
+                    /// The count; nil for none (which is not 1: some commands
+                    /// tell the two apart).
+                    count: "integer?",
+                    /// The command's name or alias.
+                    name: "string",
+                    /// Its words.
+                    vararg: "string",
+                )
+                errors "When the command doesn't exist or fails: the error is its \
+                        message, shown as it is if not caught."
+                example r#"cx:run_counted(3, "relative", "1") -- three lines down"#
+                scope Plugin since 7;
 
-            /// Shows `rows` over the grid under `title`, as a popup list
-            /// the user closes.
-            fn "show_list"(
-                /// The popup's title.
-                title: "string",
-                /// Its rows, top first.
-                rows: "string[]",
-            )
-            example r#"cx:show_list("Actors", {"Mako (2)", "Guy (1)"})"#
-            scope Plugin since 6;
+                /// Shows `message` in the editor's footer.
+                fn "flash"(
+                    /// What to show.
+                    message: "string",
+                )
+                scope Plugin since 1;
 
-            /// Everything the checkers (the editor's and the plugins') find
-            /// in the document, the lines top first and each line's
-            /// problems in the order its checkers found them. A checker
-            /// sees the video's scene cuts and the document's language, as
-            /// it does while the editor marks the grid.
-            fn "problems"() -> (
-                /// The problems.
-                found: "moosub.DocumentProblem[]",
-            )
-            example r"for _, found in ipairs(cx:problems()) do
+                /// Clears the message line.
+                fn "clear_flash"()
+                scope Plugin since 6;
+
+                /// Shows `rows` over the grid under `title`, as a popup list
+                /// the user closes.
+                fn "show_list"(
+                    /// The popup's title.
+                    title: "string",
+                    /// Its rows, top first.
+                    rows: "string[]",
+                )
+                example r#"cx:show_list("Actors", {"Mako (2)", "Guy (1)"})"#
+                scope Plugin since 6;
+
+                /// Everything the checkers (the editor's and the plugins') find
+                /// in the document, the lines top first and each line's
+                /// problems in the order its checkers found them. A checker
+                /// sees the video's scene cuts and the document's language, as
+                /// it does while the editor marks the grid.
+                fn "problems"() -> (
+                    /// The problems.
+                    found: "moosub.DocumentProblem[]",
+                )
+                example r"for _, found in ipairs(cx:problems()) do
   print(found.line, found.message)
 end"
-            scope Plugin since 7;
+                scope Plugin since 7;
 
-            /// The player's speed, volume and mute.
-            fn "playback"() -> (
-                /// The player's state.
-                state: "moosub.Playback",
-            )
-            scope Plugin since 6;
+                /// The player's speed, volume and mute.
+                fn "playback"() -> (
+                    /// The player's state.
+                    state: "moosub.Playback",
+                )
+                scope Plugin since 6;
 
-            /// Sets the player's speed, volume or mute: the fields given.
-            ///
-            /// The speed is clamped to what the player takes, the volume
-            /// to 0..100; a field left out stays as it is.
-            fn "set_playback"(
-                /// The fields to change.
-                fields: "moosub.PlaybackEdit",
-            )
-            errors "When a field has the wrong type."
-            example r"local volume = cx:playback().volume
-        cx:set_playback({volume = volume + 5})"
-            scope Plugin since 6;
+                /// Sets the player's speed, volume or mute: the fields given.
+                ///
+                /// The speed is clamped to what the player takes, the volume
+                /// to 0..100; a field left out stays as it is.
+                fn "set_playback"(
+                    /// The fields to change.
+                    fields: "moosub.PlaybackEdit",
+                )
+                errors "When a field has the wrong type."
+                example r"local volume = cx:playback().volume
+            cx:set_playback({volume = volume + 5})"
+                scope Plugin since 6;
 
-            /// Asks the frontend to size the video pane to the picture's
-            /// aspect, so it shows no bars; a frontend without panes
-            /// ignores it.
-            fn "fit_video"()
-            scope Plugin since 6;
+                /// Asks the frontend to size the video pane to the picture's
+                /// aspect, so it shows no bars; a frontend without panes
+                /// ignores it.
+                fn "fit_video"()
+                scope Plugin since 6;
 
-            /// Asks the frontend to switch its window in or out of
-            /// fullscreen; a frontend without a window ignores it.
-            fn "toggle_fullscreen"()
-            scope Plugin since 6;
+                /// Asks the frontend to switch its window in or out of
+                /// fullscreen; a frontend without a window ignores it.
+                fn "toggle_fullscreen"()
+                scope Plugin since 6;
 
-            /// The style `name` as the document's lines use it: its own, or
-            /// one its includes bring in (only its own while an include
-            /// can't be read).
-            ///
-            /// The styles are read once, when a command first asks.
-            fn "style"(
-                /// The style's name.
-                name: "string",
-            ) -> (
-                /// The style; nil when there's none of that name.
-                style: "moosub.Style?",
-            )
-            scope Plugin since 6;
+                /// The style `name` as the document's lines use it: its own, or
+                /// one its includes bring in (only its own while an include
+                /// can't be read).
+                ///
+                /// The styles are read once, when a command first asks.
+                fn "style"(
+                    /// The style's name.
+                    name: "string",
+                ) -> (
+                    /// The style; nil when there's none of that name.
+                    style: "moosub.Style?",
+                )
+                scope Plugin since 6;
 
-            /// The names of the styles the document itself defines, in
-            /// its order; the ones its includes bring in are not among
-            /// them.
-            fn "style_names"() -> (
-                /// The names.
-                names: "string[]",
-            )
-            scope Plugin since 7;
+                /// The names of the styles the document itself defines, in
+                /// its order; the ones its includes bring in are not among
+                /// them.
+                fn "style_names"() -> (
+                    /// The names.
+                    names: "string[]",
+                )
+                scope Plugin since 7;
 
-            /// The editor's mode: `"normal"`, `"timing"`, `"visual"`,
-            /// `"op_pending"`, `"command_line"`, `"text_normal"`,
-            /// `"text_insert"`, `"text_visual"` or `"overlay"`.
-            fn "mode"() -> (
-                /// The mode's name.
-                mode: "string",
-            )
-            scope Plugin since 7;
+                /// The editor's mode: `"normal"`, `"timing"`, `"visual"`,
+                /// `"op_pending"`, `"command_line"`, `"text_normal"`,
+                /// `"text_insert"`, `"text_visual"` or `"overlay"`.
+                fn "mode"() -> (
+                    /// The mode's name.
+                    mode: "string",
+                )
+                scope Plugin since 7;
 
-            /// The grid's visible window: the line at its top and how many
-            /// rows it shows.
-            fn "viewport"() -> (
-                /// The first visible line, from 1.
-                top: "integer",
-                /// How many rows the grid shows.
-                height: "integer",
-            )
-            scope Plugin since 7;
+                /// The grid's visible window: the line at its top and how many
+                /// rows it shows.
+                fn "viewport"() -> (
+                    /// The first visible line, from 1.
+                    top: "integer",
+                    /// How many rows the grid shows.
+                    height: "integer",
+                )
+                scope Plugin since 7;
 
-            /// Scrolls the grid so line `top` is its first visible one,
-            /// leaving the cursor and the selection where they are. `top`
-            /// is not clamped: past the document's end the grid shows
-            /// nothing.
-            fn "set_viewport_top"(
-                /// The line to show first, from 1.
-                top: "integer",
-            )
-            errors "When `top` is less than 1."
-            scope Plugin since 7;
+                /// Scrolls the grid so line `top` is its first visible one,
+                /// leaving the cursor and the selection where they are. `top`
+                /// is not clamped: past the document's end the grid shows
+                /// nothing.
+                fn "set_viewport_top"(
+                    /// The line to show first, from 1.
+                    top: "integer",
+                )
+                errors "When `top` is less than 1."
+                scope Plugin since 7;
 
-            /// Moves text normal mode's edit to line `i`, as a click on
-            /// that line does: what was typed is written back to the old
-            /// line, `i` becomes the current line, and the same field of it
-            /// opens for editing. Does nothing in any other mode.
-            fn "reopen_field_edit"(
-                /// The line's number, from 1.
-                i: "integer",
-            )
-            errors "When there's no line `i`."
-            scope Plugin since 7;
+                /// Moves text normal mode's edit to line `i`, as a click on
+                /// that line does: what was typed is written back to the old
+                /// line, `i` becomes the current line, and the same field of it
+                /// opens for editing. Does nothing in any other mode.
+                fn "reopen_field_edit"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                )
+                errors "When there's no line `i`."
+                scope Plugin since 7;
 
-            /// Borrows timing mode for the next key, as `<c-t>` does, like
-            /// vim's insert-mode `<c-o>`: what was typed in the field is
-            /// written to the line, the key runs in timing mode, then the
-            /// mode and the edit come back. Does nothing while a key is
-            /// already borrowed, or in the command line or an overlay.
-            fn "enter_timing_once"()
-            scope Plugin since 7;
+                /// Borrows timing mode for the next key, as `<c-t>` does, like
+                /// vim's insert-mode `<c-o>`: what was typed in the field is
+                /// written to the line, the key runs in timing mode, then the
+                /// mode and the edit come back. Does nothing while a key is
+                /// already borrowed, or in the command line or an overlay.
+                fn "enter_timing_once"()
+                scope Plugin since 7;
 
-            /// Returns to normal mode, as an edit made from visual mode
-            /// does once it's done.
-            fn "normal_mode"()
-            scope Plugin since 6;
+                /// Returns to normal mode, as an edit made from visual mode
+                /// does once it's done.
+                fn "normal_mode"()
+                scope Plugin since 6;
 
-            /// The playhead, in ms; nil with no video.
-            fn "position"() -> (
-                /// Where the playhead is.
-                ms: "integer?",
-            )
-            scope Plugin since 6;
+                /// The playhead, in ms; nil with no video.
+                fn "position"() -> (
+                    /// Where the playhead is.
+                    ms: "integer?",
+                )
+                scope Plugin since 6;
 
-            /// Whether the video is playing.
-            fn "playing"() -> (
-                /// False when paused or with no video.
-                playing: "boolean",
-            )
-            scope Plugin since 6;
+                /// Whether the video is playing.
+                fn "playing"() -> (
+                    /// False when paused or with no video.
+                    playing: "boolean",
+                )
+                scope Plugin since 6;
 
-            /// Makes line `i` current; with `follow` false, the playhead
-            /// stays where it is instead of seeking to the line.
-            fn "set_current"(
-                /// The line's number, from 1.
-                i: "integer",
-                /// Whether the playhead goes to the line. Default true.
-                follow: "boolean?",
-            )
-            errors "When there's no line `i`."
-            scope Plugin since 6;
+                /// Makes line `i` current; with `follow` false, the playhead
+                /// stays where it is instead of seeking to the line.
+                fn "set_current"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                    /// Whether the playhead goes to the line. Default true.
+                    follow: "boolean?",
+                )
+                errors "When there's no line `i`."
+                scope Plugin since 6;
 
-            /// A setting's value, as `:set name` shows it: a boolean, an
-            /// integer, a number, or a string (a color as `#rrggbb`).
-            fn "setting"(
-                /// The setting's name.
-                name: "string",
-            ) -> (
-                /// Its value.
-                value: "boolean|integer|number|string",
-            )
-            errors "When there's no setting `name`."
-            example r#"local ms = cx:setting("default_sub_duration_ms")"#
-            scope Plugin since 6;
+                /// A setting's value, as `:set name` shows it: a boolean, an
+                /// integer, a number, or a string (a color as `#rrggbb`).
+                fn "setting"(
+                    /// The setting's name.
+                    name: "string",
+                ) -> (
+                    /// Its value.
+                    value: "boolean|integer|number|string",
+                )
+                errors "When there's no setting `name`."
+                example r#"local ms = cx:setting("default_sub_duration_ms")"#
+                scope Plugin since 6;
 
-            /// Sets a setting, as `:set name=value` does: the value is
-            /// checked and clamped to the setting's range.
-            fn "set_setting"(
-                /// The setting's name.
-                name: "string",
-                /// Its new value.
-                value: "boolean|integer|number|string",
-            )
-            errors "When there's no setting `name`, or `value` isn't one it \
-                    takes."
-            example r#"cx:set_setting("waveform_span_ms", 6000)"#
-            scope Plugin since 7;
+                /// Sets a setting, as `:set name=value` does: the value is
+                /// checked and clamped to the setting's range.
+                fn "set_setting"(
+                    /// The setting's name.
+                    name: "string",
+                    /// Its new value.
+                    value: "boolean|integer|number|string",
+                )
+                errors "When there's no setting `name`, or `value` isn't one it \
+                        takes."
+                example r#"cx:set_setting("waveform_span_ms", 6000)"#
+                scope Plugin since 7;
 
-            /// What is known of a setting: how `:set` shows it, and
-            /// whether it is on/off, needs a restart or was changed.
-            fn "describe_setting"(
-                /// The setting's name.
-                name: "string",
-            ) -> (
-                /// Its description; nil when there's no setting `name`.
-                info: "moosub.SettingInfo?",
-            )
-            example r#"local info = cx:describe_setting("scrolloff")"#
-            scope Plugin since 7;
+                /// What is known of a setting: how `:set` shows it, and
+                /// whether it is on/off, needs a restart or was changed.
+                fn "describe_setting"(
+                    /// The setting's name.
+                    name: "string",
+                ) -> (
+                    /// Its description; nil when there's no setting `name`.
+                    info: "moosub.SettingInfo?",
+                )
+                example r#"local info = cx:describe_setting("scrolloff")"#
+                scope Plugin since 7;
 
-            /// Puts a setting back to its default, as `:set name&` does.
-            fn "reset_setting"(
-                /// The setting's name.
-                name: "string",
-            )
-            errors "When there's no setting `name`."
-            scope Plugin since 7;
+                /// Puts a setting back to its default, as `:set name&` does.
+                fn "reset_setting"(
+                    /// The setting's name.
+                    name: "string",
+                )
+                errors "When there's no setting `name`."
+                scope Plugin since 7;
 
-            /// `ms` moved `delta` frames along the video (back when
-            /// negative), stopping at the first and last frame; `ms` as it
-            /// is with no video.
-            fn "step_frames"(
-                /// Where to start, in ms.
-                ms: "integer",
-                /// How many frames to move.
-                delta: "integer",
-            ) -> (
-                /// Where that lands, in ms.
-                ms: "integer",
-            )
-            scope Plugin since 6;
+                /// `ms` moved `delta` frames along the video (back when
+                /// negative), stopping at the first and last frame; `ms` as it
+                /// is with no video.
+                fn "step_frames"(
+                    /// Where to start, in ms.
+                    ms: "integer",
+                    /// How many frames to move.
+                    delta: "integer",
+                ) -> (
+                    /// Where that lands, in ms.
+                    ms: "integer",
+                )
+                scope Plugin since 6;
 
-            /// The frame nearest `ms` (the earlier one on a tie); nil with
-            /// no video.
-            fn "nearest_frame"(
-                /// The time, in ms.
-                ms: "integer",
-            ) -> (
-                /// The frame's time, in ms.
-                ms: "integer?",
-            )
-            scope Plugin since 6;
+                /// The frame nearest `ms` (the earlier one on a tie); nil with
+                /// no video.
+                fn "nearest_frame"(
+                    /// The time, in ms.
+                    ms: "integer",
+                ) -> (
+                    /// The frame's time, in ms.
+                    ms: "integer?",
+                )
+                scope Plugin since 6;
 
-            /// The nearest keyframe (or scene change the video band found)
-            /// before or after `ms`.
-            fn "mark"(
-                /// `"keyframe"` or `"scene"`.
-                kind: "string",
-                /// The time, in ms.
-                ms: "integer",
-                /// `"prev"` (strictly before) or `"next"` (strictly after).
-                direction: "string",
-                /// How many marks that way; held to the last one there is.
-                /// Defaults to 1.
-                steps: "integer?",
-            ) -> (
-                /// The mark's time, in ms; nil when there's none that way.
-                ms: "integer?",
-                /// Why there are no marks at all (`No scene changes
-                /// (yet)`); nil when there are.
-                error: "string?",
-            )
-            errors "When `kind` or `direction` is neither."
-            scope Plugin since 6;
+                /// The nearest keyframe (or scene change the video band found)
+                /// before or after `ms`.
+                fn "mark"(
+                    /// `"keyframe"` or `"scene"`.
+                    kind: "string",
+                    /// The time, in ms.
+                    ms: "integer",
+                    /// `"prev"` (strictly before) or `"next"` (strictly after).
+                    direction: "string",
+                    /// How many marks that way; held to the last one there is.
+                    /// Defaults to 1.
+                    steps: "integer?",
+                ) -> (
+                    /// The mark's time, in ms; nil when there's none that way.
+                    ms: "integer?",
+                    /// Why there are no marks at all (`No scene changes
+                    /// (yet)`); nil when there are.
+                    error: "string?",
+                )
+                errors "When `kind` or `direction` is neither."
+                scope Plugin since 6;
 
-            /// What line `i`'s text would be with the soft breaks autobreak
-            /// puts in it, as the file would be written: the text with
-            /// ASS's soft break, a backslash and a lower-case `n`, at each
-            /// break. Nil when the line needs none, has a break of its
-            /// own, isn't a line to break, or when there is no text
-            /// measurer (the editor has no renderer).
-            ///
-            /// The breaks are computed for the whole document when first
-            /// asked, and not again: ask in a command that hasn't edited
-            /// the lines.
-            fn "soft_broken"(
-                /// The line's number, from 1.
-                i: "integer",
-            ) -> (
-                /// The text with breaks; nil when it stays as it is.
-                text: "string?",
-            )
-            errors "When there is no such line."
-            example r"local broken = cx:soft_broken(1)
-        if broken then cx:flash(broken) end"
-            scope Plugin since 7;
+                /// What line `i`'s text would be with the soft breaks autobreak
+                /// puts in it, as the file would be written: the text with
+                /// ASS's soft break, a backslash and a lower-case `n`, at each
+                /// break. Nil when the line needs none, has a break of its
+                /// own, isn't a line to break, or when there is no text
+                /// measurer (the editor has no renderer).
+                ///
+                /// The breaks are computed for the whole document when first
+                /// asked, and not again: ask in a command that hasn't edited
+                /// the lines.
+                fn "soft_broken"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                ) -> (
+                    /// The text with breaks; nil when it stays as it is.
+                    text: "string?",
+                )
+                errors "When there is no such line."
+                example r"local broken = cx:soft_broken(1)
+            if broken then cx:flash(broken) end"
+                scope Plugin since 7;
 
-            /// The language (or `"note"`) the side column shows next to the
-            /// text being edited, which `line.note` holds in each line.
-            fn "side_column"() -> (
-                /// The key; nil in a single-language document.
-                side: "string?",
-            )
-            scope Plugin since 7;
+                /// The language (or `"note"`) the side column shows next to the
+                /// text being edited, which `line.note` holds in each line.
+                fn "side_column"() -> (
+                    /// The key; nil in a single-language document.
+                    side: "string?",
+                )
+                scope Plugin since 7;
 
-            /// The document's audio file, as the spectrogram would load it
-            /// (no fallback to the video).
-            fn "audio_path"() -> (
-                /// The path; nil when the document has no audio file that
-                /// exists.
-                path: "string?",
-            )
-            scope Plugin since 7;
+                /// The document's audio file, as the spectrogram would load it
+                /// (no fallback to the video).
+                fn "audio_path"() -> (
+                    /// The path; nil when the document has no audio file that
+                    /// exists.
+                    path: "string?",
+                )
+                scope Plugin since 7;
 
-            /// The document's video file.
-            fn "video_path"() -> (
-                /// The path; nil when the document has no video file that
-                /// exists.
-                path: "string?",
-            )
-            scope Plugin since 7;
+                /// The document's video file.
+                fn "video_path"() -> (
+                    /// The path; nil when the document has no video file that
+                    /// exists.
+                    path: "string?",
+                )
+                scope Plugin since 7;
 
-            /// When each frame of the video starts, in ms, sorted.
-            fn "frame_times"() -> (
-                /// The times; empty without a video.
-                times: "integer[]",
-            )
-            scope Plugin since 7;
+                /// When each frame of the video starts, in ms, sorted.
+                fn "frame_times"() -> (
+                    /// The times; empty without a video.
+                    times: "integer[]",
+                )
+                scope Plugin since 7;
 
-            /// The video's keyframes, in ms, sorted.
-            fn "keyframes"() -> (
-                /// The times; empty without a video.
-                times: "integer[]",
-            )
-            scope Plugin since 7;
+                /// The video's keyframes, in ms, sorted.
+                fn "keyframes"() -> (
+                    /// The times; empty without a video.
+                    times: "integer[]",
+                )
+                scope Plugin since 7;
 
-            /// The scene changes the video band has found so far, in ms,
-            /// sorted.
-            fn "scene_cuts"() -> (
-                /// The times; empty with none found.
-                times: "integer[]",
-            )
-            scope Plugin since 7;
+                /// The scene changes the video band has found so far, in ms,
+                /// sorted.
+                fn "scene_cuts"() -> (
+                    /// The times; empty with none found.
+                    times: "integer[]",
+                )
+                scope Plugin since 7;
 
-            /// Why there's no video to play: its error, or `No active
-            /// video`.
-            fn "no_video"() -> (
-                /// What to tell the user.
-                reason: "string",
-            )
-            scope Plugin since 6;
+                /// Why there's no video to play: its error, or `No active
+                /// video`.
+                fn "no_video"() -> (
+                    /// What to tell the user.
+                    reason: "string",
+                )
+                scope Plugin since 6;
 
-            /// Auditions the half second either side of `ms` when the
-            /// `timing_preview` setting is on, then puts the playhead back,
-            /// as the timing commands do after moving a boundary. Not while
-            /// playing.
-            fn "preview"(
-                /// The boundary, in ms.
-                ms: "integer",
-            )
-            scope Plugin since 6;
+                /// Auditions the half second either side of `ms` when the
+                /// `timing_preview` setting is on, then puts the playhead back,
+                /// as the timing commands do after moving a boundary. Not while
+                /// playing.
+                fn "preview"(
+                    /// The boundary, in ms.
+                    ms: "integer",
+                )
+                scope Plugin since 6;
 
-            /// Jumps the playhead to `ms` (at least 0), dropping a range
-            /// that was playing. Nothing is shown of the line the
-            /// playhead lands in; see `set_current` for that.
-            fn "seek"(
-                /// Where to go, in ms.
-                ms: "integer",
-                /// Whether to pause there too. Default false.
-                pause: "boolean?",
-            ) -> (
-                /// False, and nothing done, with no video ready.
-                done: "boolean",
-            )
-            scope Plugin since 6;
+                /// Jumps the playhead to `ms` (at least 0), dropping a range
+                /// that was playing. Nothing is shown of the line the
+                /// playhead lands in; see `set_current` for that.
+                fn "seek"(
+                    /// Where to go, in ms.
+                    ms: "integer",
+                    /// Whether to pause there too. Default false.
+                    pause: "boolean?",
+                ) -> (
+                    /// False, and nothing done, with no video ready.
+                    done: "boolean",
+                )
+                scope Plugin since 6;
 
-            /// The first line showing at `ms`, else the earliest one
-            /// starting after it; nil when there is neither (or no
-            /// document).
-            fn "line_at"(
-                /// The time, in ms.
-                ms: "integer",
-            ) -> (
-                /// The line's number, from 1.
-                i: "integer?",
-            )
-            scope Plugin since 6;
+                /// The first line showing at `ms`, else the earliest one
+                /// starting after it; nil when there is neither (or no
+                /// document).
+                fn "line_at"(
+                    /// The time, in ms.
+                    ms: "integer",
+                ) -> (
+                    /// The line's number, from 1.
+                    i: "integer?",
+                )
+                scope Plugin since 6;
 
-            /// The lines `ms` falls strictly inside: starting before it and
-            /// ending after it.
-            fn "lines_spanning"(
-                /// The time, in ms.
-                ms: "integer",
-            ) -> (
-                /// Their numbers, from 1, in order; empty when there are
-                /// none.
-                lines: "integer[]",
-            )
-            scope Plugin since 6;
+                /// The lines `ms` falls strictly inside: starting before it and
+                /// ending after it.
+                fn "lines_spanning"(
+                    /// The time, in ms.
+                    ms: "integer",
+                ) -> (
+                    /// Their numbers, from 1, in order; empty when there are
+                    /// none.
+                    lines: "integer[]",
+                )
+                scope Plugin since 6;
 
-            /// The first line, in document order, that starts after `ms`.
-            fn "first_starting_after"(
-                /// The time, in ms.
-                ms: "integer",
-            ) -> (
-                /// The line's number, from 1; nil when there is none.
-                i: "integer?",
-            )
-            scope Plugin since 6;
+                /// The first line, in document order, that starts after `ms`.
+                fn "first_starting_after"(
+                    /// The time, in ms.
+                    ms: "integer",
+                ) -> (
+                    /// The line's number, from 1; nil when there is none.
+                    i: "integer?",
+                )
+                scope Plugin since 6;
 
-            /// Inserts a copy of line `i`, with a new identity, right after
-            /// it: every field and language's text the same. The current
-            /// line and the selection stay as they are.
-            fn "duplicate"(
-                /// The line's number, from 1.
-                i: "integer",
-            )
-            errors "When there's no line `i`."
-            scope Plugin since 6;
+                /// Inserts a copy of line `i`, with a new identity, right after
+                /// it: every field and language's text the same. The current
+                /// line and the selection stay as they are.
+                fn "duplicate"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                )
+                errors "When there's no line `i`."
+                scope Plugin since 6;
 
-            /// The karaoke boundary picked on line `i` (`sl`, `sh` in timing
-            /// mode), from 1 between the first two syllables; nil when none
-            /// is picked, or the pick is on another line.
-            fn "picked_boundary"(
-                /// The line's number, from 1.
-                i: "integer",
-            ) -> (
-                /// The boundary.
-                boundary: "integer?",
-            )
-            errors "When there's no line `i`."
-            scope Plugin since 7;
+                /// The karaoke boundary picked on line `i` (`sl`, `sh` in timing
+                /// mode), from 1 between the first two syllables; nil when none
+                /// is picked, or the pick is on another line.
+                fn "picked_boundary"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                ) -> (
+                    /// The boundary.
+                    boundary: "integer?",
+                )
+                errors "When there's no line `i`."
+                scope Plugin since 7;
 
-            /// Picks karaoke boundary `boundary` of line `i`, as the pick
-            /// keys do: the next ones work from it.
-            fn "pick_boundary"(
-                /// The line's number, from 1.
-                i: "integer",
-                /// The boundary, from 1 between the first two syllables.
-                boundary: "integer",
-            )
-            errors "When there's no line `i`."
-            scope Plugin since 7;
+                /// Picks karaoke boundary `boundary` of line `i`, as the pick
+                /// keys do: the next ones work from it.
+                fn "pick_boundary"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                    /// The boundary, from 1 between the first two syllables.
+                    boundary: "integer",
+                )
+                errors "When there's no line `i`."
+                scope Plugin since 7;
 
-            /// Cuts line `i` into `pieces`: the first one is line `i`
-            /// itself with new times and text, the others new lines after
-            /// it, copies of it with their own times and text. They get no
-            /// note, and in a multilingual document no text in the other
-            /// languages. The current line and the selection stay as they
-            /// are, counting lines as before.
-            fn "split_line"(
-                /// The line's number, from 1.
-                i: "integer",
-                /// What it becomes, in order; at least one.
-                pieces: "moosub.LinePiece[]",
-            )
-            errors "When there's no line `i`, or no pieces."
-            scope Plugin since 7;
+                /// Cuts line `i` into `pieces`: the first one is line `i`
+                /// itself with new times and text, the others new lines after
+                /// it, copies of it with their own times and text. They get no
+                /// note, and in a multilingual document no text in the other
+                /// languages. The current line and the selection stay as they
+                /// are, counting lines as before.
+                fn "split_line"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                    /// What it becomes, in order; at least one.
+                    pieces: "moosub.LinePiece[]",
+                )
+                errors "When there's no line `i`, or no pieces."
+                scope Plugin since 7;
 
-            /// Makes lines `first` to `last` one line: line `first`, ending
-            /// where line `last` does, with `text` and `note`. In a
-            /// multilingual document the other languages' texts are the
-            /// lines' own, one after the other.
-            fn "merge_lines"(
-                /// The first line's number, from 1.
-                first: "integer",
-                /// The last line's number.
-                last: "integer",
-                /// The new text.
-                text: "string",
-                /// The new note.
-                note: "string",
-            )
-            errors "When there's no line `first` to `last`."
-            scope Plugin since 7;
+                /// Makes lines `first` to `last` one line: line `first`, ending
+                /// where line `last` does, with `text` and `note`. In a
+                /// multilingual document the other languages' texts are the
+                /// lines' own, one after the other.
+                fn "merge_lines"(
+                    /// The first line's number, from 1.
+                    first: "integer",
+                    /// The last line's number.
+                    last: "integer",
+                    /// The new text.
+                    text: "string",
+                    /// The new note.
+                    note: "string",
+                )
+                errors "When there's no line `first` to `last`."
+                scope Plugin since 7;
 
-            /// Lines the edges of the lines that line `i` includes up with
-            /// this video's scene cuts, where they sit a frame or two off
-            /// the included file's own, and keeps the moves in the line's
-            /// snap field, as `:snap` does.
-            fn "snap_includes"(
-                /// The line's number, from 1.
-                i: "integer",
-            ) -> (
-                /// How many edges already sit on a cut.
-                on_cuts: "integer",
-                /// How many edges were moved.
-                moved: "integer",
-                /// The times, in the included file, of the edges on a cut
-                /// there that found none here.
-                unmatched: "integer[]",
-            )
-            errors "When there's no line `i`; fails the command when `i` \
-                    includes nothing (`Not a line that includes another \
-                    file`) or the cuts can't be found (`Cannot snap: no \
-                    video backend`)."
-            scope Plugin since 7;
+                /// Lines the edges of the lines that line `i` includes up with
+                /// this video's scene cuts, where they sit a frame or two off
+                /// the included file's own, and keeps the moves in the line's
+                /// snap field, as `:snap` does.
+                fn "snap_includes"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                ) -> (
+                    /// How many edges already sit on a cut.
+                    on_cuts: "integer",
+                    /// How many edges were moved.
+                    moved: "integer",
+                    /// The times, in the included file, of the edges on a cut
+                    /// there that found none here.
+                    unmatched: "integer[]",
+                )
+                errors "When there's no line `i`; fails the command when `i` \
+                        includes nothing (`Not a line that includes another \
+                        file`) or the cuts can't be found (`Cannot snap: no \
+                        video backend`)."
+                scope Plugin since 7;
 
-            /// Pauses the video if it is playing, else resumes it.
-            fn "toggle_pause"() -> (
-                /// False, and nothing done, with no video ready.
-                done: "boolean",
-            )
-            scope Plugin since 6;
+                /// Pauses the video if it is playing, else resumes it.
+                fn "toggle_pause"() -> (
+                    /// False, and nothing done, with no video ready.
+                    done: "boolean",
+                )
+                scope Plugin since 6;
 
-            /// Plays the video from `start` to `stop`, then pauses there,
-            /// or, given `restore`, goes back to `restore` and pauses.
-            fn "play_range"(
-                /// Where to start, in ms.
-                start: "integer",
-                /// Where to stop, in ms. Nil plays on.
-                stop: "integer?",
-                /// Where the playhead goes back to when the range is
-                /// done, in ms. Nil leaves it at `stop`.
-                restore: "integer?",
-            ) -> (
-                /// False, and nothing done, with no video ready.
-                done: "boolean",
-            )
-            scope Plugin since 6;
+                /// Plays the video from `start` to `stop`, then pauses there,
+                /// or, given `restore`, goes back to `restore` and pauses.
+                fn "play_range"(
+                    /// Where to start, in ms.
+                    start: "integer",
+                    /// Where to stop, in ms. Nil plays on.
+                    stop: "integer?",
+                    /// Where the playhead goes back to when the range is
+                    /// done, in ms. Nil leaves it at `stop`.
+                    restore: "integer?",
+                ) -> (
+                    /// False, and nothing done, with no video ready.
+                    done: "boolean",
+                )
+                scope Plugin since 6;
+            },
         },
-    }],
+        Class {
+            name: "moosub.MotionCx",
+            scope: Scope::Plugin,
+            since: 7,
+            doc: "A motion's handle on the editor: what `moosub.motion`'s \
+                  `run` gets. It only reads, and is valid only while `run` \
+                  runs. Lines are numbered from 1.",
+            fields: &[],
+            methods: lua_api! {
+                /// How many lines the document has.
+                fn "count"() -> (
+                    /// The number of lines.
+                    n: "integer",
+                )
+                scope Plugin since 7;
+
+                /// Line `i`, as it is now.
+                fn "line"(
+                    /// The line's number, from 1.
+                    i: "integer",
+                ) -> (
+                    /// The line; nil when there's no line `i`.
+                    line: "moosub.Line?",
+                )
+                scope Plugin since 7;
+
+                /// The line the cursor is on.
+                fn "current"() -> (
+                    /// Its number, from 1; nil when the document has no lines.
+                    i: "integer?",
+                )
+                scope Plugin since 7;
+
+                /// The grid's visible window: the line at its top and how
+                /// many rows it shows.
+                fn "viewport"() -> (
+                    /// The first visible line, from 1.
+                    top: "integer",
+                    /// How many rows the grid shows.
+                    height: "integer",
+                )
+                scope Plugin since 7;
+            },
+        },
+        Class {
+            name: "moosub.Span",
+            scope: Scope::Plugin,
+            since: 7,
+            doc: "The lines an operator acts on, worked out as the editor \
+                  does: the selected lines; or up to the motion's target; or \
+                  for the key typed twice, the current line and as many \
+                  after it as the count says. An operator is not run on a \
+                  document without lines.",
+            fields: lua_fields![scope Plugin since 7;
+                /// The first line, from 1.
+                first: "integer",
+                /// The last line, from 1.
+                last: "integer",
+            ],
+            methods: lua_api! {
+                /// Every line of the span, in order. A selection need not be
+                /// contiguous: `first` and `last` are only its ends.
+                fn "lines"() -> (
+                    /// The lines' numbers, from 1, ascending.
+                    lines: "integer[]",
+                )
+                scope Plugin since 7;
+            },
+        },
+    ],
 };
 
 /// Failures told, before they're forgotten all at once.
@@ -1505,10 +1675,69 @@ pub struct Plugins {
 /// One `moosub.command`.
 struct Gathering {
     spec: Spec,
+    kind: Kind,
     name: String,
     run: Function,
     complete: Vec<String>,
     parser: Option<Parser>,
+}
+
+/// What `moosub.command`, `moosub.motion` and `moosub.operator` register.
+#[derive(Clone, Copy)]
+enum Kind {
+    Edit,
+    Motion,
+    Operator,
+}
+
+/// Reads a `moosub.CommandSpec` and gathers it as a command of `kind`.
+fn gather(lua: &Lua, spec: &Table, kind: Kind) -> mlua::Result<()> {
+    let name: String = spec.get("name")?;
+    // a motion's function is `target`, as `Motion::target` is
+    let run: Function = spec.get(if matches!(kind, Kind::Motion) {
+        "target"
+    } else {
+        "run"
+    })?;
+    let mut command = Spec::new(&name);
+    if let Some(aliases) = spec.get::<Option<Vec<String>>>("aliases")? {
+        for alias in &aliases {
+            command = command.alias(alias);
+        }
+    }
+    if let Some(description) = spec.get::<Option<String>>("description")? {
+        command = command.describe(&description);
+    }
+    if spec.get::<Option<bool>>("range")?.unwrap_or(false) {
+        command = command.takes_range();
+    }
+    if spec.get::<Option<bool>>("hidden")?.unwrap_or(false) {
+        command = command.hidden();
+    }
+    let complete = spec.get::<Option<Vec<String>>>("complete")?;
+    let parser = match spec.get::<Option<Table>>("args")? {
+        Some(args) => {
+            let parser = arg_parser(&name, &args);
+            let parser = parser.map_err(|e| mlua::Error::runtime(format!("{name}: args: {e}")))?;
+            let positional = spec.get::<Option<bool>>("positional_only")?;
+            Some(if positional.unwrap_or(false) {
+                parser.positional_only()
+            } else {
+                parser
+            })
+        }
+        None => None,
+    };
+    let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
+    gathered.commands.push(Gathering {
+        spec: command,
+        kind,
+        name,
+        run,
+        complete: complete.unwrap_or_default(),
+        parser,
+    });
+    Ok(())
 }
 
 /// What `moosub.command` and `moosub.lint` gathered while a plugin loaded.
@@ -1700,6 +1929,7 @@ impl Plugins {
         loaded.map_err(|e| engine::message(&e))?;
         for Gathering {
             spec,
+            kind,
             name,
             run,
             complete,
@@ -1713,8 +1943,13 @@ impl Plugins {
                 complete,
                 parser,
             };
+            let handler = match kind {
+                Kind::Edit => Handler::edit(command),
+                Kind::Motion => Handler::motion(kinds::LuaMotion(command)),
+                Kind::Operator => Handler::operator(kinds::LuaOperator(command)),
+            };
             registry
-                .register(spec, Handler::edit(command))
+                .register(spec, handler)
                 .map_err(|e| format!("command {name}: {e}"))?;
         }
         self.checkers.extend(gathered.checkers);
@@ -1974,6 +2209,28 @@ impl ParseArgs for LuaCommand {
     }
 }
 
+impl LuaCommand {
+    /// The `args` of a call: the words, `count`, and each declared
+    /// argument by its `dest`.
+    fn arguments(
+        &self,
+        argv: Argv<'_>,
+        count: Option<u32>,
+        parsed: Option<&Namespace>,
+    ) -> mlua::Result<Table> {
+        let arguments = self.lua.create_sequence_from(argv.iter())?;
+        if let Some(count) = count {
+            arguments.set("count", count)?;
+        }
+        for (dest, value) in parsed.into_iter().flat_map(Namespace::iter) {
+            if let Some(value) = value {
+                arguments.set(dest, arg_value(&self.lua, value)?)?;
+            }
+        }
+        Ok(arguments)
+    }
+}
+
 impl Edit for LuaCommand {
     fn run(
         &self,
@@ -1985,15 +2242,7 @@ impl Edit for LuaCommand {
         let host = jobs::host(lua).map_err(|e| CommandError::Failed(e.to_string()))?;
         host.enter(cx.editor_mut().services.jobs.poster(), cx.document_key());
         let ran = (|| {
-            let arguments = lua.create_sequence_from(argv.iter())?;
-            if let Some(count) = count {
-                arguments.set("count", count)?;
-            }
-            for (dest, value) in parsed.iter().flat_map(Namespace::iter) {
-                if let Some(value) = value {
-                    arguments.set(dest, arg_value(lua, value)?)?;
-                }
-            }
+            let arguments = self.arguments(argv, count, parsed.as_ref())?;
             lend(lua, cx, |handle| self.run.call::<()>((handle, arguments)))
         })();
         host.leave();
@@ -2246,6 +2495,7 @@ impl UserData for CxHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         let mut methods = Adapter(methods);
         LuaCx::add_document_methods(&mut methods);
+        LuaCx::add_line_list_methods(&mut methods);
         LuaCx::add_range_methods(&mut methods);
         LuaCx::add_visual_methods(&mut methods);
         LuaCx::add_editor_methods(&mut methods);
@@ -2260,6 +2510,29 @@ impl UserData for CxHandle {
 }
 
 impl LuaCx<'_, '_> {
+    /// The methods that take lines by number, any of them.
+    fn add_line_list_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("yank_lines", |_, this, wanted: Vec<i64>| {
+            let subs = &this.document()?.subs;
+            let all = subs.lines();
+            let picked = wanted
+                .iter()
+                .map(|&at| Self::index(at, all.len()).map(|i| Arc::clone(&all[i])))
+                .collect::<mlua::Result<Vec<_>>>()?;
+            this.cx.editor_mut().clipboard.set_lines(&picked);
+            Ok(())
+        });
+        methods.add_method_mut("delete_lines", |_, this, wanted: Vec<i64>| {
+            let subs = &mut this.document()?.subs;
+            let indices = wanted
+                .iter()
+                .map(|&at| Self::index(at, subs.count()))
+                .collect::<mlua::Result<Vec<_>>>()?;
+            subs.delete_indices(indices);
+            Ok(())
+        });
+    }
+
     /// The methods that read or change the active document.
     /// The playhead, the video's frames and marks, and the settings.
     fn add_media_methods<M: CxMethods>(methods: &mut M) {

@@ -346,6 +346,60 @@ function moosub.regex.compile(pattern, flags) end
 ---@param spec moosub.CommandSpec The command's name, aliases, description and `run`.
 function moosub.command(spec) end
 
+---Registers a motion: a command that says where the cursor goes,
+---for a key to move by, or for an operator to act up to
+---(`dj`).
+---
+---`spec.target(cx, args)` gets a read-only `moosub.MotionCx` and
+---returns the line to go to, from 1, or nil to stay. A line past
+---the document's ends is clamped. It cannot change the document.
+---An error shows as the editor's own commands' do and the cursor
+---stays. Names are as `moosub.command`'s.
+---
+---*For plugins only.*
+---
+---Errors: When `spec.name` or `spec.target` is missing or of the wrong type, or `spec.args` doesn't declare arguments.
+---
+---Example:
+---```lua
+---moosub.motion{
+---  name = "jump_ten",
+---  target = function(cx, args)
+---    local n = (args.count or 1) * 10
+---    return math.min((cx:current() or 1) + n, cx:count())
+---  end,
+---}
+---```
+---@param spec moosub.MotionSpec The motion's name, aliases, description and `run`.
+function moosub.motion(spec) end
+
+---Registers an operator: a command that acts on the lines a
+---motion covers (`dj`), the lines selected, or with the key
+---typed twice (`dd`), the current line and as many after it as
+---the count says.
+---
+---`spec.run(cx, span, args)` gets the ordinary `cx` and the
+---`moosub.Span` it acts on, and is one undo step, as a command is.
+---Names are as `moosub.command`'s.
+---
+---*For plugins only.*
+---
+---Errors: When `spec.name` or `spec.run` is missing or of the wrong type, or `spec.args` doesn't declare arguments.
+---
+---Example:
+---```lua
+---moosub.operator{
+---  name = "shout",
+---  run = function(cx, span, args)
+---    for _, i in ipairs(span:lines()) do
+---      cx:edit(i, {text = cx:line(i).text:upper()})
+---    end
+---  end,
+---}
+---```
+---@param spec moosub.OperatorSpec The operator's name, aliases, description and `run`.
+function moosub.operator(spec) end
+
 ---Stops the running command and shows `message` as it is.
 ---
 ---Use it for an error the user should read, such as a bad
@@ -948,6 +1002,7 @@ function Regex:replace(text, with, limit) end
 ---@field complete? string[] The words the command line offers after the name, besides the options and choices `args` declares.
 ---@field args? (string|moosub.Arg|moosub.ArgGroup)[] The arguments the command takes, declared as Python's argparse does (without abbreviations or `-h`): the words typed are read by them, a bad one refused with argparse's message and the usage line (`sort_subs: argument field: invalid choice: 'x' (choose from actor, end) (usage: sort_subs [--reverse] {actor,end})`), and `run`'s `args` holds each one's value by its `dest`. Without it, `run` gets the words as they are.
 ---@field positional_only? boolean With `args`: every word is a positional, even one starting with `-` (`:shift -1.2s`), as after argparse's `--`. Default false.
+---@field hidden? boolean Whether the command is left out of the command list and completion; it can still be run by name or key. Default false.
 
 ---One argument in `moosub.CommandSpec.args`: its names first, (`args[1]` onwards: one for a positional, the spellings of an option), then argparse's `add_argument` keywords. A name starting with `-` makes an option (`--name value` or `--name=value`), else a positional. A bare string stands for `{name}`, but an option given so is a flag (`action = "store_true"`). Its value in `args` is under its `dest`: the first long name without its dashes, `-` read as `_`; nil when not given and without a default.
 ---
@@ -968,6 +1023,32 @@ function Regex:replace(text, with, limit) end
 ---@class moosub.ArgGroup
 ---@field one_of (string|moosub.Arg)[] The options, each as in a command's `args`.
 ---@field required? boolean Whether one must be given. Default false.
+
+---What `moosub.motion` registers.
+---
+---*For plugins only.*
+---@class moosub.MotionSpec
+---@field name string The motion's name, typed after `:` or bound to a key.
+---@field target? fun(cx: moosub.MotionCx, args: moosub.CommandArgs): integer Returns the line to go to, from 1; nil to stay. `args` is as a command's, with `args.count` the count typed.
+---@field aliases? string[] Other names the motion answers to.
+---@field description? string One line for the command list and completion.
+---@field hidden? boolean Whether it is left out of the command list and completion. Default false.
+---@field complete? string[] The words completion offers after the name.
+---@field args? (string|moosub.Arg|moosub.ArgGroup)[] The arguments it takes, declared as a command's `args` are.
+---@field positional_only? boolean With `args`: every word is a positional, even one starting with `-` (`:relative -1`). Default false.
+
+---What `moosub.operator` registers.
+---
+---*For plugins only.*
+---@class moosub.OperatorSpec
+---@field name string The operator's name, typed after `:` or bound to a key.
+---@field run fun(cx: moosub.Cx, span: moosub.Span, args: moosub.CommandArgs) Acts on `span`; `args` is as a command's.
+---@field aliases? string[] Other names the operator answers to.
+---@field description? string One line for the command list and completion.
+---@field hidden? boolean Whether it is left out of the command list and completion. Default false.
+---@field complete? string[] The words completion offers after the name.
+---@field args? (string|moosub.Arg|moosub.ArgGroup)[] The arguments it takes, declared as a command's `args` are.
+---@field positional_only? boolean With `args`: every word is a positional, even one starting with `-`. Default false.
 
 ---What a command's `run` gets after `cx`: the words typed after its name, `args[1]` onwards, split as a shell would (quotes keep spaces). `:upper a 'b c'` gives `{"a", "b c"}`.
 ---
@@ -1207,6 +1288,27 @@ function Cx:insert(i, fields) end
 ---@param i integer The first line to remove, from 1.
 ---@param n? integer How many; default 1.
 function Cx:remove(i, n) end
+
+---Puts lines on the clipboard, as yanking them does: whole
+---subtitles, pasted back as lines. They need not be next to
+---each other.
+---
+---*For plugins only.*
+---
+---Errors: When one is not a line.
+---@param lines integer[] The lines' numbers, from 1; kept in this order.
+function Cx:yank_lines(lines) end
+
+---Removes lines, all at once and as one edit: the cursor goes
+---to the first removed position (or the last line if that is
+---gone), and the selection is dropped. Unlike `cx:remove` the
+---lines need not be next to each other.
+---
+---*For plugins only.*
+---
+---Errors: When one is not a line.
+---@param lines integer[] The lines' numbers, from 1, in any order.
+function Cx:delete_lines(lines) end
 
 ---A `[Script Info]` value.
 ---
@@ -1714,6 +1816,54 @@ function Cx:toggle_pause() end
 ---@param restore? integer Where the playhead goes back to when the range is done, in ms. Nil leaves it at `stop`.
 ---@return boolean done False, and nothing done, with no video ready.
 function Cx:play_range(start, stop, restore) end
+
+---A motion's handle on the editor: what `moosub.motion`'s `run` gets. It only reads, and is valid only while `run` runs. Lines are numbered from 1.
+---
+---*For plugins only.*
+---@class moosub.MotionCx
+local MotionCx = {}
+
+---How many lines the document has.
+---
+---*For plugins only.*
+---@return integer n The number of lines.
+function MotionCx:count() end
+
+---Line `i`, as it is now.
+---
+---*For plugins only.*
+---@param i integer The line's number, from 1.
+---@return moosub.Line? line The line; nil when there's no line `i`.
+function MotionCx:line(i) end
+
+---The line the cursor is on.
+---
+---*For plugins only.*
+---@return integer? i Its number, from 1; nil when the document has no lines.
+function MotionCx:current() end
+
+---The grid's visible window: the line at its top and how
+---many rows it shows.
+---
+---*For plugins only.*
+---@return integer top The first visible line, from 1.
+---@return integer height How many rows the grid shows.
+function MotionCx:viewport() end
+
+---The lines an operator acts on, worked out as the editor does: the selected lines; or up to the motion's target; or for the key typed twice, the current line and as many after it as the count says. An operator is not run on a document without lines.
+---
+---*For plugins only.*
+---@class moosub.Span
+---@field first integer The first line, from 1.
+---@field last integer The last line, from 1.
+local Span = {}
+
+---Every line of the span, in order. A selection need not be
+---contiguous: `first` and `last` are only its ends.
+---
+---*For plugins only.*
+---@return integer[] lines The lines' numbers, from 1, ascending.
+function Span:lines() end
 
 ---What `moosub.job` starts.
 ---
