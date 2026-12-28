@@ -85,17 +85,22 @@ pub fn step_frames(frames: &[i64], ms: i64, delta: i64) -> i64 {
     let (Some(&first), Some(&last)) = (frames.first(), frames.last()) else {
         return ms;
     };
-    let mut pos = ms;
-    for _ in 0..delta.unsigned_abs() {
-        pos = if delta > 0 {
-            let at = frames.partition_point(|&frame| frame < pos + 1);
-            frames.get(at).copied().unwrap_or(last)
-        } else {
-            let at = frames.partition_point(|&frame| frame < pos);
-            at.checked_sub(1).map_or(first, |at| frames[at])
-        };
+    // one search, then an index: a huge delta costs no more than one
+    let steps = usize::try_from(delta.unsigned_abs()).unwrap_or(usize::MAX);
+    match delta.signum() {
+        1 => {
+            let after = frames.partition_point(|&frame| frame <= ms);
+            frames
+                .get(after.saturating_add(steps - 1))
+                .copied()
+                .unwrap_or(last)
+        }
+        -1 => {
+            let before = frames.partition_point(|&frame| frame < ms);
+            before.checked_sub(steps).map_or(first, |at| frames[at])
+        }
+        _ => ms,
     }
-    pos
 }
 
 /// The frame time in `frames` nearest `ms` (the earlier one on a tie);
@@ -226,6 +231,9 @@ mod tests {
             (-5, 2, 40),
             (200, 1, 120),
             (200, -1, 120),
+            (40, i64::MAX, 120),
+            (40, i64::MIN, 0),
+            (200, -3, 40),
         ];
         for (ms, delta, expected) in cases {
             assert_eq!(step_frames(&frames, ms, delta), expected, "{ms} {delta}");
