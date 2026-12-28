@@ -40,6 +40,7 @@ default = ["furigana"]
 furigana = ["moosub-core/furigana"]
 
 [dev-dependencies]
+moosub-lua = { path = "../moosub-lua" }
 tempfile = "3"
 
 [lints]

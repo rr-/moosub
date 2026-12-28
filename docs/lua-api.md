@@ -2597,6 +2597,41 @@ The editor's mode: `"normal"`, `"timing"`, `"visual"`,
 
 - `mode` (`string`): The mode's name.
 
+#### `moosub.Cx:viewport`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:viewport(): integer, integer
+```
+
+The grid's visible window: the line at its top and how many
+rows it shows.
+
+**Returns**
+
+- `top` (`integer`): The first visible line, from 1.
+- `height` (`integer`): How many rows the grid shows.
+
+#### `moosub.Cx:set_viewport_top`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:set_viewport_top(top: integer)
+```
+
+Scrolls the grid so line `top` is its first visible one,
+leaving the cursor and the selection where they are. `top`
+is not clamped: past the document's end the grid shows
+nothing.
+
+**Parameters**
+
+- `top` (`integer`): The line to show first, from 1.
+
+**Errors**: When `top` is less than 1.
+
 #### `moosub.Cx:normal_mode`
 
 *For plugins.*

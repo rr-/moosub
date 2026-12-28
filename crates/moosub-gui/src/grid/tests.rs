@@ -14,6 +14,7 @@ use moosub_core::field_edit::{CursorAt, FieldEdit};
 use moosub_core::session::{Core, Session};
 use moosub_core::settings::{Settings, SettingsStore};
 use moosub_core::state::VimMode;
+use moosub_lua::plugins::Plugins;
 
 use super::*;
 use crate::colors::ThemedColors;
@@ -24,6 +25,8 @@ const SCREEN: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(900.0, 400.0));
 struct Fixture {
     session: Session,
     registry: Registry,
+    /// Keeps the Lua commands alive.
+    _plugins: Plugins,
     colors: ThemedColors,
     ctx: Context,
     grid: Grid,
@@ -37,6 +40,8 @@ impl Fixture {
         let mut session = Session::new(Core::new(SettingsStore::new(Settings::default())));
         let mut registry = Registry::new();
         builtin::register(&mut registry).unwrap();
+        // the editor's own commands that are Lua, as `scroll_grid`
+        let plugins = Plugins::load(None, None, &mut registry);
         session.core.editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
         let lines = (0..50)
             .map(|n| {
@@ -66,6 +71,7 @@ impl Fixture {
         Self {
             session,
             registry,
+            _plugins: plugins,
             colors,
             ctx,
             grid,

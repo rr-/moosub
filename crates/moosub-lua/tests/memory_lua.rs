@@ -228,6 +228,18 @@ fn the_waveform_commands_allocate_nothing_per_line() {
 }
 
 #[test]
+fn scrolling_the_grid_allocates_nothing_per_line() {
+    let (mut core, registry, plugins) = commands();
+    let line = "scroll_grid 3";
+    run(&mut core, &registry, line);
+    let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+    eprintln!("{line}: {usage:?}");
+    // the call alone
+    assert!(usage.allocations <= 28, "{usage:?}"); // measured 23; was 0 in Rust
+    assert_eq!(usage.retained, 0, "{usage:?}");
+}
+
+#[test]
 fn the_playback_commands_allocate_nothing_per_line() {
     let (mut core, registry, plugins) = commands();
     for line in [

@@ -1,53 +1,17 @@
-//! The grid's commands that move what is shown, not the cursor:
-//! `scroll_grid` and `scroll_cursor` (vim's `zt`, `zz`, `zb`). The
-//! waveform's zoom and scroll, which are only settings, are Lua: the
-//! repo's `commands/waveform.lua`.
+//! The grid's command that moves what is shown to put the cursor in
+//! view: `scroll_cursor` (vim's `zt`, `zz`, `zb`). `scroll_grid` and the
+//! waveform's zoom and scroll are Lua: the repo's `commands/view.lua`
+//! and `commands/waveform.lua`.
 
 use crate::cmd::ArgError;
-use crate::cmd::grid::args::{number, words};
+use crate::cmd::grid::args::words;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 use crate::document::languages::{column_keys, text_of};
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<ScrollGrid>()?;
     registry.add::<ScrollCursor>()?;
     Ok(())
-}
-
-/// `scroll_grid DELTA`: the mouse wheel over the grid, the one move of
-/// the view that does not follow the cursor.
-#[derive(Default)]
-struct ScrollGrid;
-
-command!(
-    ScrollGrid,
-    AsEdit,
-    "scroll_grid",
-    "scroll the grid's visible window without moving the cursor"
-);
-
-impl ParseArgs for ScrollGrid {
-    type Args<'a> = isize;
-
-    fn parse(&self, argv: Argv<'_>) -> Result<isize, ArgError> {
-        number(words(argv, [], 1)?.required(0, "a delta")?)
-    }
-}
-
-impl Edit for ScrollGrid {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, delta: isize) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let count = document.ok_or(CommandError::NoDocument)?.subs.count();
-        let max_top = count.saturating_sub(editor.viewport.height);
-        let top = editor
-            .viewport
-            .top
-            .saturating_add_signed(delta)
-            .min(max_top);
-        editor.set_viewport_top(top);
-        Ok(())
-    }
 }
 
 /// Where `scroll_cursor` puts the current line.
@@ -139,32 +103,11 @@ impl Edit for ScrollCursor {
 mod tests {
     use crate::cmd::grid::testing::ex;
     use crate::cmd::testing::setup;
-    use crate::document::{Selection, SubsNamespace};
+    use crate::document::SubsNamespace;
     use crate::session::Core;
 
     fn subs(core: &mut Core) -> &mut SubsNamespace {
         &mut core.documents.active_mut().unwrap().document.subs
-    }
-
-    #[test]
-    fn scroll_grid_moves_the_view_but_not_the_cursor() {
-        let (mut core, registry) = setup(10);
-        core.editor.viewport.height = 3;
-        subs(&mut core).selection = Some(Selection::range(0, 0));
-        ex(&mut core, &registry, "scroll_grid 2");
-        assert_eq!(core.editor.viewport.top, 2);
-        assert_eq!(subs(&mut core).current_sub(), Some(0));
-        assert!(subs(&mut core).selection.is_some());
-    }
-
-    #[test]
-    fn scroll_grid_clamps_to_the_document() {
-        let (mut core, registry) = setup(10);
-        core.editor.viewport.height = 3;
-        ex(&mut core, &registry, "scroll_grid -5");
-        assert_eq!(core.editor.viewport.top, 0);
-        ex(&mut core, &registry, "scroll_grid 100");
-        assert_eq!(core.editor.viewport.top, 7);
     }
 
     #[test]

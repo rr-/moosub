@@ -131,7 +131,7 @@ mod tests {
     }
 
     /// The invoked commands that are Lua's.
-    const LUA_COMMANDS: [&str; 2] = ["scroll_waveform", "zoom_waveform"];
+    const LUA_COMMANDS: [&str; 3] = ["scroll_grid", "scroll_waveform", "zoom_waveform"];
 
     /// How many variants [`slot`] numbers.
     const VARIANTS: usize = 9;

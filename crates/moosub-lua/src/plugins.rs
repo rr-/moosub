@@ -833,6 +833,27 @@ cx:insert(i + 1, {
             )
             scope Plugin since 7;
 
+            /// The grid's visible window: the line at its top and how many
+            /// rows it shows.
+            fn "viewport"() -> (
+                /// The first visible line, from 1.
+                top: "integer",
+                /// How many rows the grid shows.
+                height: "integer",
+            )
+            scope Plugin since 7;
+
+            /// Scrolls the grid so line `top` is its first visible one,
+            /// leaving the cursor and the selection where they are. `top`
+            /// is not clamped: past the document's end the grid shows
+            /// nothing.
+            fn "set_viewport_top"(
+                /// The line to show first, from 1.
+                top: "integer",
+            )
+            errors "When `top` is less than 1."
+            scope Plugin since 7;
+
             /// Returns to normal mode, as an edit made from visual mode
             /// does once it's done.
             fn "normal_mode"()
@@ -1798,6 +1819,7 @@ impl UserData for CxHandle {
         LuaCx::add_visual_methods(&mut methods);
         LuaCx::add_editor_methods(&mut methods);
         LuaCx::add_reading_methods(&mut methods);
+        LuaCx::add_view_methods(&mut methods);
         LuaCx::add_media_methods(&mut methods);
     }
 }
@@ -2176,6 +2198,21 @@ impl LuaCx<'_, '_> {
         });
         methods.add_method_mut("scene_cuts", |_, this, ()| {
             Ok(this.cx.editor_mut().services.media.scene_cuts().to_vec())
+        });
+    }
+
+    fn add_view_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("viewport", |_, this, ()| {
+            let viewport = &this.cx.editor_mut().viewport;
+            Ok((viewport.top + 1, viewport.height))
+        });
+        methods.add_method_mut("set_viewport_top", |_, this, top: i64| {
+            let top = usize::try_from(top)
+                .ok()
+                .and_then(|top| top.checked_sub(1))
+                .ok_or_else(|| mlua::Error::runtime(format!("top must be 1 or more, not {top}")))?;
+            this.cx.editor_mut().set_viewport_top(top);
+            Ok(())
         });
     }
 

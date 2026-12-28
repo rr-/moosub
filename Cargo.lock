@@ -1944,6 +1944,7 @@ dependencies = [
  "moosub-core",
  "moosub-ffmpeg",
  "moosub-hack",
+ "moosub-lua",
  "moosub-render",
  "raw-window-handle",
  "regex",

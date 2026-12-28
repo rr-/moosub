@@ -306,6 +306,50 @@ fn the_waveform_pane_invokes_the_lua_commands() {
     assert_eq!(core.editor.settings.waveform_scroll_offset_ms, -1175);
 }
 
+#[test]
+fn scroll_grid_moves_the_view_but_not_the_cursor() {
+    let (mut core, registry, _plugins) = setup(&["a"; 10]);
+    core.editor.viewport.height = 3;
+    document(&mut core).subs.selection = Some(Selection::range(0, 0));
+    run(&mut core, &registry, "scroll_grid 2");
+    assert_eq!(core.editor.viewport.top, 2);
+    assert_eq!(document(&mut core).subs.current_sub(), Some(0));
+    assert!(document(&mut core).subs.selection.is_some());
+}
+
+#[test]
+fn scroll_grid_clamps_to_the_document() {
+    let (mut core, registry, _plugins) = setup(&["a"; 10]);
+    core.editor.viewport.height = 3;
+    run(&mut core, &registry, "scroll_grid -5");
+    assert_eq!(core.editor.viewport.top, 0);
+    run(&mut core, &registry, "scroll_grid 100");
+    assert_eq!(core.editor.viewport.top, 7);
+    run(&mut core, &registry, "scroll_grid 9223372036854775807");
+    assert_eq!(core.editor.viewport.top, 7);
+    run(&mut core, &registry, "scroll_grid -9223372036854775807");
+    assert_eq!(core.editor.viewport.top, 0);
+}
+
+#[test]
+fn scroll_grid_in_a_short_document_stays_at_the_top() {
+    let (mut core, registry, _plugins) = setup(&["a"; 2]);
+    core.editor.viewport.height = 5;
+    run(&mut core, &registry, "scroll_grid 3");
+    assert_eq!(core.editor.viewport.top, 0);
+}
+
+/// What the grid's wheel invokes.
+#[test]
+fn the_grid_invokes_the_lua_scroll() {
+    let (mut core, registry, _plugins) = setup(&["a"; 10]);
+    core.editor.viewport.height = 3;
+    Invoke::ScrollGrid { lines: 4 }
+        .run(&mut core, &registry)
+        .unwrap();
+    assert_eq!(core.editor.viewport.top, 4);
+}
+
 mod sub_insert {
     use super::*;
 

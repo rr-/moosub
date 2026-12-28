@@ -1211,6 +1211,25 @@ function Cx:style(name) end
 ---@return string mode The mode's name.
 function Cx:mode() end
 
+---The grid's visible window: the line at its top and how many
+---rows it shows.
+---
+---*For plugins only.*
+---@return integer top The first visible line, from 1.
+---@return integer height How many rows the grid shows.
+function Cx:viewport() end
+
+---Scrolls the grid so line `top` is its first visible one,
+---leaving the cursor and the selection where they are. `top`
+---is not clamped: past the document's end the grid shows
+---nothing.
+---
+---*For plugins only.*
+---
+---Errors: When `top` is less than 1.
+---@param top integer The line to show first, from 1.
+function Cx:set_viewport_top(top) end
+
 ---Returns to normal mode, as an edit made from visual mode
 ---does once it's done.
 ---
