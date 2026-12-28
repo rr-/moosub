@@ -1141,6 +1141,30 @@ function Cx:nearest_frame(ms) end
 ---@return string? error Why there are no marks at all (`No scene changes (yet)`); nil when there are.
 function Cx:mark(kind, ms, direction) end
 
+---What line `i`'s text would be with the soft breaks autobreak
+---puts in it, as the file would be written: the text with
+---ASS's soft break, a backslash and a lower-case `n`, at each
+---break. Nil when the line needs none, has a break of its
+---own, isn't a line to break, or when there is no text
+---measurer (the editor has no renderer).
+---
+---The breaks are computed for the whole document when first
+---asked, and not again: ask in a command that hasn't edited
+---the lines.
+---
+---*For plugins only.*
+---
+---Errors: When there is no such line.
+---
+---Example:
+---```lua
+---local broken = cx:soft_broken(1)
+---if broken then cx:flash(broken) end
+---```
+---@param i integer The line's number, from 1.
+---@return string? text The text with breaks; nil when it stays as it is.
+function Cx:soft_broken(i) end
+
 ---Why there's no video to play: its error, or `No active
 ---video`.
 ---

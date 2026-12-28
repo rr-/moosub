@@ -4,8 +4,9 @@
 use std::fs;
 use std::path::Path;
 
+use moosub_core::autobreak::TextMeasurer;
 use moosub_core::cmd::{Registry, builtin, ex};
-use moosub_core::document::{Document, SubsNamespace, SubtitleLine};
+use moosub_core::document::{AssStyle, Document, SubsNamespace, SubtitleLine};
 use moosub_core::session::Core;
 use moosub_lua::{LintInput, Plugins};
 
@@ -306,4 +307,57 @@ end)"#,
     let found = plugins.lint(document, input);
     // the include's own style comes in, the document's keeps its name
     assert_eq!(found[0].message, "Sans/Mono");
+}
+
+/// 10 per character, whatever the style.
+struct Tenfold;
+
+impl TextMeasurer for Tenfold {
+    fn width(&mut self, _: &Document, _: &[AssStyle], _: &str, text: &str) -> i64 {
+        10 * i64::try_from(text.chars().count()).unwrap()
+    }
+}
+
+#[test]
+fn soft_broken_gives_the_breaks_autobreak_would_put_in() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("soft.lua"),
+        r#"moosub.command{
+  name = "softly",
+  run = function(cx)
+    for i = 1, 3 do
+      cx:edit(i, {note = tostring(cx:soft_broken(i))})
+    end
+  end,
+}"#,
+    )
+    .unwrap();
+    let long = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
+    let (mut core, mut registry) = setup(&[
+        long,
+        "short",
+        "hand\nbreak is left alone and kept just as long as the first one is",
+    ]);
+    core.documents
+        .active_mut()
+        .unwrap()
+        .document
+        .styles
+        .push(AssStyle::default());
+    let mut plugins = load(dir.path(), &mut registry);
+    run(&mut core, &registry, "softly");
+    let notes = |core: &Core| -> Vec<String> {
+        let subs = &core.documents.active().unwrap().document.subs;
+        subs.iter().map(|line| line.note.clone()).collect()
+    };
+    // without a measurer nothing is broken
+    assert_eq!(notes(&core), ["nil", "nil", "nil"]);
+    core.editor.services.measurer.set(Some(Box::new(Tenfold)));
+    run(&mut core, &registry, "softly");
+    let notes = notes(&core);
+    assert!(notes[0].contains("\\n"), "{notes:?}");
+    assert_eq!(notes[0].replace("\\n", " "), long);
+    assert_eq!(&notes[1..], ["nil", "nil"]);
+    drop(plugins.take_failures());
 }

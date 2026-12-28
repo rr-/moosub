@@ -702,6 +702,21 @@ impl MeasurerSlot {
         self.0.borrow().is_some()
     }
 
+    /// [`soft_broken_texts`] with this measurer; `None` without one.
+    ///
+    /// # Panics
+    ///
+    /// When the measurer reaches this slot again.
+    pub fn soft_broken_texts(
+        &self,
+        document: &Document,
+        includes: &mut IncludeCache,
+    ) -> Option<HashMap<usize, String>> {
+        let mut slot = self.0.borrow_mut();
+        let measurer = slot.as_deref_mut()?;
+        Some(soft_broken_texts(document, includes, measurer))
+    }
+
     /// Calls `write` with an [`AutoBreak`] over the measurer, or `None`
     /// without one or when not `enabled` (the `autobreak` setting).
     ///

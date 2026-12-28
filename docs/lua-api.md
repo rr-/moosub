@@ -2636,6 +2636,42 @@ before or after `ms`.
 
 **Errors**: When `kind` or `direction` is neither.
 
+#### `moosub.Cx:soft_broken`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:soft_broken(i: integer): string?
+```
+
+What line `i`'s text would be with the soft breaks autobreak
+puts in it, as the file would be written: the text with
+ASS's soft break, a backslash and a lower-case `n`, at each
+break. Nil when the line needs none, has a break of its
+own, isn't a line to break, or when there is no text
+measurer (the editor has no renderer).
+
+The breaks are computed for the whole document when first
+asked, and not again: ask in a command that hasn't edited
+the lines.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+
+**Returns**
+
+- `text` (`string?`): The text with breaks; nil when it stays as it is.
+
+**Errors**: When there is no such line.
+
+**Example**
+
+```lua
+local broken = cx:soft_broken(1)
+if broken then cx:flash(broken) end
+```
+
 #### `moosub.Cx:no_video`
 
 *For plugins.*

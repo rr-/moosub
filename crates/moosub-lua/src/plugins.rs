@@ -22,7 +22,7 @@
 //! `moosub.fail`'s message shows as it is, as Python's `CommandError`.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -846,6 +846,28 @@ cx:insert(i + 1, {
             errors "When `kind` or `direction` is neither."
             scope Plugin since 6;
 
+            /// What line `i`'s text would be with the soft breaks autobreak
+            /// puts in it, as the file would be written: the text with
+            /// ASS's soft break, a backslash and a lower-case `n`, at each
+            /// break. Nil when the line needs none, has a break of its
+            /// own, isn't a line to break, or when there is no text
+            /// measurer (the editor has no renderer).
+            ///
+            /// The breaks are computed for the whole document when first
+            /// asked, and not again: ask in a command that hasn't edited
+            /// the lines.
+            fn "soft_broken"(
+                /// The line's number, from 1.
+                i: "integer",
+            ) -> (
+                /// The text with breaks; nil when it stays as it is.
+                text: "string?",
+            )
+            errors "When there is no such line."
+            example r#"local broken = cx:soft_broken(1)
+        if broken then cx:flash(broken) end"#
+            scope Plugin since 7;
+
             /// Why there's no video to play: its error, or `No active
             /// video`.
             fn "no_video"() -> (
@@ -1348,7 +1370,11 @@ impl Edit for LuaCommand {
                     arguments.set(dest, arg_value(lua, value)?)?;
                 }
             }
-            let handle = scope.create_userdata(LuaCx { cx, styles: None })?;
+            let handle = scope.create_userdata(LuaCx {
+                cx,
+                styles: None,
+                soft: None,
+            })?;
             self.run.call::<()>((handle, arguments))
         });
         ran.map_err(|e| match cause::<Usage>(&e) {
@@ -1409,6 +1435,9 @@ struct LuaCx<'c, 'a> {
     cx: &'c mut Cx<'a>,
     /// The styles in effect, read when `cx:style` first asks.
     styles: Option<Vec<AssStyle>>,
+    /// Each line's text with soft breaks, read when `cx:soft_broken`
+    /// first asks; `Some(None)` without a measurer.
+    soft: Option<Option<HashMap<usize, String>>>,
 }
 
 impl LuaCx<'_, '_> {
@@ -1727,6 +1756,25 @@ impl LuaCx<'_, '_> {
                 .iter()
                 .find(|style| style.name == name)
                 .map_or(Ok(Value::Nil), |style| style_table(lua, style))
+        });
+        methods.add_method_mut("soft_broken", |_, this, at: i64| {
+            if this.soft.is_none() {
+                let (document, editor, _) = this.cx.parts();
+                let document = document.ok_or_else(|| mlua::Error::runtime("no document"))?;
+                this.soft = Some(
+                    editor
+                        .services
+                        .measurer
+                        .soft_broken_texts(document, &mut IncludeCache::new()),
+                );
+            }
+            let len = this.document()?.subs.count();
+            let index = Self::index(at, len)?;
+            Ok(this
+                .soft
+                .as_ref()
+                .and_then(|soft| soft.as_ref()?.get(&index))
+                .cloned())
         });
         methods.add_method_mut("normal_mode", |_, this, ()| {
             this.cx.editor_mut().set_mode(VimMode::Normal);
