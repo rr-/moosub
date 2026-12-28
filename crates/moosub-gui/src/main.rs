@@ -56,14 +56,30 @@ const USAGE: &str = "usage: moosub-gui [-v] [FILE...]
 #[derive(Debug)]
 struct StderrLogger;
 
+/// Targets whose errors are routine, logged as debug: pulseaudio's
+/// reactor reports the client dropped on every clean shutdown as
+/// "Client disconnected"; a server that goes away mid-run still
+/// reaches the player through cpal's stream error callback.
+const ROUTINE: &[&str] = &["pulseaudio::client::reactor"];
+
+/// The level `metadata`'s record is logged at.
+fn level(metadata: &log::Metadata<'_>) -> log::Level {
+    if ROUTINE.contains(&metadata.target()) {
+        log::Level::Debug
+    } else {
+        metadata.level()
+    }
+}
+
 impl log::Log for StderrLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.level() <= log::max_level()
+        level(metadata) <= log::max_level()
     }
 
     fn log(&self, record: &log::Record<'_>) {
         if self.enabled(record.metadata()) {
-            eprintln!("{} {} {}", record.level(), record.target(), record.args());
+            let level = level(record.metadata());
+            eprintln!("{level} {} {}", record.target(), record.args());
         }
     }
 
@@ -245,6 +261,25 @@ mod tests {
 
     fn parse(args: &[&str]) -> Option<Args> {
         parse_args(args.iter().map(Into::into))
+    }
+
+    #[test]
+    fn routine_errors_wait_for_verbose() {
+        let error = |target| {
+            log::Log::enabled(
+                &StderrLogger,
+                &log::Metadata::builder()
+                    .level(log::Level::Error)
+                    .target(target)
+                    .build(),
+            )
+        };
+        // the only test that touches the global level
+        log::set_max_level(log::LevelFilter::Warn);
+        assert!(!error("pulseaudio::client::reactor"));
+        assert!(error("moosub_gui::app"));
+        log::set_max_level(log::LevelFilter::Debug);
+        assert!(error("pulseaudio::client::reactor"));
     }
 
     #[test]
