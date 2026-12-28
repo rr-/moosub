@@ -125,11 +125,6 @@ impl Paths {
         self.config.join("spelling")
     }
 
-    /// The global word list for a base language code (`pl`, `en`).
-    pub fn spelling_words_path(&self, lang: &str) -> PathBuf {
-        self.spelling_dir().join(format!("{lang}.txt"))
-    }
-
     /// Where `view_memory` keeps what each file's grid showed.
     pub fn view_dir(&self) -> PathBuf {
         self.state.join("views")
@@ -251,10 +246,6 @@ mod tests {
         assert_eq!(paths.usage_log_path(), config.join("usage.jsonl"));
         assert_eq!(paths.bindings_path(), config.join("bindings.txt"));
         assert_eq!(paths.plugins_dir(), config.join("plugins"));
-        assert_eq!(
-            paths.spelling_words_path("pl"),
-            config.join("spelling/pl.txt")
-        );
     }
 
     #[test]

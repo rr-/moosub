@@ -124,10 +124,6 @@ impl Debouncer {
         self.due.take().is_some()
     }
 
-    pub const fn is_pending(&self) -> bool {
-        self.due.is_some()
-    }
-
     /// `true`, once, when the action is due at `now`.
     pub fn poll(&mut self, now: Duration) -> bool {
         match self.due {
@@ -202,7 +198,6 @@ mod tests {
         debouncer.schedule(clock.now());
         debouncer.cancel();
         clock.advance(ms(100));
-        assert!(!debouncer.is_pending());
         assert!(!debouncer.poll(clock.now()));
     }
 
