@@ -371,6 +371,8 @@ A line of the document, read-only: what `cx:line(i)` and `context.lines[i]` give
 | `note` | `string` | Its translator's note; `""` when none. |
 | `comment` | `boolean` | Whether it's a comment rather than dialogue. |
 | `kind` | `string` | Its event type, as the file writes it: `"Dialogue"`, `"Comment"`, or another type kept as it was. |
+| `texts` | `table<string, string>` | Its text in each language of a multilingual document, by language, without the empty ones: the language edited and the others alike (`text` is the one edited). Empty in a single-language document. (plugins only) |
+| `neutral` | `string` | Its text for every language without its own; `""` when none. (plugins only) |
 
 ### `moosub.LineFields`
 
@@ -394,6 +396,8 @@ The fields `cx:edit` and `cx:insert` set, as a table: any of `moosub.Line`'s. A 
 | `note` | `string?` | Its translator's note. |
 | `comment` | `boolean?` | Whether it's a comment rather than dialogue. |
 | `kind` | `string?` | Its event type: `"Dialogue"`, `"Comment"`, or another. |
+| `texts` | `table<string, string>?` | Languages' texts to set, by language: a language not named keeps its text and `""` removes one. An error in a single-language document, and with `text` or `note`. |
+| `neutral` | `string?` | Its text for every language without its own. |
 
 ### `moosub.Style`
 

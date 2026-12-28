@@ -456,6 +456,8 @@ function moosub.lint(checker) end
 ---@field note string Its translator's note; `""` when none.
 ---@field comment boolean Whether it's a comment rather than dialogue.
 ---@field kind string Its event type, as the file writes it: `"Dialogue"`, `"Comment"`, or another type kept as it was.
+---@field texts table<string, string> Its text in each language of a multilingual document, by language, without the empty ones: the language edited and the others alike (`text` is the one edited). Empty in a single-language document.
+---@field neutral string Its text for every language without its own; `""` when none.
 
 ---The fields `cx:edit` and `cx:insert` set, as a table: any of `moosub.Line`'s. A name lines don't have, or a value of the wrong type, is an error; a float in an integer field (`1000.0` included) is the wrong type.
 ---
@@ -475,6 +477,8 @@ function moosub.lint(checker) end
 ---@field note? string Its translator's note.
 ---@field comment? boolean Whether it's a comment rather than dialogue.
 ---@field kind? string Its event type: `"Dialogue"`, `"Comment"`, or another.
+---@field texts? table<string, string> Languages' texts to set, by language: a language not named keeps its text and `""` removes one. An error in a single-language document, and with `text` or `note`.
+---@field neutral? string Its text for every language without its own.
 
 ---A style of the document's `[V4+ Styles]`, as a table of its fields. Colours are ASS colour strings as written (`"&H00FFFFFF"`, alpha then blue, green, red).
 ---@class moosub.Style

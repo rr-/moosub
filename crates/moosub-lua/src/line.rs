@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mlua::{IntoLua as _, Lua, MetaMethod, Result, Table, UserData, UserDataMethods, Value};
+use moosub_core::document::languages::{self, NEUTRAL, NOTE};
 use moosub_core::document::subtitle::{LineKind, SubtitleLine};
 use moosub_core::document::{AssStyle, OrderedMap};
 use moosub_core::media::video_crop::Crop;
@@ -184,7 +185,16 @@ pub(crate) const LINES: Group = Group {
                 scope Both since 2;
                 /// Its event type, as the file writes it: `"Dialogue"`,
                 /// `"Comment"`, or another type kept as it was.
-                kind: "string",
+                kind: "string";
+                scope Plugin since 1;
+                /// Its text in each language of a multilingual document,
+                /// by language, without the empty ones: the language
+                /// edited and the others alike (`text` is the one edited).
+                /// Empty in a single-language document.
+                texts: "table<string, string>",
+                /// Its text for every language without its own; `""` when
+                /// none.
+                neutral: "string",
             ],
             methods: &[],
         },
@@ -225,7 +235,14 @@ pub(crate) const LINES: Group = Group {
                 comment: "boolean?";
                 scope Plugin since 2;
                 /// Its event type: `"Dialogue"`, `"Comment"`, or another.
-                kind: "string?",
+                kind: "string?";
+                scope Plugin since 1;
+                /// Languages' texts to set, by language: a language not
+                /// named keeps its text and `""` removes one. An error in
+                /// a single-language document, and with `text` or `note`.
+                texts: "table<string, string>?",
+                /// Its text for every language without its own.
+                neutral: "string?",
             ],
             methods: &[],
         },
@@ -507,6 +524,8 @@ pub(crate) const LINE_FIELDS: &[&str] = &[
     "note",
     "comment",
     "kind",
+    "texts",
+    "neutral",
 ];
 
 /// The fields a script reads and an event sets, Python's `Event`: what
@@ -545,6 +564,18 @@ pub(crate) fn field(lua: &Lua, line: &SubtitleLine, key: &str) -> Result<Value> 
         "note" => line.note.as_str().into_lua(lua),
         "comment" => (line.kind == LineKind::Comment).into_lua(lua),
         "kind" => line.kind.as_str().into_lua(lua),
+        "texts" => {
+            let texts = lua.create_table()?;
+            if line.view.is_some() {
+                for (language, text) in line.entries() {
+                    if language != NOTE && language != NEUTRAL {
+                        texts.set(language, text)?;
+                    }
+                }
+            }
+            texts.into_lua(lua)
+        }
+        "neutral" => line.text_in(NEUTRAL).into_lua(lua),
         _ => Ok(Value::Nil),
     }
 }
@@ -600,7 +631,10 @@ pub(crate) fn wanted(fields: &Table) -> std::result::Result<Vec<(String, Value)>
     for pair in fields.pairs::<String, Value>() {
         let (key, value) = pair.map_err(|e| e.to_string())?;
         // checked against a default line, so the error is `apply`'s
-        let mut probe = SubtitleLine::default();
+        let mut probe = SubtitleLine {
+            view: Some(Arc::new((String::from("x"), NOTE.to_owned()))),
+            ..SubtitleLine::default()
+        };
         set(&mut probe, &key, &value).map_err(|wanted| format!("{key} wants {wanted}"))?;
         wanted.push((key, value));
     }
@@ -632,6 +666,12 @@ pub(crate) fn matches(line: &SubtitleLine, wanted: &[(String, Value)]) -> bool {
             "note" => text(&line.note),
             "comment" => value.as_boolean() == Some(line.kind == LineKind::Comment),
             "kind" => text(line.kind.as_str()),
+            "neutral" => text(line.text_in(NEUTRAL)),
+            "texts" => value.as_table().is_some_and(|wanted| {
+                wanted
+                    .pairs::<String, String>()
+                    .all(|pair| pair.is_ok_and(|(language, text)| line.text_in(&language) == text))
+            }),
             _ => false,
         }
     })
@@ -646,10 +686,35 @@ pub(crate) fn apply(line: &mut SubtitleLine, fields: &Table) -> std::result::Res
     {
         return Err("set comment or kind, not both".to_owned());
     }
+    let has = |key: &str| fields.contains_key(key).unwrap_or(false);
+    if (has("texts") || has("neutral")) && (has("text") || has("note")) {
+        return Err("set texts or neutral, not text or note".to_owned());
+    }
     for pair in fields.pairs::<String, Value>() {
         let (key, value) = pair.map_err(|e| e.to_string())?;
         set(line, &key, &value).map_err(|wanted| format!("{key} wants {wanted}"))?;
     }
+    Ok(())
+}
+
+/// Sets `language`'s text (`""` removes it) on a multilingual `line`.
+fn set_language_text(
+    line: &mut SubtitleLine,
+    changes: Vec<(String, String)>,
+) -> std::result::Result<(), &'static str> {
+    let view = line
+        .view
+        .clone()
+        .ok_or("nothing: the document has a single language")?;
+    let mut contents = line.contents();
+    for (language, text) in changes {
+        if language == NOTE || language.is_empty() {
+            return Err("languages as keys, not \"note\" or \"\"");
+        }
+        contents.insert(language, text);
+    }
+    contents.retain(|_, text| !text.is_empty());
+    languages::arrange(line, &view, contents);
     Ok(())
 }
 
@@ -691,6 +756,15 @@ fn set(line: &mut SubtitleLine, key: &str, value: &Value) -> std::result::Result
             } else {
                 LineKind::Dialogue
             };
+        }
+        "neutral" => set_language_text(line, vec![(NEUTRAL.to_owned(), text(value)?)])?,
+        "texts" => {
+            let table = value.as_table().ok_or("a table of strings by language")?;
+            let changes = table
+                .pairs::<String, String>()
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|_| "a table of strings by language")?;
+            set_language_text(line, changes)?;
         }
         "kind" => {
             // written back as the event line's first word
@@ -812,5 +886,87 @@ mod tests {
         }
         let both = apply_lua(r#"{comment = false, kind = "Comment"}"#).unwrap_err();
         assert_eq!(both, "set comment or kind, not both");
+    }
+
+    /// A line of a document showing `en` with a `note` beside it.
+    fn bilingual() -> SubtitleLine {
+        let mut line = SubtitleLine::with_text("hello");
+        line.view = Some(Arc::new(("en".to_owned(), NOTE.to_owned())));
+        line.texts = vec![("ja".to_owned(), "konnichiwa".to_owned())];
+        line.note = "greeting".to_owned();
+        line
+    }
+
+    fn languages_of(lua: &Lua, line: &SubtitleLine) -> Vec<(String, String)> {
+        let Value::Table(texts) = field(lua, line, "texts").unwrap() else {
+            panic!("texts isn't a table");
+        };
+        let mut pairs: Vec<(String, String)> = texts.pairs().map(Result::unwrap).collect();
+        pairs.sort();
+        pairs
+    }
+
+    #[test]
+    fn texts_lists_every_language_but_not_the_note_or_neutral() {
+        let lua = Lua::new();
+        let mut line = bilingual();
+        line.texts.push((NEUTRAL.to_owned(), "all".to_owned()));
+        line.texts.sort();
+        assert_eq!(
+            languages_of(&lua, &line),
+            [
+                ("en".to_owned(), "hello".to_owned()),
+                ("ja".to_owned(), "konnichiwa".to_owned())
+            ]
+        );
+        let neutral = field(&lua, &line, "neutral").unwrap();
+        assert_eq!(neutral.as_string().unwrap().to_str().unwrap(), "all");
+        assert!(languages_of(&lua, &SubtitleLine::with_text("a")).is_empty());
+    }
+
+    #[test]
+    fn texts_and_neutral_set_languages_in_place() {
+        let lua = Lua::new();
+        let fields: Table = lua
+            .load(r#"return {texts = {ja = "ohayo", fr = "salut", en = ""}, neutral = "~"}"#)
+            .eval()
+            .unwrap();
+        let mut line = bilingual();
+        apply(&mut line, &fields).unwrap();
+        // `en` was the language shown and is now empty, so the line shows the neutral text
+        assert_eq!(line.text_in("ja"), "ohayo");
+        assert_eq!(line.text_in("fr"), "salut");
+        assert_eq!(line.text_in("en"), "");
+        assert_eq!(line.text_in(NEUTRAL), "~");
+        assert_eq!(line.note, "greeting");
+    }
+
+    #[test]
+    fn texts_are_refused_where_they_cannot_apply() {
+        let cases = [
+            (
+                "{texts = {ja = 'x'}}",
+                "texts wants nothing: the document has a single language",
+            ),
+            (
+                "{neutral = 'x', text = 'y'}",
+                "set texts or neutral, not text or note",
+            ),
+        ];
+        for (fields, wanted) in cases {
+            assert_eq!(apply_lua(fields).unwrap_err(), wanted, "{fields}");
+        }
+        let lua = Lua::new();
+        for (fields, wanted) in [
+            ("{texts = {note = 'x'}}", "texts wants languages as keys"),
+            (
+                "{texts = 'x'}",
+                "texts wants a table of strings by language",
+            ),
+        ] {
+            let table: Table = lua.load(format!("return {fields}")).eval().unwrap();
+            let error = apply(&mut bilingual(), &table).unwrap_err();
+            assert!(error.starts_with(wanted), "{error}");
+        }
     }
 }
