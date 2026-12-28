@@ -128,6 +128,11 @@ impl Documents {
         self.active
     }
 
+    /// The open document with [`OpenDocument::key`] `key`.
+    pub fn by_key_mut(&mut self, key: u64) -> Option<&mut OpenDocument> {
+        self.open.iter_mut().find(|open| open.key == key)
+    }
+
     pub fn active(&self) -> Option<&OpenDocument> {
         self.open.get(self.active?)
     }

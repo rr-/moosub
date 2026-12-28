@@ -146,7 +146,7 @@ pub(crate) mod testing;
 mod timing;
 mod util;
 
-pub use crate::cmd::cx::{Cx, Handler};
+pub use crate::cmd::cx::{Cx, Handler, edit_document};
 pub use crate::cmd::scripts::{finish_edit, scripts_to_edit};
 pub use crate::cmd::util::{
     Edge, marks, nearest_frame, no_video, preview_around, set_boundary, step_frames,

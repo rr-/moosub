@@ -42,7 +42,7 @@ use crate::undo::InCommand;
 /// # use moosub_core::cmd::Cx;
 /// fn forge<'a>(cx: &'a mut Cx<'_>) -> Cx<'a> {
 ///     let (registry, token) = (cx.registry(), cx.in_command());
-///     Cx::new(None, cx.editor_mut(), registry, token)
+///     Cx::new(None, cx.editor_mut(), registry, token, None)
 /// }
 /// ```
 ///
@@ -58,6 +58,7 @@ pub struct Cx<'a> {
     editor: &'a mut Editor,
     registry: &'a Registry,
     in_command: &'a InCommand,
+    document_key: Option<u64>,
     depth: u8,
 }
 
@@ -67,12 +68,14 @@ impl<'a> Cx<'a> {
         editor: &'a mut Editor,
         registry: &'a Registry,
         in_command: &'a InCommand,
+        document_key: Option<u64>,
     ) -> Self {
         Self {
             document,
             editor,
             registry,
             in_command,
+            document_key,
             depth: 0,
         }
     }
@@ -81,6 +84,12 @@ impl<'a> Cx<'a> {
     /// step, and the token refuses all the same.
     pub const fn in_command(&self) -> &'a InCommand {
         self.in_command
+    }
+
+    /// Which open document this is (`OpenDocument::key`), to find it again
+    /// later with [`edit_document`]; `None` with no document.
+    pub const fn document_key(&self) -> Option<u64> {
+        self.document_key
     }
 
     pub fn document(&mut self) -> Result<&mut Document, CommandError> {
@@ -265,29 +274,73 @@ fn dispatch_unannounced(
         }
         (Erased::Edit(_) | Erased::Operator(_) | Erased::FieldOperator(_), _) => {
             let editor = &mut core.editor;
-            let mut body = |document: Option<&mut Document>, in_command: &InCommand| {
-                let mut cx = Cx::new(document, editor, registry, in_command);
-                match (&entry.handler.erased, target) {
-                    (Erased::Operator(command), Target::Span(span)) => {
-                        command.run_dyn(name, &mut cx, *span, count, argv)
+            let mut body =
+                |document: Option<&mut Document>, in_command: &InCommand, key: Option<u64>| {
+                    let mut cx = Cx::new(document, editor, registry, in_command, key);
+                    match (&entry.handler.erased, target) {
+                        (Erased::Operator(command), Target::Span(span)) => {
+                            command.run_dyn(name, &mut cx, *span, count, argv)
+                        }
+                        (Erased::FieldOperator(command), Target::Chars(range)) => {
+                            command.run_dyn(name, &mut cx, range.clone(), count, argv)
+                        }
+                        (Erased::Edit(command), _) => command.run_dyn(name, &mut cx, count, argv),
+                        _ => Ok(()),
                     }
-                    (Erased::FieldOperator(command), Target::Chars(range)) => {
-                        command.run_dyn(name, &mut cx, range.clone(), count, argv)
-                    }
-                    (Erased::Edit(command), _) => command.run_dyn(name, &mut cx, count, argv),
-                    _ => Ok(()),
-                }
-            };
+                };
             match core.documents.active_mut() {
                 Some(OpenDocument {
-                    document, history, ..
-                }) => history.dispatch_with(document, None, |document, in_command| {
-                    body(Some(document), in_command)
-                }),
-                None => body(None, &InCommand::NO_HISTORY),
+                    document,
+                    history,
+                    key,
+                    ..
+                }) => {
+                    let key = *key;
+                    history.dispatch_with(document, None, |document, in_command| {
+                        body(Some(document), in_command, Some(key))
+                    })
+                }
+                None => body(None, &InCommand::NO_HISTORY, None),
             }
         }
     }
+}
+
+/// Runs `work` as one undo step on the open document with `key` (see
+/// [`Cx::document_key`]), which need not be the active one: for work
+/// that finishes later, such as a job's result. What it changes is
+/// undone if it fails. Marks what changed, as [`run`](crate::cmd::run)
+/// does. Its [`Cx`] has no commands to run: `Cx::run` finds none.
+///
+/// # Errors
+///
+/// [`CommandError::NoDocument`] when no open document has `key` (it was
+/// closed), or whatever `work` fails with.
+pub fn edit_document(
+    core: &mut Core,
+    key: u64,
+    work: impl FnOnce(&mut Cx<'_>) -> CommandResult,
+) -> CommandResult {
+    let before = Snapshot::take(core);
+    core.sync_content_version();
+    let registry = Registry::default();
+    let editor = &mut core.editor;
+    let result = match core.documents.by_key_mut(key) {
+        Some(OpenDocument {
+            document, history, ..
+        }) => history.dispatch_with(document, None, |document, in_command| {
+            work(&mut Cx::new(
+                Some(document),
+                editor,
+                &registry,
+                in_command,
+                Some(key),
+            ))
+        }),
+        None => Err(CommandError::NoDocument),
+    };
+    before.announce(core);
+    result
 }
 
 // The kinds, erased: each parses its words, then runs.
