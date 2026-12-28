@@ -4,7 +4,7 @@
 //! "C"` block for the functions moosub uses (no -sys crate builds against
 //! libass 0.17 without bindgen, for no gain), and [`Libass`] owns the
 //! three handles together so none can outlive the library it came from.
-//! This module and `video_targets`' ioctl are the crate's only `unsafe`.
+//! This module is the crate's only `unsafe`.
 //!
 //! A rendered frame is lent, never allocated: libass keeps its images
 //! until the next render call, and [`Libass::render`] copies each one's
