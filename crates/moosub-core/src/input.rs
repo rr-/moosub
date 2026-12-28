@@ -42,6 +42,7 @@ use crate::cmd::{self, Argv, CommandError, CommandId, CommandResult, Registry, S
 use crate::document::subs_query::ensure_visual_selection;
 use crate::editor::InputState;
 use crate::field_edit::FieldEdit;
+use crate::key_observer::KeyPress;
 use crate::keymap::{Binding, CommandKind, Keymap, Mode, unwrap_move};
 use crate::registers::RegisterName;
 use crate::session::Core;
@@ -56,6 +57,8 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     // the key goes to the edit on the line that is current
     core.sync_merged_edit();
     let before = Snapshot::take(core);
+    let mode = core.editor.modal.mode.keymap_mode();
+    let ran = core.editor.modal.chord.ran_count();
     let mut input = Input {
         core,
         registry,
@@ -76,7 +79,38 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     };
     input.core.sync_merged_edit();
     before.announce(input.core);
+    // only gathered while someone listens: a key allocates nothing
+    if let Some(observer) = input.core.editor.services.key_observer.clone() {
+        let bound = input.core.editor.modal.chord.ran_count() > ran;
+        input.core.editor.modal.chord.push_key(mode, key, bound);
+        if let Some(press) = finished_chord(input.core) {
+            observer.pressed(&press);
+        }
+    }
     result
+}
+
+/// The chord the keys typed so far add up to, once they leave nothing
+/// waiting for more keys.
+fn finished_chord(core: &mut Core) -> Option<KeyPress> {
+    let modal = &core.editor.modal;
+    let waiting = modal.input.is_pending()
+        || modal.input.register.is_some()
+        || modal
+            .field_edit
+            .as_ref()
+            .is_some_and(|edit| edit.has_pending_find() || edit.has_pending_replace());
+    if waiting {
+        return None;
+    }
+    // absolute, so a file opened from another directory is still the
+    // same document to the log
+    let document = core
+        .documents
+        .active()
+        .and_then(|open| open.document.source_path.as_deref())
+        .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.to_owned()));
+    core.editor.modal.chord.finish(document)
 }
 
 mod once;
@@ -167,6 +201,14 @@ impl Input<'_> {
         }
     }
 
+    /// Records that the chord ran `binding`, for the key observer.
+    fn ran(&mut self, binding: &Binding) {
+        let editor = &mut self.core.editor;
+        if editor.services.key_observer.is_some() {
+            editor.modal.chord.ran(binding);
+        }
+    }
+
     fn resolve(&self, name: &str) -> Result<CommandId, CommandError> {
         self.registry
             .resolve(name)
@@ -186,15 +228,17 @@ impl Input<'_> {
     fn global(&mut self, key: &str) -> Option<CommandResult> {
         let mode = self.core.editor.modal.mode.keymap_mode();
         let keymap = self.keymap;
-        let Some(Binding::Command {
+        let binding = keymap.get(mode, &[key])?;
+        let Binding::Command {
             mode: Mode::Any,
             target,
             args,
             ..
-        }) = keymap.get(mode, &[key])
+        } = binding
         else {
             return None;
         };
+        self.ran(binding);
         let input = &mut self.core.editor.modal.input;
         let count = input.take_count();
         input.keys.clear();
@@ -203,9 +247,10 @@ impl Input<'_> {
 
     fn command_line(&mut self, key: &str) -> CommandResult {
         let keymap = self.keymap;
-        if let Some(Binding::Command { target, args, .. }) =
+        if let Some(binding @ Binding::Command { target, args, .. }) =
             keymap.get_exact(Mode::CommandLine, &[key])
         {
+            self.ran(binding);
             let input = &mut self.core.editor.modal.input;
             let count = input.take_count();
             input.keys.clear();
@@ -228,8 +273,10 @@ impl Input<'_> {
             return result;
         }
         let keymap = self.keymap;
-        if let Some(Binding::Command { target, args, .. }) = keymap.get_exact(Mode::Overlay, &[key])
+        if let Some(binding @ Binding::Command { target, args, .. }) =
+            keymap.get_exact(Mode::Overlay, &[key])
         {
+            self.ran(binding);
             let count = self.core.editor.modal.input.take_count();
             self.core.editor.modal.input.keys.clear();
             return self.run(target, count, args);
@@ -393,18 +440,22 @@ impl Input<'_> {
         let binding = keymap
             .get_exact(Mode::TextOperator, keys)
             .or_else(|| keymap.get_exact(mode, keys));
-        let Some(Binding::Command {
-            kind: CommandKind::Motion,
-            target,
-            args,
-            ..
-        }) = binding
+        let Some(
+            motion @ Binding::Command {
+                kind: CommandKind::Motion,
+                target,
+                args,
+                ..
+            },
+        ) = binding
         else {
             if !keymap.is_prefix(mode, keys) {
                 input.clear();
             }
             return Ok(());
         };
+        self.ran(motion);
+        let input = &mut self.core.editor.modal.input;
         let count = resolve_count(input.operator.count, input.take_count());
         // the trigger stays, for a find that waits for its character
         clear_partial(input);
@@ -447,12 +498,17 @@ impl Input<'_> {
             }
             // only timing mode's line operators wait for a motion here
             match keymap.get(Mode::Timing, keys) {
-                Some(Binding::Command {
-                    kind: CommandKind::Motion,
-                    target,
-                    args,
-                    ..
-                }) => return self.apply_operator(target, args),
+                Some(
+                    motion @ Binding::Command {
+                        kind: CommandKind::Motion,
+                        target,
+                        args,
+                        ..
+                    },
+                ) => {
+                    self.ran(motion);
+                    return self.apply_operator(target, args);
+                }
                 _ if keymap.is_prefix(Mode::Timing, keys) => return Ok(()),
                 _ => {}
             }
@@ -526,6 +582,7 @@ impl Input<'_> {
     }
 
     fn binding(&mut self, binding: &Binding) -> CommandResult {
+        self.ran(binding);
         let input = &mut self.core.editor.modal.input;
         let count = input.take_count();
         input.keys.clear();
@@ -644,6 +701,7 @@ impl Input<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
     use std::fs;
     use std::ops::Range;
     use std::rc::Rc;
@@ -655,10 +713,72 @@ mod tests {
     };
     use crate::document::{Document, SubsNamespace, SubtitleLine};
     use crate::field_edit::{CursorAt, FieldName};
+    use crate::key_observer::KeyObserver;
     use crate::keymap::{BUNDLED_BINDINGS, parse_binding_fields};
     use crate::media::host::fakes::hub_with_tracks;
     use crate::session::SessionEvent;
     use crate::test_support::TempDir;
+
+    /// Keeps every chord it is told about.
+    #[derive(Debug, Default)]
+    struct Heard(RefCell<Vec<KeyPress>>);
+
+    impl KeyObserver for Heard {
+        fn pressed(&self, press: &KeyPress) {
+            self.0.borrow_mut().push(press.clone());
+        }
+    }
+
+    impl Heard {
+        /// Each chord's mode, keys, commands and characters typed.
+        fn chords(&self) -> Vec<(&'static str, String, Vec<String>, usize)> {
+            self.0
+                .borrow()
+                .iter()
+                .map(|press| {
+                    let commands = press.bindings.iter().map(|b| b.command.clone());
+                    (
+                        press.mode,
+                        press.keys.clone(),
+                        commands.collect(),
+                        press.typed,
+                    )
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn the_key_observer_hears_each_finished_chord() {
+        let mut m = Machine::timing(6);
+        let heard = Rc::new(Heard::default());
+        m.core.editor.services.key_observer = Some(Rc::clone(&heard) as Rc<dyn KeyObserver>);
+        let open = m.core.documents.active_mut().unwrap();
+        open.document.source_path = Some("ep01.moo".into());
+        m.press("3 d d j");
+        let document = heard.0.borrow()[0].document.clone().unwrap();
+        assert!(document.is_absolute() && document.ends_with("ep01.moo"));
+        let one =
+            |keys: &str, command: &str| ("timing", keys.to_owned(), vec![command.to_owned()], 0);
+        assert_eq!(
+            heard.chords(),
+            [one("3dd", "sub_delete"), one("j", "relative 1")]
+        );
+    }
+
+    #[test]
+    fn the_key_observer_counts_typed_text_without_it() {
+        let mut m = Machine::new(2);
+        let heard = Rc::new(Heard::default());
+        m.core.editor.services.key_observer = Some(Rc::clone(&heard) as Rc<dyn KeyObserver>);
+        m.press("i a b <esc>");
+        let chords = heard.chords();
+        assert_eq!(chords[0].1, "i");
+        assert_eq!(chords[1], ("text_insert", String::new(), vec![], 1));
+        assert_eq!(chords[2], ("text_insert", String::new(), vec![], 1));
+        assert_eq!(chords[3].1, "<esc>");
+        assert_eq!(chords.len(), 4);
+    }
 
     struct Machine {
         core: Core,

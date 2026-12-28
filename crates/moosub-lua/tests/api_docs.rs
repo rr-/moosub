@@ -69,6 +69,11 @@ const PINNED_SURFACES: &[(u32, &str)] = &[
         7,
         "b1c481b64321a855765784407226f57f434ef69b27048a24caa35687c6eac94f",
     ),
+    // v8 changed only what plugins see (key handlers, `cx:bindings`)
+    (
+        8,
+        "b1c481b64321a855765784407226f57f434ef69b27048a24caa35687c6eac94f",
+    ),
 ];
 
 #[test]

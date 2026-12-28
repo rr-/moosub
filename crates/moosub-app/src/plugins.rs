@@ -24,6 +24,7 @@ use moosub_core::autobreak::MeasurerSlot;
 use moosub_core::cmd::Registry;
 use moosub_core::document::{Document, SubtitleLine};
 use moosub_core::includes::IncludeCache;
+use moosub_core::key_observer::{KeyObserver, KeyPress};
 use moosub_core::media::preview::{PreviewContext, PreviewScripts};
 use moosub_core::media::span_frames::SpanFrames;
 use moosub_core::problems::{
@@ -86,8 +87,28 @@ impl PluginHost for LuaPlugins {
                 plugins: Rc::clone(&plugins),
             }),
         );
+        core.editor.services.key_observer = plugins.borrow().hears_keys().then(|| {
+            Rc::new(PluginKeys {
+                plugins: Rc::clone(&plugins),
+            }) as Rc<dyn KeyObserver>
+        });
         self.plugins = Some(plugins);
         errors
+    }
+}
+
+/// The plugins' `moosub.on("key", ...)` handlers as the key observer.
+#[derive(Debug)]
+struct PluginKeys {
+    plugins: Rc<RefCell<Plugins>>,
+}
+
+impl KeyObserver for PluginKeys {
+    fn pressed(&self, press: &KeyPress) {
+        // a key a plugin's own command runs comes while it holds them
+        if let Ok(mut plugins) = self.plugins.try_borrow_mut() {
+            plugins.key_pressed(press);
+        }
     }
 }
 

@@ -4,7 +4,7 @@
 changing a doc there, run `MOOSUB_BLESS=1 cargo test -p moosub-lua --test
 api_docs` to rewrite this file and the stubs in docs/lua/. -->
 
-This is version 7 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+This is version 8 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
 
 ## Contents
 
@@ -238,6 +238,16 @@ It runs often, after every edit, so keep it fast. One that raises an error finds
 A text checker: a function given to `moosub.lint_text` by a plugin. It gets a line's text and the language it is checked as, and returns the problems in it.
 
 It runs often, after every edit and keystroke, so keep it fast. One that raises an error finds nothing, and the editor says `Text checker failed: <message>` once per message.
+
+### `moosub.KeyHandler`
+
+*For plugins.*
+
+```lua
+---@alias moosub.KeyHandler fun(press: moosub.KeyPress)
+```
+
+A key handler: a function given to `moosub.on("key", ...)` by a plugin. The editor calls it after every finished key chord, so keep it fast. One that raises an error is told about as `Key handler failed: <message>`, once per message.
 
 ### `moosub.Args`
 
@@ -2179,6 +2189,38 @@ moosub.lint_text(function(text, language)
 end)
 ```
 
+### `moosub.on`
+
+*For plugins.*
+
+```lua
+function moosub.on(event: string, handler: moosub.KeyHandler)
+```
+
+Calls `handler` whenever the editor has an event of kind
+`event`. The one kind so far is `"key"`: a key chord finished
+(a binding with its count and register, an operator with its
+motion, a key bound to nothing, or a character typed), and the
+handler gets a `moosub.KeyPress`. Typed text is only counted.
+A handler that raises an error is told about once per message,
+and called again on the next event.
+
+**Parameters**
+
+- `event` (`string`): The kind of event: `"key"`.
+- `handler` (`moosub.KeyHandler`): What to call.
+
+**Errors**: When `event` isn't a kind the editor has, or `handler` isn't a function.
+
+**Example**
+
+```lua
+local count = 0
+moosub.on("key", function(press)
+  count = count + #press.bindings
+end)
+```
+
 ### `moosub.config_dir`
 
 *For plugins.*
@@ -2201,6 +2243,32 @@ A time argument, as `moosub.time` reads it; `cx:resolve_time` turns it into ms.
 | `ms` | `integer` | The time in ms; 0 for one in frames. |
 | `relative` | `boolean` | Whether it was signed: a move from a time, not a time. |
 | `frames` | `integer?` | The frames, for one in frames (`12f`, `-1f`). |
+
+### `moosub.KeyPress`
+
+*For plugins.*
+
+A finished key chord, as a `moosub.on("key", ...)` handler gets it.
+
+| field | type | |
+|---|---|---|
+| `mode` | `string` | The editor's mode when the chord started, as `bindings.txt` names it: `timing`, `text_normal`, ... |
+| `keys` | `string` | The chord's keys, joined (`3dd`, `"ayy`, `<c-d>`); a character typed as text is left out. |
+| `bindings` | `moosub.KeyBinding[]` | The bindings it ran, in order (an operator, then its motion); empty for typing or a key bound to nothing. |
+| `typed` | `integer` | How many characters it typed into a field, the command line or a list's filter. |
+| `document` | `string?` | The active document's file, if it has one. |
+
+### `moosub.KeyBinding`
+
+*For plugins.*
+
+A key binding, as `cx:bindings` lists it and a `moosub.KeyPress` names the ones it ran.
+
+| field | type | |
+|---|---|---|
+| `mode` | `string` | The mode it is bound in, as `bindings.txt` names it (`any` for every mode). |
+| `keys` | `string` | Its keys, joined (`gK`, `<c-d>`). |
+| `command` | `string` | Its command line; a sequence's steps are joined by ` ; `. |
 
 ### `moosub.Playback`
 
@@ -2978,6 +3046,29 @@ it does while the editor marks the grid.
 ```lua
 for _, found in ipairs(cx:problems()) do
   print(found.line, found.message)
+end
+```
+
+#### `moosub.Cx:bindings`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:bindings(): moosub.KeyBinding[]
+```
+
+Every key binding, the bundled ones with the user's
+changes, sorted by mode and keys.
+
+**Returns**
+
+- `bindings` (`moosub.KeyBinding[]`): The bindings.
+
+**Example**
+
+```lua
+for _, binding in ipairs(cx:bindings()) do
+  print(binding.mode, binding.keys, binding.command)
 end
 ```
 

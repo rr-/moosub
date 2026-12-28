@@ -11,6 +11,7 @@ use std::rc::Rc;
 use crate::autobreak::MeasurerSlot;
 use crate::include_snap::CutSource;
 use crate::jobs::Jobs;
+use crate::key_observer::KeyObserver;
 use crate::media::host::Media;
 use crate::media::preview::PreviewSync;
 use crate::problems::Problems;
@@ -41,4 +42,7 @@ pub struct Services {
     /// opens `TrustStore::at(config_dir/TRUST_FILE)`. The one list the
     /// commands, the preview and the linter read.
     pub trust: TrustStore,
+    /// Told about every finished key chord; set by a frontend whose
+    /// plugins listen for keys.
+    pub key_observer: Option<Rc<dyn KeyObserver>>,
 }

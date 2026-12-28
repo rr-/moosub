@@ -32,6 +32,7 @@ pub use moosub_formats::includes;
 pub mod input;
 pub mod jobs;
 pub use moosub_text::karaoke;
+pub mod key_observer;
 pub mod keymap;
 pub mod list_popup;
 pub mod media;

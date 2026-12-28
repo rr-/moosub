@@ -2,11 +2,14 @@
 //! promises.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use moosub_core::autobreak::TextMeasurer;
 use moosub_core::cmd::{Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, SubsNamespace, SubtitleLine};
+use moosub_core::key_observer::{KeyPress, UsedBinding};
+use moosub_core::keymap::{Binding, CommandKind, Mode};
 use moosub_core::media_entries::MediaEntry;
 use moosub_core::registers::RegisterName;
 use moosub_core::session::Core;
@@ -41,7 +44,7 @@ fn built_in_count() -> usize {
 }
 
 fn load(dir: &Path, registry: &mut Registry) -> Plugins {
-    Plugins::load(Some(dir), dir.parent(), registry)
+    Plugins::load(Some(dir), Some(dir), registry)
 }
 
 const SHOUT: &str = r#"
@@ -487,7 +490,7 @@ fn a_line_inserted_in_a_multilingual_document_takes_its_languages() {
     .unwrap();
     let (mut core, mut registry) = setup(&["a"]);
     let document = &mut core.documents.active_mut().unwrap().document;
-    document.view = Some(std::sync::Arc::new(("en".to_owned(), "ja".to_owned())));
+    document.view = Some(Arc::new(("en".to_owned(), "ja".to_owned())));
     let mut plugins = load(dir.path(), &mut registry);
     run(&mut core, &registry, "add");
     assert_eq!(
@@ -829,5 +832,156 @@ moosub.command{name = "loud", run = function(cx) cx:run("quiet") end}"#,
     assert!(
         names.contains(&"loud") && !names.contains(&"quiet"),
         "{names:?}"
+    );
+}
+
+/// A chord in `/subs/ep01.moo` that ran `bindings`, given as
+/// `(mode, keys, command)`.
+fn chord(mode: &'static str, keys: &str, bindings: &[(&'static str, &str, &str)]) -> KeyPress {
+    KeyPress {
+        mode,
+        keys: keys.to_owned(),
+        bindings: bindings
+            .iter()
+            .map(|(mode, keys, command)| UsedBinding {
+                mode,
+                keys: (*keys).to_owned(),
+                command: (*command).to_owned(),
+            })
+            .collect(),
+        typed: 0,
+        document: Some(PathBuf::from("/subs/ep01.moo")),
+    }
+}
+
+/// One character typed in text insert mode in `/subs/ep01.moo`.
+fn typed() -> KeyPress {
+    KeyPress {
+        typed: 1,
+        ..chord("text_insert", "", &[])
+    }
+}
+
+/// The key log's lines after its header, each line's time cut off.
+fn keylog(dir: &Path) -> Vec<String> {
+    let log = fs::read_to_string(dir.join("keylog.txt")).unwrap();
+    assert!(log.starts_with("# keylog"));
+    log.lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| match line.strip_prefix("@ ") {
+            Some(rest) => format!("@ {}", rest.split_once(' ').unwrap().1),
+            None => line.split_once(' ').unwrap().1.to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_keylog_writes_each_chord_short_and_only_counts_typing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, mut registry) = setup(&["a"]);
+    let mut plugins = load(dir.path(), &mut registry);
+    assert!(plugins.hears_keys());
+    let j = [("timing", "j", "relative 1")];
+    plugins.key_pressed(&chord("timing", "3dd", &[("timing", "d", "sub_delete")]));
+    for _ in 0..3 {
+        plugins.key_pressed(&chord("timing", "j", &j));
+    }
+    plugins.key_pressed(&chord("timing", "5j", &j));
+    plugins.key_pressed(&chord("timing", "<a-t>", &[]));
+    plugins.key_pressed(&chord(
+        "timing",
+        "<esc>",
+        &[("any", "<esc>", "enter_mode normal")],
+    ));
+    for _ in 0..3 {
+        plugins.key_pressed(&typed());
+    }
+    plugins.key_pressed(&KeyPress {
+        document: None,
+        ..chord("normal", "q", &[("normal", "q", "quit")])
+    });
+    assert_eq!(
+        keylog(dir.path()),
+        [
+            "@ /subs/ep01.moo",
+            "t 3dd t:d",
+            "t j *3",
+            "t 5j",
+            "t <a-t> -",
+            "t <esc> a:<esc>",
+            "I +3",
+            "@ -",
+            "n q",
+        ]
+    );
+}
+
+#[test]
+fn keystats_lists_the_failed_keys_then_the_used_bindings_then_the_unused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut core, mut registry) = setup(&["a"]);
+    let keymap = Arc::get_mut(&mut core.editor.keymap).unwrap();
+    for (keys, target) in [("d", "sub_delete"), ("j", "relative"), ("k", "relative")] {
+        keymap.add(Binding::command(
+            Mode::Timing,
+            CommandKind::Command,
+            &[keys],
+            target,
+        ));
+    }
+    let mut plugins = load(dir.path(), &mut registry);
+    let k = [("timing", "k", "relative")];
+    plugins.key_pressed(&chord("timing", "dd", &[("timing", "d", "sub_delete")]));
+    plugins.key_pressed(&chord("timing", "k", &k));
+    plugins.key_pressed(&chord("timing", "k", &k));
+    plugins.key_pressed(&chord("timing", "2k", &k));
+    plugins.key_pressed(&chord("timing", "<a-t>", &[]));
+    plugins.key_pressed(&chord("timing", "gx", &[]));
+    plugins.key_pressed(&chord("timing", "gx", &[]));
+    run(&mut core, &registry, "keystats");
+    let overlay = core.editor.modal.overlay.as_ref().unwrap();
+    assert_eq!(
+        overlay.title,
+        "Keys: 2 ran nothing; bindings: 2 used, 1 never"
+    );
+    assert_eq!(
+        overlay.rows,
+        [
+            "     2  timing  gx  (nothing)",
+            "     1  timing  <a-t>  (nothing)",
+            "     3  timing  k  relative",
+            "     1  timing  d  sub_delete",
+            " never  timing  j  relative",
+        ]
+    );
+}
+
+#[test]
+fn worktime_sums_a_documents_keys_without_the_breaks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut core, mut registry) = setup(&["a"]);
+    let _plugins = load(dir.path(), &mut registry);
+    let lines = [
+        "# keylog",
+        "@ 2026-12-28 /subs/ep01.moo",
+        "10:00:00 t j",
+        "10:04:00 t j *4",
+        // a break: not counted
+        "11:00:00 t j",
+        "11:01:30 I +12",
+        "@ 2026-12-29 /subs/ep02.moo",
+        "09:00:00 t j",
+        "@ 2026-12-29 -",
+        "09:30:00 t j",
+    ];
+    fs::write(dir.path().join("keylog.txt"), lines.join("\n") + "\n").unwrap();
+    run(&mut core, &registry, "worktime");
+    let overlay = core.editor.modal.overlay.as_ref().unwrap();
+    assert_eq!(
+        overlay.rows,
+        [
+            "0h 00m  2026-12-29  /subs/ep02.moo",
+            "0h 05m  2026-12-28  /subs/ep01.moo",
+        ]
     );
 }

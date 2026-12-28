@@ -334,6 +334,15 @@ const NAMED_LITERALS: [(&str, &str); 4] = [
     ("<space>", " "),
 ];
 
+/// `key` as a bindings file spells it: `<space>` for a space, `<lt>`
+/// for `<`, so [`tokenize_keys`] reads it back.
+pub fn spell_key(key: &str) -> &str {
+    NAMED_LITERALS
+        .iter()
+        .find(|(_, literal)| *literal == key)
+        .map_or(key, |(name, _)| name)
+}
+
 /// A line of a bindings file that can't be used; the text is Python's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeymapError(pub String);

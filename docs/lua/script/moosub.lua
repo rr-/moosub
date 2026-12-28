@@ -3,7 +3,7 @@
 -- The moosub Lua API, as lua-language-server reads it. Generated from
 -- crates/moosub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 7, for document scripts.
+-- API version 8, for document scripts.
 
 ---A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
 ---

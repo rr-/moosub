@@ -49,6 +49,7 @@ use moosub_core::includes::{IncludeCache, format_snap};
 use moosub_core::karaoke::{
     join_syllable, move_boundary, parse_syllables, split_on_karaoke_tags, split_syllable,
 };
+use moosub_core::key_observer::{KeyPress, UsedBinding};
 use moosub_core::media::managers;
 use moosub_core::problems::{Environment, checking_language};
 use moosub_core::quote::quoted;
@@ -478,6 +479,40 @@ end)"#
             })?;
             Ok(Value::Function(lint))
         };
+
+        /// Calls `handler` whenever the editor has an event of kind
+        /// `event`. The one kind so far is `"key"`: a key chord finished
+        /// (a binding with its count and register, an operator with its
+        /// motion, a key bound to nothing, or a character typed), and the
+        /// handler gets a `moosub.KeyPress`. Typed text is only counted.
+        /// A handler that raises an error is told about once per message,
+        /// and called again on the next event.
+        fn "moosub.on"(
+            /// The kind of event: `"key"`.
+            event: "string",
+            /// What to call.
+            handler: "moosub.KeyHandler",
+        )
+        errors "When `event` isn't a kind the editor has, or `handler` isn't a \
+                function."
+        example r#"local count = 0
+moosub.on("key", function(press)
+  count = count + #press.bindings
+end)"#
+        scope Plugin since 8
+        = |lua, _| {
+            let on = lua.create_function(|lua, (event, handler): (String, Function)| {
+                if event != "key" {
+                    return Err(mlua::Error::runtime(format!("no event {event:?}")));
+                }
+                lua.app_data_mut::<Gathered>()
+                    .expect("installed")
+                    .key_handlers
+                    .push(handler);
+                Ok(())
+            })?;
+            Ok(Value::Function(on))
+        };
     },
     fields: lua_fields![scope Plugin since 1;
         /// The editor's configuration directory, where `plugins/` is: the
@@ -501,6 +536,48 @@ end)"#
                 relative: "boolean",
                 /// The frames, for one in frames (`12f`, `-1f`).
                 frames: "integer?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.KeyPress",
+            scope: Scope::Plugin,
+            since: 8,
+            doc: "A finished key chord, as a `moosub.on(\"key\", ...)` handler \
+                  gets it.",
+            fields: lua_fields![scope Plugin since 8;
+                /// The editor's mode when the chord started, as
+                /// `bindings.txt` names it: `timing`, `text_normal`, ...
+                mode: "string",
+                /// The chord's keys, joined (`3dd`, `"ayy`, `<c-d>`); a
+                /// character typed as text is left out.
+                keys: "string",
+                /// The bindings it ran, in order (an operator, then its
+                /// motion); empty for typing or a key bound to nothing.
+                bindings: "moosub.KeyBinding[]",
+                /// How many characters it typed into a field, the command
+                /// line or a list's filter.
+                typed: "integer",
+                /// The active document's file, if it has one.
+                document: "string?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.KeyBinding",
+            scope: Scope::Plugin,
+            since: 8,
+            doc: "A key binding, as `cx:bindings` lists it and a \
+                  `moosub.KeyPress` names the ones it ran.",
+            fields: lua_fields![scope Plugin since 8;
+                /// The mode it is bound in, as `bindings.txt` names it
+                /// (`any` for every mode).
+                mode: "string",
+                /// Its keys, joined (`gK`, `<c-d>`).
+                keys: "string",
+                /// Its command line; a sequence's steps are joined by
+                /// ` ; `.
+                command: "string",
             ],
             methods: &[],
         },
@@ -1153,6 +1230,17 @@ cx:insert(i + 1, {
 end"
                 scope Plugin since 7;
 
+                /// Every key binding, the bundled ones with the user's
+                /// changes, sorted by mode and keys.
+                fn "bindings"() -> (
+                    /// The bindings.
+                    bindings: "moosub.KeyBinding[]",
+                )
+                example r"for _, binding in ipairs(cx:bindings()) do
+  print(binding.mode, binding.keys, binding.command)
+end"
+                scope Plugin since 8;
+
                 /// The player's speed, volume and mute.
                 fn "playback"() -> (
                     /// The player's state.
@@ -1721,6 +1809,8 @@ pub struct Plugins {
     lua: Lua,
     checkers: Vec<Function>,
     text_checkers: Vec<Function>,
+    /// What `moosub.on("key", ...)` registered.
+    key_handlers: Vec<Function>,
     errors: Vec<String>,
     failures: Vec<String>,
     told: HashSet<String>,
@@ -1804,6 +1894,7 @@ struct Gathered {
     commands: Vec<Gathering>,
     checkers: Vec<Function>,
     text_checkers: Vec<Function>,
+    key_handlers: Vec<Function>,
 }
 
 impl Plugins {
@@ -1816,6 +1907,7 @@ impl Plugins {
             lua,
             checkers: Vec::new(),
             text_checkers: Vec::new(),
+            key_handlers: Vec::new(),
             errors: Vec::new(),
             failures: Vec::new(),
             told: HashSet::new(),
@@ -1924,6 +2016,29 @@ impl Plugins {
         found
     }
 
+    /// Whether a plugin listens for keys.
+    pub fn hears_keys(&self) -> bool {
+        !self.key_handlers.is_empty()
+    }
+
+    /// Calls the plugins' key handlers with `press`.
+    pub fn key_pressed(&mut self, press: &KeyPress) {
+        let mut failed = Vec::new();
+        match key_press_table(&self.lua, press) {
+            Ok(table) => {
+                for handler in &self.key_handlers {
+                    if let Err(error) = handler.call::<()>(&table) {
+                        failed.push(failure(&error));
+                    }
+                }
+            }
+            Err(error) => failed.push(failure(&error)),
+        }
+        for message in failed {
+            self.tell(format!("Key handler failed: {message}"));
+        }
+    }
+
     fn tell(&mut self, message: String) {
         if self.told.contains(&message) {
             return;
@@ -2011,8 +2126,35 @@ impl Plugins {
         }
         self.checkers.extend(gathered.checkers);
         self.text_checkers.extend(gathered.text_checkers);
+        self.key_handlers.extend(gathered.key_handlers);
         Ok(())
     }
+}
+
+/// `press` as Lua sees it, a `moosub.KeyPress`.
+fn key_press_table(lua: &Lua, press: &KeyPress) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    table.set("mode", press.mode)?;
+    table.set("keys", press.keys.as_str())?;
+    let bindings = press
+        .bindings
+        .iter()
+        .map(|binding| key_binding_table(lua, binding))
+        .collect::<mlua::Result<Vec<_>>>()?;
+    table.set("bindings", bindings)?;
+    table.set("typed", press.typed)?;
+    let document = press.document.as_deref().map(Path::to_string_lossy);
+    table.set("document", document.as_deref())?;
+    Ok(table)
+}
+
+/// `binding` as Lua sees it, a `moosub.KeyBinding`.
+fn key_binding_table(lua: &Lua, binding: &UsedBinding) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    table.set("mode", binding.mode)?;
+    table.set("keys", binding.keys.as_str())?;
+    table.set("command", binding.command.as_str())?;
+    Ok(table)
 }
 
 /// The plugins in `dir`, by name, sorted.
@@ -3237,6 +3379,20 @@ impl LuaCx<'_, '_> {
     }
 
     fn add_view_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("bindings", |lua, this, ()| {
+            let mut bindings: Vec<UsedBinding> = this
+                .cx
+                .editor()
+                .keymap
+                .iter()
+                .map(UsedBinding::of)
+                .collect();
+            bindings.sort_by(|a, b| (a.mode, &a.keys).cmp(&(b.mode, &b.keys)));
+            bindings
+                .iter()
+                .map(|binding| key_binding_table(lua, binding))
+                .collect::<mlua::Result<Vec<_>>>()
+        });
         methods.add_method_mut("viewport", |_, this, ()| {
             let viewport = &this.cx.editor_mut().viewport;
             Ok((viewport.top + 1, viewport.height))

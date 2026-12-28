@@ -3,7 +3,7 @@
 -- The moosub Lua API, as lua-language-server reads it. Generated from
 -- crates/moosub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 7, for plugins.
+-- API version 8, for plugins.
 
 ---A line checker: a document script's global `lint`, or a function given to `moosub.lint` by a plugin. The editor calls it for each line it checks, with a context that describes the line and its document, and lists the problems it returns next to its own.
 ---
@@ -16,6 +16,11 @@
 ---
 ---*For plugins only.*
 ---@alias moosub.TextChecker fun(text: string, language: string): moosub.Problem[]
+
+---A key handler: a function given to `moosub.on("key", ...)` by a plugin. The editor calls it after every finished key chord, so keep it fast. One that raises an error is told about as `Key handler failed: <message>`, once per message.
+---
+---*For plugins only.*
+---@alias moosub.KeyHandler fun(press: moosub.KeyPress)
 
 ---The host's API: helpers, and for plugins the editor.
 ---@class moosub
@@ -579,6 +584,29 @@ function moosub.lint(checker) end
 ---@param checker moosub.TextChecker The checker.
 function moosub.lint_text(checker) end
 
+---Calls `handler` whenever the editor has an event of kind
+---`event`. The one kind so far is `"key"`: a key chord finished
+---(a binding with its count and register, an operator with its
+---motion, a key bound to nothing, or a character typed), and the
+---handler gets a `moosub.KeyPress`. Typed text is only counted.
+---A handler that raises an error is told about once per message,
+---and called again on the next event.
+---
+---*For plugins only.*
+---
+---Errors: When `event` isn't a kind the editor has, or `handler` isn't a function.
+---
+---Example:
+---```lua
+---local count = 0
+---moosub.on("key", function(press)
+---  count = count + #press.bindings
+---end)
+---```
+---@param event string The kind of event: `"key"`.
+---@param handler moosub.KeyHandler What to call.
+function moosub.on(event, handler) end
+
 ---Starts a job, which runs after the command that started it
 ---ended.
 ---
@@ -957,6 +985,24 @@ function Regex:replace(text, with, limit) end
 ---@field ms integer The time in ms; 0 for one in frames.
 ---@field relative boolean Whether it was signed: a move from a time, not a time.
 ---@field frames? integer The frames, for one in frames (`12f`, `-1f`).
+
+---A finished key chord, as a `moosub.on("key", ...)` handler gets it.
+---
+---*For plugins only.*
+---@class moosub.KeyPress
+---@field mode string The editor's mode when the chord started, as `bindings.txt` names it: `timing`, `text_normal`, ...
+---@field keys string The chord's keys, joined (`3dd`, `"ayy`, `<c-d>`); a character typed as text is left out.
+---@field bindings moosub.KeyBinding[] The bindings it ran, in order (an operator, then its motion); empty for typing or a key bound to nothing.
+---@field typed integer How many characters it typed into a field, the command line or a list's filter.
+---@field document? string The active document's file, if it has one.
+
+---A key binding, as `cx:bindings` lists it and a `moosub.KeyPress` names the ones it ran.
+---
+---*For plugins only.*
+---@class moosub.KeyBinding
+---@field mode string The mode it is bound in, as `bindings.txt` names it (`any` for every mode).
+---@field keys string Its keys, joined (`gK`, `<c-d>`).
+---@field command string Its command line; a sequence's steps are joined by ` ; `.
 
 ---The player's state, as `cx:playback` gives it.
 ---
@@ -1424,6 +1470,20 @@ function Cx:show_list(title, rows) end
 ---```
 ---@return moosub.DocumentProblem[] found The problems.
 function Cx:problems() end
+
+---Every key binding, the bundled ones with the user's
+---changes, sorted by mode and keys.
+---
+---*For plugins only.*
+---
+---Example:
+---```lua
+---for _, binding in ipairs(cx:bindings()) do
+---  print(binding.mode, binding.keys, binding.command)
+---end
+---```
+---@return moosub.KeyBinding[] bindings The bindings.
+function Cx:bindings() end
 
 ---The player's speed, volume and mute.
 ---

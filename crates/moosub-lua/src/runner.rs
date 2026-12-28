@@ -639,6 +639,16 @@ pub(crate) const HOOKS: Group = Group {
                   message.",
             ty: "fun(text: string, language: string): moosub.Problem[]",
         },
+        Alias {
+            name: "moosub.KeyHandler",
+            scope: Scope::Plugin,
+            since: 8,
+            doc: "A key handler: a function given to `moosub.on(\"key\", ...)` \
+                  by a plugin. The editor calls it after every finished key \
+                  chord, so keep it fast. One that raises an error is told \
+                  about as `Key handler failed: <message>`, once per message.",
+            ty: "fun(press: moosub.KeyPress)",
+        },
     ],
     functions: &[],
     fields: &[],

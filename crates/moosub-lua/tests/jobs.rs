@@ -21,7 +21,7 @@ fn setup(plugin: &str, texts: &[&str]) -> Setup {
     fs::write(dir.path().join("p.lua"), plugin).unwrap();
     let mut registry = Registry::new();
     builtin::register(&mut registry).unwrap();
-    let plugins = Plugins::load(Some(dir.path()), dir.path().parent(), &mut registry);
+    let plugins = Plugins::load(Some(dir.path()), Some(dir.path()), &mut registry);
     assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
     let mut document = Document::new();
     document.subs = SubsNamespace::new(texts.iter().map(|t| SubtitleLine::with_text(t)).collect());

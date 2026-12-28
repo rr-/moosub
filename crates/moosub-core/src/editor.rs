@@ -20,6 +20,7 @@ use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::{FieldEdit, FieldName};
+use crate::key_observer::Chord;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
 use crate::overlay::PopupState;
@@ -219,6 +220,9 @@ impl Overlay {
 pub struct Modal {
     pub mode: VimMode,
     pub input: InputState,
+    /// The keys typed since the last finished chord, for the
+    /// [`KeyObserver`](crate::key_observer::KeyObserver).
+    pub chord: Chord,
     /// Where `finish_operator` returns to (timing mode keeps its own).
     pub operator_return: VimMode,
     /// Where leaving the command line returns to.

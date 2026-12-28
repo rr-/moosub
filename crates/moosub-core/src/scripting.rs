@@ -64,7 +64,7 @@ pub fn runnable_source(document: &Document, includes: &mut IncludeCache) -> Stri
 /// when a `pub` signature of those helpers changes, and moosub-lua's
 /// `the_scripts_surface_is_pinned`, when its API registry's script
 /// surface does.
-pub const SCRIPT_API_VERSION: u32 = 7;
+pub const SCRIPT_API_VERSION: u32 = 8;
 
 /// The sha256 of `source`, in hex: what trust and caches go by.
 pub fn source_digest(source: &str) -> String {
@@ -254,6 +254,11 @@ mod tests {
         // v7 added Frames' distances, projections and shifts, Lua only
         (
             7,
+            "7f05403726eebafcdb654912686b121bcf2cdb7007cf81ce31c7b24ea4e93794",
+        ),
+        // v8 added key handlers (`moosub.on`) and `cx:bindings`, Lua only
+        (
+            8,
             "7f05403726eebafcdb654912686b121bcf2cdb7007cf81ce31c7b24ea4e93794",
         ),
     ];
