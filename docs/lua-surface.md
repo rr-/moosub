@@ -1,4 +1,4 @@
-# Proposal: the Lua surface for motions, the clipboard and regexes
+# Proposal: the Lua surface for motions, registers and regexes
 
 Status: a design, reviewed (see Decisions at the end); round 1 is being
 implemented. The API reference (`docs/lua-api.md`) is generated
@@ -10,17 +10,18 @@ from `crates/moosub-lua/src`; this file is hand-written and goes away
 Lua commands are `Edit`s only. `moosub.command` registers a
 `Handler::edit` (`plugins.rs`, `LuaCommand`), whose `run(cx, args)` gets
 the count as `args.count` and reaches the editor through `moosub.Cx`.
-The 19 files in `commands/` use it for what only needs lines, settings,
+The files in `commands/` use it for what only needs lines, settings,
 `cx:run` and friends. What still lives in Rust (`crates/moosub-core/src/cmd`)
-by kind, from the registry:
+by kind, from the registry (`relative`, `sub_delete` and `sub_yank` are
+Lua since round 1: `commands/motions.lua`, `commands/operators.lua`):
 
 | kind | commands |
 |---|---|
-| `Motion` (6) | `relative`, `goto_silence`, `search_next`, `search_previous`, `spellcheck_next`, `spellcheck_previous` |
-| `Operator` (3) | `sub_delete`, `sub_yank`, `sub_merge` |
+| `Motion` (5) | `goto_silence`, `search_next`, `search_previous`, `spellcheck_next`, `spellcheck_previous` |
+| `Operator` (1) | `sub_merge` |
 | `FieldMotion` (20) | `char`, `word`, `word_end`, `big_word`, `big_word_end`, `home`, `end`, `line`, `up`, `down`, `flow`, `find`, `till`, `repeat_find`, `repeat_find_opposite`, `matching_delimiter`, `inner_quote`, `around_quote`, `inner_delimited`, `around_delimited` |
 | `FieldOperator` (6) | `field_yank`, the two cuts (`d`, `c`) and the three case operators (lower, upper, swap) |
-| clipboard users among the `Edit`s | `sub_paste`, `sub_paste_text`, `smart_paste`, `field_paste`, `cmdline_paste`, `style_yank`, `style_paste`, `sub_yank_line`, `sub_delete_line`, `delete_line_or_sub`, `join_lines` |
+| register users among the `Edit`s | `sub_paste`, `sub_paste_text`, `smart_paste`, `field_paste`, `cmdline_paste`, `style_yank`, `style_paste`, `sub_yank_line`, `sub_delete_line`, `delete_line_or_sub`, `join_lines` |
 | regex users among the `Edit`s | `substitute`, plus `search_word` and the `search_*` motions |
 
 Two things to keep in view:
@@ -89,12 +90,16 @@ the undo step of the key that finished it.
 ---@class moosub.Span
 ---@field first integer   first line, 1-based
 ---@field last integer    last line, inclusive, first <= last
+---@field count integer   how many lines it covers
+---@field contiguous boolean   every line from first to last; false for a selection
 function moosub.Span:lines(): integer[]   -- every line, ascending
 ```
 
 `lines()` is the whole truth: a selection can be non-contiguous
 (`toggle_current_selected`), so `first` and `last` are only its ends,
-kept as a convenience for the operators that act on a run. The
+kept as a convenience for the operators that act on a run. A span a
+motion or a count made is a range inside, not a list: pass it whole to
+`cx:yank_lines` and `cx:delete_lines` rather than building `lines()`. The
 operator machinery resolves the span before `run` is called, as
 `SubYank` and `SubDelete` do: with a selection, the selected lines;
 `Span::To`, from the current line to the target; doubled, the current
@@ -189,62 +194,78 @@ motions often need it (`cx:run("relative", "1")` times a count of 5).
 Add `cx:run_counted(count, name, ...)`; keep `cx:run` as the count-less
 spelling (a nested command gets no count, as `Cx::run` does now).
 
-## 2. The clipboard
+## 2. Registers
 
-There is one register (`Clipboard`: text, a linewise flag, and, after a
-grid yank, the whole subtitles). The OS clipboard is not Lua's business
-(see the hard cases). So the surface is the register:
+moosub has vim's register file (`moosub-document/src/registers.rs`), not a
+single clipboard:
 
-```lua
----@class moosub.Clipboard
----@field text string
----@field linewise boolean   -- whole lines, which paste on lines of their own
----@field lines integer?     -- the number of subtitles a grid yank took; nil after a text yank
+- `"` is the unnamed register, what a command uses when none is typed.
+  It points at the register written last, so a yank into `a` leaves `"`
+  holding it too, and a plain yank is one copy.
+- `a`-`z` are named; `A`-`Z` append to the lowercase one (whole subtitles
+  are added to its list of lines).
+- `0` is the last yank. A yank with no register sets it; a delete does
+  not, so it survives the deletes that follow.
+- `_` is the black hole: writes vanish, reads find nothing.
 
-function moosub.Cx:clipboard(): moosub.Clipboard
-```
+Left out: `1`-`9` (the delete history), `-` (the small delete), and `+`
+and `*` (the OS clipboard, which the frontend keeps in step with `"`;
+see the hard case below).
 
-Reads the register. Also on `moosub.MotionCx` (a motion may peek).
+Each register keeps what the clipboard did: text, a linewise flag, and,
+after a grid yank, the whole subtitles as shared `Arc`s (no text is
+copied; the text of a register of subtitles is joined only when asked
+for).
 
-```lua
-function moosub.Cx:set_clipboard(text: string, linewise: boolean?)
-```
+`"x` before a command names the register for it, before or after a count
+(`"a3yy`, `3"ayy`), in the grid's normal modes and the field editor's
+normal and visual mode; the footer shows it with the pending keys. It
+applies to one command. Every yank, delete, cut and paste honours it.
+`dd` in the grid keeps nothing, as before, unless a register is typed:
+`"add` puts the lines in `a`.
 
-Replaces the register with text (`Clipboard::set_text`), dropping any
-subtitles it held, so a `sub_paste` after it finds nothing subtitle-shaped.
-`linewise` false by default.
-
-```lua
-function moosub.Cx:yank_lines(lines: integer[])
-function moosub.Cx:delete_lines(lines: integer[])
-```
-
-`yank_lines` puts the lines in the register, timing and all
-(`Clipboard::set_lines`), in the order given, sharing them with the
-document as the Rust yank does (no text is copied). The lines need not
-be contiguous. `delete_lines` removes them in one call (`delete_indices`):
-one undo step, the cursor at the first removed position and the
-selection dropped, as `sub_delete` does; never loop `cx:remove` for it.
+What a script sees:
 
 ```lua
-function moosub.Cx:paste_lines(at: integer, where: "before"|"after"): integer, integer
+args.register   -- string?: the register typed before the command, nil if none
 ```
-
-Inserts the register's subtitles next to line `at` and returns the
-numbers of the first and last new lines (selecting them as `sub_paste`
-does). Errors with "nothing to paste" when the register holds text only;
-use `cx:clipboard().lines` to check first. It is `sub_paste`'s body:
-creating lines from the register's `Arc<SubtitleLine>` is the one
-operation that cannot be done through `cx:insert` without losing the
-line's timing, styles and the sharing.
 
 ```lua
-function moosub.Cx:field_paste(where: "before"|"after", count: integer?)
+function moosub.Cx:yank_lines(lines: integer[]|moosub.Span, reg: string?)
+function moosub.Cx:delete_lines(lines: integer[]|moosub.Span, reg: string?)
+function moosub.Cx:register(reg: string): string?, boolean?, integer?
 ```
 
-Not proposed. `field_paste` and `cmdline_paste` stay Rust (see the last
-section): they are one-liners over `Field:replace` and a `clipboard().text`
-read, which Lua can do with `cx:field()` once it exists.
+`yank_lines` puts the lines in `reg` (default `"`), timing and all,
+sharing them with the document. The lines need not be contiguous.
+`delete_lines` removes them in one call: one undo step, the cursor at the
+first removed position and the selection dropped, as `sub_delete` does;
+never loop `cx:remove` for it. It keeps them only when `reg` is given.
+A name that is no register is an error, "no register 'x'". `cx:register`
+reads one: its text, whether it is whole lines, how many subtitles; all
+nil when it is empty. `:registers` (`:reg`, `:display`) lists them.
+
+An operator's `span` goes to these two whole, and a span that a motion or
+a count made is a range, not a list: `d5000j`, `y5000j` and `dG` allocate
+what `dd` and `yy` do. `span.contiguous` says which it is, `span.count`
+how many lines.
+
+Not built, and proposed if a plugin needs them:
+
+```lua
+function moosub.Cx:set_register(reg: string, text: string, linewise: boolean?)
+function moosub.Cx:paste_lines(at: integer, where: "before"|"after", reg: string?): integer, integer
+```
+
+`set_register` replaces a register with text, dropping the subtitles it
+held, so a `sub_paste` after it finds nothing subtitle-shaped.
+`paste_lines` inserts the register's subtitles next to line `at` and
+returns the numbers of the first and last new lines (selecting them as
+`sub_paste` does), erroring "nothing to paste" when it holds text only
+(`cx:register(reg)`'s third result says). Creating lines from the
+register's `Arc<SubtitleLine>` is the one operation that cannot be done
+through `cx:insert` without losing the line's timing, styles and the
+sharing. `field_paste` stays Rust (see the last section).
 
 ### Hard case: the OS clipboard (X11, Wayland, Windows)
 
@@ -275,7 +296,7 @@ race the sync. The proposal keeps it that way and adds no
 - Headless (`headless.rs`, and the tests). No OS: the register alone, so a
   plugin tested there behaves as it will in the GUI save for the sync.
 
-Consequences for the surface: `cx:clipboard()` is the register as of the
+Consequences for the surface: `cx:register('"')` is the register as of the
 last pull or yank; a `linewise` flag does not survive the OS (a pulled
 text is never linewise), so `paste_lines` after pulling a copied subtitle
 text pastes text, not lines. If a plugin needs "the system clipboard
@@ -352,13 +373,13 @@ There are three syntaxes in play, and the surface must say which is which:
 
 | Rust command | needs | Lua size (est.) |
 |---|---|---|
-| `relative`, `goto_silence` | `moosub.motion`, `MotionCx` | 5-10 lines each |
+| `relative` (done), `goto_silence` | `moosub.motion`, `MotionCx` | 5-10 lines each |
 | `search_next`, `search_previous` | `moosub.motion`, `regex.search`, search state, flash | 25 lines |
 | `spellcheck_next/previous` | `moosub.motion`, `cx:problems()` (exists) | 15 lines |
-| `sub_delete`, `sub_yank`, `sub_merge` | `moosub.operator`, `Span`, clipboard | 10-25 lines each |
-| `sub_paste`, `sub_paste_text`, `smart_paste` | `paste_lines`, `clipboard` | 15-30 lines |
+| `sub_delete`, `sub_yank` (done), `sub_merge` | `moosub.operator`, `Span`, registers | 10-25 lines each |
+| `sub_paste`, `sub_paste_text`, `smart_paste` | `paste_lines`, `cx:register` | 15-30 lines |
 | `delete_line_or_sub`, `sub_yank_line`, `sub_delete_line`, `join_lines` | `cx:run`, `Span`/selection | 10-20 lines |
-| `style_yank`, `style_paste` | `cx:clipboard`, `set_clipboard`, style API (exists) | 15 lines |
+| `style_yank`, `style_paste` | `cx:register`, `set_register`, style API (exists) | 15 lines |
 | `substitute` | `Regex:replace` with a function, `vim_replacement`, range | 40 lines |
 | field motions (`word`, `find`, `inner_quote`, ...) | `moosub.field_motion`, `FieldView` | 10-40 lines each |
 | `field_yank`, `field_case_line` | `moosub.field_operator`, `Field` | 10-20 lines |
@@ -383,24 +404,26 @@ moosub.motion {
 }
 ```
 
-Example 2, `sub_yank` (today 50 lines of case analysis in Rust), with the
-span resolved by the operator machinery:
+Example 2, `sub_yank` (what the editor ships, `commands/operators.lua`),
+with the span resolved by the operator machinery:
 
 ```lua
 moosub.operator {
   name = "sub_yank",
   description = "yank the lines covered by a motion",
-  run = function(cx, span)
-    local lines = span:lines()
-    cx:yank_lines(lines)
-    local n = #lines
+  run = function(cx, span, args)
+    cx:yank_lines(span, args.register)        -- the span whole, no list
+    local n = span.count
     cx:flash(("yanked %d sub%s"):format(n, n == 1 and "" or "s"))
     if cx:mode() == "visual" then cx:normal_mode() end   -- as the Rust does
   end,
 }
 ```
 
-Example 3, `search_next` (the motion, wrap and flash included):
+Example 3, `search_next` (the motion, wrapping round). A motion's `cx`
+only reads (`count`, `current`, `line`, `viewport`), so it cannot flash
+"search hit BOTTOM"; the wrap is left to the caller, or to a flash that
+the operator machinery grows later:
 
 ```lua
 moosub.motion {
@@ -415,12 +438,8 @@ moosub.motion {
     local n, here = cx:count(), cx:current() or 1
     for k = 1, n - 1 do
       local i = (here - 1 + k * step) % n + 1
-      local line = cx:line(i)
-      if re:test(line.text) or (args.all and re:test(line.note)) then
-        if (step == 1 and i <= here) or (step == -1 and i >= here) then
-          cx:flash(step == 1 and "search hit BOTTOM, continuing at TOP"
-                              or "search hit TOP, continuing at BOTTOM")
-        end
+      local line = cx:line(i)                 -- Line?, nil past the ends
+      if line and (re:test(line.text) or (args.all and re:test(line.note))) then
         return i
       end
     end
@@ -524,7 +543,7 @@ Sections 3 and 2.
 - **The regex engine** itself, `compile_query` and the highlighter: the
   highlight paints from the same compile as search, in Rust, per frame.
   Lua gets `regex.search` as a handle on it; it does not own it.
-- **The matching `Clipboard` type**: a Rust struct with shared
+- **The `Register` type**: a Rust struct with shared
   `Arc<SubtitleLine>`s. Lua holds no line, only numbers and text.
 
 ## Decisions
