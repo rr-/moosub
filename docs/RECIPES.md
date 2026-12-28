@@ -7,7 +7,11 @@ where.
 
 ## Add a command
 
-Commands are Lua, also the editor's own ones.
+Commands are Lua, also most of the editor's own ones (`commands/`). Motions,
+operators, clipboard commands, popup and per-keystroke commands, and the
+ones that are themselves a primitive (media backend, lifecycle) stay Rust,
+in `crates/moosub-core/src/cmd/`; `moosub run --no-plugins --commands --`
+lists the registry.
 
 1. Write `commands/<name>.lua`. `crates/moosub-lua/build.rs` bundles
    every file in `commands/`, so there is no list to update:
