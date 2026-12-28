@@ -1,5 +1,4 @@
-//! Timing commands: karaoke ([`karaoke`]), timing ex commands ([`times`])
-//! and merged lines ([`merged`]).
+//! Timing commands: karaoke ([`karaoke`]) and merged lines ([`merged`]).
 //!
 //! Differences from Python: each command reads the playhead and the frame
 //! times from [`Media`], a view of a snapshot of the editor's media
@@ -11,11 +10,11 @@
 //!
 //! `:fade`, `:shift`, `:stretch`, `:start`, `:end_time` and `:dur` are
 //! Lua now: the repo's `commands/fade.lua` and `commands/timing.lua`;
-//! `:merge_next` is too, in `commands/lines.lua`.
+//! `:merge_next` is too, in `commands/lines.lua`, and `:seek`, in
+//! `commands/playhead.lua`.
 
 mod karaoke;
 mod merged;
-mod times;
 
 use crate::cmd::{CommandError, Registry};
 use crate::media::host::MediaSnapshot;
@@ -23,8 +22,7 @@ use crate::media::host::MediaSnapshot;
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     karaoke::register(registry)?;
-    merged::register(registry)?;
-    times::register(registry)
+    merged::register(registry)
 }
 
 /// What the commands read from the video and playback.
@@ -71,7 +69,6 @@ impl Media<'_> {
 mod tests {
     use super::*;
     use crate::cmd::media::fixture::Machine;
-    use crate::cmd::testing::{ex, setup};
 
     #[test]
     fn frames_step_to_the_nearest_frame_either_way() {
@@ -99,30 +96,6 @@ mod tests {
             line.end_time_ms = line.start_time_ms + 5000;
         }
         m
-    }
-
-    fn times_of(m: &Machine) -> Vec<(i64, i64)> {
-        let subs = &m.core.documents.active().unwrap().document.subs;
-        subs.iter()
-            .map(|line| (line.start_time_ms, line.end_time_ms))
-            .collect()
-    }
-
-    #[test]
-    fn frame_arguments_use_the_loaded_video() {
-        let mut m = with_video(2);
-        m.ex("seek 8f");
-        assert_eq!(m.core.editor.services.media.position_ms(), Some(2000));
-        m.ex("seek +2f");
-        assert_eq!(m.core.editor.services.media.position_ms(), Some(2500));
-        assert_eq!(times_of(&m), [(0, 5000), (5000, 10000)]);
-    }
-
-    #[test]
-    fn frame_arguments_say_no_video_without_one() {
-        let (mut core, registry) = setup(1);
-        ex(&mut core, &registry, "seek 2f");
-        assert!(core.editor.flash.as_deref().unwrap().contains("video"));
     }
 
     #[test]

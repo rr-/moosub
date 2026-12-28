@@ -1433,6 +1433,25 @@ function Cx:no_video() end
 ---@param ms integer The boundary, in ms.
 function Cx:preview(ms) end
 
+---Jumps the playhead to `ms` (at least 0), dropping a range
+---that was playing. Nothing is shown of the line the
+---playhead lands in; see `set_current` for that.
+---
+---*For plugins only.*
+---@param ms integer Where to go, in ms.
+---@param pause? boolean Whether to pause there too. Default false.
+---@return boolean done False, and nothing done, with no video ready.
+function Cx:seek(ms, pause) end
+
+---The first line showing at `ms`, else the earliest one
+---starting after it; nil when there is neither (or no
+---document).
+---
+---*For plugins only.*
+---@param ms integer The time, in ms.
+---@return integer? i The line's number, from 1.
+function Cx:line_at(ms) end
+
 ---What `moosub.job` starts.
 ---
 ---*For plugins only.*

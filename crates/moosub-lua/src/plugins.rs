@@ -1080,6 +1080,32 @@ cx:insert(i + 1, {
                 ms: "integer",
             )
             scope Plugin since 6;
+
+            /// Jumps the playhead to `ms` (at least 0), dropping a range
+            /// that was playing. Nothing is shown of the line the
+            /// playhead lands in; see `set_current` for that.
+            fn "seek"(
+                /// Where to go, in ms.
+                ms: "integer",
+                /// Whether to pause there too. Default false.
+                pause: "boolean?",
+            ) -> (
+                /// False, and nothing done, with no video ready.
+                done: "boolean",
+            )
+            scope Plugin since 6;
+
+            /// The first line showing at `ms`, else the earliest one
+            /// starting after it; nil when there is neither (or no
+            /// document).
+            fn "line_at"(
+                /// The time, in ms.
+                ms: "integer",
+            ) -> (
+                /// The line's number, from 1.
+                i: "integer?",
+            )
+            scope Plugin since 6;
         },
     }],
 };
@@ -1833,6 +1859,7 @@ impl UserData for CxHandle {
         LuaCx::add_reading_methods(&mut methods);
         LuaCx::add_view_methods(&mut methods);
         LuaCx::add_media_methods(&mut methods);
+        LuaCx::add_playhead_methods(&mut methods);
     }
 }
 
@@ -1939,6 +1966,33 @@ impl LuaCx<'_, '_> {
         methods.add_method_mut("preview", |_, this, ms: i64| {
             preview_around(this.cx.editor_mut(), ms);
             Ok(())
+        });
+    }
+
+    /// The playhead: where it goes and what plays.
+    fn add_playhead_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("seek", |_, this, (ms, pause): (i64, Option<bool>)| {
+            let media = &mut this.cx.editor_mut().services.media;
+            Ok(media.seek(ms, pause.unwrap_or(false)))
+        });
+        methods.add_method_mut("line_at", |_, this, ms: i64| {
+            let (document, _, _) = this.cx.parts();
+            let Some(document) = document else {
+                return Ok(None);
+            };
+            let lines = document.subs.lines();
+            let showing = lines
+                .iter()
+                .position(|line| line.start_time_ms <= ms && ms < line.end_time_ms);
+            let at = showing.or_else(|| {
+                lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, line)| line.start_time_ms >= ms)
+                    .min_by_key(|&(index, line)| (line.start_time_ms, index))
+                    .map(|(index, _)| index)
+            });
+            Ok(at.map(|at| at + 1))
         });
     }
 

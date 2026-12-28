@@ -1317,3 +1317,120 @@ mod lines {
         assert_eq!(core.editor.flash.as_deref(), Some("No next subtitle"));
     }
 }
+
+/// The playhead commands, on the fake media backend.
+mod playhead {
+    use moosub_core::session::Session;
+    use moosub_core::testing::machine::Machine;
+    use moosub_core::timeparse::format_time;
+
+    use super::*;
+
+    /// A document of `lines` lines over a video, with the Lua commands
+    /// loaded; the `Plugins` must outlive the commands' runs.
+    fn machine(lines: usize) -> (Machine, Plugins) {
+        let mut m = Machine::new(lines);
+        let plugins = Plugins::load(None, None, &mut m.registry);
+        assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+        (m, plugins)
+    }
+
+    fn subs(m: &mut Machine) -> &mut SubsNamespace {
+        &mut document(&mut m.core).subs
+    }
+
+    fn pts(m: &Machine) -> Option<i64> {
+        m.core.editor.services.media.position_ms()
+    }
+
+    #[test]
+    fn seek_goes_to_the_time_and_the_line_there() {
+        let (mut m, _plugins) = machine(0);
+        subs(&mut m).set_lines([(0, 1000), (2000, 3000), (5000, 6000)].map(
+            |(start_time_ms, end_time_ms)| SubtitleLine {
+                start_time_ms,
+                end_time_ms,
+                ..SubtitleLine::default()
+            },
+        ));
+        subs(&mut m).set_current(Some(0));
+        // the first two move the line and so skip its follow; the last
+        // does not
+        let cases = [
+            ("0:02.5", 2500, 1, true),
+            ("0:04", 4000, 2, true),
+            ("+1s", 5000, 2, false),
+        ];
+        for (time, ms, line, skip) in cases {
+            m.ex(&format!("seek {time}"));
+            assert_eq!(pts(&m), Some(ms), "{time}");
+            assert_eq!(m.flash(), format!("at {}", format_time(ms)), "{time}");
+            assert_eq!(subs(&mut m).current_sub(), Some(line), "{time}");
+            let media = &mut m.core.editor.services.media;
+            assert_eq!(media.take_follow_skip(), skip, "{time}");
+        }
+    }
+
+    #[test]
+    fn seek_past_the_last_line_stays_on_the_current_one() {
+        let (mut m, _plugins) = machine(2);
+        subs(&mut m).set_current(Some(1));
+        m.ex("seek 1:00");
+        assert_eq!(pts(&m), Some(60_000));
+        assert_eq!(subs(&mut m).current_sub(), Some(1));
+    }
+
+    #[test]
+    fn seek_counts_frames_of_the_loaded_video() {
+        // the fake video shows a frame every 250 ms
+        let (mut m, _plugins) = machine(2);
+        m.ex("seek 8f");
+        assert_eq!(pts(&m), Some(2000));
+        m.ex("seek +2f");
+        assert_eq!(pts(&m), Some(2500));
+    }
+
+    #[test]
+    fn seek_in_frames_needs_a_video() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "seek 3f");
+        let flash = core.editor.flash.clone().unwrap();
+        assert!(flash.starts_with("seek: "), "{flash}");
+        run(&mut core, &registry, "seek 1s");
+        assert_eq!(core.editor.flash.as_deref(), Some("at 0:00:01.000"));
+    }
+
+    /// Three lines starting at 0, 1000 and 2000 ms, 900 ms long.
+    #[test]
+    fn seek_and_a_chained_end_keep_the_playhead_where_they_put_it() {
+        let (mut m, _plugins) = machine(3);
+        for index in 0..3 {
+            let start = i64::try_from(index).unwrap() * 1000;
+            let line = subs(&mut m).line_mut(index);
+            (line.start_time_ms, line.end_time_ms) = (start, start + 900);
+        }
+        m.core
+            .editor
+            .settings
+            .edit(|settings| settings.timing_autochain = true);
+        let mut session = Session::new(m.core);
+        session.pump().unwrap();
+        m.log.borrow_mut().commands.clear();
+        let core = &mut session.core;
+        run(core, &m.registry, "seek 0:01.5");
+        session.pump().unwrap();
+        let core = &mut session.core;
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(1));
+        assert_eq!(core.editor.services.media.position_ms(), Some(1500));
+        run(core, &m.registry, "toggle_pause");
+        run(core, &m.registry, "sub_set_time --end --chain");
+        session.pump().unwrap();
+        let core = &session.core;
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(2));
+        assert_eq!(subs.line(1).end_time_ms, 1500);
+        assert_eq!(core.editor.services.media.position_ms(), Some(1500));
+        assert_eq!(m.log.borrow().seeks(), [1500]);
+    }
+}

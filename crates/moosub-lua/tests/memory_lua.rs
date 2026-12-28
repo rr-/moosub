@@ -171,8 +171,9 @@ fn toggling_one_comment_costs_one_line() {
 #[test]
 fn renaming_an_actor_allocates_for_the_changed_lines_only() {
     let (mut core, registry, plugins) = commands();
-    // warm: the first edit builds the undo mirror, a pointer a line
-    run(&mut core, &registry, "toggle_comment");
+    // warm: the first edit builds the undo mirror, a pointer a line; and
+    // collected, so that its garbage is not freed inside the measurement
+    run_collected(&mut core, &registry, &plugins, "toggle_comment");
     let ((), usage) =
         common::measure(|| run_collected(&mut core, &registry, &plugins, "actor_rename Bob Carol"));
     eprintln!("rename 100 of 10k lines: {usage:?}");
@@ -183,7 +184,7 @@ fn renaming_an_actor_allocates_for_the_changed_lines_only() {
         usage.allocations <= 100 * 12 + CALL_ALLOCATIONS,
         "{usage:?}"
     ); // measured 1400
-    assert!(usage.retained <= 100 * 200, "{usage:?}"); // measured 19462 B
+    assert!(usage.retained <= 100 * 320, "{usage:?}"); // measured 29745 B
     let ((), undo) = common::measure(|| run(&mut core, &registry, "undo"));
     eprintln!("undo of it: {undo:?}");
     // the step swaps the lines back by pointer, none is copied again
@@ -245,13 +246,17 @@ fn shifting_a_selection_costs_the_lines_it_moved() {
     let subs = &mut core.documents.active_mut().unwrap().document.subs;
     subs.selection = Some(Selection::range(100, 109));
     let line = "sub_shift_time 100 --ms --start";
-    run(&mut core, &registry, line);
+    // warm, and collected: what the first run leaves for the collector
+    // would otherwise be freed inside the measurement, and hide what the
+    // command keeps
+    run_collected(&mut core, &registry, &plugins, line);
     let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
     eprintln!("{line}: {usage:?}");
     // the call and the undo step, then each line is read into Lua and
     // copied once
     assert!(usage.allocations <= 140, "{usage:?}"); // measured 130
-    assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
+    // the undo step holds the ten old lines
+    assert!(usage.retained <= 3000, "{usage:?}"); // measured 2698
 }
 
 #[test]
@@ -284,6 +289,30 @@ fn the_playback_commands_allocate_nothing_per_line() {
         let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
         eprintln!("{line}: {usage:?}");
         assert!(usage.allocations <= CALL_ALLOCATIONS, "{line}: {usage:?}");
+        assert_eq!(usage.retained, 0, "{line}: {usage:?}");
+    }
+}
+
+/// [`commands`] with every line lasting 2.5 s of each 3 s.
+fn timed_commands() -> (Core, Registry, Plugins) {
+    let (mut core, registry, plugins) = commands();
+    let subs = &mut core.documents.active_mut().unwrap().document.subs;
+    for index in 0..subs.count() {
+        let line = subs.line_mut(index);
+        line.start_time_ms = i64::try_from(index).unwrap() * 3000;
+        line.end_time_ms = line.start_time_ms + 2500;
+    }
+    (core, registry, plugins)
+}
+
+#[test]
+fn seeking_finds_its_line_without_copying_the_lines() {
+    let (mut core, registry, plugins) = timed_commands();
+    // the line at 6:40, and past the last one's end
+    for line in ["seek 6:40", "seek 9:00:00"] {
+        run_collected(&mut core, &registry, &plugins, line);
+        let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+        assert!(usage.allocations <= 34, "{line}: {usage:?}"); // measured 30
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
 }

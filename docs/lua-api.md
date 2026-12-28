@@ -3026,6 +3026,47 @@ playing.
 
 - `ms` (`integer`): The boundary, in ms.
 
+#### `moosub.Cx:seek`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:seek(ms: integer, pause: boolean?): boolean
+```
+
+Jumps the playhead to `ms` (at least 0), dropping a range
+that was playing. Nothing is shown of the line the
+playhead lands in; see `set_current` for that.
+
+**Parameters**
+
+- `ms` (`integer`): Where to go, in ms.
+- `pause` (`boolean?`): Whether to pause there too. Default false.
+
+**Returns**
+
+- `done` (`boolean`): False, and nothing done, with no video ready.
+
+#### `moosub.Cx:line_at`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:line_at(ms: integer): integer?
+```
+
+The first line showing at `ms`, else the earliest one
+starting after it; nil when there is neither (or no
+document).
+
+**Parameters**
+
+- `ms` (`integer`): The time, in ms.
+
+**Returns**
+
+- `i` (`integer?`): The line's number, from 1.
+
 ## Jobs and processes
 
 Work that takes a while, such as running another program, shouldn't freeze the editor. A *job* is a function run in steps: it waits for a process, a line of its output or a timer, and the editor goes on meanwhile. Its progress shows in the footer. When it returns, `apply` changes the document as one undo step. Only a command can start them, and none runs inside the line checkers.
