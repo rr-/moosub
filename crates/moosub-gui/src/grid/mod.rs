@@ -38,7 +38,7 @@ use crate::fonts::FONT_SIZE;
 use crate::grid::model::{
     COLUMN_NUMBER, COLUMN_TEXT, GridModel, Row, WIDEST_CPS, WIDEST_TIME, column_align,
 };
-use crate::grid::ruby::{Notice, Rubies};
+use crate::grid::ruby::{FURIGANA_STARTING, Notice, Progress, Rubies};
 use crate::grid::text::{CompactedText, Run, compact_tags, layout_lines, runs, wavy_points};
 use crate::pane::{Pane, PaneCx, PaneSetup, refresh_if_stale};
 
@@ -65,8 +65,6 @@ const POINTS_PER_NOTCH: f32 = 50.0;
 /// What the grid flashes while furigana are on and this build has none
 /// (Python's, without its install hint).
 const FURIGANA_MISSING: &str = "furigana: not installed";
-/// What it flashes when it starts getting the dictionary.
-const FURIGANA_STARTING: &str = "furigana: getting the dictionary";
 
 /// The field edit the grid hosts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -442,7 +440,9 @@ impl Grid {
 
     /// Gets the dictionary going and flashes what is worth knowing, once
     /// per change of the settings while furigana are on (Python's
-    /// `_apply_grid_style`), and again when a try fails.
+    /// `_apply_grid_style`), and again when a try fails; then keeps that
+    /// message up with the download and clears it when the dictionary is
+    /// ready.
     fn check_furigana(&mut self, cx: &mut PaneCx<'_>) {
         let changed = std::mem::take(&mut self.check_furigana);
         if !cx.core().editor.settings.furigana {
@@ -462,6 +462,11 @@ impl Grid {
             Some(Notice::NotInstalled) => editor.flash(FURIGANA_MISSING),
             Some(Notice::Starting) => editor.flash(FURIGANA_STARTING),
             Some(Notice::Failed(why)) => editor.flash(format!("furigana: {why}")),
+            None => {}
+        }
+        match self.rubies.progress(editor.flash.as_deref()) {
+            Some(Progress::Say(message)) => editor.flash(message),
+            Some(Progress::Clear) => editor.clear_flash(),
             None => {}
         }
     }
