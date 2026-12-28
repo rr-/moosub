@@ -2651,6 +2651,20 @@ opens for editing. Does nothing in any other mode.
 
 **Errors**: When there's no line `i`.
 
+#### `moosub.Cx:enter_timing_once`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:enter_timing_once()
+```
+
+Borrows timing mode for the next key, as `<c-t>` does, like
+vim's insert-mode `<c-o>`: what was typed in the field is
+written to the line, the key runs in timing mode, then the
+mode and the edit come back. Does nothing while a key is
+already borrowed, or in the command line or an overlay.
+
 #### `moosub.Cx:normal_mode`
 
 *For plugins.*

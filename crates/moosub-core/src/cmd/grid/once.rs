@@ -1,6 +1,7 @@
 //! `timing_once` (`<c-t>`) and `unglue_next` (`\`): Python's
 //! `TimingOnceCommand` and `UnglueNextCommand`. They arm state that the
-//! key loop settles after each key (`input/once.rs`).
+//! key loop settles after each key (`input/once.rs`). `timing_once` is
+//! Lua (`commands/timing_once.lua`), over [`enter_timing_once`].
 
 use crate::cmd::field_base::commit;
 use crate::cmd::{CommandError, CommandResult, Cx, Edit, Registry};
@@ -8,48 +9,36 @@ use crate::editor::{TimingOnce, Unglued};
 use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<TimingOnceCommand>()?;
     registry.add::<UnglueNext>()?;
     Ok(())
 }
 
-#[derive(Default)]
-struct TimingOnceCommand;
-
-command!(
-    TimingOnceCommand,
-    AsEdit,
-    "timing_once",
-    "run one timing-mode key, then go back to the mode before"
-);
-
-no_args!(TimingOnceCommand);
-
-impl Edit for TimingOnceCommand {
-    /// Like vim's insert-mode `<c-o>`: the mode and its field edit are
-    /// kept aside while the key runs, the edit written first so a key that
-    /// changes the line loses nothing (`Editor.enter_timing_once`).
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let mode = cx.editor().modal.mode;
-        let allowed = matches!(
-            mode,
-            VimMode::Normal
-                | VimMode::TextNormal
-                | VimMode::TextInsert
-                | VimMode::TextVisual
-                | VimMode::Visual
-        );
-        if cx.editor().modal.timing_once.is_some() || !allowed {
-            return Ok(());
-        }
-        commit(cx)?;
-        let modal = &mut cx.editor_mut().modal;
-        let field_edit = modal.field_edit.take();
-        modal.timing_once = Some(TimingOnce { mode, field_edit });
-        modal.input.clear();
-        cx.editor_mut().set_mode(VimMode::Timing);
-        Ok(())
+/// What `timing_once` (`<c-t>`, Lua) does: like vim's insert-mode `<c-o>`,
+/// the mode and its field edit are kept aside while one timing-mode key
+/// runs, the edit written first so a key that changes the line loses
+/// nothing (`Editor.enter_timing_once`). Nothing happens while a key is
+/// already running, or in a mode with no timing keys to borrow (the
+/// command line, an overlay).
+pub fn enter_timing_once(cx: &mut Cx<'_>) -> CommandResult {
+    let mode = cx.editor().modal.mode;
+    let allowed = matches!(
+        mode,
+        VimMode::Normal
+            | VimMode::TextNormal
+            | VimMode::TextInsert
+            | VimMode::TextVisual
+            | VimMode::Visual
+    );
+    if cx.editor().modal.timing_once.is_some() || !allowed {
+        return Ok(());
     }
+    commit(cx)?;
+    let modal = &mut cx.editor_mut().modal;
+    let field_edit = modal.field_edit.take();
+    modal.timing_once = Some(TimingOnce { mode, field_edit });
+    modal.input.clear();
+    cx.editor_mut().set_mode(VimMode::Timing);
+    Ok(())
 }
 
 #[derive(Default)]

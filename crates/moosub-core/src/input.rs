@@ -609,7 +609,7 @@ mod tests {
 
     use crate::cmd::{
         ArgError, AsEdit, Command, CommandResult, Cx, Edge, Edit, FieldMotion, Handler, ParseArgs,
-        Spec, StaticSpec, builtin, set_boundary,
+        Spec, StaticSpec, builtin, enter_timing_once, set_boundary,
     };
     use crate::document::{Document, SubsNamespace, SubtitleLine};
     use crate::field_edit::{CursorAt, FieldName};
@@ -1352,10 +1352,41 @@ mod tests {
         }
     }
 
+    /// What `timing_once` (Lua, so not in this registry) does: `<c-t>`.
+    #[derive(Default)]
+    struct TimingOnceKey;
+
+    impl Command for TimingOnceKey {
+        const SPEC: StaticSpec = StaticSpec::named("timing_once").about("stand-in for the Lua one");
+        type Kind = AsEdit;
+    }
+
+    impl ParseArgs for TimingOnceKey {
+        type Args<'a> = ();
+
+        fn parse(&self, _: Argv<'_>) -> Result<(), ArgError> {
+            Ok(())
+        }
+    }
+
+    impl Edit for TimingOnceKey {
+        fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+            enter_timing_once(cx)
+        }
+    }
+
+    /// `<c-t>` running the stand-in `timing_once`.
+    fn bind_ctrl_t(m: &mut Machine) {
+        m.registry.add::<TimingOnceKey>().unwrap();
+        let keymap = Arc::get_mut(&mut m.core.editor.keymap).unwrap();
+        keymap.add(parse_binding_fields(&m.registry, "any", "<c-t>", &["timing_once"]).unwrap());
+    }
+
     /// `m` with a video from the fake backend, the playhead at `pts`, and
     /// the timing keys `b` and `B` setting a start from it.
     fn with_video(mut m: Machine, pts: i64) -> (Machine, TempDir) {
         m.registry.add::<SetStart>().unwrap();
+        bind_ctrl_t(&mut m);
         let keymap = Arc::get_mut(&mut m.core.editor.keymap).unwrap();
         for keys in ["bb", "B"] {
             keymap.add(
@@ -1440,6 +1471,7 @@ mod tests {
     #[test]
     fn ctrl_t_esc_cancels_and_keeps_the_edit() {
         let mut m = Machine::new(3);
+        bind_ctrl_t(&mut m);
         m.core
             .documents
             .active_mut()
@@ -1457,6 +1489,7 @@ mod tests {
     #[test]
     fn ctrl_t_key_that_moves_lines_reopens_insert_there() {
         let mut m = Machine::new(3);
+        bind_ctrl_t(&mut m);
         m.core
             .documents
             .active_mut()

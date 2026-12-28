@@ -34,8 +34,8 @@ use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, Variadic};
 use moosub_core::cmd::argparse::{ArgType, ArgValue, Argument, Namespace, Nargs, Parser};
 use moosub_core::cmd::{
     ArgError, Argv, CommandError, CommandResult, Cx, Edge, Edit, Handler, ParseArgs, Registry,
-    Spec, marks, nearest_frame, no_video, preview_around, reopen_field_edit, set_boundary,
-    step_frames,
+    Spec, enter_timing_once, marks, nearest_frame, no_video, preview_around, reopen_field_edit,
+    set_boundary, step_frames,
 };
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document, Selection};
@@ -865,6 +865,14 @@ cx:insert(i + 1, {
                 i: "integer",
             )
             errors "When there's no line `i`."
+            scope Plugin since 7;
+
+            /// Borrows timing mode for the next key, as `<c-t>` does, like
+            /// vim's insert-mode `<c-o>`: what was typed in the field is
+            /// written to the line, the key runs in timing mode, then the
+            /// mode and the edit come back. Does nothing while a key is
+            /// already borrowed, or in the command line or an overlay.
+            fn "enter_timing_once"()
             scope Plugin since 7;
 
             /// Returns to normal mode, as an edit made from visual mode
@@ -2439,6 +2447,9 @@ impl LuaCx<'_, '_> {
         methods.add_method_mut("reopen_field_edit", |_, this, at: i64| {
             let at = Self::index(at, this.document()?.subs.count())?;
             reopen_field_edit(this.cx, at).map_err(|e| mlua::Error::external(Fail(e.to_string())))
+        });
+        methods.add_method_mut("enter_timing_once", |_, this, ()| {
+            enter_timing_once(this.cx).map_err(|e| mlua::Error::external(Fail(e.to_string())))
         });
         methods.add_method_mut("set_viewport_top", |_, this, top: i64| {
             let top = usize::try_from(top)

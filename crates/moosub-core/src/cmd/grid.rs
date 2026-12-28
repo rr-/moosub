@@ -16,6 +16,8 @@ mod once;
 pub(crate) mod paste;
 mod view;
 
+pub use crate::cmd::grid::once::enter_timing_once;
+
 use std::borrow::Cow;
 
 use crate::cmd::ArgError;

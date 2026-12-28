@@ -2229,3 +2229,47 @@ mod snap {
         );
     }
 }
+
+mod timing_once {
+    use moosub_core::field_edit::{CursorAt, FieldEdit, FieldName};
+
+    use super::*;
+
+    #[test]
+    fn it_keeps_the_mode_and_the_typed_text_aside_for_one_key() {
+        let (mut core, registry, _plugins) = setup(&["0", "1"]);
+        let mut edit = FieldEdit::start(
+            &mut document(&mut core).subs,
+            FieldName::Text,
+            true,
+            CursorAt::End,
+        );
+        edit.as_mut().unwrap().insert_text("typed");
+        core.editor.modal.field_edit = edit;
+        core.editor.modal.mode = VimMode::TextInsert;
+        run(&mut core, &registry, "timing_once");
+        assert_eq!(core.editor.modal.mode, VimMode::Timing);
+        assert_eq!(document(&mut core).subs.line(0).text, "typed");
+        assert!(core.editor.modal.field_edit.is_none());
+        let kept = core.editor.modal.timing_once.as_ref().unwrap();
+        assert_eq!(kept.mode, VimMode::TextInsert);
+        assert!(kept.field_edit.is_some());
+    }
+
+    #[test]
+    fn it_does_nothing_twice_or_in_a_mode_with_no_timing_keys() {
+        let (mut core, registry, _plugins) = setup(&["0"]);
+        core.editor.modal.mode = VimMode::CommandLine;
+        run(&mut core, &registry, "timing_once");
+        assert_eq!(core.editor.modal.mode, VimMode::CommandLine);
+        assert!(core.editor.modal.timing_once.is_none());
+        core.editor.modal.mode = VimMode::Normal;
+        run(&mut core, &registry, "timing_once");
+        run(&mut core, &registry, "timing_once");
+        assert_eq!(core.editor.modal.mode, VimMode::Timing);
+        assert_eq!(
+            core.editor.modal.timing_once.as_ref().unwrap().mode,
+            VimMode::Normal
+        );
+    }
+}

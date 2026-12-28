@@ -1241,6 +1241,15 @@ function Cx:set_viewport_top(top) end
 ---@param i integer The line's number, from 1.
 function Cx:reopen_field_edit(i) end
 
+---Borrows timing mode for the next key, as `<c-t>` does, like
+---vim's insert-mode `<c-o>`: what was typed in the field is
+---written to the line, the key runs in timing mode, then the
+---mode and the edit come back. Does nothing while a key is
+---already borrowed, or in the command line or an overlay.
+---
+---*For plugins only.*
+function Cx:enter_timing_once() end
+
 ---Returns to normal mode, as an edit made from visual mode
 ---does once it's done.
 ---
