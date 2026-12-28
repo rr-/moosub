@@ -312,12 +312,12 @@ impl Edit for SmartPaste {
             .current_sub()
             .map_or(0, |current| current + usize::from(!before));
         let times = count.unwrap_or(1).max(1) as usize;
-        let pasted = lines.iter().cycle().take(lines.len() * times);
-        for (at, line) in pasted.enumerate() {
-            subs.insert(index + at, line.duplicate());
+        if !lines.is_empty() {
+            let pasted = lines.iter().cycle().take(lines.len() * times);
+            subs.splice(index..index, pasted.map(|line| Arc::new(line.duplicate())));
+            subs.selection = None;
+            subs.set_current(Some(index));
         }
-        subs.selection = None;
-        subs.set_current(Some(index));
         back_to_normal(cx, field)
     }
 }

@@ -1,6 +1,8 @@
 //! `sub_paste`: Python's `SubPasteCommand`, which pastes the subtitles a
 //! grid yank took.
 
+use std::sync::Arc;
+
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Selection;
@@ -57,7 +59,7 @@ impl Edit for SubPaste {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, before: bool) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let Some(lines) = editor.clipboard.lines() else {
+        let Some(lines) = editor.clipboard.lines().filter(|lines| !lines.is_empty()) else {
             editor.flash("clipboard has no subtitle data to paste");
             return Ok(());
         };
@@ -66,10 +68,9 @@ impl Edit for SubPaste {
             Some((low, _)) if before => low,
             Some((_, high)) => high + 1,
         };
-        for (at, line) in lines.iter().enumerate() {
-            subs.insert(first + at, line.duplicate());
-        }
-        let last = first + lines.len().max(1) - 1;
+        let pasted = lines.iter().map(|line| Arc::new(line.duplicate()));
+        subs.splice(first..first, pasted);
+        let last = first + lines.len() - 1;
         subs.selection = Some(Selection::range(first, last));
         subs.set_current(Some(first));
         editor.enter_normal_mode();
