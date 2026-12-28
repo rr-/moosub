@@ -258,3 +258,52 @@ moosub.lint(function(context) error("broken checker") end)"#,
         "{failed:?}"
     );
 }
+
+#[test]
+fn a_line_checker_sees_the_styles_its_includes_bring() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("styles.ass"),
+        "[V4+ Styles]\n\
+         Format: Name, Fontname, Fontsize\n\
+         Style: Shared,Sans,40\n\
+         Style: Own,Serif,10\n\n\
+         [Events]\n\
+         Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
+    )
+    .unwrap();
+    let plugins_dir = dir.path().join("plugins");
+    fs::create_dir(&plugins_dir).unwrap();
+    fs::write(
+        plugins_dir.join("styles.lua"),
+        r#"moosub.lint(function(context)
+  local shared, own = context.styles.Shared, context.styles.Own
+  return {{first = 1, last = 0, message = (shared and shared.font_name or "none")
+    .. "/" .. (own and own.font_name or "none")}}
+end)"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a"]);
+    let mut plugins = load(&plugins_dir, &mut registry);
+    let document = &mut core.documents.active_mut().unwrap().document;
+    document.source_path = Some(dir.path().join("main.ass"));
+    let own = AssStyle {
+        name: "Own".to_owned(),
+        font_name: "Mono".to_owned(),
+        ..Default::default()
+    };
+    document.styles = vec![own];
+    document
+        .script_info
+        .insert("Include", "styles.ass".to_owned());
+    let input = LintInput {
+        index: 0,
+        language: "en",
+        scene_changes_ms: &[],
+        frame_times_ms: &[],
+    };
+    let document = &core.documents.active().unwrap().document;
+    let found = plugins.lint(document, input);
+    // the include's own style comes in, the document's keeps its name
+    assert_eq!(found[0].message, "Sans/Mono");
+}

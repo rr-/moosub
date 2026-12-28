@@ -878,6 +878,9 @@ pub struct Plugins {
     errors: Vec<String>,
     failures: Vec<String>,
     told: HashSet<String>,
+    /// The included files' styles a line checker sees, read when they
+    /// change.
+    includes: IncludeCache,
 }
 
 /// One `moosub.command`.
@@ -909,6 +912,7 @@ impl Plugins {
             errors: Vec::new(),
             failures: Vec::new(),
             told: HashSet::new(),
+            includes: IncludeCache::new(),
         };
         if let Err(error) = plugins.install(config_dir) {
             plugins
@@ -962,11 +966,12 @@ impl Plugins {
         let Some(text) = document.subs.get(input.index).map(|l| l.text.as_str()) else {
             return Vec::new();
         };
+        let styles = self.includes.styles_in_effect(document);
         let lua = &self.lua;
         let mut found = Vec::new();
         let mut failed = Vec::new();
         let checked = lua.scope(|scope| {
-            let context = LintContext::new(lua, scope, document)?;
+            let context = LintContext::new(lua, scope, document, &styles)?;
             let context = context.at(scope, document, input)?;
             for checker in &self.checkers {
                 match checker

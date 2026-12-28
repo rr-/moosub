@@ -429,7 +429,7 @@ function moosub.lint(checker) end
 ---@field language string The language being checked.
 ---@field lines moosub.Line[] Every line of the document, read-only, from 1 (`#lines`, `lines[i]`, `ipairs`).
 ---@field script_info table<string, string> The document's `[Script Info]`, key to value.
----@field styles table<string, moosub.Style> The document's styles, by name.
+---@field styles table<string, moosub.Style> The styles lines can use, by name: the document's own, and its includes' it lacks (only its own while an include can't be read).
 ---@field scene_changes_ms integer[] The video's scene changes, in ms, sorted; empty without a video.
 ---@field frame_times_ms integer[] When each video frame starts, in ms, sorted; empty without a video.
 

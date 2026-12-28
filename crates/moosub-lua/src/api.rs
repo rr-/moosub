@@ -1256,7 +1256,7 @@ mod tests {
         };
         let found = lua
             .scope(|scope| {
-                let context = LintContext::new(&lua, scope, &document)?;
+                let context = LintContext::new(&lua, scope, &document, &document.styles)?;
                 Ok(keys(context.at(scope, &document, input)?))
             })
             .unwrap();

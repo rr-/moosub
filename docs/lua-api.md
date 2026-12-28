@@ -249,7 +249,7 @@ What a line checker gets: the line, where it is, and its document. Within one pa
 | `language` | `string` | The language being checked. |
 | `lines` | `moosub.Line[]` | Every line of the document, read-only, from 1 (`#lines`, `lines[i]`, `ipairs`). |
 | `script_info` | `table<string, string>` | The document's `[Script Info]`, key to value. |
-| `styles` | `table<string, moosub.Style>` | The document's styles, by name. |
+| `styles` | `table<string, moosub.Style>` | The styles lines can use, by name: the document's own, and its includes' it lacks (only its own while an include can't be read). |
 | `scene_changes_ms` | `integer[]` | The video's scene changes, in ms, sorted; empty without a video. |
 | `frame_times_ms` | `integer[]` | When each video frame starts, in ms, sorted; empty without a video. |
 

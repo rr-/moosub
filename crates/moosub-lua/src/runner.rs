@@ -264,11 +264,12 @@ impl ScriptRunner {
         let Ok(checker) = self.function(&source, &digest, DOCUMENT_CHECKER) else {
             return none();
         };
+        let styles = self.includes.styles_in_effect(document);
         let engine = &self.engine;
         let lua = engine.lua();
         let mut failures = Vec::new();
         let found = lua.scope(|scope| {
-            let context = LintContext::new(lua, scope, document)?;
+            let context = LintContext::new(lua, scope, document, &styles)?;
             let mut found = Vec::new();
             for &input in &inputs {
                 let problems = match document.subs.get(input.index) {
@@ -654,7 +655,9 @@ pub(crate) const HOOKS: Group = Group {
                 lines: "moosub.Line[]",
                 /// The document's `[Script Info]`, key to value.
                 script_info: "table<string, string>",
-                /// The document's styles, by name.
+                /// The styles lines can use, by name: the document's own,
+                /// and its includes' it lacks (only its own while an
+                /// include can't be read).
                 styles: "table<string, moosub.Style>",
                 /// The video's scene changes, in ms, sorted; empty without a
                 /// video.
@@ -705,6 +708,7 @@ impl LintContext {
         lua: &mlua::Lua,
         scope: &'s mlua::Scope<'s, 'a>,
         document: &'a Document,
+        styles: &[AssStyle],
     ) -> mlua::Result<Self> {
         let context = lua.create_table()?;
         context.set(
@@ -715,11 +719,11 @@ impl LintContext {
             "script_info",
             lua.create_table_from(document.script_info.iter().map(|(k, v)| (k, v.as_str())))?,
         )?;
-        let styles = lua.create_table()?;
-        for style in &document.styles {
-            styles.set(style.name.as_str(), line::style_table(lua, style)?)?;
+        let by_name = lua.create_table()?;
+        for style in styles {
+            by_name.set(style.name.as_str(), line::style_table(lua, style)?)?;
         }
-        context.set("styles", styles)?;
+        context.set("styles", by_name)?;
         Ok(Self(context))
     }
 
