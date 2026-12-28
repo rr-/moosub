@@ -542,3 +542,34 @@ fn snapping_an_include_costs_the_include_not_the_document() {
     assert!(usage.peak <= 5500, "{usage:?}"); // measured 4791
     assert_eq!(usage.retained, 0, "{usage:?}");
 }
+
+const SONG: &str = r"{\k20}ど{\b1\k15}こ{\kf18}か{\K22}ら";
+
+/// What each of `commands` (an ex line, its allocation budget, what it
+/// may keep) costs on a song line among 10k, the playhead at its middle;
+/// a command that changes lines is run, undone, and run again.
+fn karaoke_usage(commands: &[(&str, usize, usize)]) {
+    let mut machine = Machine::new(10_000);
+    let plugins = Plugins::load(None, None, &mut machine.registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    let subs = &mut machine.core.documents.active_mut().unwrap().document.subs;
+    let line = subs.line_mut(5000);
+    SONG.clone_into(&mut line.text);
+    line.start_time_ms = 10000;
+    line.end_time_ms = 10750;
+    subs.set_current(Some(5000));
+    for &(line, budget, kept) in commands {
+        let (core, registry) = (&mut machine.core, &machine.registry);
+        run_collected(core, registry, &plugins, line);
+        run_collected(core, registry, &plugins, "undo");
+        let ((), usage) = common::measure(|| run_collected(core, registry, &plugins, line));
+        assert!(usage.allocations <= budget, "{line}: {usage:?}");
+        assert!(usage.retained <= kept, "{line}: {usage:?}");
+    }
+}
+
+#[test]
+fn splitting_a_line_on_its_karaoke_costs_its_pieces() {
+    // no Rust test before; the peak, 83 KB, is the splice of the 10k lines
+    karaoke_usage(&[("sub_split_karaoke", 96, 32)]); // measured 91, 24
+}

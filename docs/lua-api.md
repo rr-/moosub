@@ -1832,6 +1832,29 @@ Writes `ms` as the editor shows times: `0:01:02.500`.
 
 - `text` (`string`): The text.
 
+### `moosub.split_karaoke`
+
+*For plugins.*
+
+```lua
+function moosub.split_karaoke(text: string): integer[]?, string[]?
+```
+
+Cuts `text` at its karaoke tags (`\k`, `\K`, `\kf`, `\ko`): each
+tag times the text that follows it, and the other override tags
+in its block go with that text. What comes before the first tag
+is dropped when it has neither tags nor text. Nil without
+karaoke tags.
+
+**Parameters**
+
+- `text` (`string`): The line's text.
+
+**Returns**
+
+- `durations` (`integer[]?`): How long each syllable lasts, in ms.
+- `texts` (`string[]?`): What each one holds: its text, behind a block of the other tags it had.
+
 ### `moosub.lint`
 
 *For plugins.*
@@ -1946,6 +1969,18 @@ What `cx:set_playback` changes: any of the player's state.
 | `speed` | `number?` | The speed, a factor: 1.0 is normal. |
 | `volume` | `integer?` | The volume, 0 to 100. |
 | `muted` | `boolean?` | Whether the audio is muted. |
+
+### `moosub.LinePiece`
+
+*For plugins.*
+
+One of the lines `cx:split_line` cuts a line into.
+
+| field | type | |
+|---|---|---|
+| `start_time` | `integer` | Where it starts, in ms. |
+| `end_time` | `integer` | Where it ends, in ms. |
+| `text` | `string` | Its text. |
 
 ### `moosub.CommandSpec`
 
@@ -3136,6 +3171,50 @@ line and the selection stay as they are.
 - `i` (`integer`): The line's number, from 1.
 
 **Errors**: When there's no line `i`.
+
+#### `moosub.Cx:split_line`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:split_line(i: integer, pieces: moosub.LinePiece[])
+```
+
+Cuts line `i` into `pieces`: the first one is line `i`
+itself with new times and text, the others new lines after
+it, copies of it with their own times and text. They get no
+note, and in a multilingual document no text in the other
+languages. The current line and the selection stay as they
+are, counting lines as before.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+- `pieces` (`moosub.LinePiece[]`): What it becomes, in order; at least one.
+
+**Errors**: When there's no line `i`, or no pieces.
+
+#### `moosub.Cx:merge_lines`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:merge_lines(first: integer, last: integer, text: string, note: string)
+```
+
+Makes lines `first` to `last` one line: line `first`, ending
+where line `last` does, with `text` and `note`. In a
+multilingual document the other languages' texts are the
+lines' own, one after the other.
+
+**Parameters**
+
+- `first` (`integer`): The first line's number, from 1.
+- `last` (`integer`): The last line's number.
+- `text` (`string`): The new text.
+- `note` (`string`): The new note.
+
+**Errors**: When there's no line `first` to `last`.
 
 #### `moosub.Cx:snap_includes`
 

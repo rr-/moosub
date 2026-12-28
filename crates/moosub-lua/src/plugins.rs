@@ -37,11 +37,13 @@ use moosub_core::cmd::{
     Spec, enter_timing_once, marks, nearest_frame, no_video, preview_around, reopen_field_edit,
     set_boundary, step_frames,
 };
+use moosub_core::document::languages::{arrange_keeping_text, merged_contents, tail_fields};
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document, Selection};
 use moosub_core::editor::{Editor, Overlay};
 use moosub_core::include_snap::snap;
 use moosub_core::includes::{IncludeCache, format_snap};
+use moosub_core::karaoke::split_on_karaoke_tags;
 use moosub_core::media::managers;
 use moosub_core::quote::quoted;
 use moosub_core::settings::Value as SettingValue;
@@ -239,6 +241,35 @@ pub(crate) const REGISTRATION: Group = Group {
             Ok(Value::Function(format))
         };
 
+        /// Cuts `text` at its karaoke tags (`\k`, `\K`, `\kf`, `\ko`): each
+        /// tag times the text that follows it, and the other override tags
+        /// in its block go with that text. What comes before the first tag
+        /// is dropped when it has neither tags nor text. Nil without
+        /// karaoke tags.
+        fn "moosub.split_karaoke"(
+            /// The line's text.
+            text: "string",
+        ) -> (
+            /// How long each syllable lasts, in ms.
+            durations: "integer[]?",
+            /// What each one holds: its text, behind a block of the other
+            /// tags it had.
+            texts: "string[]?",
+        )
+        scope Plugin since 7
+        = |lua, _| {
+            let split = lua.create_function(|lua, text: mlua::String| {
+                let text = text.to_str()?;
+                let Some(pieces) = split_on_karaoke_tags(&text) else {
+                    return Ok((Value::Nil, Value::Nil));
+                };
+                let durations = lua.create_sequence_from(pieces.iter().map(|(ms, _)| *ms))?;
+                let texts = lua.create_sequence_from(pieces.into_iter().map(|(_, text)| text))?;
+                Ok((Value::Table(durations), Value::Table(texts)))
+            })?;
+            Ok(Value::Function(split))
+        };
+
         /// Adds a line checker, which runs on every line of every document
         /// the editor checks.
         ///
@@ -353,6 +384,21 @@ end)"#
                 volume: "integer?",
                 /// Whether the audio is muted.
                 muted: "boolean?",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.LinePiece",
+            scope: Scope::Plugin,
+            since: 7,
+            doc: "One of the lines `cx:split_line` cuts a line into.",
+            fields: lua_fields![scope Plugin since 7;
+                /// Where it starts, in ms.
+                start_time: "integer",
+                /// Where it ends, in ms.
+                end_time: "integer",
+                /// Its text.
+                text: "string",
             ],
             methods: &[],
         },
@@ -1150,6 +1196,38 @@ cx:insert(i + 1, {
             )
             errors "When there's no line `i`."
             scope Plugin since 6;
+
+            /// Cuts line `i` into `pieces`: the first one is line `i`
+            /// itself with new times and text, the others new lines after
+            /// it, copies of it with their own times and text. They get no
+            /// note, and in a multilingual document no text in the other
+            /// languages. The current line and the selection stay as they
+            /// are, counting lines as before.
+            fn "split_line"(
+                /// The line's number, from 1.
+                i: "integer",
+                /// What it becomes, in order; at least one.
+                pieces: "moosub.LinePiece[]",
+            )
+            errors "When there's no line `i`, or no pieces."
+            scope Plugin since 7;
+
+            /// Makes lines `first` to `last` one line: line `first`, ending
+            /// where line `last` does, with `text` and `note`. In a
+            /// multilingual document the other languages' texts are the
+            /// lines' own, one after the other.
+            fn "merge_lines"(
+                /// The first line's number, from 1.
+                first: "integer",
+                /// The last line's number.
+                last: "integer",
+                /// The new text.
+                text: "string",
+                /// The new note.
+                note: "string",
+            )
+            errors "When there's no line `first` to `last`."
+            scope Plugin since 7;
 
             /// Lines the edges of the lines that line `i` includes up with
             /// this video's scene cuts, where they sit a frame or two off
@@ -1950,6 +2028,7 @@ impl UserData for CxHandle {
         LuaCx::add_media_methods(&mut methods);
         LuaCx::add_playhead_methods(&mut methods);
         LuaCx::add_line_search_methods(&mut methods);
+        LuaCx::add_line_cut_methods(&mut methods);
     }
 }
 
@@ -2089,6 +2168,59 @@ impl LuaCx<'_, '_> {
             subs.insert(at + 1, copy);
             Ok(())
         });
+    }
+
+    /// Cutting a line into several and making several one.
+    fn add_line_cut_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("split_line", |_, this, (at, pieces): (i64, Vec<Table>)| {
+            let subs = &mut this.document()?.subs;
+            let at = Self::index(at, subs.count())?;
+            let mut pieces = pieces.into_iter();
+            let first = pieces
+                .next()
+                .ok_or_else(|| mlua::Error::runtime("a line needs at least one piece"))?;
+            let line = subs.line(at);
+            let tail = tail_fields(line);
+            let mut rest = Vec::new();
+            for piece in pieces {
+                let mut copy = line.duplicate();
+                copy.start_time_ms = piece.get("start_time")?;
+                copy.end_time_ms = piece.get("end_time")?;
+                copy.text = piece.get("text")?;
+                copy.note.clear();
+                if let Some(tail) = tail.clone() {
+                    tail.apply_to(&mut copy);
+                }
+                rest.push(Arc::new(copy));
+            }
+            let line = subs.line_mut(at);
+            line.start_time_ms = first.get("start_time")?;
+            line.end_time_ms = first.get("end_time")?;
+            line.text = first.get("text")?;
+            subs.splice((at + 1)..=at, rest);
+            Ok(())
+        });
+        methods.add_method_mut(
+            "merge_lines",
+            |_, this, (first, last, text, note): (i64, i64, String, String)| {
+                let subs = &mut this.document()?.subs;
+                let first = Self::index(first, subs.count())?;
+                let last = Self::index(last, subs.count())?;
+                if last < first {
+                    return Err(mlua::Error::runtime("line `last` comes before `first`"));
+                }
+                let segment = || (first..=last).map(|index| subs.line(index));
+                let contents = merged_contents(segment(), |parts: &[&str]| parts.concat());
+                let end_ms = subs.line(last).end_time_ms;
+                subs.splice(first + 1..=last, std::iter::empty());
+                let merged = subs.line_mut(first);
+                merged.end_time_ms = end_ms;
+                merged.text = text;
+                merged.note = note;
+                arrange_keeping_text(merged, contents);
+                Ok(())
+            },
+        );
     }
 
     /// The playhead: where it goes and what plays.

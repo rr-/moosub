@@ -10,6 +10,7 @@
 //! Spans are byte offsets into the line's text; they are only ever used
 //! to slice that same text.
 
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -21,6 +22,11 @@ static TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\[^\\{}()]+(?:\([^)]*\))?").expect("a regex"));
 static KARAOKE_TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\\(kf|ko|k|K)([0-9]+)$").expect("a regex"));
+// the tags `split_on_karaoke_tags` cuts at, `\Kf` and `\Ko` too
+static CUT_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\\[kK][of]?(\d+)$").expect("a regex"));
+static HAS_KARAOKE_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\[kK][of]?\d").expect("a regex"));
 
 /// What shows as a space in the text: hard and soft line breaks and the
 /// hard space.
@@ -334,6 +340,54 @@ fn visible_chars(text: &str, span: Range<usize>) -> Vec<Range<usize>> {
         }
     }
     chars
+}
+
+/// `text` split on its `\k`/`\kf`/`\ko` tags, as (duration in ms, text)
+/// pairs; `None` without karaoke tags. Each tag's duration times the
+/// syllable that follows it; other override tags sharing its block stay
+/// with that syllable. The chunk before the first tag is dropped when it
+/// has neither tags nor text.
+pub fn split_on_karaoke_tags(text: &str) -> Option<Vec<(i64, String)>> {
+    if !HAS_KARAOKE_TAG.is_match(text) {
+        return None;
+    }
+    let mut chunks = Vec::new();
+    let mut tags = String::new();
+    let mut plain = String::new();
+    let mut duration_ms = 0;
+    let emit = |chunks: &mut Vec<(i64, String)>, tags: &str, plain: &str, duration_ms| {
+        let mut chunk = String::with_capacity(tags.len() + 2 + plain.len());
+        if !tags.is_empty() {
+            let _ = write!(chunk, "{{{tags}}}");
+        }
+        chunk.push_str(plain);
+        chunks.push((duration_ms, chunk));
+    };
+    let mut pos = 0;
+    for block in BLOCK.captures_iter(text) {
+        let whole = block.get(0).expect("a whole match");
+        plain.push_str(&text[pos..whole.start()]);
+        pos = whole.end();
+        for tag in TAG.find_iter(&block[1]) {
+            let Some(karaoke) = CUT_TAG.captures(tag.as_str()) else {
+                tags.push_str(tag.as_str());
+                continue;
+            };
+            emit(&mut chunks, &tags, &plain, duration_ms);
+            duration_ms = karaoke[1].parse::<i64>().map_or(0, |cs| cs * 10);
+            tags.clear();
+            plain.clear();
+        }
+    }
+    plain.push_str(&text[pos..]);
+    emit(&mut chunks, &tags, &plain, duration_ms);
+    if chunks
+        .first()
+        .is_some_and(|(ms, text)| *ms == 0 && text.is_empty())
+    {
+        chunks.remove(0);
+    }
+    Some(chunks)
 }
 
 #[cfg(test)]

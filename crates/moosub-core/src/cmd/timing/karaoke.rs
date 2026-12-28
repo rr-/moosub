@@ -1,5 +1,4 @@
-//! Splitting lines on their `\k` tags and merging lines into one, and
-//! timing mode's `s<key>` grammar, which works on a syllable boundary of
+//! Timing mode's `s<key>` grammar, which works on a syllable boundary of
 //! the current line.
 //!
 //! Differences from Python: the picked boundary
@@ -8,16 +7,10 @@
 //! snapshot of the media services, and seek, play and preview through
 //! the services themselves.
 
-use std::fmt::Write as _;
-use std::sync::{Arc, LazyLock};
-
-use regex::Regex;
-
 use crate::cmd::ArgError;
 use crate::cmd::timing::Media;
 use crate::cmd::util::{failed, play_range, preview_around};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, no_args};
-use crate::document::languages::{arrange_keeping_text, merged_contents, tail_fields};
 use crate::document::{SubsNamespace, SubtitleLine};
 use crate::editor::Editor;
 use crate::karaoke::{
@@ -26,8 +19,6 @@ use crate::karaoke::{
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<SplitKaraoke>()?;
-    registry.add::<MergeKaraoke>()?;
     registry.add::<PickBoundary<false>>()?;
     registry.add::<PickBoundary<true>>()?;
     registry.add::<SetBoundary>()?;
@@ -48,66 +39,8 @@ fn subs_and_editor<'c>(
     Ok((&mut document.subs, editor))
 }
 
-no_args!(SplitKaraoke);
-no_args!(MergeKaraoke);
 no_args!(SplitSyllable);
 no_args!(JoinSyllable);
-
-static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([^}]*)\}").expect("a regex"));
-static TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\[^\\{}()]+(?:\([^)]*\))?").expect("a regex"));
-static KARAOKE_TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\\[kK][of]?(\d+)$").expect("a regex"));
-static HAS_KARAOKE_TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\[kK][of]?\d").expect("a regex"));
-
-/// `text` split on its `\k`/`\kf`/`\ko` tags, as (duration in ms, text)
-/// pairs; `None` without karaoke tags. Each tag's duration times the
-/// syllable that follows it; other override tags sharing its block stay
-/// with that syllable. The chunk before the first tag is dropped when it
-/// has neither tags nor text.
-fn split_karaoke(text: &str) -> Option<Vec<(i64, String)>> {
-    if !HAS_KARAOKE_TAG.is_match(text) {
-        return None;
-    }
-    let mut chunks = Vec::new();
-    let mut tags = String::new();
-    let mut plain = String::new();
-    let mut duration_ms = 0;
-    let emit = |chunks: &mut Vec<(i64, String)>, tags: &str, plain: &str, duration_ms| {
-        let mut chunk = String::with_capacity(tags.len() + 2 + plain.len());
-        if !tags.is_empty() {
-            let _ = write!(chunk, "{{{tags}}}");
-        }
-        chunk.push_str(plain);
-        chunks.push((duration_ms, chunk));
-    };
-    let mut pos = 0;
-    for block in BLOCK.captures_iter(text) {
-        let whole = block.get(0).expect("a whole match");
-        plain.push_str(&text[pos..whole.start()]);
-        pos = whole.end();
-        for tag in TAG.find_iter(&block[1]) {
-            let Some(karaoke) = KARAOKE_TAG.captures(tag.as_str()) else {
-                tags.push_str(tag.as_str());
-                continue;
-            };
-            emit(&mut chunks, &tags, &plain, duration_ms);
-            duration_ms = karaoke[1].parse::<i64>().map_or(0, |cs| cs * 10);
-            tags.clear();
-            plain.clear();
-        }
-    }
-    plain.push_str(&text[pos..]);
-    emit(&mut chunks, &tags, &plain, duration_ms);
-    if chunks
-        .first()
-        .is_some_and(|(ms, text)| *ms == 0 && text.is_empty())
-    {
-        chunks.remove(0);
-    }
-    Some(chunks)
-}
 
 /// `ms` in centiseconds, rounding half to even as Python's `round` does.
 fn centiseconds(ms: i64) -> i64 {
@@ -116,114 +49,6 @@ fn centiseconds(ms: i64) -> i64 {
         0..5 => quotient,
         5 if quotient % 2 == 0 => quotient,
         _ => quotient + 1,
-    }
-}
-
-#[derive(Default)]
-struct SplitKaraoke;
-
-command!(
-    SplitKaraoke,
-    AsEdit,
-    "sub_split_karaoke",
-    "split the selected subtitles on their karaoke (\\k) tags"
-);
-
-impl Edit for SplitKaraoke {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (subs, editor) = subs_and_editor(cx)?;
-        let Some((start, end)) = subs.effective_range() else {
-            return Ok(());
-        };
-        let mut split_any = false;
-        // from the end, so the pieces put in don't move the lines to come
-        for index in (start..=end).rev() {
-            let line = subs.line(index);
-            let Some(syllables) = split_karaoke(&line.text) else {
-                continue;
-            };
-            split_any = true;
-            let mut time_ms = line.start_time_ms;
-            let mut first = None;
-            let mut rest = Vec::with_capacity(syllables.len().saturating_sub(1));
-            for (number, (duration_ms, text)) in syllables.into_iter().enumerate() {
-                let end_ms = line.end_time_ms.min(time_ms + duration_ms);
-                if number == 0 {
-                    first = Some((time_ms, end_ms, text));
-                } else {
-                    let mut piece = line.duplicate();
-                    piece.start_time_ms = time_ms;
-                    piece.end_time_ms = end_ms;
-                    piece.text = text;
-                    piece.note.clear();
-                    if let Some(tail) = tail_fields(line) {
-                        tail.apply_to(&mut piece);
-                    }
-                    rest.push(Arc::new(piece));
-                }
-                time_ms = end_ms;
-            }
-            if let Some((start_ms, end_ms, text)) = first {
-                let line = subs.line_mut(index);
-                line.start_time_ms = start_ms;
-                line.end_time_ms = end_ms;
-                line.text = text;
-            }
-            subs.splice((index + 1)..=index, rest);
-        }
-        if !split_any {
-            return Err(failed("No karaoke tags to split"));
-        }
-        subs.selection = None;
-        subs.set_current(Some(start));
-        editor.clear_flash();
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct MergeKaraoke;
-
-command!(
-    MergeKaraoke,
-    AsEdit,
-    "sub_merge_karaoke",
-    "merge the selected subtitles, adding karaoke tags between them",
-    takes_range
-);
-
-impl Edit for MergeKaraoke {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (subs, editor) = subs_and_editor(cx)?;
-        if subs.is_empty() {
-            return Ok(());
-        }
-        let Some(selection) = &subs.selection else {
-            return Err(failed("No visual selection"));
-        };
-        let (start, end) = match selection.ordered_indices() {
-            [] | [_] => return Err(failed("Only 1 row selected, nothing to merge")),
-            [first, .., last] => (*first, *last),
-        };
-        let segment = || (start..=end).map(|index| subs.line(index));
-        let mut text = String::new();
-        for line in segment() {
-            let centiseconds = centiseconds(line.end_time_ms - line.start_time_ms);
-            let _ = write!(text, "{{\\k{centiseconds}}}{}", line.text);
-        }
-        let note: String = segment().map(|line| line.note.as_str()).collect();
-        let contents = merged_contents(segment(), |parts: &[&str]| parts.concat());
-        let end_ms = subs.line(end).end_time_ms;
-        subs.splice(start + 1..=end, std::iter::empty());
-        let merged = subs.line_mut(start);
-        merged.end_time_ms = end_ms;
-        merged.text = text;
-        merged.note = note;
-        arrange_keeping_text(merged, contents);
-        subs.selection = None;
-        subs.set_current(Some(start));
-        editor.clear_flash();
-        Ok(())
     }
 }
 
@@ -743,8 +568,7 @@ mod tests {
 
     use super::*;
     use crate::cmd::builtin;
-    use crate::cmd::testing::texts;
-    use crate::document::{Document, Selection};
+    use crate::document::Document;
     use crate::input::dispatch_key;
     use crate::keymap::{BUNDLED_BINDINGS, Keymap, parse_binding_fields};
     use crate::session::Core;
@@ -820,13 +644,6 @@ mod tests {
             &self.subs().line(index).text
         }
 
-        fn times(&self) -> Vec<(i64, i64)> {
-            self.subs()
-                .iter()
-                .map(|line| (line.start_time_ms, line.end_time_ms))
-                .collect()
-        }
-
         fn picked(&self) -> Option<usize> {
             selected_boundary(&self.core.editor, self.subs())
         }
@@ -834,91 +651,6 @@ mod tests {
         fn flash(&self) -> Option<&str> {
             self.core.editor.flash.as_deref()
         }
-
-        fn select(&mut self, anchor: usize, active: usize) {
-            self.parts().0.selection = Some(Selection::range(anchor, active));
-        }
-    }
-
-    // --- splitting and merging ---
-
-    #[test]
-    fn split_karaoke_splits_on_k_tags() {
-        let mut m = Machine::new(vec![timed(0, 1000, r"{\k30}Hel{\k20}lo{\k50}!")]);
-        m.ex("sub_split_karaoke");
-        assert_eq!(texts(&m.core), ["Hel", "lo", "!"]);
-        assert_eq!(m.times(), [(0, 300), (300, 500), (500, 1000)]);
-    }
-
-    #[test]
-    fn split_karaoke_keeps_other_tags_and_clamps_to_the_end() {
-        let mut m = Machine::new(vec![timed(0, 1000, r"{\k30\b1}Hel{\k20}lo")]);
-        m.ex("sub_split_karaoke");
-        assert_eq!(texts(&m.core), [r"{\b1}Hel", "lo"]);
-
-        let mut m = Machine::new(vec![timed(0, 100, r"{\k30}Hel{\k20}lo{\k50}!")]);
-        m.ex("sub_split_karaoke");
-        assert_eq!(m.times().last(), Some(&(100, 100)));
-    }
-
-    #[test]
-    fn split_karaoke_keeps_the_note_on_the_first_syllable_only() {
-        let mut line = timed(0, 1000, r"{\k30}Hel{\k20}lo");
-        line.note = "translator note".to_owned();
-        let mut m = Machine::new(vec![line]);
-        m.ex("sub_split_karaoke");
-        let notes: Vec<&str> = m.subs().iter().map(|line| line.note.as_str()).collect();
-        assert_eq!(notes, ["translator note", ""]);
-        // the pieces are new lines
-        assert_ne!(m.subs().line(0).id, m.subs().line(1).id);
-    }
-
-    #[test]
-    fn split_karaoke_only_touches_lines_with_k_tags() {
-        let mut m = Machine::new(vec![
-            timed(0, 1000, r"{\k50}Hi{\k50}!"),
-            timed(1000, 2000, "plain line"),
-            timed(2000, 3000, r"{\k50}Yo{\k50}!"),
-        ]);
-        m.select(0, 2);
-        m.ex("sub_split_karaoke");
-        assert_eq!(texts(&m.core), ["Hi", "!", "plain line", "Yo", "!"]);
-        assert_eq!(m.subs().selection, None);
-        assert_eq!(m.subs().current_sub(), Some(0));
-        m.ex("undo");
-        assert_eq!(m.subs().count(), 3);
-    }
-
-    #[test]
-    fn split_karaoke_says_when_there_are_no_k_tags() {
-        let mut m = Machine::new(vec![timed(0, 1000, "line")]);
-        m.ex("sub_split_karaoke");
-        assert_eq!(m.flash(), Some("No karaoke tags to split"));
-    }
-
-    #[test]
-    fn merge_karaoke_adds_k_tags_between_lines() {
-        let mut first = timed(0, 300, "Hel");
-        first.note = "a".to_owned();
-        let mut second = timed(300, 500, "lo");
-        second.note = "b".to_owned();
-        let mut m = Machine::new(vec![first, second, timed(500, 1000, "!")]);
-        m.select(0, 2);
-        m.ex("sub_merge_karaoke");
-        assert_eq!(texts(&m.core), [r"{\k30}Hel{\k20}lo{\k50}!"]);
-        assert_eq!(m.times(), [(0, 1000)]);
-        assert_eq!(m.subs().line(0).note, "ab");
-    }
-
-    #[test]
-    fn merge_karaoke_needs_two_selected_lines() {
-        let mut m = Machine::new(vec![timed(0, 300, "a"), timed(300, 500, "b")]);
-        m.ex("sub_merge_karaoke");
-        assert_eq!(m.flash(), Some("No visual selection"));
-        m.select(1, 1);
-        m.ex("sub_merge_karaoke");
-        assert_eq!(m.flash(), Some("Only 1 row selected, nothing to merge"));
-        assert_eq!(m.subs().count(), 2);
     }
 
     // --- syllable boundaries in timing mode: the s<key> grammar ---

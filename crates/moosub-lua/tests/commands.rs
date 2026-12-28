@@ -2273,3 +2273,167 @@ mod timing_once {
         );
     }
 }
+
+mod karaoke {
+    use moosub_core::document::languages::{NEUTRAL, text_of};
+
+    use super::*;
+
+    fn timed(start_time_ms: i64, end_time_ms: i64, text: &str) -> SubtitleLine {
+        SubtitleLine {
+            start_time_ms,
+            end_time_ms,
+            ..SubtitleLine::with_text(text)
+        }
+    }
+
+    /// A core on `lines`, the first current.
+    fn on(lines: Vec<SubtitleLine>) -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = setup(&[]);
+        document(&mut core).subs = SubsNamespace::new(lines);
+        (core, registry, plugins)
+    }
+
+    fn times(core: &mut Core) -> Vec<(i64, i64)> {
+        let subs = &document(core).subs;
+        subs.iter()
+            .map(|line| (line.start_time_ms, line.end_time_ms))
+            .collect()
+    }
+
+    fn select(core: &mut Core, anchor: usize, active: usize) {
+        document(core).subs.selection = Some(Selection::range(anchor, active));
+    }
+
+    fn flash(core: &Core) -> Option<&str> {
+        core.editor.flash.as_deref()
+    }
+
+    #[test]
+    fn split_karaoke_splits_on_k_tags() {
+        let (mut core, registry, _plugins) = on(vec![timed(0, 1000, r"{\k30}Hel{\k20}lo{\k50}!")]);
+        run(&mut core, &registry, "sub_split_karaoke");
+        assert_eq!(texts(&core), ["Hel", "lo", "!"]);
+        assert_eq!(times(&mut core), [(0, 300), (300, 500), (500, 1000)]);
+    }
+
+    #[test]
+    fn split_karaoke_keeps_other_tags_and_clamps_to_the_end() {
+        let (mut core, registry, _plugins) = on(vec![timed(0, 1000, r"{\k30\b1}Hel{\k20}lo")]);
+        run(&mut core, &registry, "sub_split_karaoke");
+        assert_eq!(texts(&core), [r"{\b1}Hel", "lo"]);
+
+        let (mut core, registry, _plugins) = on(vec![timed(0, 100, r"{\k30}Hel{\k20}lo{\k50}!")]);
+        run(&mut core, &registry, "sub_split_karaoke");
+        assert_eq!(times(&mut core).last(), Some(&(100, 100)));
+    }
+
+    #[test]
+    fn split_karaoke_keeps_the_note_on_the_first_syllable_only() {
+        let mut line = timed(0, 1000, r"{\k30}Hel{\k20}lo");
+        line.note = "translator note".to_owned();
+        let (mut core, registry, _plugins) = on(vec![line]);
+        run(&mut core, &registry, "sub_split_karaoke");
+        let subs = &document(&mut core).subs;
+        let notes: Vec<&str> = subs.iter().map(|line| line.note.as_str()).collect();
+        assert_eq!(notes, ["translator note", ""]);
+        // the pieces are new lines
+        assert_ne!(subs.line(0).id, subs.line(1).id);
+    }
+
+    #[test]
+    fn split_karaoke_only_touches_lines_with_k_tags() {
+        let (mut core, registry, _plugins) = on(vec![
+            timed(0, 1000, r"{\k50}Hi{\k50}!"),
+            timed(1000, 2000, "plain line"),
+            timed(2000, 3000, r"{\k50}Yo{\k50}!"),
+        ]);
+        select(&mut core, 0, 2);
+        run(&mut core, &registry, "sub_split_karaoke");
+        assert_eq!(texts(&core), ["Hi", "!", "plain line", "Yo", "!"]);
+        let subs = &document(&mut core).subs;
+        assert_eq!(subs.selection, None);
+        assert_eq!(subs.current_sub(), Some(0));
+        run(&mut core, &registry, "undo");
+        assert_eq!(document(&mut core).subs.count(), 3);
+    }
+
+    #[test]
+    fn split_karaoke_says_when_there_are_no_k_tags() {
+        let (mut core, registry, _plugins) = on(vec![timed(0, 1000, "line")]);
+        run(&mut core, &registry, "sub_split_karaoke");
+        assert_eq!(flash(&core), Some("No karaoke tags to split"));
+    }
+
+    #[test]
+    fn merge_karaoke_adds_k_tags_between_lines() {
+        let mut first = timed(0, 300, "Hel");
+        first.note = "a".to_owned();
+        let mut second = timed(300, 500, "lo");
+        second.note = "b".to_owned();
+        let (mut core, registry, _plugins) = on(vec![first, second, timed(500, 1000, "!")]);
+        select(&mut core, 0, 2);
+        run(&mut core, &registry, "sub_merge_karaoke");
+        assert_eq!(texts(&core), [r"{\k30}Hel{\k20}lo{\k50}!"]);
+        assert_eq!(times(&mut core), [(0, 1000)]);
+        assert_eq!(document(&mut core).subs.line(0).note, "ab");
+    }
+
+    #[test]
+    fn merge_karaoke_needs_two_selected_lines() {
+        let (mut core, registry, _plugins) = on(vec![timed(0, 300, "a"), timed(300, 500, "b")]);
+        run(&mut core, &registry, "sub_merge_karaoke");
+        assert_eq!(flash(&core), Some("No visual selection"));
+        select(&mut core, 1, 1);
+        run(&mut core, &registry, "sub_merge_karaoke");
+        assert_eq!(flash(&core), Some("Only 1 row selected, nothing to merge"));
+        assert_eq!(document(&mut core).subs.count(), 2);
+    }
+
+    const TWO_LANGUAGES: &str = "[Script Info]
+Languages: ja, en
+Editing: ja
+
+[Events]
+
+0:00:00.000 0:00:01.000 Karaoke | [karaoke]
+  note: a
+  all: {\\k50}ど{\\k50}こ
+  en: Where
+";
+
+    fn bilingual() -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = setup(&[]);
+        let document = moosub_core::bsub_format::parse_bsub(TWO_LANGUAGES, None).unwrap();
+        core.documents.close(0).unwrap();
+        core.open(document);
+        (core, registry, plugins)
+    }
+
+    #[test]
+    fn splitting_keeps_the_other_languages_on_the_first_piece() {
+        let (mut core, registry, _plugins) = bilingual();
+        run(&mut core, &registry, "sub_split_karaoke");
+        let subs = &document(&mut core).subs;
+        assert_eq!(subs.count(), 2);
+        assert_eq!(subs.line(0).note, "a");
+        assert_eq!(subs.line(1).note, "");
+        let text_of = |index, language| text_of(subs.line(index), language);
+        assert_eq!(text_of(0, "en"), "Where");
+        assert_eq!(text_of(1, "en"), "");
+        assert_eq!(text_of(0, NEUTRAL), "ど");
+        assert_eq!(text_of(1, NEUTRAL), "こ");
+    }
+
+    #[test]
+    fn merging_joins_the_other_languages_end_to_end() {
+        let (mut core, registry, _plugins) = bilingual();
+        run(&mut core, &registry, "sub_split_karaoke");
+        select(&mut core, 0, 1);
+        run(&mut core, &registry, "sub_merge_karaoke");
+        let subs = &document(&mut core).subs;
+        assert_eq!(subs.count(), 1);
+        assert_eq!(text_of(subs.line(0), "en"), "Where");
+        assert_eq!(text_of(subs.line(0), NEUTRAL), r"{\k50}ど{\k50}こ");
+    }
+}

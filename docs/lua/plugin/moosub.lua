@@ -405,6 +405,18 @@ function moosub.time(word) end
 ---@return string text The text.
 function moosub.format_time(ms) end
 
+---Cuts `text` at its karaoke tags (`\k`, `\K`, `\kf`, `\ko`): each
+---tag times the text that follows it, and the other override tags
+---in its block go with that text. What comes before the first tag
+---is dropped when it has neither tags nor text. Nil without
+---karaoke tags.
+---
+---*For plugins only.*
+---@param text string The line's text.
+---@return integer[]? durations How long each syllable lasts, in ms.
+---@return string[]? texts What each one holds: its text, behind a block of the other tags it had.
+function moosub.split_karaoke(text) end
+
 ---Adds a line checker, which runs on every line of every document
 ---the editor checks.
 ---
@@ -838,6 +850,14 @@ function Regex:replace(text, with, limit) end
 ---@field speed? number The speed, a factor: 1.0 is normal.
 ---@field volume? integer The volume, 0 to 100.
 ---@field muted? boolean Whether the audio is muted.
+
+---One of the lines `cx:split_line` cuts a line into.
+---
+---*For plugins only.*
+---@class moosub.LinePiece
+---@field start_time integer Where it starts, in ms.
+---@field end_time integer Where it ends, in ms.
+---@field text string Its text.
 
 ---What `moosub.command` registers.
 ---
@@ -1486,6 +1506,34 @@ function Cx:first_starting_after(ms) end
 ---Errors: When there's no line `i`.
 ---@param i integer The line's number, from 1.
 function Cx:duplicate(i) end
+
+---Cuts line `i` into `pieces`: the first one is line `i`
+---itself with new times and text, the others new lines after
+---it, copies of it with their own times and text. They get no
+---note, and in a multilingual document no text in the other
+---languages. The current line and the selection stay as they
+---are, counting lines as before.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`, or no pieces.
+---@param i integer The line's number, from 1.
+---@param pieces moosub.LinePiece[] What it becomes, in order; at least one.
+function Cx:split_line(i, pieces) end
+
+---Makes lines `first` to `last` one line: line `first`, ending
+---where line `last` does, with `text` and `note`. In a
+---multilingual document the other languages' texts are the
+---lines' own, one after the other.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `first` to `last`.
+---@param first integer The first line's number, from 1.
+---@param last integer The last line's number.
+---@param text string The new text.
+---@param note string The new note.
+function Cx:merge_lines(first, last, text, note) end
 
 ---Lines the edges of the lines that line `i` includes up with
 ---this video's scene cuts, where they sit a frame or two off
