@@ -1,7 +1,7 @@
 # Proposal: the Lua surface for motions, the clipboard and regexes
 
-Status: a design, nothing here is implemented. It is for review before
-anyone writes code. The API reference (`docs/lua-api.md`) is generated
+Status: a design, reviewed (see Decisions at the end); round 1 is being
+implemented. The API reference (`docs/lua-api.md`) is generated
 from `crates/moosub-lua/src`; this file is hand-written and goes away
 (or folds into that reference) when the surface lands.
 
@@ -87,15 +87,14 @@ the undo step of the key that finished it.
 ---@class moosub.Span
 ---@field first integer   first line, 1-based
 ---@field last integer    last line, inclusive, first <= last
----@field doubled boolean the operator key was typed twice, or run as an ex command
----@field selected boolean the span is the visual selection
 function moosub.Span:lines(): integer[]   -- the lines, as cx:selection() gives them
 ```
 
 `Span` is what `Span::Doubled` and `Span::To` plus the selection and the
-count collapse to in `SubYank` (`grid_motion.rs`). `selected` and
-`doubled` stay for the few operators that differ (yank flashes "yanked 3
-subs" the same either way; `sub_delete` leaves visual mode).
+count collapse to in `SubYank` (`grid_motion.rs`). It has no `doubled`
+or `selected` flag: an operator gets `first..last` and, for what is left
+(`sub_delete` leaving visual mode), asks `cx:mode()`. A field is added
+only when a real operator needs one.
 
 ```lua
 ---@class moosub.FieldMotionSpec
@@ -509,16 +508,21 @@ Sections 3 and 2.
 - **The matching `Clipboard` type**: a Rust struct with shared
   `Arc<SubtitleLine>`s. Lua holds no line, only numbers and text.
 
-## Open questions for review
+## Decisions
 
-1. `Span.selected`/`doubled`: are they needed, or does every operator
-   get by on `first..last`? (My guess: only `sub_delete`'s visual-mode
-   exit, which `cx:mode()` covers.)
-2. `moosub.Cx:field()` is the biggest new surface and the one that
-   unlocks the 20 field motions; it could be a separate round after the
-   line motions and operators, which are smaller and self-contained.
-3. Whether to widen `:s` to lookaround (the port would do it for free)
-   or pin it to `regex` syntax with a `moosub.regex.compile(p, "r")`
-   flag. I would widen it.
-4. `run_counted` versus a `count` key on the spec of `cx:run`: the first
-   keeps `cx:run`'s `...: string` signature.
+Answers from the review of this proposal.
+
+1. `Span` has `first`, `last` and `lines()` only. `doubled` and
+   `selected` are dropped; `cx:mode()` covers what is left, and a field
+   comes back when a real operator needs it.
+2. `cx:field()` is its own later round. Round 1 is the registration
+   (`moosub.motion`, `moosub.operator`), the line motions and operators
+   and `cx:run_counted`. In the field round the rare motions
+   (`inner_quote`, `around_quote`, `inner_delimited`,
+   `around_delimited`, `matching_delimiter`, `find`, `till`) move first;
+   the hot ones (`char`, `home`, `end`, `up`, `down`, `word`) stay Rust.
+3. `:s` and `/` widen to `fancy-regex`, so both accept lookaround and
+   backreferences. `moosub.regex.vim_replacement` translates `\1`,
+   `\g<x>` and `\n` for `:s`' replacement syntax.
+4. `cx:run_counted(count, name, ...)`, keeping `cx:run`'s signature; a
+   nil count stays nil (no count is not 1).
