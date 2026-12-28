@@ -240,6 +240,21 @@ fn scrolling_the_grid_allocates_nothing_per_line() {
 }
 
 #[test]
+fn shifting_a_selection_costs_the_lines_it_moved() {
+    let (mut core, registry, plugins) = commands();
+    let subs = &mut core.documents.active_mut().unwrap().document.subs;
+    subs.selection = Some(Selection::range(100, 109));
+    let line = "sub_shift_time 100 --ms --start";
+    run(&mut core, &registry, line);
+    let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+    eprintln!("{line}: {usage:?}");
+    // the call and the undo step, then each line is read into Lua and
+    // copied once
+    assert!(usage.allocations <= 140, "{usage:?}"); // measured 130
+    assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
+}
+
+#[test]
 fn the_playback_commands_allocate_nothing_per_line() {
     let (mut core, registry, plugins) = commands();
     for line in [

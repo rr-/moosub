@@ -610,6 +610,7 @@ mod timing {
     use moosub_core::media::host::{AudioClip, MediaHost, Screenshot, Shown};
     use moosub_core::media::playback::{Playback, Target};
     use moosub_core::session::{Documents, SessionEvent};
+    use moosub_core::testing::machine::Machine;
     use moosub_core::timeparse::format_time;
 
     use super::*;
@@ -701,6 +702,147 @@ mod timing {
         subs.iter()
             .map(|line| (line.start_time_ms, line.end_time_ms))
             .collect()
+    }
+
+    /// Three lines, the first two glued, on the middle one.
+    fn glued(frames: bool) -> (Core, Registry, Plugins) {
+        let (mut core, registry, plugins) = if frames { with_frames() } else { machine() };
+        let subs = &mut document(&mut core).subs;
+        for (index, (start, end)) in [(0, 1000), (1000, 2000), (2500, 3000)]
+            .into_iter()
+            .enumerate()
+        {
+            let line = subs.line_mut(index);
+            line.start_time_ms = start;
+            line.end_time_ms = end;
+        }
+        subs.set_current(Some(1));
+        (core, registry, plugins)
+    }
+
+    #[test]
+    fn sub_shift_time_moves_one_edge_by_the_delta_times_the_count() {
+        let cases: [(&str, [(i64, i64); 3]); 5] = [
+            (
+                "sub_shift_time -500 --ms --start",
+                [(0, 500), (500, 2000), (2500, 3000)],
+            ),
+            (
+                "sub_shift_time 300 --ms --end",
+                [(0, 1000), (1000, 2300), (2500, 3000)],
+            ),
+            (
+                "2sub_shift_time 300 --ms --end",
+                [(0, 1000), (1000, 2600), (2500, 3000)],
+            ),
+            // never below zero; the glued end goes along, as far as empty
+            (
+                "sub_shift_time -5000 --ms --start",
+                [(0, 0), (0, 2000), (2500, 3000)],
+            ),
+            // no video: no frames to step by
+            (
+                "sub_shift_time 1 --frames --end",
+                [(0, 1000), (1000, 2000), (2500, 3000)],
+            ),
+        ];
+        for (command, expected) in cases {
+            let (mut core, registry, _plugins) = glued(false);
+            if let Some(count) = command.strip_prefix('2') {
+                let words: Vec<&str> = count.split(' ').skip(1).collect();
+                with_count(&mut core, &registry, "sub_shift_time", 2, &words);
+            } else {
+                run(&mut core, &registry, command);
+            }
+            assert_eq!(times(&core), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn sub_shift_time_steps_by_the_loaded_videos_frames() {
+        // the video shows a frame every 40 ms
+        let cases = [
+            ("sub_shift_time 2 --frames --end", 2080),
+            ("sub_shift_time -3 --frames --end", 1880),
+            ("sub_shift_time -9999 --frames --end", 0),
+        ];
+        for (command, end_ms) in cases {
+            let (mut core, registry, _plugins) = glued(true);
+            run(&mut core, &registry, command);
+            assert_eq!(times(&core)[1].1, end_ms, "{command}");
+        }
+    }
+
+    #[test]
+    fn sub_shift_time_leaves_glued_lines_when_autoglue_is_off() {
+        let (mut core, registry, _plugins) = glued(false);
+        core.editor
+            .settings
+            .edit(|settings| settings.timing_autoglue = false);
+        run(&mut core, &registry, "sub_shift_time -500 --ms --start");
+        assert_eq!(times(&core), [(0, 1000), (500, 2000), (2500, 3000)]);
+    }
+
+    #[test]
+    fn sub_shift_time_moves_every_selected_line() {
+        let (mut core, registry, _plugins) = glued(false);
+        document(&mut core).subs.selection = Some(Selection::with_indices(0, 2, [0, 2]));
+        run(&mut core, &registry, "sub_shift_time 100 --ms --end");
+        assert_eq!(times(&core), [(0, 1100), (1100, 2000), (2500, 3100)]);
+    }
+
+    /// What the moved edge's audition leaves: where the preview range
+    /// ends and where the playhead goes back to. The fake media backend
+    /// plays them, which [`Frames`] does not.
+    #[test]
+    fn sub_shift_time_auditions_the_current_lines_edge() {
+        for (preview, expected) in [(true, (Some(2000), Some(7000))), (false, (None, None))] {
+            let mut machine = Machine::new(0);
+            let plugins = Plugins::load(None, None, &mut machine.registry);
+            let subs = &mut document(&mut machine.core).subs;
+            subs.set_lines([SubtitleLine {
+                start_time_ms: 1000,
+                end_time_ms: 5000,
+                ..SubtitleLine::default()
+            }]);
+            subs.set_current(Some(0));
+            assert!(machine.core.editor.services.media.seek(7000, true));
+            machine
+                .core
+                .editor
+                .settings
+                .edit(|settings| settings.timing_preview = preview);
+            machine.ex("sub_shift_time 500 --ms --start");
+            let playback = &machine.core.editor.services.media.playback;
+            assert_eq!(
+                (playback.active_range_end_ms(), playback.restore_ms()),
+                expected,
+                "{preview}"
+            );
+            drop(plugins);
+        }
+    }
+
+    #[test]
+    fn sub_shift_time_needs_its_flags() {
+        let (mut core, registry, _plugins) = glued(false);
+        run(&mut core, &registry, "sub_shift_time 100 --start");
+        let flash = core.editor.flash.clone().unwrap();
+        assert!(flash.contains("--frames --ms"), "{flash}");
+        assert_eq!(times(&core), [(0, 1000), (1000, 2000), (2500, 3000)]);
+    }
+
+    #[test]
+    fn sub_shift_time_holds_a_huge_count_at_the_integers_end() {
+        let (mut core, registry, _plugins) = glued(false);
+        with_count(
+            &mut core,
+            &registry,
+            "sub_shift_time",
+            u32::MAX,
+            &["-9223372036854775807", "--ms", "--start"],
+        );
+        assert_eq!(times(&core), [(0, 0), (0, 2000), (2500, 3000)]);
     }
 
     #[test]

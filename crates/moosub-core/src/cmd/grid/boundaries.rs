@@ -1,8 +1,9 @@
-//! The grid's commands that move lines' timing: `sub_shift_time`,
-//! `snap_sub_boundary`, `resize_sub`, `sub_set_time`, `snap_to_keyframe`
-//! and `snap_to_scene_change` move one end through [`set_boundary`], so
-//! a glued neighbour goes along, and most then preview it
+//! The grid's commands that move lines' timing: `snap_sub_boundary`,
+//! `resize_sub`, `sub_set_time`, `snap_to_keyframe` and
+//! `snap_to_scene_change` move one end through [`set_boundary`], so a
+//! glued neighbour goes along, and most then preview it
 //! (`timing_preview`); `sub_place_at_frame` and `align` move both.
+//! `sub_shift_time` is Lua: the repo's `commands/timing.lua`.
 //!
 //! Differences from Python: `--frames` steps through the loaded video's
 //! frame times (and moves nothing with no video, as Python), and
@@ -11,14 +12,11 @@
 
 use crate::cmd::ArgError;
 use crate::cmd::grid::args::{Words, number, words};
-use crate::cmd::util::{
-    Edge, failed, marks, nearest_frame, no_video, preview_edge, set_boundary, step_frames,
-};
+use crate::cmd::util::{Edge, failed, marks, nearest_frame, no_video, preview_edge, set_boundary};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<ShiftTime>()?;
     registry.add::<SnapSubBoundary>()?;
     registry.add::<ResizeSub>()?;
     registry.add::<SetTime>()?;
@@ -42,62 +40,6 @@ const fn edge_ms(line: &SubtitleLine, edge: Edge) -> i64 {
     match edge {
         Edge::Start => line.start_time_ms,
         Edge::End => line.end_time_ms,
-    }
-}
-
-/// `sub_shift_time DELTA --ms|--frames --start|--end`.
-#[derive(Default)]
-struct ShiftTime;
-
-command!(
-    ShiftTime,
-    AsEdit,
-    "sub_shift_time",
-    "shift the selected subtitles' start or end time",
-    takes_range
-);
-
-#[derive(Debug, Clone, Copy)]
-struct ShiftArgs {
-    delta: i64,
-    frames: bool,
-    edge: Edge,
-}
-
-impl ParseArgs for ShiftTime {
-    type Args<'a> = ShiftArgs;
-
-    fn parse(&self, argv: Argv<'_>) -> Result<ShiftArgs, ArgError> {
-        let words = words(argv, ["--frames", "--ms", "--start", "--end"], 1)?;
-        Ok(ShiftArgs {
-            delta: number(words.required(0, "a delta")?)?,
-            frames: words.one_of(&[0, 1], true)? == Some(0),
-            edge: edge(&words, 2)?,
-        })
-    }
-}
-
-impl Edit for ShiftTime {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, args: ShiftArgs) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let delta = args.delta.saturating_mul(i64::from(count.unwrap_or(1)));
-        let autoglue = editor.autoglue();
-        let frames = editor.services.media.frame_times();
-        let indices = subs.target_indices();
-        for &index in &indices {
-            let current = edge_ms(subs.line(index), args.edge);
-            let target = if args.frames {
-                step_frames(frames, current, delta).max(0)
-            } else {
-                (current + delta).max(0)
-            };
-            set_boundary(subs, index, args.edge, target, autoglue, frames);
-        }
-        if !indices.is_empty() {
-            preview_edge(editor, subs, args.edge);
-        }
-        Ok(())
     }
 }
 
@@ -435,86 +377,6 @@ mod tests {
         (core, registry)
     }
 
-    // test_vim_seek.py's boundary nudges, in milliseconds
-
-    #[test]
-    fn sub_shift_time_moves_one_edge_by_the_delta_times_the_count() {
-        let cases: [(&str, [(i64, i64); 3]); 5] = [
-            (
-                "sub_shift_time -500 --ms --start",
-                [(0, 500), (500, 2000), (2500, 3000)],
-            ),
-            (
-                "sub_shift_time 300 --ms --end",
-                [(0, 1000), (1000, 2300), (2500, 3000)],
-            ),
-            (
-                "2sub_shift_time 300 --ms --end",
-                [(0, 1000), (1000, 2600), (2500, 3000)],
-            ),
-            // never below zero; the glued end goes along, as far as empty
-            (
-                "sub_shift_time -5000 --ms --start",
-                [(0, 0), (0, 2000), (2500, 3000)],
-            ),
-            // no video: no frames to step by
-            (
-                "sub_shift_time 1 --frames --end",
-                [(0, 1000), (1000, 2000), (2500, 3000)],
-            ),
-        ];
-        for (command, expected) in cases {
-            let (mut core, registry) = glued();
-            ex(&mut core, &registry, command);
-            assert_eq!(times(&mut core), expected, "{command}");
-        }
-    }
-
-    #[test]
-    fn sub_shift_time_steps_by_the_loaded_videos_frames() {
-        // the fake video shows a frame every 250 ms
-        let cases = [
-            ("sub_shift_time 2 --frames --end", 1500),
-            ("sub_shift_time -3 --frames --end", 250),
-            ("sub_shift_time -9 --frames --end", 0),
-        ];
-        for (command, end_ms) in cases {
-            let mut m = Machine::new(1);
-            let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
-            subs.line_mut(0).start_time_ms = 0;
-            subs.line_mut(0).end_time_ms = 1000;
-            m.ex(command);
-            let line = m.core.documents.active().unwrap().document.subs.line(0);
-            assert_eq!(line.end_time_ms, end_ms, "{command}: {}", m.flash());
-        }
-    }
-
-    #[test]
-    fn sub_shift_time_leaves_glued_lines_when_autoglue_is_off() {
-        let (mut core, registry) = glued();
-        core.editor
-            .settings
-            .edit(|settings| settings.timing_autoglue = false);
-        ex(&mut core, &registry, "sub_shift_time -500 --ms --start");
-        assert_eq!(times(&mut core), [(0, 1000), (500, 2000), (2500, 3000)]);
-    }
-
-    #[test]
-    fn sub_shift_time_moves_every_selected_line() {
-        let (mut core, registry) = glued();
-        subs(&mut core).selection = Some(Selection::with_indices(0, 2, [0, 2]));
-        ex(&mut core, &registry, "sub_shift_time 100 --ms --end");
-        assert_eq!(times(&mut core), [(0, 1100), (1100, 2000), (2500, 3100)]);
-    }
-
-    #[test]
-    fn sub_shift_time_needs_its_flags() {
-        let (mut core, registry) = glued();
-        ex(&mut core, &registry, "sub_shift_time 100 --start");
-        let flash = core.editor.flash.clone().unwrap();
-        assert!(flash.contains("--frames, --ms"), "{flash}");
-    }
-
     #[test]
     fn snap_sub_boundary_meets_a_neighbour() {
         let cases: [(&str, [(i64, i64); 3]); 4] = [
@@ -601,25 +463,24 @@ mod tests {
 
     #[test]
     fn timing_preview_auditions_the_edge_and_puts_the_playhead_back() {
-        let mut m = timed(&[(20000, 25000)], 0, 7000);
-        m.ex("sub_shift_time 100 --ms --start");
-        assert_eq!(preview(&m), (Some(20600), Some(7000)));
-        assert_eq!(m.core.editor.services.media.position_ms(), Some(19600));
+        let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
+        m.ex("snap_sub_boundary --start --prev");
+        assert_eq!(preview(&m), (Some(18500), Some(7000)));
+        assert_eq!(m.core.editor.services.media.position_ms(), Some(17500));
         // a second nudge while the first preview plays: back to the same place
-        m.ex("sub_shift_time 100 --ms --start");
-        assert_eq!(preview(&m), (Some(20700), Some(7000)));
+        m.ex("snap_sub_boundary --start --prev");
+        assert_eq!(preview(&m), (Some(18500), Some(7000)));
     }
 
     #[test]
     fn timing_preview_stays_quiet_while_playing_or_turned_off() {
-        let mut m = timed(&[(20000, 25000)], 0, 7000);
+        let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
         m.ex("toggle_pause");
-        m.ex("snap_sub_boundary --end --next");
-        m.ex("sub_shift_time 100 --ms --start");
+        m.ex("snap_sub_boundary --start --prev");
         assert_eq!(preview(&m), (None, None));
-        let mut m = timed(&[(20000, 25000)], 0, 7000);
+        let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
         m.core.editor.settings.edit(|s| s.timing_preview = false);
-        m.ex("sub_shift_time 100 --ms --start");
+        m.ex("snap_sub_boundary --start --prev");
         assert_eq!(preview(&m), (None, None));
     }
 

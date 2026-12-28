@@ -10,7 +10,7 @@ use crate::common;
 use crate::fixtures;
 
 use moosub_core::cmd::{self, Argv, Registry};
-use moosub_core::document::{Selection, SubsNamespace, SubtitleLine};
+use moosub_core::document::SubtitleLine;
 use moosub_core::session::Session;
 
 const LINES: usize = 10_000;
@@ -32,10 +32,6 @@ fn run(session: &mut Session, registry: &Registry, name: &str, words: &[&str]) {
     cmd::run(&mut session.core, registry, id, None, Argv::Strs(words)).unwrap();
 }
 
-fn subs(session: &mut Session) -> &mut SubsNamespace {
-    &mut session.core.documents.active_mut().unwrap().document.subs
-}
-
 #[test]
 fn the_cursor_and_view_commands_allocate_nothing() {
     let (mut session, registry) = big_session();
@@ -51,19 +47,6 @@ fn the_cursor_and_view_commands_allocate_nothing() {
         let ((), usage) = common::measure(|| run(&mut session, &registry, name, words));
         assert_eq!(usage.allocations, 0, "{name}: {usage:?}"); // measured 0
     }
-}
-
-#[test]
-fn shifting_a_selection_costs_the_lines_it_moved() {
-    let (mut session, registry) = big_session();
-    subs(&mut session).selection = Some(Selection::range(100, 109));
-    let words = ["100", "--ms", "--start"];
-    run(&mut session, &registry, "sub_shift_time", &words);
-    session.pump().unwrap();
-    let ((), usage) = common::measure(|| run(&mut session, &registry, "sub_shift_time", &words));
-    // ten lines' copies and the undo step's hunks of the old ones
-    assert!(usage.allocations <= 40, "{usage:?}"); // measured 34
-    assert!(usage.retained <= 3072, "{usage:?}"); // measured 2692 B
 }
 
 #[test]

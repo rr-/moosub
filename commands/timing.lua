@@ -1,6 +1,7 @@
 -- The timing ex commands that take times (frames too): :shift, :stretch,
 -- :start, :end_time and :dur. All act on the selection's span, an ex range
--- or the current line, and are one undo step each.
+-- or the current line, and are one undo step each. Then :sub_shift_time,
+-- which moves one edge of each selected line.
 --
 -- A word starting with `-` is a time, not an option (positional_only):
 -- these commands take no options.
@@ -143,3 +144,37 @@ end
 set_time("start", "set the lines' start time, absolute or relative (:start +100ms)")
 set_time("end_time", "set the lines' end time, absolute or relative (:end +100ms)")
 set_time("dur", "set the lines' duration, moving the end (:dur 2.5s)")
+
+-- `delta` times `count`, held at the integers' ends.
+local function scaled(delta, count)
+  local limit = math.maxinteger // count
+  if delta > limit then return math.maxinteger end
+  if delta < -limit then return math.mininteger end
+  return delta * count
+end
+
+moosub.command {
+  name = "sub_shift_time",
+  description = "shift the selected subtitles' start or end time",
+  range = true,
+  args = {
+    { "delta", type = "int" },
+    { one_of = { "--frames", "--ms" }, required = true },
+    { one_of = { "--start", "--end" }, required = true },
+  },
+  run = function(cx, args)
+    local delta = scaled(args.delta, args.count or 1)
+    local edge = args.start and "start" or "end"
+    local field = args.start and "start_time" or "end_time"
+    local lines = cx:selection()
+    for _, i in ipairs(lines) do
+      local current = cx:line(i)[field]
+      local target = args.frames and cx:step_frames(current, delta) or current + delta
+      cx:set_boundary(i, edge, math.max(target, 0))
+    end
+    if #lines > 0 then
+      local at = cx:current()
+      if at then cx:preview(cx:line(at)[field]) end
+    end
+  end,
+}
