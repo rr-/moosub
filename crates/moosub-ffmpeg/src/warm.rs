@@ -2,17 +2,20 @@
 //! background.
 //!
 //! The video is cut into chunks (a keyframe's group of pictures, split
-//! where it is long). While the player is idle a thread of its own
-//! decodes the chunks nearest the playhead first, then those around the
-//! frames the frontend hints at (the selected subtitle and its
-//! neighbours, with the half second either side a region play reaches),
-//! then outward, into whole-chunk entries of shared [`VideoFrame`]s. A
+//! where it is long). While the player is idle or plays a region, a
+//! thread of its own decodes the chunks around the frames the frontend
+//! hints at first (the selected subtitle and its neighbours, with the
+//! half second either side a region play reaches), then those nearest
+//! the playhead, then outward, into chunk entries of shared
+//! [`VideoFrame`]s. A
 //! chunk deep in a long group of pictures is reached through the cold
 //! chunks before it, which are kept on the way rather than decoded and
 //! dropped. A seek into a warm chunk is a lookup. The thread
 //! stands aside the moment the player is busy (a seek, playing, a
-//! decode of its own) and drops the chunk it was on, so warming never
-//! delays what the user sees. Chunks furthest from the playhead make
+//! decode of its own), keeping the part of the chunk it got through, so
+//! warming never delays what the user sees and is never thrown away.
+//! The frames the player decodes as it plays are kept too: what has
+//! played once seeks back warm. Chunks furthest from the playhead make
 //! way when the memory budget is spent.
 
 use std::collections::BTreeMap;
@@ -110,9 +113,10 @@ impl Chunks {
     }
 }
 
-/// Each chunk's place in the order to warm them: `around`'s first, then
-/// each of `focus`, then the neighbours of those, then outward from
-/// `around`.
+/// Each chunk's place in the order to warm them: each of `focus` first
+/// (what the next region play reaches; the playhead is mostly among
+/// them, and what plays now is kept as it plays), then `around`'s, then
+/// the neighbours of those, then outward from `around`.
 fn ranks(chunks: usize, around: usize, focus: &[usize]) -> Vec<usize> {
     let mut rank = vec![usize::MAX; chunks];
     let mut next = 0;
@@ -122,8 +126,10 @@ fn ranks(chunks: usize, around: usize, focus: &[usize]) -> Vec<usize> {
             next += 1;
         }
     };
-    let seeds: Vec<usize> = std::iter::once(around)
-        .chain(focus.iter().copied())
+    let seeds: Vec<usize> = focus
+        .iter()
+        .copied()
+        .chain(std::iter::once(around))
         .collect();
     for &seed in &seeds {
         take(Some(seed));
@@ -143,6 +149,8 @@ struct Cache {
     chunks: Option<Arc<Chunks>>,
     times: Arc<[i64]>,
     end_ms: i64,
+    /// Each warm chunk's frames from its start: all of them, or the
+    /// part decoded before the thread stood aside.
     held: BTreeMap<usize, Vec<Arc<VideoFrame>>>,
     bytes: usize,
     frame_bytes: usize,
@@ -150,6 +158,16 @@ struct Cache {
 }
 
 impl Cache {
+    /// Whether all of `chunk` is warm.
+    fn full(&self, chunk: usize) -> bool {
+        let Some(chunks) = &self.chunks else {
+            return false;
+        };
+        self.held
+            .get(&chunk)
+            .is_some_and(|frames| frames.len() >= chunks.range(chunk).len())
+    }
+
     fn refresh_ranges(&mut self) {
         let Some(chunks) = &self.chunks else { return };
         let mut ranges: Vec<Range<i64>> = Vec::new();
@@ -178,6 +196,16 @@ pub(crate) struct Warm {
     stop: AtomicBool,
     events: Sender<(u64, PlayerEvent)>,
     wake: Option<Waker>,
+    /// The frames the player decoded in a row, from a chunk's start.
+    harvest: Mutex<Option<Harvest>>,
+}
+
+/// The frames of one chunk the player is decoding as it plays.
+struct Harvest {
+    chunk: usize,
+    /// The frame number of the next frame that belongs to it.
+    next: usize,
+    frames: Vec<Arc<VideoFrame>>,
 }
 
 impl Warm {
@@ -203,6 +231,7 @@ impl Warm {
             stop: AtomicBool::new(false),
             events,
             wake,
+            harvest: Mutex::new(None),
         };
         warm.set_budget_mib(cache_mib);
         warm
@@ -222,6 +251,52 @@ impl Warm {
         let chunk = chunks.of(frame);
         let at = frame - chunks.range(chunk).start;
         cache.held.get(&chunk)?.get(at).cloned()
+    }
+
+    /// Keep `image`, the player's decode of frame `frame` (a frame
+    /// number), once all of its chunk has come in a row; a frame that
+    /// does not follow the one before starts over.
+    pub(crate) fn keep(&self, frame: usize, image: &Arc<VideoFrame>) {
+        let Some((chunk, span)) = ({
+            let cache = self.cache();
+            cache
+                .chunks
+                .as_ref()
+                .filter(|chunks| frame < chunks.frames)
+                .map(|chunks| {
+                    let chunk = chunks.of(frame);
+                    (chunk, chunks.range(chunk))
+                })
+                .filter(|&(chunk, _)| !cache.full(chunk))
+        }) else {
+            return;
+        };
+        let mut harvest = self.harvest.lock().unwrap_or_else(PoisonError::into_inner);
+        let follows = harvest
+            .as_ref()
+            .is_some_and(|h| h.chunk == chunk && h.next == frame);
+        if !follows {
+            *harvest = (frame == span.start).then(|| Harvest {
+                chunk,
+                next: frame,
+                frames: Vec::with_capacity(span.len()),
+            });
+        }
+        let Some(h) = harvest.as_mut() else { return };
+        h.frames.push(Arc::clone(image));
+        h.next += 1;
+        if h.next == span.end {
+            let done = harvest.take().map(|h| h.frames);
+            drop(harvest);
+            if let Some(frames) = done {
+                self.insert(chunk, frames);
+            }
+        }
+    }
+
+    /// Whether the frame `frame` (a frame number) is warm.
+    pub(crate) fn has(&self, frame: usize) -> bool {
+        self.get(frame).is_some()
     }
 
     /// The warm stretches of the video, in ms, ascending and merged.
@@ -258,8 +333,8 @@ impl Warm {
     }
 
     /// The next chunk worth warming, with room made for it by dropping
-    /// chunks further from the playhead; `None` when all that fit are
-    /// warm.
+    /// chunks further from the playhead, and its frames still cold;
+    /// `None` when all that fit are warm.
     fn next_chunk(&self) -> Option<(usize, Range<usize>)> {
         let mut cache = self.cache();
         let chunks = Arc::clone(cache.chunks.as_ref()?);
@@ -273,9 +348,12 @@ impl Warm {
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .flat_map(|&ms| {
+                // what Alt+1/Alt+3 play (the half second before), then
+                // what playing from there plays, then the rest of the
+                // reach
                 let chunk = |ms| chunks.of(Self::frame_of(&cache.times, ms));
                 let reach = chunk(ms - REACH_MS)..=chunk(ms + REACH_MS);
-                std::iter::once(chunk(ms)).chain(reach)
+                [chunk(ms - REACH_MS), chunk(ms)].into_iter().chain(reach)
             })
             .collect();
         let rank = ranks(chunks.len(), chunks.of(playhead), &focus);
@@ -288,11 +366,12 @@ impl Warm {
             changed = true;
         }
         let candidate = (0..chunks.len())
-            .filter(|c| !cache.held.contains_key(c))
+            .filter(|&c| !cache.full(c))
             .min_by_key(|&c| rank[c]);
         let mut found = None;
         if let Some(candidate) = candidate {
-            let need = cache.frame_bytes * chunks.range(candidate).len();
+            let had = cache.held.get(&candidate).map_or(0, Vec::len);
+            let need = cache.frame_bytes * (chunks.range(candidate).len() - had);
             found = Some(candidate);
             while cache.bytes + need > budget {
                 match worst(&cache) {
@@ -307,13 +386,26 @@ impl Warm {
                 }
             }
         }
-        let found = found.map(|chunk| chunks.lead_in(chunk, |c| cache.held.contains_key(&c)));
+        let found = found.map(|chunk| {
+            let chunk = chunks.lead_in(chunk, |c| cache.full(c));
+            let span = chunks.range(chunk);
+            let had = cache.held.get(&chunk).map_or(0, Vec::len);
+            (chunk, span.start + had..span.end)
+        });
         if changed {
             cache.refresh_ranges();
             drop(cache);
             self.notify();
         }
-        found.map(|chunk| (chunk, chunks.range(chunk)))
+        found
+    }
+
+    /// The frame number `chunk` starts at.
+    fn chunk_start(&self, chunk: usize) -> usize {
+        self.cache()
+            .chunks
+            .as_ref()
+            .map_or(0, |chunks| chunks.range(chunk).start)
     }
 
     fn evict(cache: &mut Cache, chunk: usize) {
@@ -322,13 +414,35 @@ impl Warm {
         }
     }
 
+    /// Hold `frames`, `chunk`'s from its start, unless more of it is
+    /// held already.
     fn insert(&self, chunk: usize, frames: Vec<Arc<VideoFrame>>) {
+        self.extend(chunk, 0, frames);
+    }
+
+    /// Hold `frames`, `chunk`'s from its frame `from` (counted from the
+    /// chunk's start) on: added to what is held if that ends there,
+    /// otherwise in its place if they start the chunk and are more.
+    fn extend(&self, chunk: usize, from: usize, frames: Vec<Arc<VideoFrame>>) {
         let mut cache = self.cache();
+        let had = cache.held.get(&chunk).map_or(0, Vec::len);
+        let added = match from {
+            _ if from == had => frames.len(),
+            0 if frames.len() > had => frames.len() - had,
+            _ => return,
+        };
+        if added == 0 {
+            return;
+        }
         if let Some(first) = frames.first() {
             cache.frame_bytes = first.planes.iter().map(|plane| plane.data.len()).sum();
         }
-        cache.bytes += frames.len() * cache.frame_bytes;
-        cache.held.insert(chunk, frames);
+        cache.bytes += added * cache.frame_bytes;
+        if from == had && from > 0 {
+            cache.held.entry(chunk).or_default().extend(frames);
+        } else {
+            cache.held.insert(chunk, frames);
+        }
         cache.refresh_ranges();
         drop(cache);
         self.notify();
@@ -378,16 +492,18 @@ fn run(warm: &Warm, path: &std::path::Path, index: &Arc<VideoIndex>) {
             thread::sleep(HOLD);
             continue;
         };
+        let from = span.start - warm.chunk_start(chunk);
         match decode_chunk(warm, &mut decoder, &mut converter, &pool, index, &span) {
-            Ok(Some(frames)) => warm.insert(chunk, frames),
-            Ok(None) => {}
+            Ok(frames) if !frames.is_empty() => warm.extend(chunk, from, frames),
+            Ok(_) => {}
             // an undecodable chunk is left cold; do not spin on it
             Err(_) => thread::sleep(HOLD * 10),
         }
     }
 }
 
-/// The frames of `span`, or `None` if the player got busy first.
+/// The frames of `span`, or as many from its start as were decoded
+/// before the player got busy.
 fn decode_chunk(
     warm: &Warm,
     decoder: &mut VideoDecoder,
@@ -395,25 +511,22 @@ fn decode_chunk(
     pool: &FramePool,
     index: &VideoIndex,
     span: &Range<usize>,
-) -> Result<Option<Vec<Arc<VideoFrame>>>, ff::Error> {
+) -> Result<Vec<Arc<VideoFrame>>, ff::Error> {
     let cancelled = || warm.preempted();
     match decoder.seek_until(index.pts[span.start], &cancelled) {
         Ok(true) => {}
-        Ok(false) | Err(ff::Error::Exit) => return Ok(None),
+        Ok(false) | Err(ff::Error::Exit) => return Ok(Vec::new()),
         Err(error) => return Err(error),
     }
     let mut frames = Vec::with_capacity(span.len());
     loop {
         let Some(pts) = decoder.last_pts() else {
-            return Ok(None);
+            return Ok(frames);
         };
         let ms = pts_to_ms(pts, index.time_base);
         frames.push(converter.convert(decoder.frame(), pool, ms, 0)?);
-        if frames.len() == span.len() {
-            return Ok(Some(frames));
-        }
-        if cancelled() || !decoder.next_frame()? {
-            return Ok(None);
+        if frames.len() == span.len() || cancelled() || !decoder.next_frame()? {
+            return Ok(frames);
         }
     }
 }
@@ -423,10 +536,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chunks_nearest_the_playhead_come_first_then_the_hinted_then_outward() {
+    fn the_hinted_chunks_come_first_then_the_playhead_then_outward() {
         let rank = ranks(10, 5, &[1]);
-        // 5, 1; 6, 4, 2, 0; 7, 3; 8; 9
-        assert_eq!(rank, [5, 1, 4, 7, 3, 0, 2, 6, 8, 9]);
+        // 1, 5; 2, 0, 6, 4; 7, 3; 8; 9
+        assert_eq!(rank, [3, 0, 2, 7, 5, 1, 4, 6, 8, 9]);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! late the frames of a replay come. Ignored: run it by hand with
 //! `cargo test -p moosub-ffmpeg --test replay_bench -- --ignored --nocapture`.
 
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,7 +32,7 @@ type Landed = Option<Instant>;
 fn events_until(
     player: &mut FfmpegPlayer,
     before: Option<&Arc<VideoFrame>>,
-    target: Option<i64>,
+    target: Option<&RangeInclusive<i64>>,
     done: impl Fn(&PlayerEvent) -> bool,
 ) -> (Vec<(Instant, PlayerEvent)>, Landed) {
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -41,9 +42,9 @@ fn events_until(
     loop {
         player.poll_events(&mut outbox);
         let now = Instant::now();
-        if let (None, Some(ms), Some(frame)) = (landed, target, player.frame()) {
+        if let (None, Some(span), Some(frame)) = (landed, target, player.frame()) {
             let new = before.is_none_or(|old| !Arc::ptr_eq(old, &frame));
-            if new && (ms - 42..=ms).contains(&frame.pts_ms) {
+            if new && span.contains(&frame.pts_ms) {
                 landed = Some(now);
             }
         }
@@ -68,7 +69,7 @@ fn seek_time(player: &mut FfmpegPlayer, ms: i64) -> Option<Duration> {
     let before = player.frame();
     let sent = Instant::now();
     player.apply(PlayerCommand::Seek(ms));
-    let (_, landed) = events_until(player, before.as_ref(), Some(ms), |e| {
+    let (_, landed) = events_until(player, before.as_ref(), Some(&(ms - 42..=ms)), |e| {
         *e == PlayerEvent::Position(ms)
     });
     landed.map(|at| at.duration_since(sent))
@@ -151,9 +152,12 @@ fn replay_figures() {
             player.apply(PlayerCommand::Seek(start));
             player.apply(PlayerCommand::Paused(false));
             let ui = sent.elapsed();
-            let (seen, landed) = events_until(&mut player, before.as_ref(), Some(start), |e| {
-                *e == PlayerEvent::Paused(true)
-            });
+            let (seen, landed) = events_until(
+                &mut player,
+                before.as_ref(),
+                Some(&(start - 42..=start)),
+                |e| *e == PlayerEvent::Paused(true),
+            );
             let positions: Vec<(Instant, i64)> = seen
                 .iter()
                 .filter_map(|(at, e)| match e {
@@ -196,7 +200,12 @@ fn replay_figures() {
         std::thread::sleep(Duration::from_millis(33));
     }
     let held = sent.elapsed();
-    let (_, landed) = events_until(&mut player, before.as_ref(), Some(last), |_| true);
+    let (_, landed) = events_until(
+        &mut player,
+        before.as_ref(),
+        Some(&(last - 42..=last)),
+        |_| true,
+    );
     let reached = landed.map(|at| at.duration_since(sent));
     println!("held key: 15 seeks over {held:?}, last shown after {reached:?}");
     player.stop();
@@ -211,7 +220,7 @@ fn play_before(player: &mut FfmpegPlayer, at: i64) -> (Option<Duration>, Duratio
     player.apply(PlayerCommand::RangeEnd(Some(at)));
     player.apply(PlayerCommand::Seek(start));
     player.apply(PlayerCommand::Paused(false));
-    let (_, landed) = events_until(player, before.as_ref(), Some(start), |e| {
+    let (_, landed) = events_until(player, before.as_ref(), Some(&(start - 42..=at)), |e| {
         *e == PlayerEvent::Paused(true)
     });
     (landed.map(|t| t.duration_since(sent)), sent.elapsed())

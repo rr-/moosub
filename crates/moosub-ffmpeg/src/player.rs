@@ -118,6 +118,18 @@ enum Message {
     Stop,
 }
 
+/// Where the decoder is yet to be brought after a seek: decoding there
+/// is put off so a command after the seek (playing, above all) is not
+/// held up by it, and so the sound starts before the picture is found.
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    /// The frame number the seek landed on.
+    at: usize,
+    /// Whether that frame is shown already, from the warm cache: the
+    /// frames after it come from there too, as long as they are warm.
+    shown: bool,
+}
+
 /// A frame shown this early is on time.
 const EARLY_MS: f64 = 2.0;
 /// Audio decoded ahead of the clock, in seconds of output.
@@ -362,7 +374,7 @@ fn run(
             let _ = events.send(PlayerEvent::Error(error));
         }
         let busy = engine.work_to_do();
-        warm.set_busy(busy || !engine.paused || events.superseded());
+        warm.set_busy(engine.holds_the_warmer() || events.superseded());
         let message = if busy {
             inbox.try_recv().map_err(|_| RecvTimeoutError::Timeout)
         } else {
@@ -380,7 +392,7 @@ fn run(
             Err(RecvTimeoutError::Timeout) => {}
         }
         engine.present(events, shown);
-        if busy && let Err(error) = engine.decode_some(events) {
+        if busy && let Err(error) = engine.decode_some(events, shown) {
             let _ = events.send(PlayerEvent::Error(error));
             engine.video_done = true;
             engine.finish_audio();
@@ -429,9 +441,11 @@ struct Engine {
     eof_sent: bool,
     warm: Arc<Warm>,
     warmer: Option<JoinHandle<()>>,
-    /// The frame number a seek showed from the cache: the decoder is
-    /// yet to be brought there.
-    pending: Option<usize>,
+    /// Where the decoder is yet to be brought.
+    pending: Option<Pending>,
+    /// The frame number of the decoder's next frame, once known: the
+    /// frames it decodes are kept warm.
+    next_frame: Option<usize>,
 }
 
 impl Drop for Engine {
@@ -526,6 +540,7 @@ impl Engine {
             warm: Arc::clone(warm),
             warmer: None,
             pending: None,
+            next_frame: None,
         };
         #[expect(clippy::cast_possible_truncation, reason = "ms fit i64")]
         if let Some(index) = engine.video_index.clone() {
@@ -610,9 +625,10 @@ impl Engine {
         };
         match *command {
             PlayerCommand::Paused(paused) => {
-                if !paused {
-                    // playing needs the decoder where the picture is
-                    self.resolve_pending(events);
+                if paused && let Some(pending) = self.pending.filter(|pending| !pending.shown) {
+                    // no sound to start first: the seek's frame is shown
+                    // (and reported) before the pause is
+                    self.resolve_pending(pending, events, shown);
                 }
                 let restart = !paused && self.eof_sent;
                 if paused != self.paused {
@@ -685,49 +701,27 @@ impl Engine {
         self.generation += 1;
         self.queue.clear();
         self.pending = None;
+        self.next_frame = None;
         self.eof_sent = false;
         self.video_done = self.video.is_none();
         let ms = ms.max(0);
-        if let (Some(video), Some(index)) = (self.video.as_mut(), self.video_index.as_ref()) {
+        if let (Some(_), Some(index)) = (self.video.as_ref(), self.video_index.as_ref()) {
             let at = index
                 .timecodes_ms
                 .partition_point(|&t| t <= ms)
                 .saturating_sub(1);
             self.warm.set_playhead(ms);
-            if let Some(frame) = self.warm.get(at) {
-                // warm: shown at once; the decoder follows in its time
+            // warm: shown at once; otherwise decoded once the commands
+            // after this one are in, with the sound buffered first
+            let warm = self.warm.get(at);
+            let was_warm = warm.is_some();
+            if let Some(frame) = warm {
                 show(shown, frame);
-                self.pending = Some(at);
-            } else if let Some(&pts) = index.pts.get(at) {
-                match video.seek_until(pts, &|| events.superseded()) {
-                    Ok(true) => {
-                        let frame_ms = video
-                            .last_pts()
-                            .map_or(ms, |p| pts_to_ms(p, index.time_base));
-                        match self.converter.convert(
-                            video.frame(),
-                            &self.pool,
-                            frame_ms,
-                            self.generation,
-                        ) {
-                            Ok(frame) => show(shown, frame),
-                            Err(error) => {
-                                let _ = events.send(PlayerEvent::Error(decode_error(error)));
-                            }
-                        }
-                    }
-                    Ok(false) => self.video_done = true,
-                    // the newer seek takes over from here
-                    Err(ff::Error::Exit) => return,
-                    Err(error) => {
-                        self.video_done = true;
-                        let _ = events.send(PlayerEvent::Error(decode_error(error)));
-                    }
-                }
             }
-        }
-        if !self.paused && self.resolve_pending(events) {
-            return;
+            self.pending = Some(Pending {
+                at,
+                shown: was_warm,
+            });
         }
         #[expect(clippy::cast_precision_loss, reason = "ms fit f64 exactly")]
         let at_ms = ms as f64;
@@ -746,37 +740,95 @@ impl Engine {
         }
         self.restart_clock(at_ms);
         self.position_ms = Some(at_ms);
-        let _ = events.send(PlayerEvent::Position(ms));
+        // a frame still to be decoded comes with its own position event
+        if self.pending.is_none_or(|pending| pending.shown) {
+            let _ = events.send(PlayerEvent::Position(ms));
+        }
     }
 
-    /// Bring the decoder to the frame a seek showed from the cache, so
-    /// the frames after it follow. `true` if a newer seek took over.
-    fn resolve_pending(&mut self, events: &Reporter) -> bool {
-        let Some(at) = self.pending else {
-            return false;
+    /// The frame the pending seek needs next, and whether it is warm;
+    /// `None` past the video's end.
+    fn pending_next(&self, pending: Pending) -> Option<(usize, bool)> {
+        let index = self.video_index.as_ref()?;
+        let next = pending.at + usize::from(pending.shown);
+        (next < index.pts.len()).then(|| (next, pending.shown && self.warm.has(next)))
+    }
+
+    /// Whether the video's next step decodes: seeking the decoder, which
+    /// takes a while on a long group of pictures, so the sound is
+    /// buffered first.
+    fn video_blocks(&self) -> bool {
+        self.pending
+            .and_then(|pending| self.pending_next(pending))
+            .is_some_and(|(_, warm)| !warm)
+    }
+
+    /// One step of a pending seek: the next frame from the warm cache,
+    /// or the decoder brought to it (and its frame shown, if the seek's
+    /// own frame was not warm).
+    fn resolve_pending(
+        &mut self,
+        pending: Pending,
+        events: &Reporter,
+        shown: &Mutex<Option<Arc<VideoFrame>>>,
+    ) {
+        let Some((next, warm)) = self.pending_next(pending) else {
+            self.pending = None;
+            self.video_done = true;
+            return;
         };
+        if warm && let Some(frame) = self.warm.get(next) {
+            self.queue.push_back(frame);
+            self.pending = Some(Pending {
+                at: next,
+                shown: true,
+            });
+            return;
+        }
         let (Some(video), Some(index)) = (self.video.as_mut(), self.video_index.as_ref()) else {
             self.pending = None;
-            return false;
+            return;
         };
-        let Some(&pts) = index.pts.get(at) else {
-            self.pending = None;
-            return false;
-        };
-        match video.seek_until(pts, &|| events.superseded()) {
-            Ok(true) => self.pending = None,
-            Err(ff::Error::Exit) => return true,
+        match video.seek_until(index.pts[next], &|| events.superseded()) {
+            Ok(true) => {}
+            // the newer seek takes over from here
+            Err(ff::Error::Exit) => return,
             Ok(false) => {
                 self.pending = None;
                 self.video_done = true;
+                return;
             }
             Err(error) => {
                 self.pending = None;
                 self.video_done = true;
                 let _ = events.send(PlayerEvent::Error(decode_error(error)));
+                return;
             }
         }
-        false
+        self.pending = None;
+        let pts_ms = video
+            .last_pts()
+            .map_or(index.timecodes_ms[next], |p| pts_to_ms(p, index.time_base));
+        let converted = self
+            .converter
+            .convert(video.frame(), &self.pool, pts_ms, self.generation);
+        if let Ok(frame) = &converted {
+            self.warm.keep(next, frame);
+            self.next_frame = Some(next + 1);
+        }
+        match converted {
+            Ok(frame) if pending.shown => self.queue.push_back(frame),
+            Ok(frame) => {
+                show(shown, frame);
+                // the frontend paints with a position event
+                #[expect(clippy::cast_possible_truncation, reason = "a playhead in ms")]
+                let ms = self.position_ms.map_or(pts_ms, |at| at as i64);
+                let _ = events.send(PlayerEvent::Position(ms));
+            }
+            Err(error) => {
+                let _ = events.send(PlayerEvent::Error(decode_error(error)));
+            }
+        }
     }
 
     fn restart_clock(&mut self, ms: f64) {
@@ -868,6 +920,14 @@ impl Engine {
         let _ = events.send(PlayerEvent::Paused(true));
     }
 
+    /// Whether the warming thread should stand aside: while the decoder
+    /// is brought to a seek's frame, and while playing on and on. A
+    /// region play (Alt+1 and the like) leaves it at work on a core of
+    /// its own, so the next one finds its frames warm.
+    fn holds_the_warmer(&self) -> bool {
+        self.video_blocks() || (!self.paused && self.range_end.is_none())
+    }
+
     fn work_to_do(&self) -> bool {
         let video = !self.video_done && self.queue.len() < self.options.queue;
         video || self.audio_wanted()
@@ -894,16 +954,26 @@ impl Engine {
         Duration::from_secs_f64((wait_ms / 1000.0).clamp(0.0, IDLE.as_secs_f64()))
     }
 
-    /// Decode one video frame, or one audio frame if the sound runs low.
-    fn decode_some(&mut self, events: &Reporter) -> Result<(), MediaError> {
+    /// Decode one video frame, or one audio frame if the sound runs low
+    /// or the video's next step would hold the thread up.
+    fn decode_some(
+        &mut self,
+        events: &Reporter,
+        shown: &Mutex<Option<Arc<VideoFrame>>>,
+    ) -> Result<(), MediaError> {
         let video_wanted = !self.video_done && self.queue.len() < self.options.queue;
+        let low = if self.video_blocks() {
+            AUDIO_AHEAD
+        } else {
+            AUDIO_AHEAD / 4.0
+        };
         let audio_first = self.audio_wanted()
             && self
                 .out
                 .as_ref()
-                .is_some_and(|out| out.shared.buffered_secs() < AUDIO_AHEAD / 4.0);
+                .is_some_and(|out| out.shared.buffered_secs() < low);
         if video_wanted && !audio_first {
-            return self.decode_video(events);
+            return self.decode_video(events, shown);
         }
         if let (Some(sound), Some(out)) = (self.sound.as_mut(), self.out.as_ref()) {
             if !sound.decode(&out.shared).map_err(decode_error)? {
@@ -913,14 +983,18 @@ impl Engine {
             return Ok(());
         }
         if video_wanted {
-            return self.decode_video(events);
+            return self.decode_video(events, shown);
         }
         Ok(())
     }
 
-    fn decode_video(&mut self, events: &Reporter) -> Result<(), MediaError> {
-        if self.pending.is_some() {
-            self.resolve_pending(events);
+    fn decode_video(
+        &mut self,
+        events: &Reporter,
+        shown: &Mutex<Option<Arc<VideoFrame>>>,
+    ) -> Result<(), MediaError> {
+        if let Some(pending) = self.pending {
+            self.resolve_pending(pending, events, shown);
             return Ok(());
         }
         let (Some(video), Some(index)) = (self.video.as_mut(), self.video_index.as_ref()) else {
@@ -939,6 +1013,10 @@ impl Engine {
             .converter
             .convert(video.frame(), &self.pool, pts_ms, self.generation)
             .map_err(decode_error)?;
+        if let Some(at) = self.next_frame {
+            self.warm.keep(at, &frame);
+            self.next_frame = Some(at + 1);
+        }
         self.queue.push_back(frame);
         Ok(())
     }
