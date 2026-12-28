@@ -72,39 +72,21 @@ moosub.command {
 }
 
 moosub.command {
-  name = "sel_play",
-  description = "play the time selection (the subtitle's times if none)",
-  args = {},
-  run = function(cx)
-    local start, stop = cx:time_selection()
-    if not start then start, stop = current_times(cx) end
-    if start then play(cx, start, stop) end
-  end,
-}
-
--- The time selection's span, else the current line's.
-local function seek_span(cx)
-  local start, stop = cx:time_selection()
-  if start then return start, stop end
-  return current_times(cx)
-end
-
-moosub.command {
   name = "sub_seek_to_boundary",
-  description = "seek the video to the start or end of the time selection, or of the current subtitle when nothing is selected",
+  description = "seek the video to the start or end of the current subtitle",
   args = { { one_of = { "--start", "--end" }, required = true } },
   run = function(cx, args)
-    local start, stop = seek_span(cx)
+    local start, stop = current_times(cx)
     if start then cx:seek(args.start and start or stop, true) end
   end,
 }
 
 moosub.command {
   name = "sub_seek_to_other_boundary",
-  description = "seek the video to the other end of the time selection, or of the current subtitle when nothing is selected",
+  description = "seek the video to the other end of the current subtitle",
   args = {},
   run = function(cx)
-    local start, stop = seek_span(cx)
+    local start, stop = current_times(cx)
     local pts = cx:position()
     if not (start and pts) then return end
     cx:seek(math.abs(pts - start) <= math.abs(pts - stop) and stop or start, true)

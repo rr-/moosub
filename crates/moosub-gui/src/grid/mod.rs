@@ -13,8 +13,6 @@
 //! Furigana are drawn above the current line's note cell ([`ruby`]); the
 //! dictionary is downloaded the first time the setting is on, and the grid
 //! flashes what it is doing, as Python flashes that it is not installed.
-//! A click in timing mode does not move the time selection: the core
-//! has no `sync_timing_selection` yet.
 
 mod model;
 mod ruby;

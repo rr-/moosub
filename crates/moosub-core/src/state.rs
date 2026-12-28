@@ -79,14 +79,6 @@ pub struct SearchState {
     pub backward: bool,
 }
 
-/// `times` as the time selection holds them: in order, and `None` when
-/// empty.
-pub fn as_time_selection(times: Option<(i64, i64)>) -> Option<(i64, i64)> {
-    let (a, b) = times?;
-    let (start, end) = if a <= b { (a, b) } else { (b, a) };
-    (start != end).then_some((start.max(0), end))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,13 +112,5 @@ mod tests {
         );
         let search = SearchState::default();
         assert!(search.query.is_empty() && !search.backward);
-    }
-
-    #[test]
-    fn time_selection_is_ordered_and_empty_is_none() {
-        assert_eq!(as_time_selection(Some((500, 100))), Some((100, 500)));
-        assert_eq!(as_time_selection(Some((-5, 100))), Some((0, 100)));
-        assert_eq!(as_time_selection(Some((7, 7))), None);
-        assert_eq!(as_time_selection(None), None);
     }
 }

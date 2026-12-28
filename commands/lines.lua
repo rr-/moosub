@@ -119,12 +119,6 @@ moosub.command {
     cx:set_visual()
     cx:run("sub_merge")
     if not cx:visual() then cx:set_visual(first, last) end
-    -- the merged subtitle is a new line: load its times
-    local merged = cx:current()
-    if cx:mode() == "timing" and merged then
-      local line = cx:line(merged)
-      cx:select_time(line.start_time, line.end_time)
-    end
   end,
 }
 

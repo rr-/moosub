@@ -257,7 +257,6 @@ fn merge_next_merges_the_next_line_keeping_timing_mode() {
     run(&mut core, &registry, "merge_next");
     assert_eq!(texts(&core), ["0\n1", "2"]);
     assert_eq!(core.editor.modal.mode, VimMode::Timing);
-    assert_eq!(core.editor.time_selection, Some((0, 2000)));
     document(&mut core).subs.selection = Some(Selection::range(0, 1));
     run(&mut core, &registry, "merge_next");
     assert_eq!(texts(&core), ["0\n1\n2"]);
@@ -1469,7 +1468,6 @@ mod playhead {
             "toggle_pause",
             "play_current_subtitle",
             "play_region_around --end",
-            "sel_play",
         ] {
             run(&mut core, &registry, line);
             assert_eq!(
@@ -1486,12 +1484,10 @@ mod playhead {
         let (mut m, _plugins) = machine(0);
         m.ex("play_current_subtitle");
         assert_eq!(m.flash(), "No subtitles");
-        for line in ["play_region_around --start", "sel_play"] {
-            m.core.editor.clear_flash();
-            m.ex(line);
-            assert_eq!(m.flash(), "", "{line}");
-            assert_eq!(range_end(&m), None, "{line}");
-        }
+        m.core.editor.clear_flash();
+        m.ex("play_region_around --start");
+        assert_eq!(m.flash(), "");
+        assert_eq!(range_end(&m), None);
     }
 
     #[test]
@@ -1502,18 +1498,6 @@ mod playhead {
         assert_eq!(range_end(&m), Some(2500));
         assert!(!m.core.editor.services.media.playback.paused());
         assert_eq!(pts(&m), Some(1000));
-    }
-
-    #[test]
-    fn sel_play_plays_the_time_selection_else_the_line() {
-        let (mut m, _plugins) = machine(1);
-        set_times(&mut m, 0, 1000, 2500);
-        m.ex("sel_play");
-        assert_eq!(pts(&m), Some(1000));
-        m.core.editor.time_selection = Some((5000, 6000));
-        m.ex("sel_play");
-        assert_eq!(pts(&m), Some(5000));
-        assert_eq!(range_end(&m), Some(6000));
     }
 
     #[test]
@@ -1554,7 +1538,7 @@ mod playhead {
     }
 
     #[test]
-    fn boundary_seeks_go_to_the_time_selection_first() {
+    fn boundary_seeks_go_to_the_lines_ends() {
         let (mut m, _plugins) = machine(1);
         set_times(&mut m, 0, 1000, 2000);
         m.ex("sub_seek_to_boundary --end");
@@ -1563,9 +1547,8 @@ mod playhead {
         assert_eq!(pts(&m), Some(1000));
         m.ex("sub_seek_to_other_boundary");
         assert_eq!(pts(&m), Some(2000));
-        m.core.editor.time_selection = Some((5000, 6000));
         m.ex("sub_seek_to_boundary --start");
-        assert_eq!(pts(&m), Some(5000));
+        assert_eq!(pts(&m), Some(1000));
         assert!(m.core.editor.services.media.playback.paused());
     }
 

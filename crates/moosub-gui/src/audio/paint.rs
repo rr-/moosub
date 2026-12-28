@@ -280,37 +280,6 @@ pub(crate) fn marks(
     }
 }
 
-/// The time selection: a fill under the ruler and its two edges.
-pub(crate) fn selection(
-    painter: &Painter,
-    rect: Rect,
-    top: f32,
-    view: &View,
-    sel: (i64, i64),
-    colors: &ThemedColors,
-) {
-    let (start, end) = sel;
-    if end < view.start_ms || start > view.end_ms {
-        return;
-    }
-    let w = rect.width();
-    let (x0, x1) = (view.x_for_ms(start, w), view.x_for_ms(end, w));
-    let fill = Rect::from_min_max(
-        pos2(rect.left() + x0, top),
-        pos2(rect.left() + x0 + (x1 - x0).max(1.0), rect.bottom()),
-    );
-    painter.rect_filled(fill.intersect(rect), 0.0, colors.spectrogram_selection_fill);
-    for x in [x0, x1] {
-        vline(
-            painter,
-            rect.left() + x,
-            top,
-            rect.bottom(),
-            colors.spectrogram_selection_edge,
-        );
-    }
-}
-
 /// The badge of `overlay`, where it is drawn and clicked.
 pub(crate) fn badge_rect(
     rect: Rect,

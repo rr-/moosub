@@ -1541,22 +1541,6 @@ function Cx:audio_path() end
 ---@return string? path The path; nil when the document has no video file that exists.
 function Cx:video_path() end
 
----The span selected on the spectrogram.
----
----*For plugins only.*
----@return integer? start Where it starts, in ms; nil when nothing is selected.
----@return integer? stop Where it ends, in ms.
-function Cx:time_selection() end
-
----Selects the span from `start` to `stop` ms on the
----spectrogram, or clears the selection when called with no
----times.
----
----*For plugins only.*
----@param start? integer Where it starts, in ms.
----@param stop? integer Where it ends, in ms.
-function Cx:select_time(start, stop) end
-
 ---When each frame of the video starts, in ms, sorted.
 ---
 ---*For plugins only.*

@@ -9,7 +9,6 @@ any <c-t> timing_once
 # ctrl is for text and the app, alt for time and media: the alt keys
 # work in every mode, text insert and the command line included
 any <a-r> play_current_subtitle
-any <a-s-r> sel_play
 any <a-p> toggle_pause
 # left hand, beside <a-r>
 any <a-w> toggle_pause
@@ -559,7 +558,6 @@ timing       \          unglue_next
 timing       B          sub_set_time --start
 timing       E          sub_set_time --end --chain
 timing       r          play_current_subtitle
-timing       R          sel_play
 text_normal  <lt>       seek_relative -0.5 --seconds
 text_normal  <gt>       seek_relative 0.5 --seconds
 timing       J          merge_next

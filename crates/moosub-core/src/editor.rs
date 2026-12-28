@@ -26,7 +26,7 @@ use crate::list_popup::ListPopup;
 use crate::overlay::PopupState;
 use crate::services::Services;
 use crate::settings::SettingsStore;
-use crate::state::{SearchState, ViewportState, VimMode, as_time_selection};
+use crate::state::{SearchState, ViewportState, VimMode};
 
 /// Keys typed so far, as tokens. Clearing keeps each slot's string, so
 /// pushing the same number of keys again reuses their storage.
@@ -280,10 +280,6 @@ pub struct Editor {
     /// While set, every message flashed is also kept here, oldest first:
     /// the headless runner's record of what a command said.
     pub flash_log: Option<Vec<String>>,
-    /// A stretch of audio picked on its own, rather than lines (Python's
-    /// `time_selection`); ordered, never empty. Set with
-    /// [`select_time`](Self::select_time).
-    pub time_selection: Option<(i64, i64)>,
     /// The media backend, the checkers, the jobs and the trust list.
     pub services: Services,
     /// The active document's `UndoHistory::content_version` mixed with its
@@ -323,15 +319,6 @@ impl Editor {
         if self.viewport.top != top {
             self.viewport.top = top;
             self.changes.notify(Topic::VIEWPORT);
-        }
-    }
-
-    /// Sets the time selection, in either order; an empty one clears it.
-    pub fn select_time(&mut self, selection: Option<(i64, i64)>) {
-        let selection = as_time_selection(selection);
-        if selection != self.time_selection {
-            self.time_selection = selection;
-            self.changes.notify(Topic::CURSOR);
         }
     }
 

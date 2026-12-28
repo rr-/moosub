@@ -1140,13 +1140,13 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 8 + 21);
+        assert_eq!(names.len(), 25 + 57 + 8 + 21);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), names.len());
         assert_eq!(&names[..2], ["palette.term.bg", "palette.term.fg"]);
-        assert_eq!(names[25 + 59], "ui.main_splitter_sizes");
+        assert_eq!(names[25 + 57], "ui.main_splitter_sizes");
     }
 
     #[test]

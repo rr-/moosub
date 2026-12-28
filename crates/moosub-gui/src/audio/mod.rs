@@ -1,6 +1,6 @@
 //! The media row's right column: the spectrogram (bins on wgpu, `gpu`) with
 //! the ruler, the keyframes and scene cuts, the lines' overlays, the
-//! karaoke band (`karaoke`), the time selection and the playhead; under it
+//! karaoke band (`karaoke`) and the playhead; under it
 //! the video band and the subtitle snapshot strip. The spectrogram's bin
 //! manager is this pane's, following the session's events and building the
 //! bins of the document's audio track; the video band is the core's
@@ -41,9 +41,7 @@ use moosub_ffmpeg::FfmpegSource;
 use crate::audio::gpu::{BinsInView, Gpu};
 use crate::audio::karaoke::{GRAB_PX, Hit, Karaoke};
 use crate::audio::paint::{BandImage, Run, Texts};
-use crate::audio::view::{
-    Aim, LineIn, Overlay, View, band_frames, build_overlays, dragged_selection, nearest_frame,
-};
+use crate::audio::view::{Aim, LineIn, Overlay, View, band_frames, build_overlays, nearest_frame};
 use crate::colors::ThemedColors;
 use crate::pane::{Pane, PaneCx, PaneSetup};
 
@@ -59,8 +57,6 @@ enum DragKind {
     ResizeStart,
     ResizeEnd,
     Split,
-    SelStart,
-    SelEnd,
     /// Moving the current line's boundary after syllable `n`.
     Karaoke(usize),
     /// A click on the current line's syllable `n`, played on release.
@@ -89,7 +85,6 @@ pub(crate) struct Audio {
     delay_ms: i64,
     timing: bool,
     current: Option<(i64, i64)>,
-    time_selection: Option<(i64, i64)>,
     overlays: Vec<Overlay>,
     lane_ends: Vec<i64>,
     /// Counts the changes to the overlays' times and texts.
@@ -174,7 +169,6 @@ impl Audio {
             delay_ms: 0,
             timing: false,
             current: None,
-            time_selection: None,
             overlays: Vec::new(),
             lane_ends: Vec::new(),
             lines_rev: 0,
@@ -333,8 +327,8 @@ impl Audio {
         let subs = &open.document.subs;
         let pts = self.aligned_ms(cx.core(), pos.x, rect);
         let (ctrl, shift) = (modifiers.ctrl || modifiers.command, modifiers.shift);
-        // a plain drag moves the time selection's start
-        // (left) or end (right); with Shift, or in timing mode, the line's
+        // with Shift, or in timing mode, a left or right drag moves the
+        // line's start or end; a plain press on the spectrogram does nothing
         let resize = shift || self.timing;
         let marked = || match &subs.selection {
             Some(selection) => selection.ordered_indices().to_vec(),
@@ -374,25 +368,21 @@ impl Audio {
                     });
                     return;
                 }
-                let kind = if resize {
-                    DragKind::ResizeStart
-                } else {
-                    DragKind::SelStart
-                };
+                if !resize {
+                    return;
+                }
                 Drag {
-                    kind,
+                    kind: DragKind::ResizeStart,
                     pts_ms: pts,
                     indices: marked(),
                 }
             }
             (PointerButton::Secondary, false) => {
-                let kind = if resize {
-                    DragKind::ResizeEnd
-                } else {
-                    DragKind::SelEnd
-                };
+                if !resize {
+                    return;
+                }
                 Drag {
-                    kind,
+                    kind: DragKind::ResizeEnd,
                     pts_ms: pts,
                     indices: marked(),
                 }
@@ -438,15 +428,6 @@ impl Audio {
         };
         let pts = drag.pts_ms;
         match drag.kind {
-            DragKind::SelStart | DragKind::SelEnd => {
-                let selection = dragged_selection(
-                    self.time_selection.or(self.current),
-                    drag.kind == DragKind::SelStart,
-                    pts,
-                );
-                self.time_selection = Some(selection);
-                cx.core_mut().editor.select_time(Some(selection));
-            }
             DragKind::ResizeStart => cx.invoke(Invoke::ResizeSub {
                 boundary: Boundary::Start,
                 pts,
@@ -550,10 +531,6 @@ impl Audio {
             true,
             colors.scene_change,
         );
-        let selection = self.shown_selection();
-        if let Some(selection) = selection {
-            paint::selection(&painter, rect, top, view, selection, colors);
-        }
         let key = (self.lines_rev, view.span_ms, rect.width() as u32);
         self.texts.begin(ui, key, self.overlays.len());
         paint::overlays(
@@ -589,21 +566,6 @@ impl Audio {
         }
     }
 
-    /// The time selection to paint: the dragged one while a handle moves.
-    fn shown_selection(&self) -> Option<(i64, i64)> {
-        match &self.drag {
-            Some(drag) if matches!(drag.kind, DragKind::SelStart | DragKind::SelEnd) => {
-                let (a, b) = dragged_selection(
-                    self.time_selection.or(self.current),
-                    drag.kind == DragKind::SelStart,
-                    drag.pts_ms,
-                );
-                Some((a.min(b), a.max(b)))
-            }
-            _ => self.time_selection,
-        }
-    }
-
     /// The karaoke band, a dragged boundary where it would go.
     fn paint_karaoke(
         &mut self,
@@ -636,10 +598,7 @@ impl Audio {
         let colors = cx.colors;
         let x = rect.left() + self.view.x_for_ms(drag.pts_ms, rect.width());
         match drag.kind {
-            DragKind::SelStart
-            | DragKind::SelEnd
-            | DragKind::Karaoke(_)
-            | DragKind::Syllable(_) => {}
+            DragKind::Karaoke(_) | DragKind::Syllable(_) => {}
             DragKind::Split => {
                 paint::dashed_vline(painter, x, top, rect.bottom(), false, colors.playhead);
             }
@@ -795,7 +754,6 @@ impl Pane for Audio {
         let settings = &core.editor.settings;
         self.delay_ms = settings.audio_delay;
         self.timing = core.editor.modal.mode == VimMode::Timing;
-        self.time_selection = core.editor.time_selection;
         let Some(open) = active else {
             self.current = None;
             self.karaoke.sync(&[], None, None);

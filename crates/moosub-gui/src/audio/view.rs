@@ -329,13 +329,6 @@ fn escaped_eq(shown: &str, text: &str) -> bool {
     rest.is_empty()
 }
 
-/// The time selection with the dragged edge (`start` or not) at `pts`;
-/// `base` is the selection, else the current line's span.
-pub(crate) fn dragged_selection(base: Option<(i64, i64)>, start: bool, pts: i64) -> (i64, i64) {
-    let (low, high) = base.unwrap_or((pts, pts));
-    if start { (pts, high) } else { (low, pts) }
-}
-
 /// The frame time nearest `ms` among sorted `times`.
 pub(crate) fn nearest_frame(times: &[i64], ms: i64) -> Option<i64> {
     let after = times.partition_point(|&t| t < ms);
@@ -508,13 +501,6 @@ mod tests {
         assert_eq!(out[1].text, "b\\Nc");
         assert!(out[1].is_current);
         assert_eq!(out[2].number, 3);
-    }
-
-    #[test]
-    fn a_dragged_edge_moves_one_end() {
-        assert_eq!(dragged_selection(Some((100, 500)), true, 50), (50, 500));
-        assert_eq!(dragged_selection(Some((100, 500)), false, 900), (100, 900));
-        assert_eq!(dragged_selection(None, false, 900), (900, 900));
     }
 
     #[test]

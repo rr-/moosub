@@ -1267,26 +1267,6 @@ end"
             )
             scope Plugin since 7;
 
-            /// The span selected on the spectrogram.
-            fn "time_selection"() -> (
-                /// Where it starts, in ms; nil when nothing is selected.
-                start: "integer?",
-                /// Where it ends, in ms.
-                stop: "integer?",
-            )
-            scope Plugin since 7;
-
-            /// Selects the span from `start` to `stop` ms on the
-            /// spectrogram, or clears the selection when called with no
-            /// times.
-            fn "select_time"(
-                /// Where it starts, in ms.
-                start: "integer?",
-                /// Where it ends, in ms.
-                stop: "integer?",
-            )
-            scope Plugin since 7;
-
             /// When each frame of the video starts, in ms, sorted.
             fn "frame_times"() -> (
                 /// The times; empty without a video.
@@ -2839,20 +2819,6 @@ impl LuaCx<'_, '_> {
                 .ok()
                 .map(|entry| entry.resolved_path.clone()))
         });
-        methods.add_method_mut("time_selection", |_, this, ()| {
-            Ok(this
-                .cx
-                .editor_mut()
-                .time_selection
-                .map_or((None, None), |(from, to)| (Some(from), Some(to))))
-        });
-        methods.add_method_mut(
-            "select_time",
-            |_, this, (start, stop): (Option<i64>, Option<i64>)| {
-                this.cx.editor_mut().select_time(start.zip(stop));
-                Ok(())
-            },
-        );
         methods.add_method_mut("frame_times", |_, this, ()| {
             Ok(this.cx.editor_mut().services.media.frame_times().to_vec())
         });

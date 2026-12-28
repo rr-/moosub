@@ -52,7 +52,7 @@ command!(
     SaveAudioSample,
     AsEdit,
     "save_audio_sample",
-    "save the time selection's audio (the selected subtitles' if none) to a WAV file"
+    "save the selected subtitles' audio to a WAV file"
 );
 
 impl ParseArgs for SaveAudioSample {
@@ -66,19 +66,14 @@ impl ParseArgs for SaveAudioSample {
 impl Edit for SaveAudioSample {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, path: Option<&str>) -> CommandResult {
         let (document, editor, _) = cx.parts();
-        // the time selection first, as sel_play plays it
-        let (start_ms, end_ms) = match (editor.time_selection, document.as_deref()) {
-            (Some(selection), _) => selection,
-            (None, Some(document)) => {
-                let subs = &document.subs;
-                let (first, last) = subs
-                    .effective_range()
-                    .ok_or_else(|| failed("No current subtitle"))?;
-                (subs.line(first).start_time_ms, subs.line(last).end_time_ms)
-            }
-            (None, None) => return Err(failed("No current subtitle")),
+        let document = document.ok_or_else(|| failed("No current subtitle"))?;
+        let (start_ms, end_ms) = {
+            let subs = &document.subs;
+            let (first, last) = subs
+                .effective_range()
+                .ok_or_else(|| failed("No current subtitle"))?;
+            (subs.line(first).start_time_ms, subs.line(last).end_time_ms)
         };
-        let document = document.ok_or(CommandError::NoDocument)?;
         let host = editor
             .services
             .media
@@ -224,20 +219,13 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_spans_its_lines_and_the_time_selection_comes_first() {
+    fn a_selection_spans_its_lines() {
         let mut m = machine();
         let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
         subs.selection = Some(Selection::range(0, 1));
         m.ex("save_audio_sample");
         assert_eq!(saved(m.dir.path(), "wav").len(), 1, "{}", m.flash());
         assert!(m.dir.path().join("clip_100-900.wav").exists());
-        m.core.editor.select_time(Some((500, 600)));
-        m.ex("save_audio_sample");
-        assert!(
-            m.dir.path().join("clip_500-600.wav").exists(),
-            "{}",
-            m.flash()
-        );
     }
 
     #[test]
@@ -265,7 +253,15 @@ mod tests {
         m.ex("save_audio_sample");
         assert_eq!(m.flash(), "No current subtitle");
         let mut m = machine();
-        m.core.editor.select_time(Some((90_000, 91_000)));
+        let line = m
+            .core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .line_mut(0);
+        (line.start_time_ms, line.end_time_ms) = (90_000, 91_000);
         m.ex("save_audio_sample");
         assert_eq!(m.flash(), "Could not capture audio sample");
         let mut m = machine();

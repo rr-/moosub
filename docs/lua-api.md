@@ -3256,38 +3256,6 @@ The document's video file.
 
 - `path` (`string?`): The path; nil when the document has no video file that exists.
 
-#### `moosub.Cx:time_selection`
-
-*For plugins.*
-
-```lua
-function moosub.Cx:time_selection(): integer?, integer?
-```
-
-The span selected on the spectrogram.
-
-**Returns**
-
-- `start` (`integer?`): Where it starts, in ms; nil when nothing is selected.
-- `stop` (`integer?`): Where it ends, in ms.
-
-#### `moosub.Cx:select_time`
-
-*For plugins.*
-
-```lua
-function moosub.Cx:select_time(start: integer?, stop: integer?)
-```
-
-Selects the span from `start` to `stop` ms on the
-spectrogram, or clears the selection when called with no
-times.
-
-**Parameters**
-
-- `start` (`integer?`): Where it starts, in ms.
-- `stop` (`integer?`): Where it ends, in ms.
-
 #### `moosub.Cx:frame_times`
 
 *For plugins.*

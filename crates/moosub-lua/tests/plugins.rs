@@ -413,10 +413,8 @@ fn a_command_reads_the_media_it_works_on() {
         r#"moosub.command{
   name = "media",
   run = function(cx)
-    local from, to = cx:time_selection()
     cx:edit(1, {text = table.concat({
       tostring(cx:audio_path()), tostring(cx:video_path()),
-      tostring(from), tostring(to),
       #cx:frame_times(), #cx:keyframes(), #cx:scene_cuts(),
       tostring(cx:side_column()),
     }, "|")})
@@ -429,8 +427,7 @@ fn a_command_reads_the_media_it_works_on() {
     let (mut core, mut registry) = setup(&["a"]);
     let mut plugins = load(dir.path(), &mut registry);
     run(&mut core, &registry, "media");
-    assert_eq!(texts(&core), ["nil|nil|nil|nil|0|0|0|nil"]);
-    core.editor.time_selection = Some((1000, 2500));
+    assert_eq!(texts(&core), ["nil|nil|0|0|0|nil"]);
     let entry = |path: &Path| MediaEntry {
         raw_path: path.to_string_lossy().into_owned(),
         resolved_path: path.to_string_lossy().into_owned(),
@@ -438,7 +435,7 @@ fn a_command_reads_the_media_it_works_on() {
     let document = &mut core.documents.active_mut().unwrap().document;
     document.remembered_audios = vec![entry(&dir.path().join("missing.flac")), entry(&audio)];
     run(&mut core, &registry, "media");
-    let wanted = format!("{}|nil|1000|2500|0|0|0|nil", audio.display());
+    let wanted = format!("{}|nil|0|0|0|nil", audio.display());
     assert_eq!(texts(&core), [wanted]);
     drop(plugins.take_failures());
 }

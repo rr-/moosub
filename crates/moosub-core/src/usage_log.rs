@@ -29,7 +29,7 @@ pub const UNDONE_SOON_S: f64 = 5.0;
 
 /// Commands that aren't edits, so an undo after them takes back something
 /// older.
-const NOT_EDITS: [&str; 22] = [
+const NOT_EDITS: [&str; 21] = [
     "redo",
     "flow",
     "relative",
@@ -37,7 +37,6 @@ const NOT_EDITS: [&str; 22] = [
     "goto",
     "seek",
     "play",
-    "sel_play",
     "toggle_pause",
     "enter_mode",
     "scroll",

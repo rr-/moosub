@@ -380,7 +380,6 @@ fn the_play_commands_allocate_only_the_call() {
         ("toggle_pause", 12),                        // measured 9
         ("play_current_subtitle", 20),               // measured 16
         ("play_region_around --start --before", 44), // measured 40
-        ("sel_play", 18),                            // measured 14
     ]);
 }
 
