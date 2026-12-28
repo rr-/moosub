@@ -37,6 +37,7 @@ use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document};
 use moosub_core::editor::{Editor, Overlay};
 use moosub_core::includes::IncludeCache;
+use moosub_core::media::managers;
 use moosub_core::quote::quoted;
 use moosub_core::settings::Value as SettingValue;
 use moosub_core::state::VimMode;
@@ -864,8 +865,56 @@ cx:insert(i + 1, {
                 text: "string?",
             )
             errors "When there is no such line."
-            example r#"local broken = cx:soft_broken(1)
-        if broken then cx:flash(broken) end"#
+            example r"local broken = cx:soft_broken(1)
+        if broken then cx:flash(broken) end"
+            scope Plugin since 7;
+
+            /// The document's audio file, as the spectrogram would load it
+            /// (no fallback to the video).
+            fn "audio_path"() -> (
+                /// The path; nil when the document has no audio file that
+                /// exists.
+                path: "string?",
+            )
+            scope Plugin since 7;
+
+            /// The document's video file.
+            fn "video_path"() -> (
+                /// The path; nil when the document has no video file that
+                /// exists.
+                path: "string?",
+            )
+            scope Plugin since 7;
+
+            /// The span selected on the spectrogram.
+            fn "time_selection"() -> (
+                /// Where it starts, in ms; nil when nothing is selected.
+                start: "integer?",
+                /// Where it ends, in ms.
+                stop: "integer?",
+            )
+            scope Plugin since 7;
+
+            /// When each frame of the video starts, in ms, sorted.
+            fn "frame_times"() -> (
+                /// The times; empty without a video.
+                times: "integer[]",
+            )
+            scope Plugin since 7;
+
+            /// The video's keyframes, in ms, sorted.
+            fn "keyframes"() -> (
+                /// The times; empty without a video.
+                times: "integer[]",
+            )
+            scope Plugin since 7;
+
+            /// The scene changes the video band has found so far, in ms,
+            /// sorted.
+            fn "scene_cuts"() -> (
+                /// The times; empty with none found.
+                times: "integer[]",
+            )
             scope Plugin since 7;
 
             /// Why there's no video to play: its error, or `No active
@@ -1436,8 +1485,8 @@ struct LuaCx<'c, 'a> {
     /// The styles in effect, read when `cx:style` first asks.
     styles: Option<Vec<AssStyle>>,
     /// Each line's text with soft breaks, read when `cx:soft_broken`
-    /// first asks; `Some(None)` without a measurer.
-    soft: Option<Option<HashMap<usize, String>>>,
+    /// first asks; empty without a measurer.
+    soft: Option<HashMap<usize, String>>,
 }
 
 impl LuaCx<'_, '_> {
@@ -1461,6 +1510,7 @@ impl UserData for LuaCx<'_, '_> {
         Self::add_document_methods(methods);
         Self::add_range_methods(methods);
         Self::add_editor_methods(methods);
+        Self::add_reading_methods(methods);
         Self::add_media_methods(methods);
     }
 }
@@ -1719,6 +1769,56 @@ impl LuaCx<'_, '_> {
 
     /// The methods that reach the editor: commands, flashes, modes, the
     /// player and the frontend.
+    /// What the command reads of the text and the media.
+    fn add_reading_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method_mut("soft_broken", |_, this, at: i64| {
+            if this.soft.is_none() {
+                let (document, editor, _) = this.cx.parts();
+                let document = document.ok_or_else(|| mlua::Error::runtime("no document"))?;
+                this.soft = Some(
+                    editor
+                        .services
+                        .measurer
+                        .soft_broken_texts(document, &mut IncludeCache::new())
+                        .unwrap_or_default(),
+                );
+            }
+            let len = this.document()?.subs.count();
+            let index = Self::index(at, len)?;
+            Ok(this
+                .soft
+                .as_ref()
+                .and_then(|soft| soft.get(&index))
+                .cloned())
+        });
+        methods.add_method_mut("audio_path", |_, this, ()| {
+            Ok(managers::audio_entry(this.document()?)
+                .ok()
+                .map(|entry| entry.resolved_path.clone()))
+        });
+        methods.add_method_mut("video_path", |_, this, ()| {
+            Ok(managers::video_entry(this.document()?)
+                .ok()
+                .map(|entry| entry.resolved_path.clone()))
+        });
+        methods.add_method_mut("time_selection", |_, this, ()| {
+            Ok(this
+                .cx
+                .editor_mut()
+                .time_selection
+                .map_or((None, None), |(from, to)| (Some(from), Some(to))))
+        });
+        methods.add_method_mut("frame_times", |_, this, ()| {
+            Ok(this.cx.editor_mut().services.media.frame_times().to_vec())
+        });
+        methods.add_method_mut("keyframes", |_, this, ()| {
+            Ok(this.cx.editor_mut().services.media.keyframes().to_vec())
+        });
+        methods.add_method_mut("scene_cuts", |_, this, ()| {
+            Ok(this.cx.editor_mut().services.media.scene_cuts().to_vec())
+        });
+    }
+
     fn add_editor_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method_mut(
             "run",
@@ -1756,25 +1856,6 @@ impl LuaCx<'_, '_> {
                 .iter()
                 .find(|style| style.name == name)
                 .map_or(Ok(Value::Nil), |style| style_table(lua, style))
-        });
-        methods.add_method_mut("soft_broken", |_, this, at: i64| {
-            if this.soft.is_none() {
-                let (document, editor, _) = this.cx.parts();
-                let document = document.ok_or_else(|| mlua::Error::runtime("no document"))?;
-                this.soft = Some(
-                    editor
-                        .services
-                        .measurer
-                        .soft_broken_texts(document, &mut IncludeCache::new()),
-                );
-            }
-            let len = this.document()?.subs.count();
-            let index = Self::index(at, len)?;
-            Ok(this
-                .soft
-                .as_ref()
-                .and_then(|soft| soft.as_ref()?.get(&index))
-                .cloned())
         });
         methods.add_method_mut("normal_mode", |_, this, ()| {
             this.cx.editor_mut().set_mode(VimMode::Normal);

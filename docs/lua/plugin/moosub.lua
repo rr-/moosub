@@ -1165,6 +1165,45 @@ function Cx:mark(kind, ms, direction) end
 ---@return string? text The text with breaks; nil when it stays as it is.
 function Cx:soft_broken(i) end
 
+---The document's audio file, as the spectrogram would load it
+---(no fallback to the video).
+---
+---*For plugins only.*
+---@return string? path The path; nil when the document has no audio file that exists.
+function Cx:audio_path() end
+
+---The document's video file.
+---
+---*For plugins only.*
+---@return string? path The path; nil when the document has no video file that exists.
+function Cx:video_path() end
+
+---The span selected on the spectrogram.
+---
+---*For plugins only.*
+---@return integer? start Where it starts, in ms; nil when nothing is selected.
+---@return integer? stop Where it ends, in ms.
+function Cx:time_selection() end
+
+---When each frame of the video starts, in ms, sorted.
+---
+---*For plugins only.*
+---@return integer[] times The times; empty without a video.
+function Cx:frame_times() end
+
+---The video's keyframes, in ms, sorted.
+---
+---*For plugins only.*
+---@return integer[] times The times; empty without a video.
+function Cx:keyframes() end
+
+---The scene changes the video band has found so far, in ms,
+---sorted.
+---
+---*For plugins only.*
+---@return integer[] times The times; empty with none found.
+function Cx:scene_cuts() end
+
 ---Why there's no video to play: its error, or `No active
 ---video`.
 ---

@@ -2672,6 +2672,93 @@ local broken = cx:soft_broken(1)
 if broken then cx:flash(broken) end
 ```
 
+#### `moosub.Cx:audio_path`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:audio_path(): string?
+```
+
+The document's audio file, as the spectrogram would load it
+(no fallback to the video).
+
+**Returns**
+
+- `path` (`string?`): The path; nil when the document has no audio file that exists.
+
+#### `moosub.Cx:video_path`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:video_path(): string?
+```
+
+The document's video file.
+
+**Returns**
+
+- `path` (`string?`): The path; nil when the document has no video file that exists.
+
+#### `moosub.Cx:time_selection`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:time_selection(): integer?, integer?
+```
+
+The span selected on the spectrogram.
+
+**Returns**
+
+- `start` (`integer?`): Where it starts, in ms; nil when nothing is selected.
+- `stop` (`integer?`): Where it ends, in ms.
+
+#### `moosub.Cx:frame_times`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:frame_times(): integer[]
+```
+
+When each frame of the video starts, in ms, sorted.
+
+**Returns**
+
+- `times` (`integer[]`): The times; empty without a video.
+
+#### `moosub.Cx:keyframes`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:keyframes(): integer[]
+```
+
+The video's keyframes, in ms, sorted.
+
+**Returns**
+
+- `times` (`integer[]`): The times; empty without a video.
+
+#### `moosub.Cx:scene_cuts`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:scene_cuts(): integer[]
+```
+
+The scene changes the video band has found so far, in ms,
+sorted.
+
+**Returns**
+
+- `times` (`integer[]`): The times; empty with none found.
+
 #### `moosub.Cx:no_video`
 
 *For plugins.*
