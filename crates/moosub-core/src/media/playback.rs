@@ -211,18 +211,6 @@ impl Playback {
         }
     }
 
-    pub fn adjust_speed(&mut self, target: Target<'_>, delta: f64) {
-        self.set_speed(target, self.speed + delta);
-    }
-
-    pub fn adjust_volume(&mut self, target: Target<'_>, delta: i64) {
-        self.set_volume(target, i64::from(self.volume) + delta);
-    }
-
-    pub fn toggle_mute(&mut self, target: Target<'_>) {
-        self.set_muted(target, !self.muted);
-    }
-
     /// Resume or pause; `false` with no ready video.
     pub fn toggle_pause(&mut self, target: Target<'_>) -> bool {
         let paused = self.paused;
@@ -664,23 +652,6 @@ mod tests {
         playback.set_volume(None, 100);
         playback.set_speed(None, 0.1);
         assert!(playback.outbox.is_empty());
-    }
-
-    #[test]
-    fn adjusting_volume_speed_and_mute_reaches_the_player() {
-        let (mut playback, mut session) = (Playback::new(), session());
-        playback.adjust_volume(Some(&mut session), -15);
-        playback.adjust_speed(Some(&mut session), 0.5);
-        playback.toggle_mute(Some(&mut session));
-        let commands = &player(&session).commands;
-        assert_eq!(
-            commands.as_slice(),
-            [
-                PlayerCommand::Volume(85),
-                PlayerCommand::Speed(1.5),
-                PlayerCommand::Muted(true),
-            ]
-        );
     }
 
     #[test]

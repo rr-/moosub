@@ -180,18 +180,6 @@ pub fn parse_syllables(text: &str) -> Vec<Syllable> {
     syllables
 }
 
-/// Where one syllable ends and the next starts, relative to the line's
-/// start: boundary `i` is between syllables `i` and `i + 1`.
-pub fn boundaries_ms(syllables: &[Syllable]) -> Vec<i64> {
-    syllables
-        .iter()
-        .rev()
-        .skip(1)
-        .rev()
-        .map(|s| s.end_ms)
-        .collect()
-}
-
 /// `text` with boundary `index` moved to `offset_ms` after the line's
 /// start, to the nearest centisecond.
 ///
@@ -426,7 +414,8 @@ mod tests {
         let syllables = parse_syllables(r"{\k10}a{\K20}b{\kf30}c{\ko40}d");
         let tags: Vec<&str> = syllables.iter().map(|s| s.tag.as_str()).collect();
         assert_eq!(tags, ["k", "K", "kf", "ko"]);
-        assert_eq!(boundaries_ms(&syllables), [100, 300, 600]);
+        let ends: Vec<i64> = syllables.iter().map(|s| s.end_ms).collect();
+        assert_eq!(ends, [100, 300, 600, 1000]);
         assert_eq!(syllables[3].end_ms, 1000);
     }
 
