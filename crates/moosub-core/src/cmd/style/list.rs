@@ -14,6 +14,7 @@ use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registr
 use crate::document::{AssStyle, Document};
 use crate::editor::{Editor, Overlay};
 use crate::overlay::PopupState;
+use crate::registers::WriteKind;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Styles>()?;
@@ -232,7 +233,10 @@ impl Edit for Yank {
         let style = &document.styles[index];
         let (line, name) = (style_line(style), style.name.clone());
         let editor = cx.editor_mut();
-        editor.clipboard.set_text(&line, false);
+        let register = editor.register();
+        editor
+            .registers
+            .set_text(register, WriteKind::Yank, &line, false);
         editor.flash(format!("yanked style {name}"));
         Ok(())
     }
@@ -261,7 +265,7 @@ impl Edit for Paste {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or_else(|| failed("No document open"))?;
         let index = resolve_index(document, index)?;
-        let pasted = parse_style_line(editor.clipboard.text())
+        let pasted = parse_style_line(editor.register_content().text())
             .ok_or_else(|| failed("clipboard has no style"))?;
         let target = document.styles[index].name.clone();
         let message = format!("pasted {} onto {target}", pasted.name);

@@ -60,7 +60,11 @@ impl Edit for SubPaste {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, before: bool) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let Some(lines) = editor.clipboard.lines().filter(|lines| !lines.is_empty()) else {
+        let Some(lines) = editor
+            .register_content()
+            .lines()
+            .filter(|lines| !lines.is_empty())
+        else {
             editor.flash("clipboard has no subtitle data to paste");
             return Ok(());
         };

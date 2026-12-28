@@ -49,6 +49,7 @@ use moosub_core::karaoke::{
 use moosub_core::media::managers;
 use moosub_core::problems::{Environment, checking_language};
 use moosub_core::quote::quoted;
+use moosub_core::registers::{RegisterName, WriteKind};
 use moosub_core::settings::{
     Settings, Value as SettingValue, is_bool_setting, iter_setting_names, needs_restart,
 };
@@ -2519,7 +2520,11 @@ impl LuaCx<'_, '_> {
                 .iter()
                 .map(|&at| Self::index(at, all.len()).map(|i| Arc::clone(&all[i])))
                 .collect::<mlua::Result<Vec<_>>>()?;
-            this.cx.editor_mut().clipboard.set_lines(&picked);
+            this.cx.editor_mut().registers.set_lines(
+                RegisterName::Unnamed,
+                WriteKind::Yank,
+                &picked,
+            );
             Ok(())
         });
         methods.add_method_mut("delete_lines", |_, this, wanted: Vec<i64>| {

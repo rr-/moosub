@@ -43,6 +43,7 @@ use crate::document::subs_query::ensure_visual_selection;
 use crate::editor::InputState;
 use crate::field_edit::FieldEdit;
 use crate::keymap::{Binding, CommandKind, Keymap, Mode, unwrap_move};
+use crate::registers::RegisterName;
 use crate::session::Core;
 use crate::state::VimMode;
 
@@ -66,6 +67,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     } else {
         let once = input.core.editor.modal.timing_once.is_some();
         let result = input.key(key);
+        settle_register(&mut input.core.editor.modal.input);
         once::settle_unglued(&mut input.core.editor);
         if once && !once::pending(&input.core.editor) {
             once::leave(input.core);
@@ -121,8 +123,19 @@ fn resolve_count(operator: Option<u32>, motion: Option<u32>) -> Option<u32> {
     }
 }
 
+/// A register typed with `"` is for the one command that runs next: once
+/// a key leaves nothing waiting (the command ran, or the keys were
+/// dropped) it is forgotten. The key that typed it keeps it.
+fn settle_register(input: &mut InputState) {
+    let typed = std::mem::take(&mut input.register_typed);
+    if !typed && !input.is_pending() {
+        input.register = None;
+    }
+}
+
 /// Drops the keys and counts typed so far, but not a waiting operator.
 fn clear_partial(input: &mut InputState) {
+    input.register_prompt = false;
     input.keys.clear();
     input.count = None;
     input.mid_count = None;
@@ -300,7 +313,7 @@ impl Input<'_> {
                 return Ok(());
             }
         }
-        if self.count(key) {
+        if self.register_key(key) || self.count(key) {
             return Ok(());
         }
         let keymap = self.keymap;
@@ -421,7 +434,7 @@ impl Input<'_> {
 
     /// Normal, timing, visual and operator-pending mode.
     fn normal_like(&mut self, key: &str) -> CommandResult {
-        if self.mid_count(key) || self.count(key) {
+        if self.register_key(key) || self.mid_count(key) || self.count(key) {
             return Ok(());
         }
         let keymap = self.keymap;
@@ -454,6 +467,33 @@ impl Input<'_> {
         clear_partial(&mut self.core.editor.modal.input);
         self.count(key);
         Ok(())
+    }
+
+    /// `"x`: the register the next command uses, typed before or after
+    /// its count (`"a3yy`, `3"ayy`). Only where a binding could begin:
+    /// after a prefix or an operator the key is the binding's own (`i"`).
+    /// A name that is no register drops the `"` and says so.
+    fn register_key(&mut self, key: &str) -> bool {
+        let input = &mut self.core.editor.modal.input;
+        if input.register_prompt {
+            input.register_prompt = false;
+            if let Some(name) = single_char(key).and_then(RegisterName::from_char) {
+                input.register = Some(name);
+                input.register_typed = true;
+            } else {
+                input.clear();
+                input.register = None;
+                if key != "<esc>" {
+                    self.core.editor.flash(format!("no register '{key}'"));
+                }
+            }
+            return true;
+        }
+        if key == "\"" && input.keys.is_empty() && input.operator.command.is_none() {
+            input.register_prompt = true;
+            return true;
+        }
+        false
     }
 
     /// A count typed before any key of a binding.
@@ -698,6 +738,111 @@ mod tests {
                 .buffer()
                 .to_owned()
         }
+    }
+
+    fn register(m: &Machine, name: char) -> (String, usize) {
+        let name = RegisterName::from_char(name).unwrap();
+        let register = m.core.editor.registers.get(name);
+        (
+            register.text().to_owned(),
+            register.lines().map_or(0, <[_]>::len),
+        )
+    }
+
+    #[test]
+    fn a_register_prefixes_a_grid_command_before_or_after_the_count() {
+        let cases = [
+            ("\" a y y", 1),
+            ("\" a 3 y y", 3),
+            ("3 \" a y y", 3),
+            ("\" a y 2 j", 3),
+            ("2 \" a y y", 2),
+        ];
+        for (keys, yanked) in cases {
+            let mut m = Machine::grid(6);
+            m.press(keys);
+            let (text, lines) = register(&m, 'a');
+            assert_eq!(lines, yanked, "{keys}");
+            assert!(text.starts_with("line 0"), "{keys}");
+            assert_eq!(register(&m, '"').1, yanked, "{keys}");
+            assert_eq!(register(&m, '0').1, 0, "{keys}");
+            assert_eq!(m.core.editor.modal.input.register, None, "{keys}");
+        }
+    }
+
+    #[test]
+    fn the_register_lasts_one_command() {
+        let mut m = Machine::grid(4);
+        m.press("\" a y y j y y");
+        assert_eq!(register(&m, 'a').0, "line 0");
+        assert_eq!(register(&m, '"').0, "line 1");
+    }
+
+    #[test]
+    fn an_uppercase_register_appends_and_the_black_hole_keeps_nothing() {
+        let mut m = Machine::grid(4);
+        m.press("\" a y y j \" A y y \" _ y y");
+        assert_eq!(register(&m, 'a'), ("line 0\nline 1".to_owned(), 2));
+        assert_eq!(register(&m, '_'), (String::new(), 0));
+    }
+
+    #[test]
+    fn a_register_names_where_a_grid_delete_puts_the_lines() {
+        let mut m = Machine::grid(4);
+        m.press("\" b 2 d d");
+        assert_eq!(m.texts(), ["line 2", "line 3"]);
+        assert_eq!(register(&m, 'b'), ("line 0\nline 1".to_owned(), 2));
+        m.press("d d");
+        assert_eq!(register(&m, 'b').1, 2);
+    }
+
+    #[test]
+    fn an_unknown_register_flashes_and_drops_the_prefix() {
+        let mut m = Machine::grid(3);
+        m.press("\" 1");
+        assert_eq!(m.core.editor.flash.as_deref(), Some("no register '1'"));
+        assert!(!m.core.editor.modal.input.is_pending());
+        m.press("j");
+        assert_eq!(m.current(), Some(1));
+    }
+
+    #[test]
+    fn escape_drops_a_pending_register() {
+        let mut m = Machine::grid(3);
+        m.press("\" <esc> j");
+        assert_eq!(m.current(), Some(1));
+        m.press("\" a <esc> y y");
+        assert_eq!(register(&m, 'a'), (String::new(), 0));
+        assert_eq!(register(&m, '"').1, 1);
+    }
+
+    #[test]
+    fn a_register_prefixes_the_field_editors_commands() {
+        let cases = [
+            ("\" a y y", "abc def\n"),
+            ("\" a 2 x", "ab"),
+            ("2 \" a x", "ab"),
+            ("\" a d w", "abc "),
+            ("\" a y w", "abc "),
+            ("\" a y 2 l", "ab"),
+        ];
+        for (keys, expected) in cases {
+            let mut m = Machine::editing("abc def", 0);
+            m.press(keys);
+            assert_eq!(register(&m, 'a').0, expected, "{keys}");
+            assert_eq!(m.core.editor.modal.input.register, None, "{keys}");
+        }
+    }
+
+    #[test]
+    fn a_register_pastes_in_the_field_editor_and_on_a_visual_selection() {
+        let mut m = Machine::editing("abc", 0);
+        m.press("\" a y l");
+        assert_eq!(register(&m, 'a').0, "a");
+        m.press("l \" a p");
+        assert_eq!(m.field().0, "abac");
+        m.press("v \" a p");
+        assert_eq!(m.field().0, "abaa");
     }
 
     #[test]
@@ -1076,7 +1221,7 @@ mod tests {
         m.press("2 d 3 L");
         assert_eq!(m.field(), ("h", 0));
         assert_eq!(m.mode(), VimMode::TextNormal);
-        assert_eq!(m.core.editor.clipboard.text(), "bcdefg");
+        assert_eq!(m.core.editor.registers.unnamed().text(), "bcdefg");
         assert_eq!(m.texts(), ["h"]);
     }
 

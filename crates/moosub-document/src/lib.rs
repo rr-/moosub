@@ -5,8 +5,8 @@
 use moosub_hack as _;
 
 pub mod burned;
-pub mod clipboard;
 pub mod disk_merge;
 pub mod document;
 pub mod media_entries;
+pub mod registers;
 pub mod undo;

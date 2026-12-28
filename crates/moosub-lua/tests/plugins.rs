@@ -685,7 +685,7 @@ fn yank_lines_and_delete_lines_take_any_lines() {
     load(dir.path(), &mut registry);
     run(&mut core, &registry, "pull");
     assert_eq!(texts(&core), ["b", "d"]);
-    let clip = &core.editor.clipboard;
+    let clip = core.editor.registers.unnamed();
     assert_eq!(
         clip.lines()
             .unwrap()

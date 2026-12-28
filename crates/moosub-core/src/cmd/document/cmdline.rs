@@ -1,8 +1,7 @@
 //! The command line's own commands.
 //!
-//! Differences from Python: there is no clipboard yet, so
-//! `cmdline_paste` (`<c-v>`) fails, saying so, until yank and paste are
-//! ported.
+//! `cmdline_paste` (`<c-v>`) pastes a register's text (the unnamed one,
+//! or the one typed before the key).
 
 use std::borrow::Cow;
 
@@ -198,7 +197,7 @@ impl Edit for CmdlineComplete {
     }
 }
 
-/// `<c-v>` on the command line; there is no clipboard to paste from yet.
+/// `<c-v>` on the command line: pastes the register's text.
 #[derive(Default)]
 pub(super) struct CmdlinePaste;
 
@@ -213,10 +212,14 @@ command!(
 no_args!(CmdlinePaste);
 
 impl Edit for CmdlinePaste {
-    fn run(&self, _: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        Err(CommandError::Failed(
-            "cmdline_paste: there is no clipboard yet".to_owned(),
-        ))
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let editor = cx.editor_mut();
+        let text = editor.register_content().text().to_owned();
+        let Some(line) = editor.modal.command_line.as_mut() else {
+            return Ok(());
+        };
+        line.insert_text(&text);
+        Ok(())
     }
 }
 
@@ -322,12 +325,14 @@ mod tests {
     }
 
     #[test]
-    fn paste_says_there_is_no_clipboard() {
+    fn paste_inserts_the_register_text() {
         let (mut core, registry) = setup(1);
-        let result = on_command_line(&mut core, &registry, "e ", &["cmdline_paste"]);
-        let message = result.unwrap_err().to_string();
-        assert_eq!(message, "cmdline_paste: there is no clipboard yet");
+        on_command_line(&mut core, &registry, "e ", &["cmdline_paste"]).unwrap();
         assert_eq!(prompt(&core), "e ");
+        core.editor.registers.set_unnamed("file.moo", false);
+        core.editor.enter_command_line();
+        on_command_line(&mut core, &registry, "e ", &["cmdline_paste"]).unwrap();
+        assert_eq!(prompt(&core), "e file.moo");
     }
 
     #[test]

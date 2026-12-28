@@ -20,12 +20,12 @@ mod visual;
 
 use std::ops::Range;
 
-use crate::clipboard::Clipboard;
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Spec};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::lines::split_lines;
+use crate::registers::{RegisterName, Registers, WriteKind};
 use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
@@ -97,26 +97,34 @@ fn text_in(edit: &FieldEdit, range: Range<usize>) -> Option<&str> {
     edit.buffer().get(range)
 }
 
-/// Puts `range` of the edit on the clipboard and deletes it, the cursor
+/// Puts `range` of the edit in register `name` and deletes it, the cursor
 /// where it began.
-fn cut(edit: &mut FieldEdit, clipboard: &mut Clipboard, range: Range<usize>) {
+fn cut(edit: &mut FieldEdit, registers: &mut Registers, name: RegisterName, range: Range<usize>) {
     if let Some(text) = text_in(edit, range.clone()) {
-        clipboard.set_text(text, false);
+        registers.set_text(name, WriteKind::Delete, text, false);
     }
     edit.replace_range(range, "");
 }
 
-/// Flashes what a yank put on the clipboard: its first line, cut to 24
+/// What flashes after a yank of `text`: its first line, cut to 24
 /// characters.
-fn flash_yanked(editor: &mut Editor) {
-    let text = editor.clipboard.text();
+fn yanked_message(text: &str) -> String {
     let preview = split_lines(text).next().unwrap_or_default();
-    let message = match preview.char_indices().nth(24) {
+    match preview.char_indices().nth(24) {
         _ if preview.is_empty() => "yanked".to_owned(),
         Some((at, _)) => format!("yanked: {}", &preview[..at]),
         None => format!("yanked: {preview}"),
-    };
-    editor.flash(message);
+    }
+}
+
+/// Puts `text` in the register the running command is for, as a yank,
+/// and flashes it.
+fn yank_text(editor: &mut Editor, text: &str, linewise: bool) {
+    let name = editor.register();
+    editor
+        .registers
+        .set_text(name, WriteKind::Yank, text, linewise);
+    editor.flash(yanked_message(text));
 }
 
 /// Writes the edit back in the running command's undo step, then goes
@@ -245,8 +253,8 @@ mod testing {
     }
 
     pub(super) fn clipboard(core: &Core) -> (&str, bool) {
-        let clipboard = &core.editor.clipboard;
-        (clipboard.text(), clipboard.linewise())
+        let register = core.editor.registers.unnamed();
+        (register.text(), register.linewise())
     }
 
     pub(super) fn undo(core: &mut Core, registry: &Registry) {
@@ -274,8 +282,7 @@ mod tests {
     fn a_yank_flashes_its_first_line_cut_short() {
         let (mut core, _) = testing::setup("", 0);
         let mut flashed = |text: &str| {
-            core.editor.clipboard.set_text(text, false);
-            flash_yanked(&mut core.editor);
+            yank_text(&mut core.editor, text, false);
             core.editor.flash.clone().unwrap()
         };
         assert_eq!(flashed("ab\ncd"), "yanked: ab");

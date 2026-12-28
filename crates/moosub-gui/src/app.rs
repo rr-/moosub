@@ -261,7 +261,7 @@ impl eframe::App for MoosubApp {
         let (session, registry) = self.app.session_and_registry();
         let core = &mut session.core;
         if focused {
-            self.clipboard.pull(&mut core.editor.clipboard);
+            self.clipboard.pull(&mut core.editor.registers);
         }
         take_keys(&mut raw_input.events, &mut self.held, |token| {
             press(core, registry, &token);
@@ -296,7 +296,7 @@ impl eframe::App for MoosubApp {
         }
         if !topics.is_empty() {
             self.window.refresh(topics, core);
-            self.clipboard.push(&core.editor.clipboard);
+            self.clipboard.push(&core.editor.registers);
         }
         let wake = [
             self.app.session().next_wake(),

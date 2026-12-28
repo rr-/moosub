@@ -15,7 +15,7 @@
 use std::fmt;
 
 use eframe::egui::Context;
-use moosub_core::clipboard::Clipboard;
+use moosub_core::registers::Registers;
 
 /// The OS side.
 pub(crate) trait OsClipboard {
@@ -23,7 +23,7 @@ pub(crate) trait OsClipboard {
     fn set_text(&mut self, text: &str);
 }
 
-/// Keeps a [`Clipboard`] and the OS clipboard in step.
+/// Keeps a [`Registers`]'s unnamed register and the OS clipboard in step.
 #[derive(Debug)]
 pub(crate) struct ClipboardSync<O> {
     os: O,
@@ -40,8 +40,8 @@ impl<O: OsClipboard> ClipboardSync<O> {
 
     /// Writes the register to the OS clipboard if it changed since the
     /// two last agreed.
-    pub(crate) fn push(&mut self, clipboard: &Clipboard) {
-        let text = clipboard.text();
+    pub(crate) fn push(&mut self, clipboard: &Registers) {
+        let text = clipboard.unnamed().text();
         if text == self.last {
             return;
         }
@@ -50,14 +50,14 @@ impl<O: OsClipboard> ClipboardSync<O> {
     }
 
     /// Takes text copied elsewhere into the register.
-    pub(crate) fn pull(&mut self, clipboard: &mut Clipboard) {
+    pub(crate) fn pull(&mut self, clipboard: &mut Registers) {
         let Some(text) = self.os.get_text() else {
             return;
         };
-        if text == clipboard.text() {
+        if text == clipboard.unnamed().text() {
             return;
         }
-        clipboard.set_text(&text, false);
+        clipboard.set_unnamed(&text, false);
         self.last = text;
     }
 }
@@ -121,8 +121,8 @@ mod tests {
     #[test]
     fn a_yank_is_pushed_once() {
         let mut sync = ClipboardSync::new(FakeOs::default());
-        let mut clipboard = Clipboard::default();
-        clipboard.set_text("yanked", false);
+        let mut clipboard = Registers::default();
+        clipboard.set_unnamed("yanked", false);
         sync.push(&clipboard);
         sync.push(&clipboard);
         assert_eq!(sync.os.writes, ["yanked"]);
@@ -134,11 +134,11 @@ mod tests {
             text: Some("from firefox".into()),
             ..FakeOs::default()
         });
-        let mut clipboard = Clipboard::default();
-        clipboard.set_text("old", true);
+        let mut clipboard = Registers::default();
+        clipboard.set_unnamed("old", true);
         sync.pull(&mut clipboard);
-        assert_eq!(clipboard.text(), "from firefox");
-        assert!(!clipboard.linewise());
+        assert_eq!(clipboard.unnamed().text(), "from firefox");
+        assert!(!clipboard.unnamed().linewise());
         sync.push(&clipboard);
         assert!(sync.os.writes.is_empty());
     }
@@ -149,18 +149,18 @@ mod tests {
             text: Some("line".into()),
             ..FakeOs::default()
         });
-        let mut clipboard = Clipboard::default();
-        clipboard.set_text("line", true);
+        let mut clipboard = Registers::default();
+        clipboard.set_unnamed("line", true);
         sync.pull(&mut clipboard);
-        assert!(clipboard.linewise());
+        assert!(clipboard.unnamed().linewise());
     }
 
     #[test]
     fn an_unreadable_os_clipboard_changes_nothing() {
         let mut sync = ClipboardSync::new(FakeOs::default());
-        let mut clipboard = Clipboard::default();
-        clipboard.set_text("kept", false);
+        let mut clipboard = Registers::default();
+        clipboard.set_unnamed("kept", false);
         sync.pull(&mut clipboard);
-        assert_eq!(clipboard.text(), "kept");
+        assert_eq!(clipboard.unnamed().text(), "kept");
     }
 }

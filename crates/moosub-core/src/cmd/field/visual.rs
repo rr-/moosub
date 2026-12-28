@@ -2,13 +2,13 @@
 
 use std::ops::Range;
 
-use crate::clipboard::Clipboard;
 use crate::cmd::field::helpers::toggle_case_range;
-use crate::cmd::field::{Plain, commit_to, cut, flash_yanked, text_in, visible_spec};
+use crate::cmd::field::{Plain, commit_to, cut, text_in, visible_spec, yanked_message};
 use crate::cmd::field_base::spec;
 use crate::cmd::{CommandResult, Cx, Handler, Spec};
 use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
+use crate::registers::{RegisterName, Registers, WriteKind};
 use crate::state::VimMode;
 
 pub(super) fn all() -> [(Spec, Handler); 7] {
@@ -71,9 +71,13 @@ fn exit(editor: &mut Editor) {
     editor.set_mode(VimMode::TextNormal);
 }
 
-/// The selection and the edit and clipboard to change it with; ends
-/// visual mode when there is none.
-fn selected(editor: &mut Editor) -> Option<(&mut FieldEdit, &mut Clipboard, Range<usize>)> {
+/// The selection and the edit and registers to change it with, and the
+/// register the command is for; ends visual mode when there is no
+/// selection.
+fn selected(
+    editor: &mut Editor,
+) -> Option<(&mut FieldEdit, &mut Registers, RegisterName, Range<usize>)> {
+    let name = editor.register();
     let range = editor
         .modal
         .field_edit
@@ -88,39 +92,39 @@ fn selected(editor: &mut Editor) -> Option<(&mut FieldEdit, &mut Clipboard, Rang
             field_edit: Some(edit),
             ..
         },
-        clipboard,
+        registers,
         ..
     } = editor
     else {
         return None;
     };
-    Some((edit, clipboard, range))
+    Some((edit, registers, name, range))
 }
 
 fn delete(cx: &mut Cx<'_>, _: usize) -> CommandResult {
-    let Some((edit, clipboard, range)) = selected(cx.editor_mut()) else {
+    let Some((edit, registers, name, range)) = selected(cx.editor_mut()) else {
         return Ok(());
     };
-    cut(edit, clipboard, range);
+    cut(edit, registers, name, range);
     exit(cx.editor_mut());
     commit_to(cx, VimMode::TextNormal)
 }
 
 fn yank(editor: &mut Editor, _: usize) {
-    if let Some((edit, clipboard, range)) = selected(editor) {
-        if let Some(text) = text_in(edit, range) {
-            clipboard.set_text(text, false);
-        }
-        flash_yanked(editor);
+    if let Some((edit, registers, name, range)) = selected(editor) {
+        let text = text_in(edit, range).unwrap_or_default();
+        registers.set_text(name, WriteKind::Yank, text, false);
+        let message = yanked_message(text);
+        editor.flash(message);
     }
     exit(editor);
 }
 
 fn change(editor: &mut Editor, _: usize) {
-    let Some((edit, clipboard, range)) = selected(editor) else {
+    let Some((edit, registers, name, range)) = selected(editor) else {
         return;
     };
-    cut(edit, clipboard, range);
+    cut(edit, registers, name, range);
     edit.set_visual_anchor(None);
     // no write-back yet: leaving insert mode commits the change and the
     // typing as one undo step, as in vim
@@ -129,17 +133,18 @@ fn change(editor: &mut Editor, _: usize) {
 
 fn paste(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     let editor = cx.editor_mut();
-    let Some((edit, clipboard, range)) = selected(editor) else {
+    let Some((edit, registers, name, range)) = selected(editor) else {
         return Ok(());
     };
-    if clipboard.text().is_empty() {
+    let pasted = registers.get(name).text();
+    if pasted.is_empty() {
         exit(editor);
         return Ok(());
     }
     // unlike vim, the replaced text doesn't go to the clipboard, so the
     // same text can be pasted over one selection after another
     let start = range.start;
-    edit.replace_range(range, clipboard.text());
+    edit.replace_range(range, pasted);
     edit.set_cursor(edit.prev_boundary(edit.cursor()).max(start));
     exit(editor);
     commit_to(cx, VimMode::TextNormal)
@@ -147,7 +152,7 @@ fn paste(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 
 fn toggle_case(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     let editor = cx.editor_mut();
-    let Some((edit, _, range)) = selected(editor) else {
+    let Some((edit, _, _, range)) = selected(editor) else {
         return Ok(());
     };
     let start = range.start;
@@ -236,7 +241,7 @@ mod tests {
     fn p_pastes_over_the_selection_keeping_the_clipboard() {
         // test_text_visual_paste_replaces_selection
         let (mut core, registry) = visual("foo bar", 4, 6);
-        core.editor.clipboard.set_text("baz", false);
+        core.editor.registers.set_unnamed("baz", false);
         run(&mut core, &registry, "field_visual_paste", &[]);
         assert_eq!(state(&core), ("foo baz", 6));
         assert_eq!(clipboard(&core), ("baz", false));

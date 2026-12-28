@@ -5,13 +5,14 @@ use std::ops::Range;
 
 use crate::cmd::ArgError;
 use crate::cmd::field::helpers::{lines_down, swap_case};
-use crate::cmd::field::{commit_to, cut, flash_yanked, text_in};
+use crate::cmd::field::{commit_to, cut, text_in, yanked_message};
 use crate::cmd::field_base::spec;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, FieldOperator, Handler, ParseArgs, Registry, Spec,
 };
 use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
+use crate::registers::WriteKind;
 use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -74,18 +75,19 @@ struct Cut(VimMode);
 
 impl FieldOperator for Cut {
     fn run(&self, cx: &mut Cx<'_>, range: Range<usize>, _: Option<u32>, (): ()) -> CommandResult {
+        let name = cx.editor().register();
         let Editor {
             modal: Modal {
                 field_edit: Some(edit),
                 ..
             },
-            clipboard,
+            registers,
             ..
         } = cx.editor_mut()
         else {
             return Ok(());
         };
-        cut(edit, clipboard, range);
+        cut(edit, registers, name, range);
         if self.0 == VimMode::TextInsert {
             cx.editor_mut().set_mode(self.0);
             Ok(())
@@ -109,16 +111,24 @@ command!(
 impl FieldOperator for Yank {
     fn run(&self, cx: &mut Cx<'_>, range: Range<usize>, _: Option<u32>, (): ()) -> CommandResult {
         let editor = cx.editor_mut();
-        let Some(text) = editor
-            .modal
-            .field_edit
-            .as_ref()
-            .and_then(|edit| text_in(edit, range))
+        let name = editor.register();
+        let Editor {
+            modal: Modal {
+                field_edit: Some(edit),
+                ..
+            },
+            registers,
+            ..
+        } = &mut *editor
         else {
             return Ok(());
         };
-        editor.clipboard.set_text(text, false);
-        flash_yanked(editor);
+        let Some(text) = text_in(edit, range) else {
+            return Ok(());
+        };
+        registers.set_text(name, WriteKind::Yank, text, false);
+        let message = yanked_message(text);
+        editor.flash(message);
         Ok(())
     }
 }

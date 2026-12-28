@@ -24,6 +24,7 @@ use std::sync::mpsc::Receiver;
 
 use crate::document::languages::column_keys;
 use crate::document::{LineId, SubsNamespace};
+use crate::registers::RegisterName;
 use crate::session::Core;
 use crate::spellcheck::SpellChecker;
 use crate::state::{ViewportState, VimMode};
@@ -202,6 +203,8 @@ impl Snapshot {
                 input.count,
                 input.mid_count,
                 input.operator.command,
+                input.register.map(RegisterName::as_char),
+                input.register_prompt,
                 input.operator.count,
                 input.operator.trigger.as_slice().len(),
             )),

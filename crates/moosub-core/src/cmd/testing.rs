@@ -10,6 +10,7 @@ use crate::cmd::{
 };
 use crate::document::{Document, SubsNamespace};
 use crate::editor::{Editor, Overlay};
+use crate::registers::WriteKind;
 use crate::settings::{SettingsError, iter_setting_names};
 use crate::state::VimMode;
 pub(crate) use crate::testing::ex;
@@ -150,6 +151,12 @@ impl Operator for SubDeleteStandIn {
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
         let lines = span_lines(subs, span, count);
+        if let Some(name) = editor.modal.input.register {
+            let all = subs.lines();
+            editor
+                .registers
+                .set_lines(name, WriteKind::Delete, lines.iter().map(|&at| &all[at]));
+        }
         subs.delete_indices(lines);
         if editor.modal.mode == VimMode::Visual {
             editor.set_mode(VimMode::Normal);
@@ -183,9 +190,11 @@ impl Operator for SubYankStandIn {
         let subs = &document.ok_or(CommandError::NoDocument)?.subs;
         let wanted = span_lines(subs, span, count);
         let all = subs.lines();
-        editor
-            .clipboard
-            .set_lines(wanted.iter().map(|&at| &all[at]));
+        editor.registers.set_lines(
+            editor.register(),
+            WriteKind::Yank,
+            wanted.iter().map(|&at| &all[at]),
+        );
         let n = wanted.len();
         editor.flash(format!("yanked {n} sub{}", if n == 1 { "" } else { "s" }));
         if editor.modal.mode == VimMode::Visual {

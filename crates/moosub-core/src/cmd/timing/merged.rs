@@ -17,7 +17,6 @@
 
 use std::sync::Arc;
 
-use crate::clipboard::Clipboard;
 use crate::cmd::field_base::{commit, enter_normal};
 use crate::cmd::grid::paste::before_after;
 use crate::cmd::{
@@ -28,6 +27,7 @@ use crate::document::languages::{
 };
 use crate::document::{Document, SubsNamespace, SubtitleLine};
 use crate::field_edit::{FieldEdit, FieldName};
+use crate::registers::{Register, WriteKind};
 use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -229,7 +229,9 @@ impl Edit for SubDeleteLine {
         let Some((start, end)) = counted_lines(subs, count) else {
             return Ok(());
         };
-        editor.clipboard.set_lines(&subs.lines()[start..=end]);
+        let name = editor.register();
+        let lines = &subs.lines()[start..=end];
+        editor.registers.set_lines(name, WriteKind::Delete, lines);
         subs.delete_range(start, end);
         back_to_normal(cx);
         Ok(())
@@ -255,7 +257,9 @@ impl Edit for SubYankLine {
         let Some((start, end)) = counted_lines(subs, count) else {
             return Ok(());
         };
-        editor.clipboard.set_lines(&subs.lines()[start..=end]);
+        let name = editor.register();
+        let lines = &subs.lines()[start..=end];
+        editor.registers.set_lines(name, WriteKind::Yank, lines);
         let count = end - start + 1;
         editor.flash(format!(
             "yanked {count} sub{}",
@@ -286,14 +290,14 @@ impl ParseArgs for SmartPaste {
 
 impl Edit for SmartPaste {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
-        if cx.editor().clipboard.lines().is_none() || cx.document().is_err() {
+        if cx.editor().register_content().lines().is_none() || cx.document().is_err() {
             let side = if before { "--before" } else { "--after" };
             return cx.run("field_paste", count, Argv::Strs(&[side]));
         }
         commit(cx)?;
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let lines = editor.clipboard.lines().unwrap_or_default();
+        let lines = editor.register_content().lines().unwrap_or_default();
         let index = subs
             .current_sub()
             .map_or(0, |current| current + usize::from(!before));
@@ -312,7 +316,7 @@ impl Edit for SmartPaste {
 /// The text for each of `count` subtitles, or why there isn't any:
 /// yanked subtitles give their own texts; plain text goes whole onto one
 /// subtitle, and onto several one line each.
-fn texts_to_paste(clipboard: &Clipboard, count: usize) -> Result<Vec<String>, String> {
+fn texts_to_paste(clipboard: &Register, count: usize) -> Result<Vec<String>, String> {
     let texts: Vec<String> = match clipboard.lines() {
         Some(lines) => lines.iter().map(|line| line.text.clone()).collect(),
         None if clipboard.text().is_empty() => return Err("clipboard is empty".to_owned()),
@@ -351,7 +355,7 @@ impl Edit for SubPasteText {
         if indices.is_empty() {
             return Ok(());
         }
-        let texts = match texts_to_paste(&editor.clipboard, indices.len()) {
+        let texts = match texts_to_paste(editor.register_content(), indices.len()) {
             Ok(texts) => texts,
             Err(message) => {
                 editor.flash(message);
@@ -748,7 +752,7 @@ mod tests {
     #[test]
     fn smart_paste_of_text_pastes_into_the_field() {
         let (mut core, registry) = editing(2);
-        core.editor.clipboard.set_text("ab", false);
+        core.editor.registers.set_unnamed("ab", false);
         ex(&mut core, &registry, "smart_paste --after");
         assert_eq!(field(&core).1, "0ab");
         assert_eq!(texts(&core), ["0ab", "1"]);
@@ -759,7 +763,7 @@ mod tests {
         let (mut core, registry) = setup(3);
         ex(&mut core, &registry, "sub_paste_text");
         assert_eq!(core.editor.flash.as_deref(), Some("clipboard is empty"));
-        core.editor.clipboard.set_text("x\ny", false);
+        core.editor.registers.set_unnamed("x\ny", false);
         subs(&mut core).selection = Some(Selection::range(1, 2));
         let id = subs(&mut core).line(1).id;
         ex(&mut core, &registry, "sub_paste_text");
@@ -859,12 +863,12 @@ mod tests {
         ex(&mut core, &registry, "start_field_edit text --normal");
         ex(&mut core, &registry, "delete_line_or_sub");
         assert_eq!(texts(&core), ["a", "", "2"]);
-        assert_eq!(core.editor.clipboard.text(), "b\n");
+        assert_eq!(core.editor.registers.unnamed().text(), "b\n");
         subs(&mut core).set_current(Some(1));
         ex(&mut core, &registry, "start_field_edit text --normal");
         ex(&mut core, &registry, "delete_line_or_sub");
         assert_eq!(texts(&core), ["a", "2"]);
-        assert_eq!(core.editor.clipboard.text(), "b\n");
+        assert_eq!(core.editor.registers.unnamed().text(), "b\n");
         assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         assert_eq!(field(&core), (FieldName::Text, "2".into(), 0));
     }

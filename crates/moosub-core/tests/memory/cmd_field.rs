@@ -82,7 +82,7 @@ fn a_yank_reuses_the_clipboard() {
     press(&mut session, &registry, "y");
     let ((), usage) = common::measure(|| press(&mut session, &registry, "y"));
     assert_eq!(
-        session.core.editor.clipboard.text(),
+        session.core.editor.registers.unnamed().text(),
         "05000 the quick brown fox\n"
     );
     // measured peak 82, retained 0, 4 allocations

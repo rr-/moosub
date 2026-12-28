@@ -310,7 +310,7 @@ mod tests {
         let styles = &core.documents.active_mut().unwrap().document.styles;
         assert_eq!((styles[1].name.as_str(), styles[1].font_size), ("B", 77.0));
         assert_eq!(core.editor.flash.as_deref(), Some("pasted A onto B"));
-        core.editor.clipboard.set_text("junk", false);
+        core.editor.registers.set_unnamed("junk", false);
         assert!(press(&mut core, &registry, "P").is_err());
     }
 

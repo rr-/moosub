@@ -12,10 +12,8 @@ pub(super) fn pending(editor: &Editor) -> bool {
     let input = &editor.modal.input;
     editor.modal.mode == VimMode::OpPending
         || editor.modal.unglued != Unglued::Off
-        || !input.keys.is_empty()
-        || input.count.is_some()
-        || input.mid_count.is_some()
-        || input.operator.command.is_some()
+        || input.is_pending()
+        || input.register.is_some()
 }
 
 /// After each key: `\` itself arms the unglue, and the first command to

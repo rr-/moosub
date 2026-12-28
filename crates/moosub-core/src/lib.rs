@@ -10,7 +10,7 @@ pub use moosub_formats::ass;
 pub use moosub_formats::autobreak;
 pub use moosub_formats::bsub_format;
 pub mod changes;
-pub use moosub_document::clipboard;
+pub use moosub_document::registers;
 pub mod cmd;
 pub use moosub_base::command_line;
 pub use moosub_base::config;

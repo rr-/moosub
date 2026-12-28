@@ -108,6 +108,11 @@ impl FooterText {
             self.message.push_str(flash);
         } else {
             let input = &editor.modal.input;
+            if let Some(name) = input.register {
+                let _ = write!(self.message, "\"{}", name.as_char());
+            } else if input.register_prompt {
+                self.message.push('"');
+            }
             if input.operator.command.is_some() {
                 if let Some(count) = input.operator.count {
                     let _ = write!(self.message, "{count}");
@@ -401,6 +406,14 @@ mod tests {
     fn pending_keys_show_with_their_count() {
         let (mut core, registry) = editor();
         assert_eq!(feed(&mut core, &registry, &["3", "d"]).message, "3d");
+    }
+
+    #[test]
+    fn a_pending_register_shows_before_the_count() {
+        let (mut core, registry) = editor();
+        assert_eq!(feed(&mut core, &registry, &["\""]).message, "\"");
+        assert_eq!(feed(&mut core, &registry, &["a"]).message, "\"a");
+        assert_eq!(feed(&mut core, &registry, &["3", "d"]).message, "\"a3d");
     }
 
     #[test]

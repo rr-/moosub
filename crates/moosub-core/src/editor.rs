@@ -16,7 +16,6 @@
 use std::sync::Arc;
 
 use crate::changes::{ChangeBus, Topic};
-use crate::clipboard::Clipboard;
 use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
@@ -24,6 +23,7 @@ use crate::field_edit::{FieldEdit, FieldName};
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
 use crate::overlay::PopupState;
+use crate::registers::{Register, RegisterName, Registers};
 use crate::services::Services;
 use crate::settings::SettingsStore;
 use crate::state::{SearchState, ViewportState, VimMode};
@@ -99,6 +99,15 @@ pub struct InputState {
     /// (the 2 in `S2.`), as vim's `d2w`.
     pub mid_count: Option<u32>,
     pub operator: PendingOperator,
+    /// The register typed with `"x`, for the command that comes next
+    /// (before or after its count). It outlives the keys and counts that
+    /// [`clear`](Self::clear) drops, so the command they ran sees it; the
+    /// key loop drops it once the key leaves nothing pending.
+    pub register: Option<RegisterName>,
+    /// A `"` waits for the register's name.
+    pub register_prompt: bool,
+    /// The register was typed by the key now being handled, and stays.
+    pub register_typed: bool,
 }
 
 impl InputState {
@@ -133,7 +142,18 @@ impl InputState {
         }
     }
 
+    /// Whether anything typed waits on more keys: a count, a prefix, an
+    /// operator or a register's name.
+    pub fn is_pending(&self) -> bool {
+        !self.keys.is_empty()
+            || self.count.is_some()
+            || self.mid_count.is_some()
+            || self.operator.command.is_some()
+            || self.register_prompt
+    }
+
     pub fn clear(&mut self) {
+        self.register_prompt = false;
         self.keys.clear();
         self.count = None;
         self.mid_count = None;
@@ -242,8 +262,8 @@ pub struct Editor {
     /// What the keyboard is in the middle of: the mode, the pending keys,
     /// the command line, the field being typed into, the popup.
     pub modal: Modal,
-    /// The unnamed yank register.
-    pub clipboard: Clipboard,
+    /// Vim's registers, which yanks and deletes fill and pastes read.
+    pub registers: Registers,
     pub command_history: Vec<String>,
     /// What was searched for with `/` and `?`, oldest first.
     pub search_history: Vec<String>,
@@ -294,6 +314,17 @@ impl Editor {
             settings,
             ..Self::default()
         }
+    }
+
+    /// The register the running command is for: the one typed with `"`,
+    /// or the unnamed one.
+    pub fn register(&self) -> RegisterName {
+        self.modal.input.register.unwrap_or_default()
+    }
+
+    /// What [`register`](Self::register) holds, for a paste.
+    pub fn register_content(&self) -> &Register {
+        self.registers.get(self.register())
     }
 
     pub fn flash(&mut self, message: impl Into<String>) {
@@ -390,8 +421,11 @@ impl Editor {
         let pending = self.modal.mode == VimMode::OpPending
             || input.count.is_some()
             || input.mid_count.is_some()
-            || !input.keys.is_empty();
+            || !input.keys.is_empty()
+            || input.register.is_some()
+            || input.register_prompt;
         self.modal.input.clear();
+        self.modal.input.register = None;
         if self.modal.mode == VimMode::OpPending {
             self.set_mode(self.modal.operator_return);
         }

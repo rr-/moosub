@@ -8,11 +8,12 @@ use crate::cmd::field::helpers::{
     blank_word_start_before, line_contents, lines_down, linewise_text, open_above, open_below,
     paste_linewise, to_line_end, toggle_case, word_start_before,
 };
-use crate::cmd::field::{Plain, commit_to, cut, flash_yanked, one_flag, visible_spec};
+use crate::cmd::field::{Plain, commit_to, cut, one_flag, visible_spec, yank_text};
 use crate::cmd::field_base::{commit, enter_normal, spec};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
+use crate::registers::WriteKind;
 use crate::state::VimMode;
 
 /// The commands that take no words of their own.
@@ -192,12 +193,13 @@ impl Edit for EnterInsert {
 /// before it, `backward`) onto the clipboard; `false` when there were
 /// none (`_delete_character_range`).
 fn delete_characters(editor: &mut Editor, count: usize, backward: bool) -> bool {
+    let name = editor.register();
     let Editor {
         modal: Modal {
             field_edit: Some(edit),
             ..
         },
-        clipboard,
+        registers,
         ..
     } = editor
     else {
@@ -213,7 +215,7 @@ fn delete_characters(editor: &mut Editor, count: usize, backward: bool) -> bool 
     if range.is_empty() {
         return false;
     }
-    cut(edit, clipboard, range);
+    cut(edit, registers, name, range);
     true
 }
 
@@ -265,12 +267,13 @@ fn abort_edit(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 /// to the cursor, or from the cursor on to where `end_of` says, onto the
 /// clipboard when anything went; no write-back, as insert mode's keys.
 fn delete_in_insert(editor: &mut Editor, range_of: impl Fn(&FieldEdit) -> std::ops::Range<usize>) {
+    let name = editor.register();
     let Editor {
         modal: Modal {
             field_edit: Some(edit),
             ..
         },
-        clipboard,
+        registers,
         ..
     } = editor
     else {
@@ -278,7 +281,7 @@ fn delete_in_insert(editor: &mut Editor, range_of: impl Fn(&FieldEdit) -> std::o
     };
     let range = range_of(edit);
     if !range.is_empty() {
-        cut(edit, clipboard, range);
+        cut(edit, registers, name, range);
     }
 }
 
@@ -358,19 +361,20 @@ fn delete_to_start(editor: &mut Editor, _: usize) {
 }
 
 fn delete_line(cx: &mut Cx<'_>, count: usize) -> CommandResult {
+    let name = cx.editor().register();
     let Editor {
         modal: Modal {
             field_edit: Some(edit),
             ..
         },
-        clipboard,
+        registers,
         ..
     } = cx.editor_mut()
     else {
         return Ok(());
     };
     let range = lines_down(edit, count - 1);
-    clipboard.set_text(&linewise_text(edit, count), true);
+    registers.set_text(name, WriteKind::Delete, &linewise_text(edit, count), true);
     edit.replace_range(range, "");
     commit_to(cx, VimMode::TextNormal)
 }
@@ -380,8 +384,7 @@ fn field_yank_line(editor: &mut Editor, count: usize) {
         return;
     };
     let text = linewise_text(edit, count);
-    editor.clipboard.set_text(&text, true);
-    flash_yanked(editor);
+    yank_text(editor, &text, true);
 }
 
 /// Cuts what `range_of` spans onto the clipboard, then goes to `mode`:
@@ -393,19 +396,20 @@ fn cut_then(
     range_of: fn(&FieldEdit) -> std::ops::Range<usize>,
     mode: VimMode,
 ) -> CommandResult {
+    let name = cx.editor().register();
     let Editor {
         modal: Modal {
             field_edit: Some(edit),
             ..
         },
-        clipboard,
+        registers,
         ..
     } = cx.editor_mut()
     else {
         return Ok(());
     };
     let range = range_of(edit);
-    cut(edit, clipboard, range);
+    cut(edit, registers, name, range);
     if mode == VimMode::TextInsert {
         cx.editor_mut().set_mode(mode);
         Ok(())
@@ -454,18 +458,20 @@ impl ParseArgs for FieldPaste {
 
 impl Edit for FieldPaste {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
+        let name = cx.editor().register();
         let Editor {
             modal: Modal {
                 field_edit: Some(edit),
                 ..
             },
-            clipboard,
+            registers,
             ..
         } = cx.editor_mut()
         else {
             return Ok(());
         };
-        let (text, linewise) = (clipboard.text(), clipboard.linewise());
+        let register = registers.get(name);
+        let (text, linewise) = (register.text(), register.linewise());
         if text.is_empty() {
             return Ok(());
         }
@@ -741,7 +747,7 @@ mod tests {
     fn paste_goes_after_or_before_the_cursor() {
         // test_field_paste_after_and_before_cursor
         let (mut core, registry) = setup("ac", 0);
-        core.editor.clipboard.set_text("b", false);
+        core.editor.registers.set_unnamed("b", false);
         run(&mut core, &registry, "field_paste", &["--after"]);
         assert_eq!(state(&core), ("abc", 2));
         assert_eq!(text(&core), "abc");
@@ -761,14 +767,14 @@ mod tests {
     fn a_linewise_paste_is_a_line_of_its_own() {
         // test_linewise_yank_pastes_as_a_line
         let (mut core, registry) = setup("one\ntwo", 0);
-        core.editor.clipboard.set_text("new", true);
+        core.editor.registers.set_unnamed("new", true);
         run(&mut core, &registry, "field_paste", &["--after"]);
         assert_eq!(state(&core), ("one\nnew\ntwo", 4));
         run(&mut core, &registry, "field_paste", &["--before"]);
         assert_eq!(state(&core), ("one\nnew\nnew\ntwo", 4));
         // a one-line field takes it at the cursor, newline dropped
         let (mut core, registry) = setup_field(FieldName::Actor, "ab", 0);
-        core.editor.clipboard.set_text("x\n", true);
+        core.editor.registers.set_unnamed("x\n", true);
         run(&mut core, &registry, "field_paste", &["--after"]);
         assert_eq!(state(&core).0, "axb");
     }
