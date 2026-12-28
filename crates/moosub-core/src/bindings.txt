@@ -58,7 +58,6 @@ normal  [s         spellcheck_previous
 normal  ]p         problem_next
 normal  [p         problem_previous
 normal  gf         fix
-normal  gi         open_include
 normal  .          seek_relative 1 --frames
 normal  ,          seek_relative -1 --frames
 normal  h          seek_relative -1 --seconds
@@ -302,7 +301,6 @@ text_normal  [s     spell_previous_misspelled
 text_normal  ]p     problem_next_in_text
 text_normal  [p     problem_previous_in_text
 text_normal  gf     fix
-text_normal  gi     open_include
 
 # text_visual inherits motions from text_normal; only overrides listed here
 text_visual  <esc>  exit_field_visual
@@ -444,7 +442,6 @@ timing       gm         toggle_mute
 timing       gc         toggle_comment
 timing       gp         save_screenshot
 timing       gw         save_audio_sample
-timing       gi         open_include
 text_normal  /          enter_mode search
 text_normal  ?          enter_mode search_backward
 text_normal  *          search_word
