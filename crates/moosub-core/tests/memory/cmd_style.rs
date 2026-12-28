@@ -1,9 +1,10 @@
-//! Memory budgets for the style, actor, metadata and language commands
-//! (chunk "style").
+//! Memory budgets for the style, metadata and language commands (chunk
+//! "style").
 //!
-//! Listing allocates the rows shown, not per line (renaming an actor is
-//! Lua: moosub-lua's `memory_lua.rs`). Each budget sits at or a little above the number measured
-//! when it was written (noted beside it).
+//! Listing allocates the rows shown, not per line (the actor commands
+//! are Lua: moosub-lua's `memory_lua.rs`). Each budget sits at or a
+//! little above the number measured when it was written (noted beside
+//! it).
 
 use crate::common;
 use crate::fixtures;
@@ -34,21 +35,6 @@ fn big_session() -> (Session, Registry) {
 
 fn run(session: &mut Session, registry: &Registry, line: &str) {
     ex::execute(&mut session.core, registry, line).unwrap();
-}
-
-#[test]
-fn listing_actors_allocates_per_actor_not_per_line() {
-    let (mut session, registry) = big_session();
-    run(&mut session, &registry, "actors");
-    session.core.editor.modal.overlay = None;
-    let ((), usage) = common::measure(|| run(&mut session, &registry, "actors"));
-    eprintln!("actors: {usage:?}");
-    let rows = &session.core.editor.modal.overlay.as_ref().unwrap().rows;
-    assert_eq!(rows, &["Bob (100)", "Alice (9900)"]);
-    // the words, the counts' map and list, two rows and the title; the
-    // undo step around it, a pointer pass over 10k lines, adds nothing
-    assert!(usage.allocations <= 12, "{usage:?}"); // measured 9
-    assert!(usage.peak <= 512, "{usage:?}"); // measured 316 B
 }
 
 #[test]

@@ -830,6 +830,19 @@ function Cx:flash(message) end
 ---*For plugins only.*
 function Cx:clear_flash() end
 
+---Shows `rows` over the grid under `title`, as a popup list
+---the user closes.
+---
+---*For plugins only.*
+---
+---Example:
+---```lua
+---cx:show_list("Actors", {"Mako (2)", "Guy (1)"})
+---```
+---@param title string The popup's title.
+---@param rows string[] Its rows, top first.
+function Cx:show_list(title, rows) end
+
 ---The player's speed, volume and mute.
 ---
 ---*For plugins only.*

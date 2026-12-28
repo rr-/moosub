@@ -191,6 +191,23 @@ fn renaming_an_actor_allocates_for_the_changed_lines_only() {
 }
 
 #[test]
+fn listing_actors_keeps_only_the_rows() {
+    let (mut core, registry, plugins) = commands();
+    run_collected(&mut core, &registry, &plugins, "actors");
+    core.editor.modal.overlay = None;
+    let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, "actors"));
+    eprintln!("actors over 10k lines: {usage:?}");
+    let rows = &core.editor.modal.overlay.as_ref().unwrap().rows;
+    assert_eq!(rows, &["Bob (100)", "Alice (9900)"]);
+    // each line is read through a view, a handful of short-lived
+    // allocations that the collector takes back: nothing stays but the
+    // popup's title and rows
+    assert!(usage.allocations <= 6 * 10_000, "{usage:?}"); // measured 50467
+    assert!(usage.peak <= 1 << 20, "{usage:?}"); // measured 583723 B
+    assert!(usage.retained <= 4096, "{usage:?}"); // measured 0 B
+}
+
+#[test]
 fn the_playback_commands_allocate_nothing_per_line() {
     let (mut core, registry, plugins) = commands();
     for line in [

@@ -7,6 +7,7 @@ use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::keymap::{BUNDLED_BINDINGS, check_target};
 use moosub_core::session::Core;
+use moosub_core::state::VimMode;
 use moosub_lua::Plugins;
 
 /// The editor's commands, the Lua ones included, and a document of
@@ -70,6 +71,20 @@ fn every_bundled_binding_runs_a_command() {
         }
     }
     assert_eq!(dead, Vec::<String>::new());
+}
+
+#[test]
+fn actors_are_listed_in_speaking_order_with_counts() {
+    let (mut core, registry, _plugins) = setup(&["a", "b", "c", "d", "e"]);
+    let actors = ["Mako", "Guy", "Mako", "", "Mako's Dad"];
+    for (index, actor) in actors.into_iter().enumerate() {
+        actor.clone_into(&mut document(&mut core).subs.line_mut(index).actor);
+    }
+    run(&mut core, &registry, "actors");
+    assert_eq!(core.editor.modal.mode, VimMode::Overlay);
+    let overlay = core.editor.modal.overlay.as_ref().unwrap();
+    assert_eq!(overlay.title, "Actors");
+    assert_eq!(overlay.rows, ["Mako (2)", "Guy (1)", "Mako's Dad (1)"]);
 }
 
 #[test]

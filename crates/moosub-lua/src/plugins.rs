@@ -35,7 +35,7 @@ use moosub_core::cmd::{
 };
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document};
-use moosub_core::editor::Editor;
+use moosub_core::editor::{Editor, Overlay};
 use moosub_core::includes::IncludeCache;
 use moosub_core::quote::quoted;
 use moosub_core::settings::Value as SettingValue;
@@ -701,6 +701,17 @@ cx:insert(i + 1, {
 
             /// Clears the message line.
             fn "clear_flash"()
+            scope Plugin since 6;
+
+            /// Shows `rows` over the grid under `title`, as a popup list
+            /// the user closes.
+            fn "show_list"(
+                /// The popup's title.
+                title: "string",
+                /// Its rows, top first.
+                rows: "string[]",
+            )
+            example r#"cx:show_list("Actors", {"Mako (2)", "Guy (1)"})"#
             scope Plugin since 6;
 
             /// The player's speed, volume and mute.
@@ -1692,6 +1703,15 @@ impl LuaCx<'_, '_> {
             this.cx.editor_mut().clear_flash();
             Ok(())
         });
+        methods.add_method_mut(
+            "show_list",
+            |_, this, (title, rows): (String, Vec<String>)| {
+                this.cx
+                    .editor_mut()
+                    .enter_overlay_mode(Overlay::new(title, rows));
+                Ok(())
+            },
+        );
         methods.add_method_mut("style", |lua, this, name: String| {
             if this.styles.is_none() {
                 let styles = IncludeCache::new().styles_in_effect(this.document()?);

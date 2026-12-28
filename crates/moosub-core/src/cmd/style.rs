@@ -1,8 +1,8 @@
-//! Styles and per-line metadata: styles, metadata, actors and languages,
-//! one submodule each (`list` and `edit` for the styles).
+//! Styles and per-line metadata: styles, metadata and languages, one
+//! submodule each (`list` and `edit` for the styles). `:actors` and
+//! `actor_rename` are Lua, the repo's `commands/actors.lua`.
 //!
-//! Differences from Python: `:actors` still shows its rows in
-//! [`Editor::modal`] as plain text, and the commands a popup
+//! Differences from Python: the commands a popup
 //! runs on its selected row (`style_delete`, `style_move`...) take it as
 //! `--index` (the styles popups' keys pass it). The styles popups are
 //! ported: their state is [`PopupState`](crate::overlay::PopupState)
@@ -10,23 +10,15 @@
 //! in `input::popup::styles`. So is `:metadata`'s (`metadata`,
 //! `input::popup::metadata`).
 
-mod actor;
 mod language;
 mod list;
 mod metadata;
 
 use crate::cmd::{CommandError, Registry};
-use crate::editor::{Editor, Overlay};
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     list::register(registry)?;
     metadata::register(registry)?;
-    actor::register(registry)?;
     language::register(registry)
-}
-
-/// Shows `rows` over the grid under `title`, as the popups' lists.
-fn show_list(editor: &mut Editor, title: &str, rows: Vec<String>) {
-    editor.enter_overlay_mode(Overlay::new(title.to_owned(), rows));
 }

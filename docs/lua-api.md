@@ -2006,6 +2006,28 @@ function moosub.Cx:clear_flash()
 
 Clears the message line.
 
+#### `moosub.Cx:show_list`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:show_list(title: string, rows: string[])
+```
+
+Shows `rows` over the grid under `title`, as a popup list
+the user closes.
+
+**Parameters**
+
+- `title` (`string`): The popup's title.
+- `rows` (`string[]`): Its rows, top first.
+
+**Example**
+
+```lua
+cx:show_list("Actors", {"Mako (2)", "Guy (1)"})
+```
+
 #### `moosub.Cx:playback`
 
 *For plugins.*
