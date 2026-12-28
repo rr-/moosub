@@ -1320,6 +1320,7 @@ mod lines {
 
 /// The playhead commands, on the fake media backend.
 mod playhead {
+    use moosub_core::media::backend::PlayerCommand;
     use moosub_core::session::Session;
     use moosub_core::testing::machine::Machine;
     use moosub_core::timeparse::format_time;
@@ -1432,5 +1433,114 @@ mod playhead {
         assert_eq!(subs.line(1).end_time_ms, 1500);
         assert_eq!(core.editor.services.media.position_ms(), Some(1500));
         assert_eq!(m.log.borrow().seeks(), [1500]);
+    }
+
+    fn set_times(m: &mut Machine, index: usize, start: i64, end: i64) {
+        let subs = subs(m);
+        let line = subs.line_mut(index);
+        (line.start_time_ms, line.end_time_ms) = (start, end);
+        subs.set_current(Some(index));
+    }
+
+    fn range_end(m: &Machine) -> Option<i64> {
+        m.core.editor.services.media.playback.active_range_end_ms()
+    }
+
+    #[test]
+    fn toggle_pause_resumes_then_pauses() {
+        let (mut m, _plugins) = machine(1);
+        m.ex("toggle_pause");
+        assert!(!m.core.editor.services.media.playback.paused());
+        assert!(
+            m.log
+                .borrow()
+                .commands
+                .contains(&PlayerCommand::Paused(false))
+        );
+        m.ex("toggle_pause");
+        assert!(m.core.editor.services.media.playback.paused());
+        assert_eq!(m.flash(), "");
+    }
+
+    #[test]
+    fn playing_without_a_video_says_so() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        for line in [
+            "toggle_pause",
+            "play_current_subtitle",
+            "play_region_around --end",
+            "sel_play",
+        ] {
+            run(&mut core, &registry, line);
+            assert_eq!(
+                core.editor.flash.as_deref(),
+                Some("No active video"),
+                "{line}"
+            );
+            core.editor.clear_flash();
+        }
+    }
+
+    #[test]
+    fn playing_without_lines() {
+        let (mut m, _plugins) = machine(0);
+        m.ex("play_current_subtitle");
+        assert_eq!(m.flash(), "No subtitles");
+        for line in ["play_region_around --start", "sel_play"] {
+            m.core.editor.clear_flash();
+            m.ex(line);
+            assert_eq!(m.flash(), "", "{line}");
+            assert_eq!(range_end(&m), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn play_current_subtitle_plays_its_range() {
+        let (mut m, _plugins) = machine(2);
+        set_times(&mut m, 1, 1000, 2500);
+        m.ex("play_current_subtitle");
+        assert_eq!(range_end(&m), Some(2500));
+        assert!(!m.core.editor.services.media.playback.paused());
+        assert_eq!(pts(&m), Some(1000));
+    }
+
+    #[test]
+    fn sel_play_plays_the_time_selection_else_the_line() {
+        let (mut m, _plugins) = machine(1);
+        set_times(&mut m, 0, 1000, 2500);
+        m.ex("sel_play");
+        assert_eq!(pts(&m), Some(1000));
+        m.core.editor.time_selection = Some((5000, 6000));
+        m.ex("sel_play");
+        assert_eq!(pts(&m), Some(5000));
+        assert_eq!(range_end(&m), Some(6000));
+    }
+
+    #[test]
+    fn play_region_around_plays_either_side_or_one() {
+        // (args, start, end): the line ends at 2000
+        let cases = [
+            ("--end", 1500, 2000 + 500),
+            ("--end --before", 1500, 2000),
+            ("--end --after", 2000, 2500),
+            ("--start", 0, 800),
+        ];
+        for (args, start, end) in cases {
+            let (mut m, _plugins) = machine(1);
+            set_times(&mut m, 0, 300, 2000);
+            m.ex(&format!("play_region_around {args}"));
+            assert_eq!(pts(&m), Some(start), "{args}");
+            assert_eq!(range_end(&m), Some(end), "{args}");
+        }
+    }
+
+    #[test]
+    fn play_region_around_needs_its_edge_and_takes_one_side() {
+        let (mut m, _plugins) = machine(1);
+        m.ex("play_region_around");
+        assert!(m.flash().contains("required"), "{}", m.flash());
+        m.ex("play_region_around --end --before --after");
+        assert!(m.flash().contains("not allowed"), "{}", m.flash());
+        assert_eq!(range_end(&m), None);
     }
 }

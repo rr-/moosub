@@ -17,6 +17,7 @@ use moosub_core::document::{Document, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::includes::IncludeCache;
 use moosub_core::scripting::{TrustStore, runnable_source, set_scripts_source, source_digest};
 use moosub_core::session::Core;
+use moosub_core::testing::machine::Machine;
 use moosub_lua::{LintInput, Plugins, ScriptRunner};
 
 install!();
@@ -313,6 +314,29 @@ fn seeking_finds_its_line_without_copying_the_lines() {
         run_collected(&mut core, &registry, &plugins, line);
         let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
         assert!(usage.allocations <= 34, "{line}: {usage:?}"); // measured 30
+        assert_eq!(usage.retained, 0, "{line}: {usage:?}");
+    }
+}
+
+#[test]
+fn the_play_commands_allocate_only_the_call() {
+    // each was 0 in Rust
+    let mut machine = Machine::new(10_000);
+    let plugins = Plugins::load(None, None, &mut machine.registry);
+    assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
+    let subs = &mut machine.core.documents.active_mut().unwrap().document.subs;
+    subs.set_current(Some(5000));
+    for (line, budget) in [
+        ("toggle_pause", 12),                        // measured 9
+        ("play_current_subtitle", 20),               // measured 16
+        ("play_region_around --start --before", 41), // measured 37
+        ("sel_play", 18),                            // measured 14
+    ] {
+        run_collected(&mut machine.core, &machine.registry, &plugins, line);
+        let ((), usage) = common::measure(|| {
+            run_collected(&mut machine.core, &machine.registry, &plugins, line);
+        });
+        assert!(usage.allocations <= budget, "{line}: {usage:?}");
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
 }

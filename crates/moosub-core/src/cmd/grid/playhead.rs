@@ -1,25 +1,19 @@
-//! The grid's commands that play the video or move its playhead:
-//! `toggle_pause`, `play_current_subtitle`, `play_region_around`,
-//! `sel_play` (from `timing_selection_commands.py`), the boundary seeks, `seek_relative` and the keyframe and scene change
-//! seeks.
+//! The grid's commands that move the video's playhead: the boundary
+//! seeks, `seek_relative` and the keyframe and scene change seeks. The
+//! plays and `toggle_pause` are Lua, the repo's `commands/playhead.lua`.
 //!
 //! Each goes through the editor's media services, so it works against
-//! whatever backend is installed (the fake one in the tests); with none,
-//! the plays say why and the seeks do nothing, as Python's do with no
-//! video.
+//! whatever backend is installed (the fake one in the tests); with none
+//! the seeks do nothing, as Python's do with no video.
 
 use crate::cmd::ArgError;
 use crate::cmd::grid::args::{number, words};
-use crate::cmd::util::{marks, no_video, play_range, step_frames};
+use crate::cmd::util::{marks, step_frames};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Document;
 use crate::editor::Editor;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<TogglePause>()?;
-    registry.add::<PlayCurrent>()?;
-    registry.add::<PlayRegionAround>()?;
-    registry.add::<SelPlay>()?;
     registry.add::<SeekToBoundary>()?;
     registry.add::<SeekToOtherBoundary>()?;
     registry.add::<SeekRelative>()?;
@@ -35,135 +29,10 @@ fn current_times(document: Option<&Document>) -> Option<(i64, i64)> {
     Some((line.start_time_ms, line.end_time_ms))
 }
 
-#[derive(Default)]
-struct TogglePause;
-
-command!(
-    TogglePause,
-    AsEdit,
-    "toggle_pause",
-    "toggle video playback pause"
-);
-
-no_args!(TogglePause);
-
-impl Edit for TogglePause {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let editor = cx.editor_mut();
-        let media = &mut editor.services.media;
-        let (playback, target) = media.playback_with_target();
-        if !playback.toggle_pause(target) {
-            return Err(no_video(media));
-        }
-        editor.clear_flash();
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct PlayCurrent;
-
-command!(
-    PlayCurrent,
-    AsEdit,
-    "play_current_subtitle",
-    "play the video over the current subtitle's time range"
-);
-
-no_args!(PlayCurrent);
-
-impl Edit for PlayCurrent {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let Some((start, end)) = current_times(document.as_deref()) else {
-            return Err(CommandError::Failed("No subtitles".to_owned()));
-        };
-        play_range(editor, start, Some(end), None)
-    }
-}
-
-/// `play_region_around --start|--end [--before|--after]`: the half second
-/// either side of the current line's boundary, or only the one side.
-#[derive(Default)]
-struct PlayRegionAround;
-
-command!(
-    PlayRegionAround,
-    AsEdit,
-    "play_region_around",
-    "play a short region around the current subtitle's boundary"
-);
-
-#[derive(Debug, Clone, Copy)]
-struct RegionArgs {
-    start: bool,
-    before: bool,
-    after: bool,
-}
-
-impl ParseArgs for PlayRegionAround {
-    type Args<'a> = RegionArgs;
-
-    fn parse(&self, argv: Argv<'_>) -> Result<RegionArgs, ArgError> {
-        let words = words(argv, ["--start", "--end", "--before", "--after"], 0)?;
-        let start = words.one_of(&[0, 1], true)? == Some(0);
-        let side = words.one_of(&[2, 3], false)?;
-        Ok(RegionArgs {
-            start,
-            before: side == Some(2),
-            after: side == Some(3),
-        })
-    }
-}
-
-impl Edit for PlayRegionAround {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: RegionArgs) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let Some((start, end)) = current_times(document.as_deref()) else {
-            return Ok(());
-        };
-        let boundary = if args.start { start } else { end };
-        let from = if args.after {
-            boundary
-        } else {
-            (boundary - 500).max(0)
-        };
-        let to = if args.before {
-            boundary
-        } else {
-            boundary + 500
-        };
-        play_range(editor, from, Some(to), None)
-    }
-}
-
 /// What the boundary seeks jump between: the spectrogram's time selection
 /// when there is one, otherwise the current line.
 fn seek_span(document: Option<&Document>, editor: &Editor) -> Option<(i64, i64)> {
     editor.time_selection.or_else(|| current_times(document))
-}
-
-/// `sel_play`: plays the time selection, or the current line.
-#[derive(Default)]
-struct SelPlay;
-
-command!(
-    SelPlay,
-    AsEdit,
-    "sel_play",
-    "play the time selection (the subtitle's times if none)"
-);
-
-no_args!(SelPlay);
-
-impl Edit for SelPlay {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let Some((start, end)) = seek_span(document.as_deref(), editor) else {
-            return Ok(());
-        };
-        play_range(editor, start, Some(end), None)
-    }
 }
 
 /// `sub_seek_to_boundary --start|--end`.
@@ -350,7 +219,6 @@ mod tests {
     use super::*;
     use crate::cmd::grid::testing::ex;
     use crate::cmd::media::fixture::Machine;
-    use crate::media::backend::PlayerCommand;
 
     /// Runs `line`, a count glued to its name being a count.
     fn counted(m: &mut Machine, line: &str) {
@@ -370,83 +238,6 @@ mod tests {
         let line = subs.line_mut(index);
         (line.start_time_ms, line.end_time_ms) = (start, end);
         subs.set_current(Some(index));
-    }
-
-    #[test]
-    fn toggle_pause_resumes_then_pauses() {
-        let mut m = Machine::new(1);
-        m.ex("toggle_pause");
-        assert!(!m.core.editor.services.media.playback.paused());
-        assert!(
-            m.log
-                .borrow()
-                .commands
-                .contains(&PlayerCommand::Paused(false))
-        );
-        m.ex("toggle_pause");
-        assert!(m.core.editor.services.media.playback.paused());
-        assert_eq!(m.flash(), "");
-    }
-
-    #[test]
-    fn playing_without_a_video_says_so() {
-        let (mut core, registry) = crate::cmd::testing::setup(1);
-        for line in [
-            "toggle_pause",
-            "play_current_subtitle",
-            "play_region_around --end",
-            "sel_play",
-        ] {
-            crate::cmd::testing::ex(&mut core, &registry, line);
-            assert_eq!(
-                core.editor.flash.as_deref(),
-                Some("No active video"),
-                "{line}"
-            );
-        }
-    }
-
-    #[test]
-    fn play_current_subtitle_plays_its_range() {
-        let mut m = Machine::new(2);
-        set_times(&mut m, 1, 1000, 2500);
-        m.ex("play_current_subtitle");
-        let playback = &m.core.editor.services.media.playback;
-        assert_eq!(playback.active_range_end_ms(), Some(2500));
-        assert!(!playback.paused());
-        assert_eq!(pts(&m), Some(1000));
-    }
-
-    #[test]
-    fn sel_play_plays_the_time_selection_else_the_line() {
-        let mut m = Machine::new(1);
-        set_times(&mut m, 0, 1000, 2500);
-        m.ex("sel_play");
-        assert_eq!(pts(&m), Some(1000));
-        m.core.editor.time_selection = Some((5000, 6000));
-        m.ex("sel_play");
-        assert_eq!(pts(&m), Some(5000));
-        let range_end = m.core.editor.services.media.playback.active_range_end_ms();
-        assert_eq!(range_end, Some(6000));
-    }
-
-    #[test]
-    fn play_region_around_plays_either_side_or_one() {
-        // (args, start, end): the line ends at 2000
-        let cases = [
-            ("--end", 1500, 2000 + 500),
-            ("--end --before", 1500, 2000),
-            ("--end --after", 2000, 2500),
-            ("--start", 0, 800),
-        ];
-        for (args, start, end) in cases {
-            let mut m = Machine::new(1);
-            set_times(&mut m, 0, 300, 2000);
-            m.ex(&format!("play_region_around {args}"));
-            assert_eq!(pts(&m), Some(start), "{args}");
-            let range_end = m.core.editor.services.media.playback.active_range_end_ms();
-            assert_eq!(range_end, Some(end), "{args}");
-        }
     }
 
     #[test]

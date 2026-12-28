@@ -3067,6 +3067,41 @@ document).
 
 - `i` (`integer?`): The line's number, from 1.
 
+#### `moosub.Cx:toggle_pause`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:toggle_pause(): boolean
+```
+
+Pauses the video if it is playing, else resumes it.
+
+**Returns**
+
+- `done` (`boolean`): False, and nothing done, with no video ready.
+
+#### `moosub.Cx:play_range`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:play_range(start: integer, stop: integer?, restore: integer?): boolean
+```
+
+Plays the video from `start` to `stop`, then pauses there,
+or, given `restore`, goes back to `restore` and pauses.
+
+**Parameters**
+
+- `start` (`integer`): Where to start, in ms.
+- `stop` (`integer?`): Where to stop, in ms. Nil plays on.
+- `restore` (`integer?`): Where the playhead goes back to when the range is done, in ms. Nil leaves it at `stop`.
+
+**Returns**
+
+- `done` (`boolean`): False, and nothing done, with no video ready.
+
 ## Jobs and processes
 
 Work that takes a while, such as running another program, shouldn't freeze the editor. A *job* is a function run in steps: it waits for a process, a line of its output or a timer, and the editor goes on meanwhile. Its progress shows in the footer. When it returns, `apply` changes the document as one undo step. Only a command can start them, and none runs inside the line checkers.

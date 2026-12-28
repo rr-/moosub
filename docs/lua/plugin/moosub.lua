@@ -1452,6 +1452,22 @@ function Cx:seek(ms, pause) end
 ---@return integer? i The line's number, from 1.
 function Cx:line_at(ms) end
 
+---Pauses the video if it is playing, else resumes it.
+---
+---*For plugins only.*
+---@return boolean done False, and nothing done, with no video ready.
+function Cx:toggle_pause() end
+
+---Plays the video from `start` to `stop`, then pauses there,
+---or, given `restore`, goes back to `restore` and pauses.
+---
+---*For plugins only.*
+---@param start integer Where to start, in ms.
+---@param stop? integer Where to stop, in ms. Nil plays on.
+---@param restore? integer Where the playhead goes back to when the range is done, in ms. Nil leaves it at `stop`.
+---@return boolean done False, and nothing done, with no video ready.
+function Cx:play_range(start, stop, restore) end
+
 ---What `moosub.job` starts.
 ---
 ---*For plugins only.*

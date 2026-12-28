@@ -423,6 +423,12 @@ mod tests {
         m
     }
 
+    /// What `toggle_pause` (Lua) does.
+    fn toggle_pause(m: &mut Machine) {
+        let (playback, target) = m.core.editor.services.media.playback_with_target();
+        assert!(playback.toggle_pause(target));
+    }
+
     fn preview(m: &Machine) -> (Option<i64>, Option<i64>) {
         let playback = &m.core.editor.services.media.playback;
         (playback.active_range_end_ms(), playback.restore_ms())
@@ -450,7 +456,7 @@ mod tests {
                 .editor
                 .settings
                 .edit(|s| s.timing_autochain = autochain);
-            m.ex("toggle_pause");
+            toggle_pause(&mut m);
             m.ex("sub_set_time --end --chain");
             assert_eq!(subs(&mut m.core).line(1).end_time_ms, 1500);
             let expected = if autochain { 2 } else { 1 };
@@ -475,7 +481,7 @@ mod tests {
     #[test]
     fn timing_preview_stays_quiet_while_playing_or_turned_off() {
         let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);
-        m.ex("toggle_pause");
+        toggle_pause(&mut m);
         m.ex("snap_sub_boundary --start --prev");
         assert_eq!(preview(&m), (None, None));
         let mut m = timed(&[(10000, 18000), (20000, 25000)], 1, 7000);

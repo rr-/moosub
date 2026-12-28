@@ -1106,6 +1106,29 @@ cx:insert(i + 1, {
                 i: "integer?",
             )
             scope Plugin since 6;
+
+            /// Pauses the video if it is playing, else resumes it.
+            fn "toggle_pause"() -> (
+                /// False, and nothing done, with no video ready.
+                done: "boolean",
+            )
+            scope Plugin since 6;
+
+            /// Plays the video from `start` to `stop`, then pauses there,
+            /// or, given `restore`, goes back to `restore` and pauses.
+            fn "play_range"(
+                /// Where to start, in ms.
+                start: "integer",
+                /// Where to stop, in ms. Nil plays on.
+                stop: "integer?",
+                /// Where the playhead goes back to when the range is
+                /// done, in ms. Nil leaves it at `stop`.
+                restore: "integer?",
+            ) -> (
+                /// False, and nothing done, with no video ready.
+                done: "boolean",
+            )
+            scope Plugin since 6;
         },
     }],
 };
@@ -1994,6 +2017,19 @@ impl LuaCx<'_, '_> {
             });
             Ok(at.map(|at| at + 1))
         });
+        methods.add_method_mut("toggle_pause", |_, this, ()| {
+            let media = &mut this.cx.editor_mut().services.media;
+            let (playback, target) = media.playback_with_target();
+            Ok(playback.toggle_pause(target))
+        });
+        methods.add_method_mut(
+            "play_range",
+            |_, this, (start, stop, restore): (i64, Option<i64>, Option<i64>)| {
+                let media = &mut this.cx.editor_mut().services.media;
+                let (playback, target) = media.playback_with_target();
+                Ok(playback.play_range(target, start, stop, restore))
+            },
+        );
     }
 
     /// The range, the order of lines and their times.
