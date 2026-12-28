@@ -87,9 +87,10 @@ pub enum SceneCuts {
     /// Not at all.
     #[default]
     Unfound,
-    /// Before opening returns: a scan of the whole video (`moosub run
-    /// --video`).
-    Scan,
+    /// Before opening returns: the video band (as [`Band`](Self::Band)),
+    /// waited for until it is complete; from its cache, or computed then
+    /// (`moosub run --video`).
+    Wait,
     /// By each document's video band, filled in the background and
     /// cached in the user's cache directory, as Qt's: `Media::video_band`
     /// has it, and `Media::drive` takes in the cuts as they are found.

@@ -228,7 +228,7 @@ fn session(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), 
             plugins: !args.no_plugins,
             require_video: args.video,
             scene_cuts: if args.video {
-                SceneCuts::Scan
+                SceneCuts::Wait
             } else {
                 SceneCuts::Unfound
             },

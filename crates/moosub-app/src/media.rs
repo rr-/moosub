@@ -35,6 +35,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use moosub_core::document::Document;
 use moosub_core::event_hook::Outbox;
@@ -44,7 +45,7 @@ use moosub_core::media::backend::{
     FrameFormat, MediaError, MediaSource, Player, PlayerCommand, PlayerEvent,
 };
 use moosub_core::media::bin_cache::cache_path;
-use moosub_core::media::host::{AudioView, Hub, Screenshot, Shown, VideoView};
+use moosub_core::media::host::{AudioView, Hub, Media, Screenshot, Shown, VideoView};
 use moosub_core::media::managers::{
     AudioManager, BinManager, DocumentAudio, DocumentVideo, VideoManager, video_entry,
 };
@@ -63,6 +64,11 @@ use moosub_render::libass::FontSetup;
 use moosub_render::renderer::AssRenderer;
 
 use crate::SceneCuts;
+
+/// How often `moosub run --video` says it still waits for a video band.
+const BAND_REPORT: Duration = Duration::from_secs(10);
+/// The longest it sleeps between looks at the band.
+const BAND_POLL: Duration = Duration::from_millis(100);
 
 /// Installs the ffmpeg-backed media and opens the active document's
 /// video; says why, as Python does, when it has no frames.
@@ -103,7 +109,7 @@ impl VideoLoader for FfmpegVideoLoader {
                     })));
             }
         }
-        if self.scene_cuts == SceneCuts::Band {
+        if self.scene_cuts != SceneCuts::Unfound {
             let band = video_band(self.cache_dir.clone());
             core.editor.services.media.install_video_band(band);
         }
@@ -112,24 +118,46 @@ impl VideoLoader for FfmpegVideoLoader {
             .services
             .media
             .follow(SessionEvent::ActiveDocumentChanged(active), &core.documents);
-        let cuts = core
-            .editor
-            .services
-            .cuts
-            .insert(Box::new(CutFinder::new(FfmpegBackend)));
+        core.editor.services.cuts = Some(Box::new(CutFinder::new(FfmpegBackend)));
         let media = &core.editor.services.media;
-        let (Some(&last), Some(host)) = (media.frame_times().last(), media.host()) else {
+        if media.frame_times().is_empty() || media.host().is_none() {
             let why = media.host().and_then(|host| host.video_error());
             return Err(why.unwrap_or("no video").to_owned());
-        };
-        if let (SceneCuts::Scan, Some(path)) = (self.scene_cuts, host.video_path()) {
-            let mut found = Vec::new();
-            cuts.cuts(Path::new(path), 0, last + 1, &mut found)
-                .map_err(|error| format!("video band: {error}"))?;
-            core.editor.services.media.set_scene_cuts(&found);
+        }
+        if self.scene_cuts == SceneCuts::Wait {
+            wait_for_band(&mut core.editor.services.media)?;
         }
         Ok(())
     }
+}
+
+/// Drives `media` until its video band is complete, or says why it
+/// stopped.
+fn wait_for_band(media: &mut Media) -> Result<(), String> {
+    let mut report = Instant::now() + BAND_REPORT;
+    while let Some(wait) = media.next_wake() {
+        thread::sleep(wait.min(BAND_POLL));
+        media.drive();
+        if Instant::now() >= report {
+            let progress = media
+                .video_band()
+                .and_then(BinManager::active_cache)
+                .and_then(|band| {
+                    band.cache()
+                        .with_store(|store| (store.done(), store.n_bins()))
+                });
+            match progress {
+                Some((done, all)) => {
+                    log::info!("still computing the video band: {done}/{all} frames");
+                }
+                None => log::info!("still opening the video band"),
+            }
+            report = Instant::now() + BAND_REPORT;
+        }
+    }
+    media.drive();
+    let error = media.video_band().and_then(BinManager::error);
+    error.map_or(Ok(()), |error| Err(format!("video band: {error}")))
 }
 
 /// The video band of each document's video, opened and filled on its
