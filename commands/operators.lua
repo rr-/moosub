@@ -7,8 +7,9 @@ moosub.operator {
   aliases = { "d" },
   args = {},
   run = function(cx, span, args)
-    -- kept nowhere unless a register was typed (`"add`)
-    cx:delete_lines(span, args.register)
+    -- kept in the unnamed register unless another was typed (`"add`),
+    -- so `p` puts them back as in vim
+    cx:delete_lines(span, args.register or '"')
     if cx:mode() == "visual" then
       cx:normal_mode()
     end

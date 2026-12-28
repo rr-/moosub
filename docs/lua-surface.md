@@ -218,11 +218,11 @@ copied; the text of a register of subtitles is joined only when asked
 for).
 
 `"x` before a command names the register for it, before or after a count
-(`"a3yy`, `3"ayy`), in the grid's normal modes and the field editor's
+(`"a3yy`, `3"ayy`), in timing and visual mode and the field editor's
 normal and visual mode; the footer shows it with the pending keys. It
 applies to one command. Every yank, delete, cut and paste honours it.
-`dd` in the grid keeps nothing, as before, unless a register is typed:
-`"add` puts the lines in `a`.
+Deleted subtitles go to the unnamed register, as in vim, unless another
+is typed: `"add` puts the lines in `a`.
 
 What a script sees:
 

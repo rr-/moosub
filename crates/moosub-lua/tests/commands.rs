@@ -3357,6 +3357,15 @@ struct Keys {
 
 impl Keys {
     fn new(lines: usize) -> Self {
+        let mut keys = Self::merged(lines);
+        keys.core.editor.modal.grid_normal = true;
+        keys.core.editor.modal.field_edit = None;
+        keys.core.editor.modal.mode = VimMode::Normal;
+        keys
+    }
+
+    /// `lines` lines in the merged normal mode the editor starts in.
+    fn merged(lines: usize) -> Self {
         let texts: Vec<String> = (0..lines).map(|i| format!("line {i}")).collect();
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
         let (mut core, registry, plugins) = setup(&texts);
@@ -3365,9 +3374,7 @@ impl Keys {
             load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
         assert_eq!(warnings, Vec::<String>::new());
         core.editor.keymap = Arc::new(keymap);
-        core.editor.modal.grid_normal = true;
-        core.editor.modal.field_edit = None;
-        core.editor.modal.mode = VimMode::Normal;
+        core.sync_merged_edit();
         Self {
             core,
             registry,
@@ -3520,10 +3527,11 @@ fn a_typed_register_names_where_yank_and_delete_put_the_lines() {
 }
 
 #[test]
-fn dd_keeps_nothing_unless_a_register_is_typed_and_yy_sets_both() {
+fn dd_sets_the_unnamed_register_and_yy_sets_both() {
     let mut keys = Keys::new(4);
     keys.press("d d");
-    assert_eq!(held(&keys, '"'), (String::new(), 0));
+    assert_eq!(held(&keys, '"'), ("line 0".to_owned(), 1));
+    assert_eq!(held(&keys, '0'), (String::new(), 0));
     keys.press("y y");
     assert_eq!(held(&keys, '"'), ("line 1".to_owned(), 1));
     assert_eq!(held(&keys, '0'), ("line 1".to_owned(), 1));
@@ -3536,6 +3544,16 @@ fn dd_keeps_nothing_unless_a_register_is_typed_and_yy_sets_both() {
     );
     keys.press("j \" B d d");
     assert_eq!(held(&keys, 'b').0, "line 1\nline 3");
+}
+
+#[test]
+fn deleted_subs_are_put_back_by_p() {
+    let mut keys = Keys::merged(4);
+    keys.press("V j d");
+    assert_eq!(texts(&keys.core), ["line 2", "line 3"]);
+    assert_eq!(held(&keys, '"').1, 2);
+    keys.press("p");
+    assert_eq!(texts(&keys.core), ["line 2", "line 0", "line 1", "line 3"]);
 }
 
 #[test]
