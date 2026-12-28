@@ -3698,13 +3698,13 @@ are, counting lines as before.
 *For plugins.*
 
 ```lua
-function moosub.Cx:merge_lines(first: integer, last: integer, text: string, note: string)
+function moosub.Cx:merge_lines(first: integer, last: integer, text: string, note: string, rows: boolean?)
 ```
 
-Makes lines `first` to `last` one line: line `first`, ending
-where line `last` does, with `text` and `note`. In a
-multilingual document the other languages' texts are the
-lines' own, one after the other.
+Makes lines `first` to `last` one new line: a copy of line
+`first` with a new identity, ending where line `last` does,
+with `text` and `note`. In a multilingual document the other
+languages' texts are the lines' own, one after the other.
 
 **Parameters**
 
@@ -3712,6 +3712,7 @@ lines' own, one after the other.
 - `last` (`integer`): The last line's number.
 - `text` (`string`): The new text.
 - `note` (`string`): The new note.
+- `rows` (`boolean?`): Whether the other languages' texts go a row each, their own leading and trailing breaks trimmed and empty ones left out, instead of running together. Default false.
 
 **Errors**: When there's no line `first` to `last`.
 
@@ -3855,6 +3856,7 @@ The lines an operator acts on, worked out as the editor does: the selected lines
 | `last` | `integer` | The last line, from 1. |
 | `count` | `integer` | How many lines it covers. |
 | `contiguous` | `boolean` | Whether it is every line from `first` to `last`. False for a selection, which need not be. |
+| `doubled` | `boolean` | Whether the operator's key was typed twice (`dd`), rather than followed by a motion; true with a selection too. |
 
 #### `moosub.Span:lines`
 

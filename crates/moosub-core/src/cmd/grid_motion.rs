@@ -1,4 +1,4 @@
-//! Grid motions and the operators that act on what they cover.
+//! Grid motions.
 //!
 //! `spellcheck_next` and
 //! `spellcheck_previous` are in `problems`, with the other spelling
@@ -6,17 +6,14 @@
 //! `search_previous` step through the grid only (see [`search`]).
 
 mod search;
-use std::sync::Arc;
 
 use crate::cmd::ArgError;
 use crate::cmd::grid_motion::search::{SearchStep, SearchWord};
 use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Handler, Motion, MotionCx, Operator, ParseArgs,
-    Registry, Span, Spec, no_args,
+    Argv, CommandError, Handler, Motion, MotionCx, ParseArgs, Registry, Spec, no_args,
 };
 use crate::document::Document;
 use crate::document::SubsNamespace;
-use crate::document::languages::{arrange_keeping_text, join_rows, merged_contents};
 use crate::document::subs_query::{current_or_default, resolved_selection_start};
 use crate::editor::Editor;
 
@@ -84,7 +81,6 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SearchStep<true>>()?;
     registry.add::<SearchWord>()?;
     registry.add::<GotoSilence>()?;
-    registry.add::<SubMerge>()?;
     Ok(())
 }
 
@@ -250,82 +246,18 @@ impl Motion for GotoSilence {
     }
 }
 
-/// `sub_merge`: one line from the lines a motion covers (doubled: the
-/// current line and the next), from the first one's start to the last
-/// one's end, their texts a row each.
-#[derive(Default)]
-struct SubMerge;
-
-command!(
-    SubMerge,
-    AsOperator,
-    "sub_merge",
-    "merge the subtitle lines covered by a motion or selection"
-);
-
-impl ParseArgs for SubMerge {
-    type Args<'a> = ();
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
-        no_args(argv)
-    }
-}
-
-impl Operator for SubMerge {
-    fn run(&self, cx: &mut Cx<'_>, span: Span, _: Option<u32>, (): ()) -> CommandResult {
-        let subs = &mut cx.document()?.subs;
-        let Some(current) = subs.current_sub() else {
-            return Ok(());
-        };
-        let (low, high) = match span {
-            Span::Doubled => (current, current + 1),
-            Span::To(target) => (current.min(target), current.max(target)),
-        };
-        let high = high.min(subs.count() - 1);
-        if low >= high {
-            return Ok(());
-        }
-        let merging = || subs.iter().skip(low).take(high - low + 1);
-        let texts: Vec<&str> = merging().map(|line| line.text.as_str()).collect();
-        let text = join_rows(&texts);
-        // a multilingual line merges every language and the note too
-        let contents = subs
-            .line(low)
-            .view
-            .is_some()
-            .then(|| merged_contents(merging(), join_rows));
-        // a new line: what followed the first line (a
-        // disk conflict about it) is not about the merged one
-        let mut merged = subs.line(low).duplicate();
-        merged.end_time_ms = subs.line(high).end_time_ms;
-        merged.text = text;
-        if let Some(contents) = contents {
-            arrange_keeping_text(&mut merged, contents);
-        }
-        subs.splice(low..=high, [Arc::new(merged)]);
-        subs.set_current(Some(low));
-        subs.selection = None;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use crate::ass::DumpOptions;
     use crate::changes::Topic;
-    use crate::cmd::testing::{setup, texts};
+    use crate::cmd::testing::setup;
     use crate::cmd::{Argv, Registry};
-    use crate::disk_sync::{DiskSync, Taken, Viewer};
-    use crate::document::{Document, Selection, SubsNamespace, SubtitleLine};
-    use crate::includes::IncludeCache;
+    use crate::document::{Selection, SubsNamespace, SubtitleLine};
     use crate::input::dispatch_key;
     use crate::keymap::{BUNDLED_BINDINGS, Keymap, load_keymap_overlay};
     use crate::session::Core;
     use crate::state::VimMode;
-    use crate::subtitle_files::{load_subtitles, save_subtitles};
-    use crate::test_support::TempDir;
 
     /// A core with `lines` lines and the bundled bindings of the commands
     /// ported so far.
@@ -396,13 +328,6 @@ mod tests {
 
         fn flash(&self) -> Option<&str> {
             self.core.editor.flash.as_deref()
-        }
-
-        fn times(&self) -> Vec<(i64, i64)> {
-            self.subs()
-                .iter()
-                .map(|line| (line.start_time_ms, line.end_time_ms))
-                .collect()
         }
     }
 
@@ -693,129 +618,5 @@ mod tests {
             assert_eq!(m.core.editor.modal.mode, VimMode::Timing, "{key}");
             assert_eq!(m.current(), Some(expected), "{key}");
         }
-    }
-
-    // sub_merge
-
-    fn merging() -> Machine {
-        Machine::timed(&[
-            ("a", 0, 1000),
-            ("b", 1000, 2000),
-            ("\nc\n", 2500, 3000),
-            ("", 3000, 3500),
-            ("e", 4000, 5000),
-        ])
-    }
-
-    #[test]
-    fn merging_joins_the_lines_a_motion_covers() {
-        // (current, keys, texts, times)
-        type Case = (
-            usize,
-            &'static str,
-            &'static [&'static str],
-            &'static [(i64, i64)],
-        );
-        let cases: [Case; 4] = [
-            (
-                0,
-                "_ _",
-                &["a\nb", "\nc\n", "", "e"],
-                &[(0, 2000), (2500, 3000), (3000, 3500), (4000, 5000)],
-            ),
-            (
-                1,
-                "_ 2 j",
-                &["a", "b\nc", "e"],
-                &[(0, 1000), (1000, 3500), (4000, 5000)],
-            ),
-            (
-                3,
-                "_ k",
-                &["a", "b", "c", "e"],
-                &[(0, 1000), (1000, 2000), (2500, 3500), (4000, 5000)],
-            ),
-            // the last line has no next one to merge with
-            (
-                4,
-                "_ _",
-                &["a", "b", "\nc\n", "", "e"],
-                &[
-                    (0, 1000),
-                    (1000, 2000),
-                    (2500, 3000),
-                    (3000, 3500),
-                    (4000, 5000),
-                ],
-            ),
-        ];
-        for (current, keys, expected_texts, expected_times) in cases {
-            let mut m = merging();
-            m.set_current(current);
-            m.press(keys);
-            assert_eq!(texts(&m.core), expected_texts, "{keys} from {current}");
-            assert_eq!(m.times(), expected_times, "{keys} from {current}");
-            assert_eq!(m.core.editor.modal.mode, VimMode::Normal);
-        }
-    }
-
-    #[test]
-    fn a_merge_lands_on_the_merged_line_as_one_undo_step() {
-        let mut m = merging();
-        m.subs_mut().selection = Some(Selection::range(3, 4));
-        m.set_current(3);
-        m.press("_ G");
-        assert_eq!(texts(&m.core), ["a", "b", "\nc\n", "e"]);
-        assert_eq!(m.current(), Some(3));
-        assert_eq!(m.subs().selection, None);
-        let open = m.core.documents.active().unwrap();
-        assert_eq!(open.history.undo_len(), 1);
-    }
-
-    #[test]
-    fn merging_keeps_the_first_lines_note_in_a_new_line() {
-        let mut m = merging();
-        m.subs_mut().line_mut(0).note = "first".into();
-        m.subs_mut().line_mut(1).note = "second".into();
-        let id = m.subs().line(0).id;
-        m.set_current(0);
-        m.run("sub_merge", None, &[]);
-        let line = m.subs().line(0);
-        assert_eq!((line.text.as_str(), line.note.as_str()), ("a\nb", "first"));
-        assert_ne!(line.id, id);
-    }
-
-    #[test]
-    fn a_disk_conflict_on_the_first_line_does_not_land_on_the_merged_one() {
-        let dir = TempDir::new();
-        let path = dir.path().join("subs.ass");
-        let save = |document: &Document| {
-            let options = DumpOptions::default();
-            save_subtitles(document, &path, &mut IncludeCache::new(), options).unwrap();
-        };
-        let mut m = Machine::with_texts(&["a", "b", "c"]);
-        let open = m.core.documents.active_mut().unwrap();
-        open.document.source_path = Some(path.clone());
-        save(&open.document);
-        open.document = load_subtitles(&path).unwrap();
-        open.sync = DiskSync::open(&open.document, &mut open.history);
-        // the first line changes here and on disk
-        open.history.dispatch(&mut open.document, None, |document| {
-            document.subs.line_mut(0).text = "mine".into();
-        });
-        let mut theirs = load_subtitles(&path).unwrap();
-        theirs.subs.line_mut(0).text = "theirs".into();
-        save(&theirs);
-        let (document, history) = (&mut open.document, &mut open.history);
-        open.sync.check(document, history, Viewer::background());
-        assert_eq!(open.sync.conflict_count(), 1);
-        m.set_current(0);
-        m.run("sub_merge", None, &[]);
-        let open = m.core.documents.active_mut().unwrap();
-        let taken = open
-            .sync
-            .take_conflict(&mut open.document, &mut open.history, 0);
-        assert_eq!(taken, Taken::LineGone);
-        assert_eq!(texts(&m.core), ["mine\nb", "c"]);
     }
 }

@@ -1,5 +1,5 @@
--- The grid's operators on lines: what `d` and `y` do with the lines a
--- motion, a selection or a doubled key covers.
+-- The grid's operators on lines: what `d`, `y` and `_` do with the lines
+-- a motion, a selection or a doubled key covers.
 
 moosub.operator {
   name = "sub_delete",
@@ -24,6 +24,42 @@ moosub.operator {
     cx:yank_lines(span, args.register)
     local n = span.count
     cx:flash(("yanked %d sub%s"):format(n, n == 1 and "" or "s"))
+    if cx:mode() == "visual" then
+      cx:normal_mode()
+    end
+  end,
+}
+
+-- `text` without its leading and trailing line breaks.
+local function trim_breaks(text)
+  return (text:gsub("^\n+", ""):gsub("\n+$", ""))
+end
+
+moosub.operator {
+  name = "sub_merge",
+  description = "merge the subtitle lines covered by a motion or selection",
+  args = {},
+  run = function(cx, span)
+    -- doubled (`__`): the current line and the next, whatever the count
+    local first, last = span.first, span.last
+    if span.doubled then
+      first = cx:current()
+      last = first + 1
+    end
+    if last > cx:count() or first >= last then
+      return
+    end
+    -- a row each, so no row comes out blank
+    local rows = {}
+    for i = first, last do
+      local text = trim_breaks(cx:line(i).text)
+      if text ~= "" then
+        rows[#rows + 1] = text
+      end
+    end
+    cx:merge_lines(first, last, table.concat(rows, "\n"), cx:line(first).note, true)
+    cx:set_current(first)
+    cx:set_visual()
     if cx:mode() == "visual" then
       cx:normal_mode()
     end

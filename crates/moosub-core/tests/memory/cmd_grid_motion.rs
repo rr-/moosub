@@ -149,22 +149,3 @@ fn a_search_allocates_for_its_matches_not_the_document() {
     assert!(usage.peak <= 16_000, "{usage:?}"); // measured 13_730 B
     assert!(usage.retained <= 64, "{usage:?}"); // measured 26 B, the flash
 }
-
-#[test]
-fn a_merge_retains_about_the_lines_it_touched() {
-    let mut session = big_session();
-    let (registry, keymap) = commands();
-    session.core.editor.keymap = Arc::new(keymap);
-    // merged normal mode merges from timing mode, as bubblesub2 does
-    press(&mut session, &registry, &["T", "_", "_"]);
-    session.pump().unwrap();
-    let ((), usage) = common::measure(|| press(&mut session, &registry, &["_", "2", "j"]));
-    let open = session.core.documents.active().unwrap();
-    assert_eq!(open.document.subs.count(), LINES - 3);
-    // the merged line and the undo step keeping the three it replaced;
-    // the undo mirror is a list of pointers, not a copy of the lines
-    assert!(usage.retained <= 600, "{usage:?}"); // measured 479 B
-    assert!(usage.allocations <= 16, "{usage:?}"); // measured 14
-    // at its peak, one pointer per line while the undo step diffs
-    assert!(usage.peak <= LINES * 8 + 2_000, "{usage:?}"); // measured 80_559 B
-}

@@ -3547,3 +3547,212 @@ fn sub_delete_and_sub_yank_take_no_words() {
     }
     assert_eq!(texts(&keys.core).len(), 3);
 }
+
+mod merge {
+    use std::sync::Arc;
+
+    use moosub_core::ass::DumpOptions;
+    use moosub_core::disk_sync::{DiskSync, Taken, Viewer};
+    use moosub_core::document::languages::arrange;
+    use moosub_core::document::{Document, Selection, SubsNamespace, SubtitleLine};
+    use moosub_core::includes::IncludeCache;
+    use moosub_core::state::VimMode;
+    use moosub_core::subtitle_files::{load_subtitles, save_subtitles};
+
+    use super::{Keys, document, texts};
+
+    fn timed(text: &str, start: i64, end: i64) -> SubtitleLine {
+        SubtitleLine {
+            start_time_ms: start,
+            end_time_ms: end,
+            ..SubtitleLine::with_text(text)
+        }
+    }
+
+    fn merging(current: usize) -> Keys {
+        let mut keys = Keys::new(1);
+        let subs = &mut document(&mut keys.core).subs;
+        *subs = SubsNamespace::new(vec![
+            timed("a", 0, 1000),
+            timed("b", 1000, 2000),
+            timed("\nc\n", 2500, 3000),
+            timed("", 3000, 3500),
+            timed("e", 4000, 5000),
+        ]);
+        subs.set_current(Some(current));
+        keys
+    }
+
+    fn times(keys: &mut Keys) -> Vec<(i64, i64)> {
+        let subs = &document(&mut keys.core).subs;
+        subs.iter()
+            .map(|line| (line.start_time_ms, line.end_time_ms))
+            .collect()
+    }
+
+    #[test]
+    fn merging_joins_the_lines_a_motion_covers() {
+        // (current, keys, texts, times)
+        type Case = (
+            usize,
+            &'static str,
+            &'static [&'static str],
+            &'static [(i64, i64)],
+        );
+        let cases: [Case; 5] = [
+            (
+                0,
+                "_ _",
+                &["a\nb", "\nc\n", "", "e"],
+                &[(0, 2000), (2500, 3000), (3000, 3500), (4000, 5000)],
+            ),
+            // doubled merges the next line only, whatever the count
+            (
+                0,
+                "3 _ _",
+                &["a\nb", "\nc\n", "", "e"],
+                &[(0, 2000), (2500, 3000), (3000, 3500), (4000, 5000)],
+            ),
+            (
+                1,
+                "_ 2 j",
+                &["a", "b\nc", "e"],
+                &[(0, 1000), (1000, 3500), (4000, 5000)],
+            ),
+            (
+                3,
+                "_ k",
+                &["a", "b", "c", "e"],
+                &[(0, 1000), (1000, 2000), (2500, 3500), (4000, 5000)],
+            ),
+            // the last line has no next one to merge with
+            (
+                4,
+                "_ _",
+                &["a", "b", "\nc\n", "", "e"],
+                &[
+                    (0, 1000),
+                    (1000, 2000),
+                    (2500, 3000),
+                    (3000, 3500),
+                    (4000, 5000),
+                ],
+            ),
+        ];
+        for (current, typed, expected_texts, expected_times) in cases {
+            let mut keys = merging(current);
+            keys.press(typed);
+            assert_eq!(texts(&keys.core), expected_texts, "{typed} from {current}");
+            assert_eq!(times(&mut keys), expected_times, "{typed} from {current}");
+            assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+        }
+    }
+
+    #[test]
+    fn a_merge_lands_on_the_merged_line_as_one_undo_step() {
+        let mut keys = merging(3);
+        document(&mut keys.core).subs.selection = Some(Selection::range(3, 4));
+        keys.press("_ G");
+        assert_eq!(texts(&keys.core), ["a", "b", "\nc\n", "e"]);
+        assert_eq!(keys.current(), Some(3));
+        assert_eq!(document(&mut keys.core).subs.selection, None);
+        let open = keys.core.documents.active().unwrap();
+        assert_eq!(open.history.undo_len(), 1);
+    }
+
+    #[test]
+    fn a_doubled_merge_ignores_a_selection() {
+        let mut keys = merging(0);
+        document(&mut keys.core).subs.selection = Some(Selection::range(2, 4));
+        keys.press("_ _");
+        assert_eq!(texts(&keys.core), ["a\nb", "\nc\n", "", "e"]);
+        assert_eq!(document(&mut keys.core).subs.selection, None);
+    }
+
+    #[test]
+    fn visual_merge_joins_the_selection() {
+        let mut keys = merging(0);
+        keys.press("v 2 J _");
+        assert_eq!(texts(&keys.core), ["a\nb\nc", "", "e"]);
+        assert_eq!(keys.current(), Some(0));
+        // visual_apply reopens the field editor, as for any operator
+        assert_eq!(keys.core.editor.modal.mode, VimMode::TextNormal);
+    }
+
+    #[test]
+    fn merging_keeps_the_first_lines_note_in_a_new_line() {
+        let mut keys = merging(0);
+        let subs = &mut document(&mut keys.core).subs;
+        subs.line_mut(0).note = "first".into();
+        subs.line_mut(1).note = "second".into();
+        let id = subs.line(0).id;
+        keys.press("_ _");
+        let line = document(&mut keys.core).subs.line(0);
+        assert_eq!((line.text.as_str(), line.note.as_str()), ("a\nb", "first"));
+        assert_ne!(line.id, id);
+    }
+
+    #[test]
+    fn merging_stacks_every_language_a_row_each() {
+        let view = Arc::new(("en".to_owned(), "ja".to_owned()));
+        let line = |pairs: &[(&str, &str)]| {
+            let mut line = SubtitleLine::default();
+            let contents = pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect();
+            arrange(&mut line, &view, contents);
+            line
+        };
+        let mut keys = merging(0);
+        let open = document(&mut keys.core);
+        open.languages = vec!["ja".into(), "pl".into(), "en".into()];
+        open.view = Some(Arc::clone(&view));
+        open.subs = SubsNamespace::new(vec![
+            line(&[("en", "one"), ("ja", "ichi"), ("pl", "\njeden")]),
+            line(&[("en", "two"), ("ja", "ni"), ("pl", "dwa\n")]),
+        ]);
+        open.subs.set_current(Some(0));
+        keys.press("_ _");
+        let merged = document(&mut keys.core).subs.line(0);
+        assert_eq!(
+            (merged.text.as_str(), merged.note.as_str()),
+            ("one\ntwo", "ichi\nni")
+        );
+        assert_eq!(merged.texts, [("pl".to_owned(), "jeden\ndwa".to_owned())]);
+    }
+
+    #[test]
+    fn a_disk_conflict_on_the_first_line_does_not_land_on_the_merged_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("subs.ass");
+        let save = |document: &Document| {
+            let options = DumpOptions::default();
+            save_subtitles(document, &path, &mut IncludeCache::new(), options).unwrap();
+        };
+        let mut keys = Keys::new(3);
+        let open = keys.core.documents.active_mut().unwrap();
+        open.document.source_path = Some(path.clone());
+        save(&open.document);
+        open.document = load_subtitles(&path).unwrap();
+        open.sync = DiskSync::open(&open.document, &mut open.history);
+        // the first line changes here and on disk
+        open.history.dispatch(&mut open.document, None, |document| {
+            document.subs.line_mut(0).text = "mine".into();
+        });
+        let mut theirs = load_subtitles(&path).unwrap();
+        theirs.subs.line_mut(0).text = "theirs".into();
+        save(&theirs);
+        let (document, history) = (&mut open.document, &mut open.history);
+        open.sync.check(document, history, Viewer::background());
+        assert_eq!(open.sync.conflict_count(), 1);
+        document.subs.set_current(Some(0));
+        keys.press("_ _");
+        let open = keys.core.documents.active_mut().unwrap();
+        let taken = open
+            .sync
+            .take_conflict(&mut open.document, &mut open.history, 0);
+        assert_eq!(taken, Taken::LineGone);
+        assert_eq!(texts(&keys.core), ["mine\nline 1", "line 2"]);
+    }
+}

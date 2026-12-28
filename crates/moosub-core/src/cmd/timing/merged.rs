@@ -839,12 +839,9 @@ mod tests {
         assert_eq!(core.editor.flash.as_deref(), Some("yanked 2 subs"));
         assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         assert!(subs(&mut core).selection.is_none());
-        subs(&mut core).selection = Some(Selection::range(3, 1));
-        ex(&mut core, &registry, "visual_apply sub_merge");
-        assert_eq!(texts(&core), ["0", "1\n2\n3", "4"]);
         subs(&mut core).selection = Some(Selection::range(0, 1));
         ex(&mut core, &registry, "visual_apply sub_delete");
-        assert_eq!(texts(&core), ["4"]);
+        assert_eq!(texts(&core), ["2", "3", "4"]);
         ex(&mut core, &registry, "visual_apply sub_paste");
         assert!(
             core.editor

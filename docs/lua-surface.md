@@ -12,13 +12,12 @@ Lua commands are `Edit`s only. `moosub.command` registers a
 the count as `args.count` and reaches the editor through `moosub.Cx`.
 The files in `commands/` use it for what only needs lines, settings,
 `cx:run` and friends. What still lives in Rust (`crates/moosub-core/src/cmd`)
-by kind, from the registry (`relative`, `sub_delete` and `sub_yank` are
-Lua since round 1: `commands/motions.lua`, `commands/operators.lua`):
+by kind, from the registry (`relative`, `sub_delete`, `sub_yank` and
+`sub_merge` are Lua: `commands/motions.lua`, `commands/operators.lua`):
 
 | kind | commands |
 |---|---|
 | `Motion` (5) | `goto_silence`, `search_next`, `search_previous`, `spellcheck_next`, `spellcheck_previous` |
-| `Operator` (1) | `sub_merge` |
 | `FieldMotion` (20) | `char`, `word`, `word_end`, `big_word`, `big_word_end`, `home`, `end`, `line`, `up`, `down`, `flow`, `find`, `till`, `repeat_find`, `repeat_find_opposite`, `matching_delimiter`, `inner_quote`, `around_quote`, `inner_delimited`, `around_delimited` |
 | `FieldOperator` (6) | `field_yank`, the two cuts (`d`, `c`) and the three case operators (lower, upper, swap) |
 | register users among the `Edit`s | `sub_paste`, `sub_paste_text`, `smart_paste`, `field_paste`, `cmdline_paste`, `style_yank`, `style_paste`, `sub_yank_line`, `sub_delete_line`, `delete_line_or_sub`, `join_lines` |
@@ -111,10 +110,11 @@ no current line is not run.
 `cx:run`) but is not listed, completed or typable after `:`.
 
 `Span` is what `Span::Doubled` and `Span::To` plus the selection and the
-count collapse to in `SubYank` (`grid_motion.rs`). It has no `doubled`
-or `selected` flag: an operator gets `first..last` and, for what is left
-(`sub_delete` leaving visual mode), asks `cx:mode()`. A field is added
-only when a real operator needs one.
+count collapse to. `span.doubled` says the key was typed twice, for an
+operator whose doubled form is not "the current line and `count - 1`
+after it": `sub_merge`'s is the current line and the next. It has no
+`selected` flag: for that (`sub_delete` leaving visual mode) an operator
+asks `cx:mode()`.
 
 ```lua
 ---@class moosub.FieldMotionSpec
@@ -376,7 +376,7 @@ There are three syntaxes in play, and the surface must say which is which:
 | `relative` (done), `goto_silence` | `moosub.motion`, `MotionCx` | 5-10 lines each |
 | `search_next`, `search_previous` | `moosub.motion`, `regex.search`, search state, flash | 25 lines |
 | `spellcheck_next/previous` | `moosub.motion`, `cx:problems()` (exists) | 15 lines |
-| `sub_delete`, `sub_yank` (done), `sub_merge` | `moosub.operator`, `Span`, registers | 10-25 lines each |
+| `sub_delete`, `sub_yank`, `sub_merge` (done) | `moosub.operator`, `Span`, registers | 10-25 lines each |
 | `sub_paste`, `sub_paste_text`, `smart_paste` | `paste_lines`, `cx:register` | 15-30 lines |
 | `delete_line_or_sub`, `sub_yank_line`, `sub_delete_line`, `join_lines` | `cx:run`, `Span`/selection | 10-20 lines |
 | `style_yank`, `style_paste` | `cx:register`, `set_register`, style API (exists) | 15 lines |
@@ -550,9 +550,10 @@ Sections 3 and 2.
 
 Answers from the review of this proposal.
 
-1. `Span` has `first`, `last` and `lines()` only. `doubled` and
-   `selected` are dropped; `cx:mode()` covers what is left, and a field
-   comes back when a real operator needs it.
+1. `Span` has `first`, `last`, `count`, `contiguous`, `doubled` and
+   `lines()`. `doubled` came back with `sub_merge`, whose doubled form
+   merges the next line whatever the count; `selected` stays dropped,
+   `cx:mode()` covers it.
 2. `cx:field()` is its own later round. Round 1 is the registration
    (`moosub.motion`, `moosub.operator`), the line motions and operators
    and `cx:run_counted`. In the field round the rare motions

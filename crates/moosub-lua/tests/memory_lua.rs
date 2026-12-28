@@ -750,3 +750,14 @@ fn a_long_delete_costs_what_a_short_one_does_and_keeps_only_its_undo_step() {
         );
     }
 }
+
+#[test]
+fn a_merge_keeps_only_the_merged_line_and_its_undo_step() {
+    let usage = key_usage(&["_ 2 j"]);
+    // the operator's call and the three lines read into Lua; Rust's was 14
+    assert!(usage.allocations <= 140, "{usage:?}"); // measured 109
+    // the merged line and the undo step keeping the three it replaced
+    assert!(usage.retained <= 640, "{usage:?}"); // measured 508 B
+    // at its peak, one pointer per line of the 10k while the undo step diffs
+    assert!(usage.peak <= 10_000 * 8 + 4_000, "{usage:?}"); // measured 82_725 B
+}

@@ -120,21 +120,25 @@ impl Operator for LuaOperator {
             return Ok(());
         };
         let lines = match span {
-            Span::Doubled if subs.selection.is_some() => SpanView::List(subs.target_indices()),
+            Span::Doubled if subs.selection.is_some() => SpanLines::List(subs.target_indices()),
             Span::Doubled => {
                 let count = count.unwrap_or(1).max(1) as usize;
-                SpanView::Range {
+                SpanLines::Range {
                     first: current,
                     last: subs.clamp_index(current.saturating_add(count - 1)),
                 }
             }
             Span::To(target) => {
                 let target = subs.clamp_index(target);
-                SpanView::Range {
+                SpanLines::Range {
                     first: current.min(target),
                     last: current.max(target),
                 }
             }
+        };
+        let lines = SpanView {
+            lines,
+            doubled: matches!(span, Span::Doubled),
         };
         let lua = &command.lua;
         let host = jobs::host(lua).map_err(|e| CommandError::Failed(e.to_string()))?;
@@ -157,15 +161,22 @@ impl Operator for LuaOperator {
     }
 }
 
-/// `span` in a plugin's operator: the 0-based lines, ascending. A
-/// range for what a motion or a count covers, so a big one is two
-/// numbers; a list only for a selection, which need not be contiguous.
-pub(super) enum SpanView {
+/// `span` in a plugin's operator: its lines, and whether its key was
+/// typed twice.
+pub(super) struct SpanView {
+    pub(super) lines: SpanLines,
+    doubled: bool,
+}
+
+/// The 0-based lines of a [`SpanView`], ascending. A range for what a
+/// motion or a count covers, so a big one is two numbers; a list only
+/// for a selection, which need not be contiguous.
+pub(super) enum SpanLines {
     Range { first: usize, last: usize },
     List(Vec<usize>),
 }
 
-impl SpanView {
+impl SpanLines {
     fn first(&self) -> Option<usize> {
         match self {
             Self::Range { first, .. } => Some(*first),
@@ -191,19 +202,20 @@ impl SpanView {
 
 impl UserData for SpanView {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("first", |_, this| Ok(this.first().map(|at| at + 1)));
-        fields.add_field_method_get("last", |_, this| Ok(this.last().map(|at| at + 1)));
-        fields.add_field_method_get("count", |_, this| Ok(this.count()));
+        fields.add_field_method_get("first", |_, this| Ok(this.lines.first().map(|at| at + 1)));
+        fields.add_field_method_get("last", |_, this| Ok(this.lines.last().map(|at| at + 1)));
+        fields.add_field_method_get("count", |_, this| Ok(this.lines.count()));
         fields.add_field_method_get("contiguous", |_, this| {
-            Ok(matches!(this, SpanView::Range { .. }))
+            Ok(matches!(this.lines, SpanLines::Range { .. }))
         });
+        fields.add_field_method_get("doubled", |_, this| Ok(this.doubled));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("lines", |_, this, ()| {
-            Ok(match this {
-                SpanView::Range { first, last } => (first + 1..=last + 1).collect::<Vec<_>>(),
-                SpanView::List(lines) => lines.iter().map(|at| at + 1).collect(),
+            Ok(match &this.lines {
+                SpanLines::Range { first, last } => (first + 1..=last + 1).collect::<Vec<_>>(),
+                SpanLines::List(lines) => lines.iter().map(|at| at + 1).collect(),
             })
         });
     }

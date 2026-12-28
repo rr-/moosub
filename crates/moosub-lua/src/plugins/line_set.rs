@@ -5,7 +5,7 @@
 use mlua::{FromLua, Lua, UserDataRef, Value};
 
 use super::LuaCx;
-use super::kinds::SpanView;
+use super::kinds::{SpanLines, SpanView};
 
 /// What a script passed as its lines.
 pub(super) enum LineSet {
@@ -38,12 +38,12 @@ impl LineSet {
                 .map(|&at| LuaCx::index(at, len))
                 .collect::<mlua::Result<Vec<_>>>()
                 .map(Picked::List),
-            Self::Span(span) => match &**span {
-                SpanView::Range { first, last } => {
+            Self::Span(span) => match &span.lines {
+                SpanLines::Range { first, last } => {
                     LuaCx::index(i64::try_from(last + 1).unwrap_or(i64::MAX), len)?;
                     Ok(Picked::Range(*first, *last))
                 }
-                SpanView::List(lines) => lines
+                SpanLines::List(lines) => lines
                     .iter()
                     .map(|&at| LuaCx::index(i64::try_from(at + 1).unwrap_or(i64::MAX), len))
                     .collect::<mlua::Result<Vec<_>>>()

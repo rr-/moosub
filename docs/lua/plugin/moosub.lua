@@ -1796,10 +1796,10 @@ function Cx:pick_boundary(i, boundary) end
 ---@param pieces moosub.LinePiece[] What it becomes, in order; at least one.
 function Cx:split_line(i, pieces) end
 
----Makes lines `first` to `last` one line: line `first`, ending
----where line `last` does, with `text` and `note`. In a
----multilingual document the other languages' texts are the
----lines' own, one after the other.
+---Makes lines `first` to `last` one new line: a copy of line
+---`first` with a new identity, ending where line `last` does,
+---with `text` and `note`. In a multilingual document the other
+---languages' texts are the lines' own, one after the other.
 ---
 ---*For plugins only.*
 ---
@@ -1808,7 +1808,8 @@ function Cx:split_line(i, pieces) end
 ---@param last integer The last line's number.
 ---@param text string The new text.
 ---@param note string The new note.
-function Cx:merge_lines(first, last, text, note) end
+---@param rows? boolean Whether the other languages' texts go a row each, their own leading and trailing breaks trimmed and empty ones left out, instead of running together. Default false.
+function Cx:merge_lines(first, last, text, note, rows) end
 
 ---Lines the edges of the lines that line `i` includes up with
 ---this video's scene cuts, where they sit a frame or two off
@@ -1881,6 +1882,7 @@ function MotionCx:viewport() end
 ---@field last integer The last line, from 1.
 ---@field count integer How many lines it covers.
 ---@field contiguous boolean Whether it is every line from `first` to `last`. False for a selection, which need not be.
+---@field doubled boolean Whether the operator's key was typed twice (`dd`), rather than followed by a motion; true with a selection too.
 local Span = {}
 
 ---Every line of the span, in order, as a list: for a long

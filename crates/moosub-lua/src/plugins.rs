@@ -38,7 +38,9 @@ use moosub_core::cmd::{
     Spec, enter_timing_once, marks, nearest_frame, no_video, preview_around, reopen_field_edit,
     set_boundary, step_frames,
 };
-use moosub_core::document::languages::{arrange_keeping_text, merged_contents, tail_fields};
+use moosub_core::document::languages::{
+    arrange_keeping_text, join_rows, merged_contents, tail_fields,
+};
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document, Selection};
 use moosub_core::editor::{Editor, Overlay};
@@ -1561,10 +1563,10 @@ end"
                 errors "When there's no line `i`, or no pieces."
                 scope Plugin since 7;
 
-                /// Makes lines `first` to `last` one line: line `first`, ending
-                /// where line `last` does, with `text` and `note`. In a
-                /// multilingual document the other languages' texts are the
-                /// lines' own, one after the other.
+                /// Makes lines `first` to `last` one new line: a copy of line
+                /// `first` with a new identity, ending where line `last` does,
+                /// with `text` and `note`. In a multilingual document the other
+                /// languages' texts are the lines' own, one after the other.
                 fn "merge_lines"(
                     /// The first line's number, from 1.
                     first: "integer",
@@ -1574,6 +1576,10 @@ end"
                     text: "string",
                     /// The new note.
                     note: "string",
+                    /// Whether the other languages' texts go a row each, their
+                    /// own leading and trailing breaks trimmed and empty ones
+                    /// left out, instead of running together. Default false.
+                    rows: "boolean?",
                 )
                 errors "When there's no line `first` to `last`."
                 scope Plugin since 7;
@@ -1687,6 +1693,9 @@ end"
                 /// Whether it is every line from `first` to `last`. False
                 /// for a selection, which need not be.
                 contiguous: "boolean",
+                /// Whether the operator's key was typed twice (`dd`), rather
+                /// than followed by a motion; true with a selection too.
+                doubled: "boolean",
             ],
             methods: lua_api! {
                 /// Every line of the span, in order, as a list: for a long
@@ -2833,7 +2842,7 @@ impl LuaCx<'_, '_> {
         });
         methods.add_method_mut(
             "merge_lines",
-            |_, this, (first, last, text, note): (i64, i64, String, String)| {
+            |_, this, (first, last, text, note, rows): (i64, i64, String, String, Option<bool>)| {
                 let subs = &mut this.document()?.subs;
                 let first = Self::index(first, subs.count())?;
                 let last = Self::index(last, subs.count())?;
@@ -2841,14 +2850,17 @@ impl LuaCx<'_, '_> {
                     return Err(mlua::Error::runtime("line `last` comes before `first`"));
                 }
                 let segment = || (first..=last).map(|index| subs.line(index));
-                let contents = merged_contents(segment(), |parts: &[&str]| parts.concat());
-                let end_ms = subs.line(last).end_time_ms;
-                subs.splice(first + 1..=last, std::iter::empty());
-                let merged = subs.line_mut(first);
-                merged.end_time_ms = end_ms;
+                let contents = if rows.unwrap_or(false) {
+                    merged_contents(segment(), join_rows)
+                } else {
+                    merged_contents(segment(), |parts: &[&str]| parts.concat())
+                };
+                let mut merged = subs.line(first).duplicate();
+                merged.end_time_ms = subs.line(last).end_time_ms;
                 merged.text = text;
                 merged.note = note;
-                arrange_keeping_text(merged, contents);
+                arrange_keeping_text(&mut merged, contents);
+                subs.splice(first..=last, [Arc::new(merged)]);
                 Ok(())
             },
         );
