@@ -378,12 +378,12 @@ impl Input<'_> {
         // and vim's short `guu`
         if keys == trigger || (trigger.len() > 1 && keys == &trigger[trigger.len() - 1..]) {
             let doubled: Vec<String> = trigger.iter().chain(keys).cloned().collect();
-            let count = input.operator.count;
+            let count = resolve_count(input.operator.count, input.take_count());
             input.clear();
             let Some(binding) = keymap.get_exact(mode, &doubled) else {
                 return Ok(());
             };
-            // `3dd`: the count typed before the operator goes to the
+            // `3dd`, `d3d`, `2d3d`: both counts, multiplied, go to the
             // doubled key's command
             input.count = count;
             return self.binding(binding);
@@ -873,6 +873,18 @@ mod tests {
         assert_eq!(m.mode(), VimMode::Normal);
         m.press("u");
         assert_eq!(m.texts().len(), 6);
+    }
+
+    #[test]
+    fn a_doubled_operator_takes_both_counts() {
+        for (keys, deleted) in [("3 d d", 3), ("d 3 d", 3), ("2 d 2 d", 4)] {
+            let mut m = Machine::new(1);
+            let open = m.core.documents.active_mut().unwrap();
+            open.document.subs.line_mut(0).text = "a\nb\nc\nd\ne\nf".to_owned();
+            m.core.sync_merged_edit();
+            m.press(keys);
+            assert_eq!(m.texts()[0], &"a\nb\nc\nd\ne\nf"[deleted * 2..], "{keys}");
+        }
     }
 
     #[test]
