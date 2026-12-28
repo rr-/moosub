@@ -2212,6 +2212,11 @@ struct LuaCx<'c, 'a> {
     soft: Option<HashMap<usize, String>>,
 }
 
+/// The error of a primitive that needs a document when none is open.
+fn no_document() -> mlua::Error {
+    mlua::Error::runtime(CommandError::NoDocument.to_string())
+}
+
 impl LuaCx<'_, '_> {
     fn document(&mut self) -> mlua::Result<&mut Document> {
         self.cx
@@ -2260,8 +2265,7 @@ impl LuaCx<'_, '_> {
             "set_current",
             |_, this, (at, follow): (i64, Option<bool>)| {
                 let (document, editor, _) = this.cx.parts();
-                let document = document
-                    .ok_or_else(|| mlua::Error::runtime(CommandError::NoDocument.to_string()))?;
+                let document = document.ok_or_else(no_document)?;
                 let subs = &mut document.subs;
                 let at = Self::index(at, subs.count())?;
                 if !follow.unwrap_or(true) {
@@ -2367,8 +2371,7 @@ impl LuaCx<'_, '_> {
         });
         methods.add_method_mut("snap_includes", |_, this, at: i64| {
             let (document, editor, _) = this.cx.parts();
-            let document = document
-                .ok_or_else(|| mlua::Error::runtime(CommandError::NoDocument.to_string()))?;
+            let document = document.ok_or_else(no_document)?;
             let at = Self::index(at, document.subs.count())?;
             let fail = |message: String| mlua::Error::external(Fail(message));
             if document.subs.line(at).extras().include.is_empty() {
@@ -2615,8 +2618,7 @@ impl LuaCx<'_, '_> {
                     }
                 };
                 let (document, editor, _) = this.cx.parts();
-                let document = document
-                    .ok_or_else(|| mlua::Error::runtime(CommandError::NoDocument.to_string()))?;
+                let document = document.ok_or_else(no_document)?;
                 let subs = &mut document.subs;
                 let at = Self::index(at, subs.count())?;
                 let frames = editor.services.media.frame_times();
@@ -2782,7 +2784,7 @@ impl LuaCx<'_, '_> {
     fn add_reading_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut("problems", |lua, this, ()| {
             let (document, editor, _) = this.cx.parts();
-            let document = document.ok_or_else(|| mlua::Error::runtime("no document"))?;
+            let document = document.ok_or_else(no_document)?;
             let language = checking_language(document);
             let environment = Environment::for_editor(document, &language, editor);
             let by_line = editor.services.problems.borrow_mut().line_problems(
@@ -2807,7 +2809,7 @@ impl LuaCx<'_, '_> {
         methods.add_method_mut("soft_broken", |_, this, at: i64| {
             if this.soft.is_none() {
                 let (document, editor, _) = this.cx.parts();
-                let document = document.ok_or_else(|| mlua::Error::runtime("no document"))?;
+                let document = document.ok_or_else(no_document)?;
                 this.soft = Some(
                     editor
                         .services
