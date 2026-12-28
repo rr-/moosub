@@ -626,7 +626,7 @@ fn set_from_the_command_line_allocates_a_small_constant() {
     assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
 }
 
-/// The grid's own normal mode over the bundled bindings, so the keys run
+/// Timing mode over the bundled bindings, so the keys run
 /// the Lua `relative`, `sub_delete` and `sub_yank`.
 fn keys() -> (Core, Registry, Plugins) {
     let (mut core, registry, plugins) = commands();
@@ -634,9 +634,8 @@ fn keys() -> (Core, Registry, Plugins) {
     let warnings = load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
     assert!(warnings.is_empty(), "{warnings:?}");
     core.editor.keymap = Arc::new(keymap);
-    core.editor.modal.grid_normal = true;
     core.editor.modal.field_edit = None;
-    core.editor.modal.mode = VimMode::Normal;
+    core.editor.modal.mode = VimMode::Timing;
     (core, registry, plugins)
 }
 

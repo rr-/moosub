@@ -25,127 +25,11 @@ any <a-2> play_region_around --start --after
 any <a-3> play_region_around --end --before
 any <a-4> play_region_around --end --after
 
-normal  r          play_current_subtitle
-normal  u          undo
-normal  <c-r>      redo
-normal  <c-l>      unselect
-normal  p          toggle_pause
-normal  :          enter_mode command_line
-normal  <enter>    goto_counted_subtitle
-normal  e          start_field_edit text
-normal  E          start_field_edit text --clear
-normal  gg         goto_first
-normal  gn         new_tab
-normal  gt         next_tab
-normal  gT         prev_tab
-normal  j          relative 1
-normal  k          relative -1
-normal  G          goto_absolute
-normal  zt         scroll_cursor --top
-normal  zb         scroll_cursor --bottom
-normal  z.         scroll_cursor --middle
-normal  zz         scroll_cursor --middle
-normal  <c-d>      half_page_down
-normal  <c-u>      half_page_up
-normal  <pagedown> page_down
-normal  <pageup>   page_up
-normal  /          enter_mode search
-normal  ?          enter_mode search_backward
-normal  n          search_next --all
-normal  N          search_previous --all
-normal  ]s         spellcheck_next
-normal  [s         spellcheck_previous
-normal  ]p         problem_next
-normal  [p         problem_previous
-normal  gf         fix
-normal  .          seek_relative 1 --frames
-normal  ,          seek_relative -1 --frames
-normal  h          seek_relative -1 --seconds
-normal  l          seek_relative 1 --seconds
-normal  H          seek_relative -5 --seconds
-normal  L          seek_relative 5 --seconds
-normal  F          scroll_waveform -0.1
-normal  f          scroll_waveform 0.1
-normal  gK          sub_move --above
-normal  gJ          sub_move --below
-normal  ga         cycle_actor
-normal  gA         cycle_actor --reverse
-normal  gs         cycle_style
-normal  gS         cycle_style --reverse
-normal  -          zoom_waveform 1 --seconds
-normal  =          zoom_waveform -1 --seconds
-normal  z0         reset_waveform_zoom
-normal  ct         start_field_edit text
-normal  cc         start_field_edit text --clear
-normal  ca         start_field_edit actor
-normal  cA         start_field_edit actor --clear
-normal  cs         start_field_edit style
-normal  cS         start_field_edit style --clear
-normal  cn         start_field_edit note
-normal  cN         start_field_edit note --clear
-normal  S          sub_set_time --start
-normal  X          sub_set_time --end
-normal  ;          sub_seek_to_boundary --start
-normal  '          sub_seek_to_boundary --end
-normal  o          sub_seek_to_other_boundary
-normal  <bar>      split_sub
-normal  gh         sub_glue_prev
-normal  gl         sub_glue_next
-normal  _          sub_merge
-normal  d          sub_delete
-normal  y          sub_yank
-normal  P          sub_paste --before
-normal  <c-enter>  sub_insert --after
-normal  <c-s-enter> sub_insert --before
-normal  T          enter_mode timing
-normal  v          enter_mode visual
-normal  t          toggle_current_selection
-normal  <lt>       snap_sub_boundary --start --prev
-normal  <gt>       snap_sub_boundary --end --next
-normal  g[         adjust_volume -5
-normal  g]         adjust_volume 5
-normal  g(         adjust_playback_speed -0.1
-normal  g)         adjust_playback_speed 0.1
-normal  gm         toggle_mute
-normal  gc         toggle_comment
-normal  gp         save_screenshot
-normal  gw         save_audio_sample
-
 # timing: digit-row cluster (bare digits are counts)
-normal  !          sub_shift_time -1 --frames --start
-normal  @          sub_shift_time 1 --frames --start
-normal  #          sub_shift_time -1 --frames --end
-normal  $          sub_shift_time 1 --frames --end
 # ] next, [ previous: k keyframe, c scene cut, g gap between lines
 # (} and { are short for ]g and [g)
-normal  ]k         seek_to_keyframe --next
-normal  [k         seek_to_keyframe --prev
-normal  ]c         seek_to_scene_change --next
-normal  [c         seek_to_scene_change --prev
-normal  ]g         goto_silence 1
-normal  [g         goto_silence -1
-normal  }          goto_silence 1
-normal  {          goto_silence -1
 
 # timing: boundary grammar -- s = start, x = end, then a seek-style motion
-normal  s,         sub_shift_time -1 --frames --start
-normal  s.         sub_shift_time 1 --frames --start
-normal  sh         sub_shift_time -500 --ms --start
-normal  sl         sub_shift_time 500 --ms --start
-normal  s(         snap_to_keyframe --start --prev
-normal  s)         snap_to_keyframe --start --next
-normal  ss         sub_set_time --start
-normal  sb         snap_sub_boundary --start --prev
-normal  sp         play_region_around --start
-normal  x,         sub_shift_time -1 --frames --end
-normal  x.         sub_shift_time 1 --frames --end
-normal  xh         sub_shift_time -500 --ms --end
-normal  xl         sub_shift_time 500 --ms --end
-normal  x(         snap_to_keyframe --end --prev
-normal  x)         snap_to_keyframe --end --next
-normal  xx         sub_set_time --end
-normal  xw         snap_sub_boundary --end --next
-normal  xp         play_region_around --end
 
 timing  :          enter_mode command_line
 timing  G          goto_absolute
@@ -171,9 +55,55 @@ timing  -          zoom_waveform 1 --seconds
 timing  =          zoom_waveform -1 --seconds
 timing  z0         reset_waveform_zoom
 
-# visual inherits motions from normal; only overrides listed here
+# visual: whole subtitles, from V in normal mode; the keys work on the
+# selection
 visual  v          enter_mode normal
 visual  o          swap_selection_ends
+visual  j          relative 1
+visual  k          relative -1
+visual  gg         goto_first
+visual  G          goto_absolute
+visual  <enter>    goto_counted_subtitle
+visual  zt         scroll_cursor --top
+visual  zb         scroll_cursor --bottom
+visual  z.         scroll_cursor --middle
+visual  zz         scroll_cursor --middle
+visual  <c-d>      half_page_down
+visual  <c-u>      half_page_up
+visual  <pagedown> page_down
+visual  <pageup>   page_up
+visual  :          enter_mode command_line
+visual  /          enter_mode search
+visual  ?          enter_mode search_backward
+visual  n          search_next --all
+visual  N          search_previous --all
+visual  <c-n>      search_next --all
+visual  <c-p>      search_previous --all
+visual  <c-l>      unselect
+visual  T          enter_mode timing
+visual  gK         sub_move --above
+visual  gJ         sub_move --below
+visual  ga         cycle_actor
+visual  gA         cycle_actor --reverse
+visual  gs         cycle_style
+visual  gS         cycle_style --reverse
+visual  gc         toggle_comment
+visual  gh         sub_glue_prev
+visual  gl         sub_glue_next
+visual  gj         merge_next
+visual  \          unglue_next
+visual  !          sub_shift_time -1 --frames --start
+visual  @          sub_shift_time 1 --frames --start
+visual  #          sub_shift_time -1 --frames --end
+visual  $          sub_shift_time 1 --frames --end
+visual  ct         start_field_edit text
+visual  cc         start_field_edit text --clear
+visual  ca         start_field_edit actor
+visual  cA         start_field_edit actor --clear
+visual  cs         start_field_edit style
+visual  cS         start_field_edit style --clear
+visual  cn         start_field_edit note
+visual  cN         start_field_edit note --clear
 
 command_line <esc>       cmdline_cancel
 command_line <enter>     cmdline_execute
@@ -446,7 +376,6 @@ text_normal  /          enter_mode search
 text_normal  ?          enter_mode search_backward
 text_normal  *          search_word
 text_normal  #          search_word --backward
-normal  ?          enter_mode search_backward
 text_normal  n          search_next --all
 text_normal  N          search_previous --all
 text_normal  'a         focus_field actor
@@ -559,8 +488,7 @@ text_normal  <lt>       seek_relative -0.5 --seconds
 text_normal  <gt>       seek_relative 0.5 --seconds
 timing       J          merge_next
 
-# the same key does the same in normal, timing and text_normal mode where it
-# can: the grid and video commands, which don't need the text field open
+# the same key does the same in timing and text_normal mode where it can: the grid and video commands, which don't need the text field open
 text_normal  .            seek_relative 1 --frames
 text_normal  -            zoom_waveform 1 --seconds
 text_normal  =            zoom_waveform -1 --seconds
@@ -573,7 +501,3 @@ text_normal  <c-n>        search_next --all
 timing       T            enter_mode timing
 timing       gj           merge_next
 timing       <c-s-enter>  sub_insert --before
-normal       gj           merge_next
-normal       \            unglue_next
-normal       <c-p>        search_previous --all
-normal       <c-n>        search_next --all

@@ -176,20 +176,24 @@ mod tests {
         let dir = TempDir::new();
         let paths = Paths::under(dir.path());
         fs::create_dir_all(paths.config_dir()).unwrap();
-        fs::write(paths.bindings_path(), "unbind normal u\nnormal X redo\n").unwrap();
+        fs::write(
+            paths.bindings_path(),
+            "unbind text_normal u\ntext_normal X redo\n",
+        )
+        .unwrap();
         let registry = registry();
         let mut editor = Editor {
             keymap: Arc::new(load_bundled_keymap(&registry).0),
             ..Editor::default()
         };
-        assert!(editor.keymap.get(Mode::Normal, &["u"]).is_some());
+        assert!(editor.keymap.get(Mode::TextNormal, &["u"]).is_some());
 
         let warnings = load_persisted_keymap(&mut editor, &paths, &registry);
 
         assert_eq!(warnings, Vec::<String>::new());
-        assert!(editor.keymap.get(Mode::Normal, &["u"]).is_none());
+        assert!(editor.keymap.get(Mode::TextNormal, &["u"]).is_none());
         assert!(matches!(
-            editor.keymap.get(Mode::Normal, &["X"]),
+            editor.keymap.get(Mode::TextNormal, &["X"]),
             Some(Binding::Command { target, .. }) if target == "redo"
         ));
         assert!(editor.user_bindings.is_some());

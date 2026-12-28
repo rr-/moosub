@@ -3356,11 +3356,12 @@ struct Keys {
 }
 
 impl Keys {
+    /// `lines` lines in timing mode, where `d`, `y` and `_` are the line
+    /// operators.
     fn new(lines: usize) -> Self {
         let mut keys = Self::merged(lines);
-        keys.core.editor.modal.grid_normal = true;
         keys.core.editor.modal.field_edit = None;
-        keys.core.editor.modal.mode = VimMode::Normal;
+        keys.core.editor.modal.mode = VimMode::Timing;
         keys
     }
 
@@ -3428,7 +3429,7 @@ fn dd_deletes_count_lines_from_the_current_one() {
     let mut keys = Keys::new(6);
     keys.press("j 2 d d");
     assert_eq!(texts(&keys.core), ["line 0", "line 3", "line 4", "line 5"]);
-    assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+    assert_eq!(keys.core.editor.modal.mode, VimMode::Timing);
     keys.press("u");
     assert_eq!(texts(&keys.core).len(), 6);
 }
@@ -3439,14 +3440,15 @@ fn escape_drops_a_pending_operator_then_leaves_visual_mode() {
     keys.press("d");
     assert_eq!(keys.core.editor.modal.mode, VimMode::OpPending);
     keys.press("<esc>");
-    assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+    assert_eq!(keys.core.editor.modal.mode, VimMode::Timing);
     keys.press("j");
     assert_eq!((keys.current(), texts(&keys.core).len()), (Some(1), 4));
-    keys.press("v 2 <esc>");
+    let mut keys = Keys::merged(4);
+    keys.press("V 2 <esc>");
     // the first <esc> drops the count, the second leaves the mode
     assert_eq!(keys.core.editor.modal.mode, VimMode::Visual);
     keys.press("<esc>");
-    assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+    assert_eq!(keys.core.editor.modal.mode, VimMode::TextNormal);
 }
 
 #[test]
@@ -3662,7 +3664,7 @@ mod merge {
             keys.press(typed);
             assert_eq!(texts(&keys.core), expected_texts, "{typed} from {current}");
             assert_eq!(times(&mut keys), expected_times, "{typed} from {current}");
-            assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+            assert_eq!(keys.core.editor.modal.mode, VimMode::Timing);
         }
     }
 

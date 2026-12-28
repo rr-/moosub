@@ -1,7 +1,7 @@
 //! Merged normal mode: normal mode is a text edit of the current
 //! line's [`Modal::normal_field`], so the caret is there from the start and
-//! follows the current line. Only a document with no lines has the plain
-//! grid normal mode ([`VimMode::Normal`]).
+//! follows the current line. Only a document with no lines is in
+//! [`VimMode::Normal`] with no edit, and its keys are text normal mode's.
 //!
 //! The sync runs in [`dispatch_key`](crate::input::dispatch_key) before
 //! and after each key, and in [`Session::pump`](crate::session::Session::pump)
@@ -48,8 +48,8 @@ pub(crate) fn reopen(subs: Option<&mut SubsNamespace>, editor: &mut Editor, keep
 }
 
 impl Core {
-    /// Makes normal mode a text edit of the current line's normal field;
-    /// the plain grid one only when there are no lines to edit.
+    /// Makes normal mode a text edit of the current line's normal field,
+    /// or one with no edit when there are no lines to edit.
     /// `keep_cursor` keeps the old edit's cursor (clamped), else it goes
     /// to the start.
     pub fn reopen_merged_edit(&mut self, keep_cursor: bool) {
@@ -67,9 +67,6 @@ impl Core {
         let Self {
             documents, editor, ..
         } = self;
-        if editor.modal.grid_normal {
-            return;
-        }
         let Modal {
             mode, field_edit, ..
         } = &mut editor.modal;

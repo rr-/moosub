@@ -83,12 +83,13 @@ impl Mode {
         Mode::ALL.into_iter().find(|mode| mode.name() == name)
     }
 
-    /// Visual modes inherit motions from their normal-mode counterpart, so
-    /// `bindings.txt` only lists true overrides for the visual mode.
+    /// The mode whose keys this one falls back on: text visual mode
+    /// inherits text normal mode's motions, so `bindings.txt` lists only
+    /// its overrides, and normal mode without a line to edit (an empty
+    /// document) takes the keys of the normal mode that edits one.
     pub fn parent(self) -> Option<Mode> {
         match self {
-            Mode::Visual => Some(Mode::Normal),
-            Mode::TextVisual => Some(Mode::TextNormal),
+            Mode::Normal | Mode::TextVisual => Some(Mode::TextNormal),
             _ => None,
         }
     }
@@ -689,9 +690,10 @@ mod tests {
     }
 
     #[test]
-    fn visual_mode_falls_back_to_normal_for_a_missing_motion() {
-        let keymap = keymap_of(&[(Mode::Normal, CommandKind::Motion, &["j"], "relative")]);
-        assert_eq!(target(keymap.get(Mode::Visual, &["j"])), Some("relative"));
+    fn normal_mode_without_a_line_falls_back_to_text_normal() {
+        let keymap = keymap_of(&[(Mode::TextNormal, CommandKind::Motion, &["j"], "flow")]);
+        assert_eq!(target(keymap.get(Mode::Normal, &["j"])), Some("flow"));
+        assert_eq!(target(keymap.get(Mode::Visual, &["j"])), None);
     }
 
     #[test]
@@ -764,7 +766,7 @@ mod tests {
         )]);
         assert!(keymap.is_prefix(Mode::TextVisual, &["g"]));
         assert!(!keymap.is_prefix(Mode::TextVisual, &["g", "e"]));
-        assert!(!keymap.is_prefix(Mode::Normal, &["g"]));
+        assert!(!keymap.is_prefix(Mode::Timing, &["g"]));
         assert!(!keymap.is_prefix::<&str>(Mode::TextNormal, &[]));
     }
 

@@ -445,14 +445,15 @@ impl Input<'_> {
             if editor.modal.input.operator.trigger.as_slice() == keys {
                 return self.doubled_operator();
             }
-            match keymap.get(Mode::Normal, keys) {
+            // only timing mode's line operators wait for a motion here
+            match keymap.get(Mode::Timing, keys) {
                 Some(Binding::Command {
                     kind: CommandKind::Motion,
                     target,
                     args,
                     ..
                 }) => return self.apply_operator(target, args),
-                _ if keymap.is_prefix(Mode::Normal, keys) => return Ok(()),
+                _ if keymap.is_prefix(Mode::Timing, keys) => return Ok(()),
                 _ => {}
             }
         } else {
@@ -665,12 +666,12 @@ mod tests {
     }
 
     impl Machine {
-        /// `new` with the grid's own normal mode, for the grid commands.
-        fn grid(lines: usize) -> Self {
+        /// `new` in timing mode, where `d`, `y` and `_` are the line
+        /// operators that wait for a motion.
+        fn timing(lines: usize) -> Self {
             let mut m = Self::new(lines);
-            m.core.editor.modal.grid_normal = true;
             m.core.editor.modal.field_edit = None;
-            m.core.editor.modal.mode = VimMode::Normal;
+            m.core.editor.modal.mode = VimMode::Timing;
             m
         }
 
@@ -759,7 +760,7 @@ mod tests {
             ("2 \" a y y", 2),
         ];
         for (keys, yanked) in cases {
-            let mut m = Machine::grid(6);
+            let mut m = Machine::timing(6);
             m.press(keys);
             let (text, lines) = register(&m, 'a');
             assert_eq!(lines, yanked, "{keys}");
@@ -772,7 +773,7 @@ mod tests {
 
     #[test]
     fn the_register_lasts_one_command() {
-        let mut m = Machine::grid(4);
+        let mut m = Machine::timing(4);
         m.press("\" a y y j y y");
         assert_eq!(register(&m, 'a').0, "line 0");
         assert_eq!(register(&m, '"').0, "line 1");
@@ -780,7 +781,7 @@ mod tests {
 
     #[test]
     fn an_uppercase_register_appends_and_the_black_hole_keeps_nothing() {
-        let mut m = Machine::grid(4);
+        let mut m = Machine::timing(4);
         m.press("\" a y y j \" A y y \" _ y y");
         assert_eq!(register(&m, 'a'), ("line 0\nline 1".to_owned(), 2));
         assert_eq!(register(&m, '_'), (String::new(), 0));
@@ -788,7 +789,7 @@ mod tests {
 
     #[test]
     fn a_register_names_where_a_grid_delete_puts_the_lines() {
-        let mut m = Machine::grid(4);
+        let mut m = Machine::timing(4);
         m.press("\" b 2 d d");
         assert_eq!(m.texts(), ["line 2", "line 3"]);
         assert_eq!(register(&m, 'b'), ("line 0\nline 1".to_owned(), 2));
@@ -798,7 +799,7 @@ mod tests {
 
     #[test]
     fn an_unknown_register_flashes_and_drops_the_prefix() {
-        let mut m = Machine::grid(3);
+        let mut m = Machine::timing(3);
         m.press("\" 1");
         assert_eq!(m.core.editor.flash.as_deref(), Some("no register '1'"));
         assert!(!m.core.editor.modal.input.is_pending());
@@ -808,7 +809,7 @@ mod tests {
 
     #[test]
     fn escape_drops_a_pending_register() {
-        let mut m = Machine::grid(3);
+        let mut m = Machine::timing(3);
         m.press("\" <esc> j");
         assert_eq!(m.current(), Some(1));
         m.press("\" a <esc> y y");
@@ -867,10 +868,10 @@ mod tests {
 
     #[test]
     fn dd_deletes_count_lines_from_the_current_one() {
-        let mut m = Machine::grid(6);
+        let mut m = Machine::timing(6);
         m.press("j 2 d d");
         assert_eq!(m.texts(), ["line 0", "line 3", "line 4", "line 5"]);
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::Timing);
         m.press("u");
         assert_eq!(m.texts().len(), 6);
     }
@@ -889,41 +890,42 @@ mod tests {
 
     #[test]
     fn an_operator_takes_a_motion_and_both_counts() {
-        let mut m = Machine::grid(8);
+        let mut m = Machine::timing(8);
         m.press("d j");
         assert_eq!(m.texts()[..2], ["line 2", "line 3"]);
         // 2d2j: four lines further, five lines gone
         m.press("2 d 2 j");
         assert_eq!(m.texts(), ["line 7"]);
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::Timing);
     }
 
     #[test]
     fn escape_drops_a_pending_operator_then_leaves_visual_mode() {
-        let mut m = Machine::grid(4);
+        let mut m = Machine::timing(4);
         m.press("d");
         assert_eq!(m.mode(), VimMode::OpPending);
         m.press("<esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::Timing);
         m.press("j");
         assert_eq!((m.current(), m.texts().len()), (Some(1), 4));
-        m.press("v 2 <esc>");
+        let mut m = Machine::new(4);
+        m.press("V 2 <esc>");
         // the first <esc> drops the count, the second leaves the mode
         assert_eq!(m.mode(), VimMode::Visual);
         m.press("<esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
     }
 
     #[test]
     fn an_unbound_key_in_op_pending_keeps_the_operator() {
-        let mut m = Machine::grid(4);
+        let mut m = Machine::timing(4);
         m.press("d Z j");
         assert_eq!(m.texts(), ["line 2", "line 3"]);
     }
 
     #[test]
     fn visual_motions_extend_the_active_end() {
-        let mut m = Machine::grid(6);
+        let mut m = Machine::timing(6);
         m.press("j v j j");
         let selection = m.subs().selection.clone().unwrap();
         assert_eq!((selection.anchor, selection.active), (1, 3));

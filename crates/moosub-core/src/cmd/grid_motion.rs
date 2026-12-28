@@ -272,8 +272,6 @@ mod tests {
             let mut keymap = Keymap::new();
             load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
             core.editor.keymap = Arc::new(keymap);
-            // these test the grid's own commands, not merged normal mode
-            core.editor.modal.grid_normal = true;
             Self { core, registry }
         }
 
