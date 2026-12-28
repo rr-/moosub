@@ -141,7 +141,7 @@ fn commands() -> (Core, Registry, Plugins) {
 /// none of them. The context's metatable is built anew for each call (a
 /// scoped, non-'static userdata), so this grows by about 11 with each
 /// `cx` method.
-const CALL_ALLOCATIONS: usize = 580; // measured 530-545
+const CALL_ALLOCATIONS: usize = 620; // measured 575
 
 fn run(core: &mut Core, registry: &Registry, line: &str) {
     ex::execute(core, registry, line).unwrap();

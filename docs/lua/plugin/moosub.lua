@@ -986,6 +986,16 @@ function Cx:set_boundary(i, edge, ms) end
 ---@return integer? last Its last line.
 function Cx:visual() end
 
+---Makes lines `first` to `last` the visual selection, or
+---clears it when called with no lines. The lines aren't
+---checked against the document: a selection can outlast the
+---lines it covered.
+---
+---*For plugins only.*
+---@param first? integer Where it starts, from 1.
+---@param last? integer Where it ends.
+function Cx:set_visual(first, last) end
+
 ---Moves `lines` one slot up (`direction` -1) or down (1) each,
 ---past whatever line is there, keeping their order; the current
 ---line and the selection go with them.
@@ -1179,6 +1189,14 @@ function Cx:toggle_fullscreen() end
 ---@return moosub.Style? style The style; nil when there's none of that name.
 function Cx:style(name) end
 
+---The editor's mode: `"normal"`, `"timing"`, `"visual"`,
+---`"op_pending"`, `"command_line"`, `"text_normal"`,
+---`"text_insert"`, `"text_visual"` or `"overlay"`.
+---
+---*For plugins only.*
+---@return string mode The mode's name.
+function Cx:mode() end
+
 ---Returns to normal mode, as an edit made from visual mode
 ---does once it's done.
 ---
@@ -1303,6 +1321,15 @@ function Cx:video_path() end
 ---@return integer? start Where it starts, in ms; nil when nothing is selected.
 ---@return integer? stop Where it ends, in ms.
 function Cx:time_selection() end
+
+---Selects the span from `start` to `stop` ms on the
+---spectrogram, or clears the selection when called with no
+---times.
+---
+---*For plugins only.*
+---@param start? integer Where it starts, in ms.
+---@param stop? integer Where it ends, in ms.
+function Cx:select_time(start, stop) end
 
 ---When each frame of the video starts, in ms, sorted.
 ---

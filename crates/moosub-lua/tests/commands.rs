@@ -241,6 +241,29 @@ fn toggle_comment_flips_the_current_line_or_the_selected_ones() {
     );
 }
 
+#[test]
+fn merge_next_merges_the_next_line_keeping_timing_mode() {
+    let (mut core, registry, _plugins) = setup(&["0", "1", "2"]);
+    {
+        let subs = &mut document(&mut core).subs;
+        for index in 0..3 {
+            let line = subs.line_mut(index);
+            line.start_time_ms = i64::try_from(index).unwrap() * 1000;
+            line.end_time_ms = line.start_time_ms + 1000;
+        }
+    }
+    core.editor.set_mode(VimMode::Timing);
+    run(&mut core, &registry, "merge_next");
+    assert_eq!(texts(&core), ["0\n1", "2"]);
+    assert_eq!(core.editor.modal.mode, VimMode::Timing);
+    assert_eq!(core.editor.time_selection, Some((0, 2000)));
+    document(&mut core).subs.selection = Some(Selection::range(0, 1));
+    run(&mut core, &registry, "merge_next");
+    assert_eq!(texts(&core), ["0\n1\n2"]);
+    run(&mut core, &registry, "merge_next");
+    assert_eq!(core.editor.flash.as_deref(), Some("No next subtitle"));
+}
+
 mod actor_rename {
     use super::*;
 

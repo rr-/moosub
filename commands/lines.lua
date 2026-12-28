@@ -1,5 +1,5 @@
 -- The grid's commands that reorder or glue whole lines: :sub_move,
--- :sort_subs, :sub_glue_prev and :sub_glue_next.
+-- :sort_subs, :sub_glue_prev, :sub_glue_next and :merge_next.
 
 moosub.command {
   name = "sub_move",
@@ -101,3 +101,28 @@ glue(
   "start_time",
   "No next subtitle"
 )
+
+moosub.command {
+  name = "merge_next",
+  description = "merge the next subtitle into the current one (texts on separate lines), staying in the current mode",
+  args = {},
+  run = function(cx)
+    local i = cx:current()
+    if not i or cx:count() == 0 then return end
+    if i >= cx:count() then
+      cx:flash("No next subtitle")
+      return
+    end
+    -- merge exactly this one and the next
+    local first, last = cx:visual()
+    cx:set_visual()
+    cx:run("sub_merge")
+    if not cx:visual() then cx:set_visual(first, last) end
+    -- the merged subtitle is a new line: load its times
+    local merged = cx:current()
+    if cx:mode() == "timing" and merged then
+      local line = cx:line(merged)
+      cx:select_time(line.start_time, line.end_time)
+    end
+  end,
+}

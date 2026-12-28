@@ -1,6 +1,5 @@
-//! Timing commands: karaoke ([`karaoke`]), timing ex commands ([`times`]),
-//! merged lines ([`merged`]) and `merge_next` from
-//! `timing_selection_commands.py` ([`merge_next`]).
+//! Timing commands: karaoke ([`karaoke`]), timing ex commands ([`times`])
+//! and merged lines ([`merged`]).
 //!
 //! Differences from Python: each command reads the playhead and the frame
 //! times from [`Media`], a view of a snapshot of the editor's media
@@ -11,10 +10,10 @@
 //! services.
 //!
 //! `:fade`, `:shift`, `:stretch`, `:start`, `:end_time` and `:dur` are
-//! Lua now: the repo's `commands/fade.lua` and `commands/timing.lua`.
+//! Lua now: the repo's `commands/fade.lua` and `commands/timing.lua`;
+//! `:merge_next` is too, in `commands/lines.lua`.
 
 mod karaoke;
-mod merge_next;
 mod merged;
 mod times;
 
@@ -24,7 +23,6 @@ use crate::media::host::MediaSnapshot;
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     karaoke::register(registry)?;
-    merge_next::register(registry)?;
     merged::register(registry)?;
     times::register(registry)
 }

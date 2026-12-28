@@ -2205,6 +2205,24 @@ none. Unlike `range`, never the current line alone.
 - `first` (`integer?`): Its first line, from 1.
 - `last` (`integer?`): Its last line.
 
+#### `moosub.Cx:set_visual`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:set_visual(first: integer?, last: integer?)
+```
+
+Makes lines `first` to `last` the visual selection, or
+clears it when called with no lines. The lines aren't
+checked against the document: a selection can outlast the
+lines it covered.
+
+**Parameters**
+
+- `first` (`integer?`): Where it starts, from 1.
+- `last` (`integer?`): Where it ends.
+
 #### `moosub.Cx:move_lines`
 
 *For plugins.*
@@ -2541,6 +2559,22 @@ The styles are read once, when a command first asks.
 
 - `style` (`moosub.Style?`): The style; nil when there's none of that name.
 
+#### `moosub.Cx:mode`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:mode(): string
+```
+
+The editor's mode: `"normal"`, `"timing"`, `"visual"`,
+`"op_pending"`, `"command_line"`, `"text_normal"`,
+`"text_insert"`, `"text_visual"` or `"overlay"`.
+
+**Returns**
+
+- `mode` (`string`): The mode's name.
+
 #### `moosub.Cx:normal_mode`
 
 *For plugins.*
@@ -2782,6 +2816,23 @@ The span selected on the spectrogram.
 **Returns**
 
 - `start` (`integer?`): Where it starts, in ms; nil when nothing is selected.
+- `stop` (`integer?`): Where it ends, in ms.
+
+#### `moosub.Cx:select_time`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:select_time(start: integer?, stop: integer?)
+```
+
+Selects the span from `start` to `stop` ms on the
+spectrogram, or clears the selection when called with no
+times.
+
+**Parameters**
+
+- `start` (`integer?`): Where it starts, in ms.
 - `stop` (`integer?`): Where it ends, in ms.
 
 #### `moosub.Cx:frame_times`

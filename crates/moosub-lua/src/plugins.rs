@@ -34,7 +34,7 @@ use moosub_core::cmd::{
     Spec, marks, nearest_frame, no_video, preview_around, set_boundary, step_frames,
 };
 use moosub_core::document::subtitle::SubtitleLine;
-use moosub_core::document::{AssStyle, Document};
+use moosub_core::document::{AssStyle, Document, Selection};
 use moosub_core::editor::{Editor, Overlay};
 use moosub_core::includes::IncludeCache;
 use moosub_core::media::managers;
@@ -607,6 +607,18 @@ end"#
             )
             scope Plugin since 6;
 
+            /// Makes lines `first` to `last` the visual selection, or
+            /// clears it when called with no lines. The lines aren't
+            /// checked against the document: a selection can outlast the
+            /// lines it covered.
+            fn "set_visual"(
+                /// Where it starts, from 1.
+                first: "integer?",
+                /// Where it ends.
+                last: "integer?",
+            )
+            scope Plugin since 7;
+
             /// Moves `lines` one slot up (`direction` -1) or down (1) each,
             /// past whatever line is there, keeping their order; the current
             /// line and the selection go with them.
@@ -795,6 +807,15 @@ cx:insert(i + 1, {
             )
             scope Plugin since 6;
 
+            /// The editor's mode: `"normal"`, `"timing"`, `"visual"`,
+            /// `"op_pending"`, `"command_line"`, `"text_normal"`,
+            /// `"text_insert"`, `"text_visual"` or `"overlay"`.
+            fn "mode"() -> (
+                /// The mode's name.
+                mode: "string",
+            )
+            scope Plugin since 7;
+
             /// Returns to normal mode, as an edit made from visual mode
             /// does once it's done.
             fn "normal_mode"()
@@ -932,6 +953,17 @@ cx:insert(i + 1, {
             /// The span selected on the spectrogram.
             fn "time_selection"() -> (
                 /// Where it starts, in ms; nil when nothing is selected.
+                start: "integer?",
+                /// Where it ends, in ms.
+                stop: "integer?",
+            )
+            scope Plugin since 7;
+
+            /// Selects the span from `start` to `stop` ms on the
+            /// spectrogram, or clears the selection when called with no
+            /// times.
+            fn "select_time"(
+                /// Where it starts, in ms.
                 start: "integer?",
                 /// Where it ends, in ms.
                 stop: "integer?",
@@ -1600,6 +1632,7 @@ impl UserData for LuaCx<'_, '_> {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         Self::add_document_methods(methods);
         Self::add_range_methods(methods);
+        Self::add_visual_methods(methods);
         Self::add_editor_methods(methods);
         Self::add_reading_methods(methods);
         Self::add_media_methods(methods);
@@ -1684,6 +1717,34 @@ impl LuaCx<'_, '_> {
     }
 
     /// The range, the order of lines and their times.
+    /// The visual selection, read and set.
+    fn add_visual_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method_mut("visual", |_, this, ()| {
+            let selection = this.document()?.subs.selection.as_ref();
+            Ok(selection.map_or((None, None), |selection| {
+                let (first, last) = selection.normalized();
+                (Some(first + 1), Some(last + 1))
+            }))
+        });
+        methods.add_method_mut(
+            "set_visual",
+            |_, this, (first, last): (Option<i64>, Option<i64>)| {
+                let selection = match (first, last) {
+                    (Some(first), Some(last)) => {
+                        let at = |line: i64| {
+                            usize::try_from(line - 1)
+                                .map_err(|_| mlua::Error::runtime(format!("no line {line}")))
+                        };
+                        Some(Selection::range(at(first)?, at(last)?))
+                    }
+                    _ => None,
+                };
+                this.document()?.subs.selection = selection;
+                Ok(())
+            },
+        );
+    }
+
     fn add_range_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method_mut("range", |_, this, ()| {
             let range = this.document()?.subs.effective_range();
@@ -1712,13 +1773,6 @@ impl LuaCx<'_, '_> {
                 Ok(())
             },
         );
-        methods.add_method_mut("visual", |_, this, ()| {
-            let selection = this.document()?.subs.selection.as_ref();
-            Ok(selection.map_or((None, None), |selection| {
-                let (first, last) = selection.normalized();
-                (Some(first + 1), Some(last + 1))
-            }))
-        });
         methods.add_method_mut(
             "move_lines",
             |_, this, (lines, direction): (Vec<i64>, i32)| {
@@ -1909,6 +1963,13 @@ impl LuaCx<'_, '_> {
                 .time_selection
                 .map_or((None, None), |(from, to)| (Some(from), Some(to))))
         });
+        methods.add_method_mut(
+            "select_time",
+            |_, this, (start, stop): (Option<i64>, Option<i64>)| {
+                this.cx.editor_mut().select_time(start.zip(stop));
+                Ok(())
+            },
+        );
         methods.add_method_mut("frame_times", |_, this, ()| {
             Ok(this.cx.editor_mut().services.media.frame_times().to_vec())
         });
@@ -1957,6 +2018,19 @@ impl LuaCx<'_, '_> {
                 .iter()
                 .find(|style| style.name == name)
                 .map_or(Ok(Value::Nil), |style| style_table(lua, style))
+        });
+        methods.add_method_mut("mode", |_, this, ()| {
+            Ok(match this.cx.editor_mut().modal.mode {
+                VimMode::Normal => "normal",
+                VimMode::Timing => "timing",
+                VimMode::Visual => "visual",
+                VimMode::OpPending => "op_pending",
+                VimMode::CommandLine => "command_line",
+                VimMode::TextNormal => "text_normal",
+                VimMode::TextInsert => "text_insert",
+                VimMode::TextVisual => "text_visual",
+                VimMode::Overlay => "overlay",
+            })
         });
         methods.add_method_mut("normal_mode", |_, this, ()| {
             this.cx.editor_mut().set_mode(VimMode::Normal);
