@@ -2681,6 +2681,46 @@ integer, a number, or a string (a color as `#rrggbb`).
 local ms = cx:setting("default_sub_duration_ms")
 ```
 
+#### `moosub.Cx:set_setting`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:set_setting(name: string, value: boolean|integer|number|string)
+```
+
+Sets a setting, as `:set name=value` does: the value is
+checked and clamped to the setting's range.
+
+**Parameters**
+
+- `name` (`string`): The setting's name.
+- `value` (`boolean|integer|number|string`): Its new value.
+
+**Errors**: When there's no setting `name`, or `value` isn't one it takes.
+
+**Example**
+
+```lua
+cx:set_setting("waveform_span_ms", 6000)
+```
+
+#### `moosub.Cx:reset_setting`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:reset_setting(name: string)
+```
+
+Puts a setting back to its default, as `:set name&` does.
+
+**Parameters**
+
+- `name` (`string`): The setting's name.
+
+**Errors**: When there's no setting `name`.
+
 #### `moosub.Cx:step_frames`
 
 *For plugins.*

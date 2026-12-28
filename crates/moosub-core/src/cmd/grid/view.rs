@@ -1,20 +1,17 @@
 //! The grid's commands that move what is shown, not the cursor:
-//! `scroll_grid`, `scroll_cursor` (vim's `zt`, `zz`, `zb`) and the
-//! waveform's zoom and scroll, which are only settings.
+//! `scroll_grid` and `scroll_cursor` (vim's `zt`, `zz`, `zb`). The
+//! waveform's zoom and scroll, which are only settings, are Lua: the
+//! repo's `commands/waveform.lua`.
 
 use crate::cmd::ArgError;
 use crate::cmd::grid::args::{number, words};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 use crate::document::languages::{column_keys, text_of};
-use crate::settings::Settings;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<ScrollGrid>()?;
     registry.add::<ScrollCursor>()?;
-    registry.add::<ZoomWaveform>()?;
-    registry.add::<ResetWaveformZoom>()?;
-    registry.add::<ScrollWaveform>()?;
     Ok(())
 }
 
@@ -138,107 +135,6 @@ impl Edit for ScrollCursor {
     }
 }
 
-/// `zoom_waveform DELTA --seconds|--centiseconds`.
-#[derive(Default)]
-struct ZoomWaveform;
-
-command!(
-    ZoomWaveform,
-    AsEdit,
-    "zoom_waveform",
-    "zoom the waveform view by a relative time span"
-);
-
-impl ParseArgs for ZoomWaveform {
-    type Args<'a> = i64;
-
-    /// The span change in ms.
-    fn parse(&self, argv: Argv<'_>) -> Result<i64, ArgError> {
-        let words = words(argv, ["--seconds", "--centiseconds"], 1)?;
-        let delta: i64 = number(words.required(0, "a delta")?)?;
-        let step = if words.one_of(&[0, 1], true)? == Some(0) {
-            1000
-        } else {
-            10
-        };
-        Ok(delta.saturating_mul(step))
-    }
-}
-
-impl Edit for ZoomWaveform {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, delta_ms: i64) -> CommandResult {
-        let delta_ms = delta_ms.saturating_mul(i64::from(count.unwrap_or(1)));
-        let settings = &mut cx.editor_mut().settings;
-        settings.edit(|settings| settings.waveform_span_ms += delta_ms);
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct ResetWaveformZoom;
-
-command!(
-    ResetWaveformZoom,
-    AsEdit,
-    "reset_waveform_zoom",
-    "reset the waveform view's zoom and scroll to the defaults"
-);
-
-no_args!(ResetWaveformZoom);
-
-impl Edit for ResetWaveformZoom {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let defaults = Settings::default();
-        cx.editor_mut().settings.edit(|settings| {
-            settings.waveform_span_ms = defaults.waveform_span_ms;
-            settings.waveform_scroll_offset_ms = defaults.waveform_scroll_offset_ms;
-        });
-        Ok(())
-    }
-}
-
-/// `scroll_waveform FRACTION`: by that much of the visible span.
-#[derive(Default)]
-struct ScrollWaveform;
-
-command!(
-    ScrollWaveform,
-    AsEdit,
-    "scroll_waveform",
-    "scroll the waveform by a fraction of its visible span"
-);
-
-impl ParseArgs for ScrollWaveform {
-    type Args<'a> = f64;
-
-    fn parse(&self, argv: Argv<'_>) -> Result<f64, ArgError> {
-        let fraction: f64 = number(words(argv, [], 1)?.required(0, "a fraction")?)?;
-        if fraction.is_finite() {
-            Ok(fraction)
-        } else {
-            Err(ArgError::Invalid(format!(
-                "not a finite number: {fraction}"
-            )))
-        }
-    }
-}
-
-impl Edit for ScrollWaveform {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, fraction: f64) -> CommandResult {
-        let fraction = fraction * f64::from(count.unwrap_or(1));
-        cx.editor_mut().settings.edit(|settings| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_precision_loss,
-                reason = "a span of ms times a small fraction, rounded as Python's round()"
-            )]
-            let delta = (settings.waveform_span_ms as f64 * fraction).round_ties_even() as i64;
-            settings.waveform_scroll_offset_ms += delta;
-        });
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::cmd::grid::testing::ex;
@@ -294,25 +190,5 @@ mod tests {
         ex(&mut core, &registry, "scroll_cursor --bottom");
         // 20 takes a row, 19 three, then 18 to 13 one each
         assert_eq!(core.editor.viewport.top, 13);
-    }
-
-    #[test]
-    fn the_waveform_zooms_scrolls_and_resets() {
-        let (mut core, registry) = setup(1);
-        let span = core.editor.settings.waveform_span_ms;
-        ex(&mut core, &registry, "2zoom_waveform 1 --seconds");
-        ex(&mut core, &registry, "zoom_waveform -50 --centiseconds");
-        assert_eq!(core.editor.settings.waveform_span_ms, span + 1500);
-        ex(&mut core, &registry, "scroll_waveform 0.5");
-        assert_eq!(
-            core.editor.settings.waveform_scroll_offset_ms,
-            span / 2 + 750
-        );
-        ex(&mut core, &registry, "reset_waveform_zoom");
-        assert_eq!(core.editor.settings.waveform_span_ms, span);
-        assert_eq!(core.editor.settings.waveform_scroll_offset_ms, 0);
-        // the span has a floor
-        ex(&mut core, &registry, "zoom_waveform -1000 --seconds");
-        assert_eq!(core.editor.settings.waveform_span_ms, 100);
     }
 }

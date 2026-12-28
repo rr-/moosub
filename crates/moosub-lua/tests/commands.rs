@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use moosub_core::cmd::invoke::Invoke;
 use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::keymap::{BUNDLED_BINDINGS, check_target};
@@ -262,6 +263,47 @@ fn merge_next_merges_the_next_line_keeping_timing_mode() {
     assert_eq!(texts(&core), ["0\n1\n2"]);
     run(&mut core, &registry, "merge_next");
     assert_eq!(core.editor.flash.as_deref(), Some("No next subtitle"));
+}
+
+#[test]
+fn the_waveform_zooms_scrolls_and_resets() {
+    let (mut core, registry, _plugins) = setup(&["a"]);
+    let span = core.editor.settings.waveform_span_ms;
+    with_count(
+        &mut core,
+        &registry,
+        "zoom_waveform",
+        2,
+        &["1", "--seconds"],
+    );
+    run(&mut core, &registry, "zoom_waveform -50 --centiseconds");
+    assert_eq!(core.editor.settings.waveform_span_ms, span + 1500);
+    run(&mut core, &registry, "scroll_waveform 0.5");
+    assert_eq!(
+        core.editor.settings.waveform_scroll_offset_ms,
+        span / 2 + 750
+    );
+    run(&mut core, &registry, "reset_waveform_zoom");
+    assert_eq!(core.editor.settings.waveform_span_ms, span);
+    assert_eq!(core.editor.settings.waveform_scroll_offset_ms, 0);
+    // the span has a floor
+    run(&mut core, &registry, "zoom_waveform -1000 --seconds");
+    assert_eq!(core.editor.settings.waveform_span_ms, 100);
+}
+
+/// What the waveform pane's gestures invoke.
+#[test]
+fn the_waveform_pane_invokes_the_lua_commands() {
+    let (mut core, registry, _plugins) = setup(&["a"]);
+    let span = core.editor.settings.waveform_span_ms;
+    Invoke::ZoomWaveform { step: -25 }
+        .run(&mut core, &registry)
+        .unwrap();
+    assert_eq!(core.editor.settings.waveform_span_ms, span - 250);
+    Invoke::ScrollWaveform { fraction: -0.1 }
+        .run(&mut core, &registry)
+        .unwrap();
+    assert_eq!(core.editor.settings.waveform_scroll_offset_ms, -1175);
 }
 
 mod sub_insert {

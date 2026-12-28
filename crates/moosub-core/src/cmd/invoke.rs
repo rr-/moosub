@@ -130,6 +130,9 @@ mod tests {
         }
     }
 
+    /// The invoked commands that are Lua's.
+    const LUA_COMMANDS: [&str; 2] = ["scroll_waveform", "zoom_waveform"];
+
     /// How many variants [`slot`] numbers.
     const VARIANTS: usize = 9;
 
@@ -186,6 +189,11 @@ mod tests {
         assert_eq!(sampled, [true; VARIANTS], "a variant has no sample");
         let (_, registry): (_, Registry) = setup(3);
         for invoke in invocations {
+            // Lua's commands are not in this registry: moosub-lua's tests
+            // run these
+            if LUA_COMMANDS.contains(&invoke.name()) {
+                continue;
+            }
             let words = invoke.words();
             let entry = registry
                 .get(invoke.name())

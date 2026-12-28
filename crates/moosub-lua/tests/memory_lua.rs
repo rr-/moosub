@@ -141,7 +141,7 @@ fn commands() -> (Core, Registry, Plugins) {
 /// none of them. The context's metatable is built anew for each call (a
 /// scoped, non-'static userdata), so this grows by about 11 with each
 /// `cx` method.
-const CALL_ALLOCATIONS: usize = 620; // measured 575
+const CALL_ALLOCATIONS: usize = 660; // measured 607-615
 
 fn run(core: &mut Core, registry: &Registry, line: &str) {
     ex::execute(core, registry, line).unwrap();
@@ -209,6 +209,23 @@ fn listing_actors_keeps_only_the_rows() {
     assert!(usage.allocations <= 6 * 10_000, "{usage:?}"); // measured 50467
     assert!(usage.peak <= 1 << 20, "{usage:?}"); // measured 583723 B
     assert!(usage.retained <= 4096, "{usage:?}"); // measured 0 B
+}
+
+#[test]
+fn the_waveform_commands_allocate_nothing_per_line() {
+    let (mut core, registry, plugins) = commands();
+    for line in [
+        "zoom_waveform 1 --seconds",
+        "scroll_waveform 0.5",
+        "reset_waveform_zoom",
+    ] {
+        run(&mut core, &registry, line);
+        let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
+        eprintln!("{line}: {usage:?}");
+        // the call, and the settings store's note of each changed field
+        assert!(usage.allocations <= CALL_ALLOCATIONS, "{line}: {usage:?}");
+        assert_eq!(usage.retained, 0, "{line}: {usage:?}");
+    }
 }
 
 #[test]

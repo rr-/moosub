@@ -55,24 +55,6 @@ fn the_cursor_and_view_commands_allocate_nothing() {
 }
 
 #[test]
-fn the_waveform_commands_allocate_only_the_settings_change() {
-    let (mut session, registry) = big_session();
-    let calls: [(&str, &[&str]); 3] = [
-        ("zoom_waveform", &["1", "--seconds"]),
-        ("scroll_waveform", &["0.5"]),
-        ("reset_waveform_zoom", &[]),
-    ];
-    for (name, words) in calls {
-        run(&mut session, &registry, name, words);
-        session.pump().unwrap();
-        let ((), usage) = common::measure(|| run(&mut session, &registry, name, words));
-        // the settings store's note of each changed field
-        assert!(usage.allocations <= 2, "{name}: {usage:?}"); // measured 1, 1, 2
-        assert_eq!(usage.retained, 0, "{name}: {usage:?}"); // measured 0
-    }
-}
-
-#[test]
 fn shifting_a_selection_costs_the_lines_it_moved() {
     let (mut session, registry) = big_session();
     subs(&mut session).selection = Some(Selection::range(100, 109));

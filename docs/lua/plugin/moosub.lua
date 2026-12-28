@@ -1254,6 +1254,29 @@ function Cx:set_current(i, follow) end
 ---@return boolean|integer|number|string value Its value.
 function Cx:setting(name) end
 
+---Sets a setting, as `:set name=value` does: the value is
+---checked and clamped to the setting's range.
+---
+---*For plugins only.*
+---
+---Errors: When there's no setting `name`, or `value` isn't one it takes.
+---
+---Example:
+---```lua
+---cx:set_setting("waveform_span_ms", 6000)
+---```
+---@param name string The setting's name.
+---@param value boolean|integer|number|string Its new value.
+function Cx:set_setting(name, value) end
+
+---Puts a setting back to its default, as `:set name&` does.
+---
+---*For plugins only.*
+---
+---Errors: When there's no setting `name`.
+---@param name string The setting's name.
+function Cx:reset_setting(name) end
+
 ---`ms` moved `delta` frames along the video (back when
 ---negative), stopping at the first and last frame; `ms` as it
 ---is with no video.

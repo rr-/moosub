@@ -873,6 +873,27 @@ cx:insert(i + 1, {
             example r#"local ms = cx:setting("default_sub_duration_ms")"#
             scope Plugin since 6;
 
+            /// Sets a setting, as `:set name=value` does: the value is
+            /// checked and clamped to the setting's range.
+            fn "set_setting"(
+                /// The setting's name.
+                name: "string",
+                /// Its new value.
+                value: "boolean|integer|number|string",
+            )
+            errors "When there's no setting `name`, or `value` isn't one it \
+                    takes."
+            example r#"cx:set_setting("waveform_span_ms", 6000)"#
+            scope Plugin since 7;
+
+            /// Puts a setting back to its default, as `:set name&` does.
+            fn "reset_setting"(
+                /// The setting's name.
+                name: "string",
+            )
+            errors "When there's no setting `name`."
+            scope Plugin since 7;
+
             /// `ms` moved `delta` frames along the video (back when
             /// negative), stopping at the first and last frame; `ms` as it
             /// is with no video.
@@ -1683,6 +1704,35 @@ impl LuaCx<'_, '_> {
             let value = this.cx.editor_mut().settings.get_by_name(&name);
             let value = value.map_err(|e| mlua::Error::runtime(e.to_string()))?;
             setting_value(lua, value)
+        });
+        methods.add_method_mut("set_setting", |_, this, (name, value): (String, Value)| {
+            let raw = match value {
+                Value::Boolean(on) => on.to_string(),
+                Value::Integer(n) => n.to_string(),
+                Value::Number(x) => x.to_string(),
+                Value::String(text) => text.to_str()?.to_owned(),
+                other => {
+                    let message = format!(
+                        "a setting is a boolean, number or string, not {}",
+                        other.type_name()
+                    );
+                    return Err(mlua::Error::runtime(message));
+                }
+            };
+            this.cx
+                .editor_mut()
+                .settings
+                .set_by_name(&name, &raw)
+                .map(drop)
+                .map_err(|e| mlua::Error::runtime(e.to_string()))
+        });
+        methods.add_method_mut("reset_setting", |_, this, name: String| {
+            this.cx
+                .editor_mut()
+                .settings
+                .reset_by_name(&name)
+                .map(drop)
+                .map_err(|e| mlua::Error::runtime(e.to_string()))
         });
         methods.add_method_mut("step_frames", |_, this, (ms, delta): (i64, i64)| {
             let frames = this.cx.editor_mut().services.media.frame_times();
