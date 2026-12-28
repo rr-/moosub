@@ -65,6 +65,10 @@ const PINNED_SURFACES: &[(u32, &str)] = &[
         6,
         "55860fbc6cd9fd41d838467cdb89ca2eb12d00e473fb20a00e91ad6f31a6869e",
     ),
+    (
+        7,
+        "7c4b3a9eb986b625fa4c6a6659e93bd8e773674bb3912d125c64d6f3b14838fb",
+    ),
 ];
 
 #[test]

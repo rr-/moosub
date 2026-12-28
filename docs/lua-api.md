@@ -4,7 +4,7 @@
 changing a doc there, run `MOOSUB_BLESS=1 cargo test -p moosub-lua --test
 api_docs` to rewrite this file and the stubs in docs/lua/. -->
 
-This is version 6 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
+This is version 7 of the API, for document scripts and plugins. The version counts changes to what document scripts see; plugins' side isn't versioned.
 
 ## Contents
 
@@ -1045,7 +1045,7 @@ local bent = outline:warped({
 
 ## Video frames
 
-The document's video, raw, for scripts that read burned-in text off it: `moosub.video_frames` decodes a span (cut, scaled, RGB) and keeps it in memory, shared with every other runner, and on disk under the cache dir. The pixels stay in Rust: a script asks a whole frame at a time for counts, masks and mean colours. Frames and pixels count from 1 in what a script passes; a colour is a `{r, g, b}` list of 0 to 255.
+The document's video, raw, for scripts that read burned-in text off it: `moosub.video_frames` decodes a span (cut, scaled, RGB) and keeps it in memory, shared with every other runner, and on disk under the cache dir. The pixels stay in Rust: a script asks a whole frame at a time for counts, masks, mean colours, fades and shifts. Frames and pixels count from 1 in what a script passes; a colour is a `{r, g, b}` list of 0 to 255.
 
 ### `moosub.video_frames`
 
@@ -1226,6 +1226,84 @@ Frame `i`'s mean colour under `mask`.
 - `b` (`number`): Blue.
 
 **Errors**: When the mask is empty or not the frames' size.
+
+#### `moosub.Frames:distances`
+
+*For document scripts, since API 7.*
+
+```lua
+function moosub.Frames:distances(mask: moosub.Mask, reference: integer): integer[]
+```
+
+How far each frame is from frame `reference` under
+`mask`: the sum of every masked pixel's channels'
+absolute differences.
+
+**Parameters**
+
+- `mask` (`moosub.Mask`): The pixels, the frames' size.
+- `reference` (`integer`): The frame to measure from, from 1.
+
+**Returns**
+
+- `distances` (`integer[]`): A distance a frame.
+
+**Errors**: When the mask is not the frames' size.
+
+#### `moosub.Frames:projections`
+
+*For document scripts, since API 7.*
+
+```lua
+function moosub.Frames:projections(mask: moosub.Mask, full: integer, faint: integer): number[]
+```
+
+How far each frame went from frame `faint` towards
+frame `full` under `mask`, 0 to 1: the masked pixels'
+offsets from `faint` projected on `full`'s (a fade's
+opacity).
+
+**Parameters**
+
+- `mask` (`moosub.Mask`): The pixels, the frames' size.
+- `full` (`integer`): The frame at full strength, from 1.
+- `faint` (`integer`): The faintest frame, from 1.
+
+**Returns**
+
+- `opacities` (`number[]`): An opacity a frame.
+
+**Errors**: When the mask is not the frames' size.
+
+#### `moosub.Frames:shifts`
+
+*For document scripts, since API 7.*
+
+```lua
+function moosub.Frames:shifts(opts: table?): number[][]
+```
+
+How far (in pixels) each frame's picture moved from
+the first's: the peak of their phase correlation, to
+a fraction of a pixel, over the middle of the green
+channel less black bars. `{dark = 20}` is how bright
+a bar's rows and columns are at most (their mean over
+every frame), `{patch = 384}` the side of the middle
+square correlated, cut to a size the FFT is quick at.
+
+**Parameters**
+
+- `opts` (`table?`): `dark` and `patch`.
+
+**Returns**
+
+- `shifts` (`number[][]`): An `{dx, dy}` a frame, the first `{0, 0}`.
+
+**Example**
+
+```lua
+local dx, dy = table.unpack(frames:shifts({dark = 20})[2])
+```
 
 ### `moosub.Mask`
 

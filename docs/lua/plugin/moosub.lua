@@ -3,7 +3,7 @@
 -- The moosub Lua API, as lua-language-server reads it. Generated from
 -- crates/moosub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 6, for plugins.
+-- API version 7, for plugins.
 
 ---A line checker: a document script's global `lint`, or a function given to `moosub.lint` by a plugin. The editor calls it for each line it checks, with a context that describes the line and its document, and lists the problems it returns next to its own.
 ---

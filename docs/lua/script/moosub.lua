@@ -3,7 +3,7 @@
 -- The moosub Lua API, as lua-language-server reads it. Generated from
 -- crates/moosub-lua/src (see api.rs); don't edit. Point a .luarc.json's
 -- "workspace.library" at this file's directory.
--- API version 6, for document scripts.
+-- API version 7, for document scripts.
 
 ---A global function a line names in its `postprocess` field, called when the document is exported or previewed. It gets the line and the call's arguments and returns the events that replace the line: none, one or many. An empty list shows nothing.
 ---
@@ -601,6 +601,50 @@ function Frames:mean_colors(mask) end
 ---@return number g Green.
 ---@return number b Blue.
 function Frames:mean_color_at(i, mask) end
+
+---How far each frame is from frame `reference` under
+---`mask`: the sum of every masked pixel's channels'
+---absolute differences.
+---
+---*For document scripts only.*
+---
+---Errors: When the mask is not the frames' size.
+---@param mask moosub.Mask The pixels, the frames' size.
+---@param reference integer The frame to measure from, from 1.
+---@return integer[] distances A distance a frame.
+function Frames:distances(mask, reference) end
+
+---How far each frame went from frame `faint` towards
+---frame `full` under `mask`, 0 to 1: the masked pixels'
+---offsets from `faint` projected on `full`'s (a fade's
+---opacity).
+---
+---*For document scripts only.*
+---
+---Errors: When the mask is not the frames' size.
+---@param mask moosub.Mask The pixels, the frames' size.
+---@param full integer The frame at full strength, from 1.
+---@param faint integer The faintest frame, from 1.
+---@return number[] opacities An opacity a frame.
+function Frames:projections(mask, full, faint) end
+
+---How far (in pixels) each frame's picture moved from
+---the first's: the peak of their phase correlation, to
+---a fraction of a pixel, over the middle of the green
+---channel less black bars. `{dark = 20}` is how bright
+---a bar's rows and columns are at most (their mean over
+---every frame), `{patch = 384}` the side of the middle
+---square correlated, cut to a size the FFT is quick at.
+---
+---*For document scripts only.*
+---
+---Example:
+---```lua
+---local dx, dy = table.unpack(frames:shifts({dark = 20})[2])
+---```
+---@param opts? table `dark` and `patch`.
+---@return number[][] shifts An `{dx, dy}` a frame, the first `{0, 0}`.
+function Frames:shifts(opts) end
 
 ---Some pixels of a frame, kept in Rust.
 ---

@@ -12,7 +12,9 @@
 //! adds `float32`s in order and divides in `float32` (Python's
 //! `astype(np.float32).mean(axis=…)`), a brightness divides an exact sum
 //! in `float64`, and a mask's extent interpolates as `np.percentile`'s
-//! `linear` method does.
+//! `linear` method does. A fade's opacity (`projections`) divides
+//! exact sums rounded to `float32`, and a picture's shift (`shifts`)
+//! correlates in `float32` as numpy's `rfft2` of `float32` frames does.
 
 use std::sync::Arc;
 
@@ -21,6 +23,8 @@ use mlua::{
     UserDataMethods, Value,
 };
 use moosub_core::media::span_frames::{Span, SpanFrames, SpanRequest};
+use rustfft::FftPlanner;
+use rustfft::num_complex::Complex;
 
 use crate::api::{Class, Group, Scope, lua_api, lua_fields};
 use crate::engine::{check_clock, clock_deadline};
@@ -132,11 +136,293 @@ impl Frames {
         let count = count as f32;
         (count > 0.0).then(|| sum.map(|total| total / count))
     }
+
+    /// The masked pixels of frame `i`, channel by channel, as signed
+    /// values.
+    fn masked<'a>(&'a self, i: usize, mask: &'a Mask) -> impl Iterator<Item = [i64; 3]> + 'a {
+        self.0
+            .frame(i)
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(&mask.set)
+            .filter(|&(_, &set)| set)
+            .map(|(pixel, _)| pixel.map(i64::from))
+    }
+
+    /// The masked pixels of frames `i` and `j` side by side.
+    fn masked_pairs<'a>(
+        &'a self,
+        i: usize,
+        j: usize,
+        mask: &'a Mask,
+    ) -> impl Iterator<Item = ([i64; 3], [i64; 3])> + 'a {
+        self.masked(i, mask).zip(self.masked(j, mask))
+    }
+}
+
+/// `Σ a·b` over three channels.
+fn dot(a: [i64; 3], b: [i64; 3]) -> i64 {
+    a.iter().zip(&b).map(|(a, b)| a * b).sum()
+}
+
+/// `a - b`, channel by channel.
+fn minus(a: [i64; 3], b: [i64; 3]) -> [i64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// An exact sum as numpy's `float32` holds it.
+#[expect(clippy::cast_precision_loss, reason = "rounded as numpy's float32 is")]
+fn as_f32(sum: i64) -> f32 {
+    sum as f32
+}
+
+/// `np.hanning(n)`: `0.5 + 0.5 cos(πk / (n - 1))` for `k` from `1 - n`
+/// to `n - 1` by 2.
+fn hanning(n: usize) -> Vec<f64> {
+    if n == 1 {
+        return vec![1.0];
+    }
+    #[expect(clippy::cast_precision_loss, reason = "a patch's side")]
+    let last = (n - 1) as f64;
+    (0..n)
+        .map(|k| {
+            #[expect(clippy::cast_precision_loss, reason = "a patch's side")]
+            let at = 2.0 * k as f64 - last;
+            0.5 + 0.5 * (std::f64::consts::PI * at / last).cos()
+        })
+        .collect()
+}
+
+/// The largest of `2^k`, `3·2^k` and `5·2^k` up to `n` (at least 1):
+/// sizes the FFT is quick at.
+fn quick(n: usize) -> usize {
+    [1, 3, 5]
+        .into_iter()
+        .filter(|&factor| factor <= n)
+        .map(|mut size| {
+            while size * 2 <= n {
+                size *= 2;
+            }
+            size
+        })
+        .max()
+        .unwrap_or(1)
+}
+
+/// The vertex of the parabola through three samples, as an offset from
+/// the middle one (0 when they lie on a line).
+fn fraction(before: f32, at: f32, after: f32) -> f32 {
+    let curve = before - 2.0 * at + after;
+    if curve == 0.0 {
+        0.0
+    } else {
+        0.5 * (before - after) / curve
+    }
+}
+
+/// A 2D FFT of a `height` by `width` grid, in place, forward or back
+/// (unscaled).
+fn fft2(
+    planner: &mut FftPlanner<f32>,
+    grid: &mut [Complex<f32>],
+    width: usize,
+    height: usize,
+    inverse: bool,
+) {
+    let (rows, columns) = if inverse {
+        (
+            planner.plan_fft_inverse(width),
+            planner.plan_fft_inverse(height),
+        )
+    } else {
+        (
+            planner.plan_fft_forward(width),
+            planner.plan_fft_forward(height),
+        )
+    };
+    rows.process(grid);
+    let mut column = vec![Complex::default(); height];
+    for x in 0..width {
+        for (y, value) in column.iter_mut().enumerate() {
+            *value = grid[y * width + x];
+        }
+        columns.process(&mut column);
+        for (y, value) in column.iter().enumerate() {
+            grid[y * width + x] = *value;
+        }
+    }
+}
+
+impl Frames {
+    /// The green channel's indices whose mean over every frame (and
+    /// every row, or column) is above `dark`: the picture less black
+    /// bars, as `(first, last)` columns and rows.
+    fn lit(&self, dark: f64) -> Option<((usize, usize), (usize, usize))> {
+        let (w, h, n) = (self.0.width(), self.0.height(), self.0.count());
+        let mut columns = vec![0_u64; w];
+        let mut rows = vec![0_u64; h];
+        for i in 0..n {
+            for (y, row) in self.0.frame(i).chunks_exact(w * 3).enumerate() {
+                for (x, pixel) in row.as_chunks::<3>().0.iter().enumerate() {
+                    columns[x] += u64::from(pixel[1]);
+                    rows[y] += u64::from(pixel[1]);
+                }
+            }
+        }
+        let span = |sums: &[u64], per: usize| {
+            #[expect(clippy::cast_precision_loss, reason = "sums stay below 2^53")]
+            let lit = |&sum: &u64| sum as f64 / per as f64 > dark;
+            Some((sums.iter().position(lit)?, sums.iter().rposition(lit)?))
+        };
+        Some((span(&columns, n * h)?, span(&rows, n * w)?))
+    }
+
+    /// How far (x, y, in pixels) each frame's picture moved from the
+    /// first's, read by phase correlation over the lit middle of the
+    /// green channel, at most `patch` square.
+    fn shifts(&self, lua: &Lua, dark: f64, patch: usize) -> Result<Vec<(f64, f64)>> {
+        let n = self.0.count();
+        let Some(((left, right), (top, bottom))) = (n > 0).then(|| self.lit(dark)).flatten() else {
+            return Ok(vec![(0.0, 0.0); n]);
+        };
+        let height = quick((bottom + 1 - top).min(patch));
+        let width = quick((right + 1 - left).min(patch));
+        let top = top + (bottom + 1 - top - height) / 2;
+        let left = left + (right + 1 - left - width) / 2;
+        let (rows, columns) = (hanning(height), hanning(width));
+        #[expect(clippy::cast_possible_truncation, reason = "numpy's astype(float32)")]
+        let window: Vec<f32> = rows
+            .iter()
+            .flat_map(|&r| columns.iter().map(move |&c| (r * c) as f32))
+            .collect();
+        let frame_width = self.0.width();
+        let mut planner = FftPlanner::new();
+        let mut spectra = Vec::with_capacity(n);
+        for i in 0..n {
+            check_clock(lua)?;
+            let frame = self.0.frame(i);
+            let green: Vec<u8> = (top..top + height)
+                .flat_map(|y| (left..left + width).map(move |x| (y, x)))
+                .map(|(y, x)| frame[(y * frame_width + x) * 3 + 1])
+                .collect();
+            let sum: u64 = green.iter().map(|&v| u64::from(v)).sum();
+            #[expect(clippy::cast_precision_loss, reason = "numpy's float32 mean")]
+            let mean = sum as f32 / green.len() as f32;
+            let mut grid: Vec<Complex<f32>> = green
+                .iter()
+                .zip(&window)
+                .map(|(&v, &w)| Complex::new((f32::from(v) - mean) * w, 0.0))
+                .collect();
+            fft2(&mut planner, &mut grid, width, height, false);
+            spectra.push(grid);
+        }
+        let mut shifts = Vec::with_capacity(n);
+        for spectrum in &spectra {
+            check_clock(lua)?;
+            let mut cross: Vec<Complex<f32>> = spectrum
+                .iter()
+                .zip(&spectra[0])
+                .map(|(s, first)| {
+                    let c = s * first.conj();
+                    c / (c.norm() + 1e-9)
+                })
+                .collect();
+            fft2(&mut planner, &mut cross, width, height, true);
+            let surface: Vec<f32> = cross.iter().map(|c| c.re).collect();
+            let peak = surface
+                .iter()
+                .enumerate()
+                .fold(0, |best, (k, &v)| if v > surface[best] { k } else { best });
+            let (row, col) = (peak / width, peak % width);
+            let at = |y: usize, x: usize| surface[y * width + x];
+            let up = (row + height - 1) % height;
+            let down = (row + 1) % height;
+            let back = (col + width - 1) % width;
+            let next = (col + 1) % width;
+            #[expect(clippy::cast_precision_loss, reason = "a pixel index")]
+            let dy = row as f64 + f64::from(fraction(at(up, col), at(row, col), at(down, col)));
+            #[expect(clippy::cast_precision_loss, reason = "a pixel index")]
+            let dx = col as f64 + f64::from(fraction(at(row, back), at(row, col), at(row, next)));
+            #[expect(clippy::cast_precision_loss, reason = "a patch's side")]
+            let (w, h) = (width as f64, height as f64);
+            shifts.push((
+                if dx > w / 2.0 { dx - w } else { dx },
+                if dy > h / 2.0 { dy - h } else { dy },
+            ));
+        }
+        Ok(shifts)
+    }
 }
 
 /// The table `{r, g, b}` of a mean colour.
 fn rgb_table(lua: &Lua, rgb: [f32; 3]) -> Result<Table> {
     lua.create_sequence_from(rgb.map(f64::from))
+}
+
+/// `frames:distances`.
+fn distances(lua: &Lua, this: &Frames, (mask, reference): (AnyUserData, i64)) -> Result<Table> {
+    let mask = mask.borrow::<Mask>()?;
+    this.fits(&mask)?;
+    let reference = this.index(reference)?;
+    let distances = lua.create_table_with_capacity(this.0.count(), 0)?;
+    for i in 0..this.0.count() {
+        check_clock(lua)?;
+        let sum: i64 = this
+            .masked_pairs(i, reference, &mask)
+            .map(|(p, r)| minus(p, r).iter().map(|d| d.abs()).sum::<i64>())
+            .sum();
+        distances.raw_push(sum)?;
+    }
+    Ok(distances)
+}
+
+/// `frames:projections`.
+fn projections(
+    lua: &Lua,
+    this: &Frames,
+    (mask, full, faint): (AnyUserData, i64, i64),
+) -> Result<Table> {
+    let mask = mask.borrow::<Mask>()?;
+    this.fits(&mask)?;
+    let (full, faint) = (this.index(full)?, this.index(faint)?);
+    let span: i64 = this
+        .masked_pairs(full, faint, &mask)
+        .map(|(a, b)| {
+            let d = minus(a, b);
+            dot(d, d)
+        })
+        .sum();
+    let span = if span == 0 { 1.0 } else { as_f32(span) };
+    let opacities = lua.create_table_with_capacity(this.0.count(), 0)?;
+    for i in 0..this.0.count() {
+        check_clock(lua)?;
+        let along: i64 = this
+            .masked_pairs(i, faint, &mask)
+            .zip(this.masked(full, &mask))
+            .map(|((p, b), a)| dot(minus(p, b), minus(a, b)))
+            .sum();
+        opacities.raw_push(f64::from((as_f32(along) / span).clamp(0.0, 1.0)))?;
+    }
+    Ok(opacities)
+}
+
+/// `frames:shifts`.
+#[expect(clippy::needless_pass_by_value, reason = "mlua hands the options over")]
+fn shifts(lua: &Lua, this: &Frames, opts: Option<Table>) -> Result<Table> {
+    let dark: Option<f64> = opts.as_ref().map_or(Ok(None), |o| o.get("dark"))?;
+    let patch: Option<i64> = opts.as_ref().map_or(Ok(None), |o| o.get("patch"))?;
+    let patch = usize::try_from(patch.unwrap_or(384))
+        .ok()
+        .filter(|&p| p > 0)
+        .ok_or_else(|| mlua::Error::runtime("shifts: patch is 1 or more"))?;
+    let shifts = this.shifts(lua, dark.unwrap_or(20.0), patch)?;
+    lua.create_sequence_from(
+        shifts
+            .into_iter()
+            .map(|(dx, dy)| lua.create_sequence_from([dx, dy]))
+            .collect::<Result<Vec<_>>>()?,
+    )
 }
 
 impl UserData for Frames {
@@ -239,6 +525,9 @@ impl UserData for Frames {
             }
             Ok(colors)
         });
+        methods.add_method("distances", distances);
+        methods.add_method("projections", projections);
+        methods.add_method("shifts", shifts);
         methods.add_method("mean_color_at", |_, this, (i, mask): (i64, AnyUserData)| {
             let i = this.index(i)?;
             let mask = mask.borrow::<Mask>()?;
@@ -452,8 +741,8 @@ pub(crate) const FRAMES: Group = Group {
           off it: `moosub.video_frames` decodes a span (cut, scaled, RGB) \
           and keeps it in memory, shared with every other runner, and on \
           disk under the cache dir. The pixels stay in Rust: a script asks \
-          a whole frame at a time for counts, masks and mean colours. \
-          Frames and pixels count from 1 in what a script passes; a colour \
+          a whole frame at a time for counts, masks, mean colours, fades \
+          and shifts. Frames and pixels count from 1 in what a script passes; a colour \
           is a `{r, g, b}` list of 0 to 255.",
     aliases: &[],
     fields: &[],
@@ -578,6 +867,56 @@ pub(crate) const FRAMES: Group = Group {
                 )
                 errors "When the mask is empty or not the frames' size."
                 scope Script since 5;
+
+                /// How far each frame is from frame `reference` under
+                /// `mask`: the sum of every masked pixel's channels'
+                /// absolute differences.
+                fn "distances"(
+                    /// The pixels, the frames' size.
+                    mask: "moosub.Mask",
+                    /// The frame to measure from, from 1.
+                    reference: "integer",
+                ) -> (
+                    /// A distance a frame.
+                    distances: "integer[]",
+                )
+                errors "When the mask is not the frames' size."
+                scope Script since 7;
+
+                /// How far each frame went from frame `faint` towards
+                /// frame `full` under `mask`, 0 to 1: the masked pixels'
+                /// offsets from `faint` projected on `full`'s (a fade's
+                /// opacity).
+                fn "projections"(
+                    /// The pixels, the frames' size.
+                    mask: "moosub.Mask",
+                    /// The frame at full strength, from 1.
+                    full: "integer",
+                    /// The faintest frame, from 1.
+                    faint: "integer",
+                ) -> (
+                    /// An opacity a frame.
+                    opacities: "number[]",
+                )
+                errors "When the mask is not the frames' size."
+                scope Script since 7;
+
+                /// How far (in pixels) each frame's picture moved from
+                /// the first's: the peak of their phase correlation, to
+                /// a fraction of a pixel, over the middle of the green
+                /// channel less black bars. `{dark = 20}` is how bright
+                /// a bar's rows and columns are at most (their mean over
+                /// every frame), `{patch = 384}` the side of the middle
+                /// square correlated, cut to a size the FFT is quick at.
+                fn "shifts"(
+                    /// `dark` and `patch`.
+                    opts: "table?",
+                ) -> (
+                    /// An `{dx, dy}` a frame, the first `{0, 0}`.
+                    shifts: "number[][]",
+                )
+                example r"local dx, dy = table.unpack(frames:shifts({dark = 20})[2])"
+                scope Script since 7;
             },
         },
         Class {
@@ -746,10 +1085,93 @@ mod tests {
             assert(f:mean_colors(mask)[3][1] == 200)
             assert(f:brightness()[1] == (200 + 90) / 12)
             assert(f:brightness({channel = "b"})[3] == 7.5)
+            -- frame 1 has two of the mask's three pixels blue, 230 off red
+            assert(table.concat(f:distances(mask, 3), ",") == "460,230,0")
+            assert(table.concat(f:projections(mask, 3, 1), ",") == "0.0,0.5,1.0")
             "#,
         )
         .exec()
         .unwrap();
+    }
+
+    #[test]
+    fn quick_sizes_are_small_primes_times_a_power_of_two() {
+        let got: Vec<usize> = [1, 2, 7, 100, 384, 450].into_iter().map(quick).collect();
+        assert_eq!(got, [1, 2, 6, 96, 384, 384]);
+    }
+
+    #[test]
+    fn the_window_is_numpys_hanning() {
+        // np.hanning(5)
+        let got = hanning(5);
+        let want = [0.0, 0.5, 1.0, 0.5, 0.0];
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-12),
+            "{got:?}"
+        );
+        assert_eq!(hanning(1), [1.0]);
+    }
+
+    /// Noise on a 96x80 picture with 8-pixel black bars at the sides,
+    /// the picture moved right 3 and up 2 in the second frame.
+    struct Moving;
+
+    impl SpanDecoder for Moving {
+        fn decode(
+            &self,
+            _: &SpanRequest,
+            _: &dyn Fn() -> bool,
+        ) -> std::result::Result<Span, String> {
+            let noise = |x: i64, y: i64| -> u8 {
+                let h = ((x * 73_856_093) ^ (y * 19_349_663)).rem_euclid(1 << 20);
+                u8::try_from(40 + h % 180).unwrap()
+            };
+            let (w, h) = (96, 80);
+            let pixels = [(0, 0), (3, -2)]
+                .into_iter()
+                .flat_map(|(dx, dy)| {
+                    (0..h).flat_map(move |y| {
+                        (0..w).flat_map(move |x| {
+                            let v = if (8..w - 8).contains(&x) {
+                                noise(x - dx, y - dy)
+                            } else {
+                                0
+                            };
+                            [v, v, v]
+                        })
+                    })
+                })
+                .collect();
+            Span::new(vec![0, 40], 96, 80, pixels).ok_or_else(|| "bad".into())
+        }
+    }
+
+    #[test]
+    fn shifts_follow_the_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("v.mkv");
+        std::fs::write(&video, b"x").unwrap();
+        let lua = Lua::new();
+        install(&lua, &SpanFrames::new(Box::new(Moving), None, 1 << 20));
+        lua.globals()
+            .set("video_frames", lua.create_function(video_frames).unwrap())
+            .unwrap();
+        lua.globals().set("video", video.to_str().unwrap()).unwrap();
+        let (dx, dy): (f64, f64) = lua
+            .load(
+                r"
+                local f = video_frames({video = video, start_time = 0, end_time = 80})
+                local shifts = f:shifts({dark = 20, patch = 64})
+                assert(#shifts == 2 and shifts[1][1] == 0 and shifts[1][2] == 0)
+                return shifts[2][1], shifts[2][2]
+                ",
+            )
+            .eval()
+            .unwrap();
+        assert!(
+            (dx - 3.0).abs() < 0.25 && (dy + 2.0).abs() < 0.25,
+            "{dx} {dy}"
+        );
     }
 
     #[test]
