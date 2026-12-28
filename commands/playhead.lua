@@ -1,4 +1,4 @@
--- The playhead commands: :seek, :toggle_pause and the plays.
+-- The playhead commands: :seek, :toggle_pause, the plays and the seeks.
 
 moosub.command {
   name = "seek",
@@ -80,4 +80,87 @@ moosub.command {
     if not start then start, stop = current_times(cx) end
     if start then play(cx, start, stop) end
   end,
+}
+
+-- The time selection's span, else the current line's.
+local function seek_span(cx)
+  local start, stop = cx:time_selection()
+  if start then return start, stop end
+  return current_times(cx)
+end
+
+moosub.command {
+  name = "sub_seek_to_boundary",
+  description = "seek the video to the start or end of the time selection, or of the current subtitle when nothing is selected",
+  args = { { one_of = { "--start", "--end" }, required = true } },
+  run = function(cx, args)
+    local start, stop = seek_span(cx)
+    if start then cx:seek(args.start and start or stop, true) end
+  end,
+}
+
+moosub.command {
+  name = "sub_seek_to_other_boundary",
+  description = "seek the video to the other end of the time selection, or of the current subtitle when nothing is selected",
+  args = {},
+  run = function(cx)
+    local start, stop = seek_span(cx)
+    local pts = cx:position()
+    if not (start and pts) then return end
+    cx:seek(math.abs(pts - start) <= math.abs(pts - stop) and stop or start, true)
+  end,
+}
+
+-- A float held to what an integer time can be, truncated towards zero as
+-- Python's int().
+local LIMIT = 1 << 62
+local function truncate(value)
+  if value ~= value then return 0 end
+  value = math.min(math.max(value, -LIMIT), LIMIT)
+  return math.tointeger(value >= 0 and math.floor(value) or math.ceil(value))
+end
+
+moosub.command {
+  name = "seek_relative",
+  description = "seek the video by a relative amount of frames or time",
+  args = {
+    { "delta", type = "float" },
+    { one_of = { "--frames", "--seconds", "--centiseconds" }, required = true },
+  },
+  run = function(cx, args)
+    local delta = args.delta * (args.count or 1)
+    local current = cx:position() or 0
+    local target
+    if args.frames then
+      target = cx:step_frames(current, truncate(delta))
+    else
+      target = truncate(math.max(current + delta * (args.seconds and 1000 or 10), 0))
+    end
+    cx:seek(target, true)
+  end,
+}
+
+-- Seeks to the `args.count`th keyframe or scene change that way; nothing
+-- when there is none that way, a reason when there are none at all.
+local function seek_to_mark(kind)
+  return function(cx, args)
+    local direction = args.prev and "prev" or "next"
+    local target, err = cx:mark(kind, cx:position() or 0, direction, args.count or 1)
+    if err then moosub.fail(err) end
+    if target then cx:seek(target, true) end
+  end
+end
+
+moosub.command {
+  name = "seek_to_keyframe",
+  description = "seek the video to a nearby keyframe",
+  args = { { one_of = { "--prev", "--next" }, required = true } },
+  run = seek_to_mark("keyframe"),
+}
+
+moosub.command {
+  name = "seek_to_scene_change",
+  description = "seek the video to a nearby scene change (found in the video band)",
+  args = { { one_of = { "--prev", "--next" }, required = true } },
+  run = seek_to_mark("scene"),
 }

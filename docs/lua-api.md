@@ -2820,7 +2820,7 @@ no video.
 *For plugins.*
 
 ```lua
-function moosub.Cx:mark(kind: string, ms: integer, direction: string): integer?, string?
+function moosub.Cx:mark(kind: string, ms: integer, direction: string, steps: integer?): integer?, string?
 ```
 
 The nearest keyframe (or scene change the video band found)
@@ -2831,6 +2831,7 @@ before or after `ms`.
 - `kind` (`string`): `"keyframe"` or `"scene"`.
 - `ms` (`integer`): The time, in ms.
 - `direction` (`string`): `"prev"` (strictly before) or `"next"` (strictly after).
+- `steps` (`integer?`): How many marks that way; held to the last one there is. Defaults to 1.
 
 **Returns**
 

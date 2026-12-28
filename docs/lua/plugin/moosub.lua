@@ -1334,9 +1334,10 @@ function Cx:nearest_frame(ms) end
 ---@param kind string `"keyframe"` or `"scene"`.
 ---@param ms integer The time, in ms.
 ---@param direction string `"prev"` (strictly before) or `"next"` (strictly after).
+---@param steps? integer How many marks that way; held to the last one there is. Defaults to 1.
 ---@return integer? ms The mark's time, in ms; nil when there's none that way.
 ---@return string? error Why there are no marks at all (`No scene changes (yet)`); nil when there are.
-function Cx:mark(kind, ms, direction) end
+function Cx:mark(kind, ms, direction, steps) end
 
 ---What line `i`'s text would be with the soft breaks autobreak
 ---puts in it, as the file would be written: the text with

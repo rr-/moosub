@@ -1543,4 +1543,114 @@ mod playhead {
         assert!(m.flash().contains("not allowed"), "{}", m.flash());
         assert_eq!(range_end(&m), None);
     }
+
+    /// Runs `name words` with `count`, as a key with a count does.
+    fn counted(m: &mut Machine, count: u32, name: &str, words: &[&str]) {
+        with_count(&mut m.core, &m.registry, name, count, words);
+    }
+
+    fn seek_to(m: &mut Machine, ms: i64) {
+        assert!(m.core.editor.services.media.seek(ms, true));
+    }
+
+    #[test]
+    fn boundary_seeks_go_to_the_time_selection_first() {
+        let (mut m, _plugins) = machine(1);
+        set_times(&mut m, 0, 1000, 2000);
+        m.ex("sub_seek_to_boundary --end");
+        assert_eq!(pts(&m), Some(2000));
+        m.ex("sub_seek_to_other_boundary");
+        assert_eq!(pts(&m), Some(1000));
+        m.ex("sub_seek_to_other_boundary");
+        assert_eq!(pts(&m), Some(2000));
+        m.core.editor.time_selection = Some((5000, 6000));
+        m.ex("sub_seek_to_boundary --start");
+        assert_eq!(pts(&m), Some(5000));
+        assert!(m.core.editor.services.media.playback.paused());
+    }
+
+    #[test]
+    fn seek_relative_counts_time_and_frames() {
+        let (mut m, _plugins) = machine(1);
+        let frames = m.core.editor.services.media.frame_times().to_vec();
+        seek_to(&mut m, 1000);
+        m.ex("seek_relative 1.5 --seconds");
+        assert_eq!(pts(&m), Some(2500));
+        counted(&mut m, 3, "seek_relative", &["-1", "--centiseconds"]);
+        assert_eq!(pts(&m), Some(2470));
+        m.ex("seek_relative -9 --seconds");
+        assert_eq!(pts(&m), Some(0));
+        counted(&mut m, 2, "seek_relative", &["1", "--frames"]);
+        assert_eq!(pts(&m), Some(frames[2]));
+        m.ex("seek_relative -1 --frames");
+        assert_eq!(pts(&m), Some(frames[1]));
+        // however far, held to the playhead's range, and NaN goes to the start
+        m.ex("seek_relative 1e30 --seconds");
+        assert!(pts(&m) > Some(1_000_000_000));
+        m.ex("seek_relative nan --seconds");
+        assert_eq!(pts(&m), Some(0));
+    }
+
+    #[test]
+    fn seek_relative_needs_a_unit() {
+        let (mut m, _plugins) = machine(1);
+        m.ex("seek_relative 1");
+        assert!(
+            m.flash().contains("one of the arguments --frames"),
+            "{}",
+            m.flash()
+        );
+    }
+
+    #[test]
+    fn seek_to_scene_change_goes_between_the_cuts() {
+        let (mut m, _plugins) = machine(1);
+        m.ex("seek_to_scene_change --next");
+        assert_eq!(m.flash(), "No scene changes (yet)");
+        m.core
+            .editor
+            .services
+            .media
+            .set_scene_cuts(&[1000, 4000, 8000]);
+        seek_to(&mut m, 2000);
+        m.ex("seek_to_scene_change --next");
+        assert_eq!(pts(&m), Some(4000));
+        counted(&mut m, 2, "seek_to_scene_change", &["--prev"]);
+        assert_eq!(pts(&m), Some(1000));
+        m.ex("seek_to_scene_change --prev");
+        assert_eq!(pts(&m), Some(1000));
+    }
+
+    #[test]
+    fn mark_seeks_clamp_a_count_and_stay_put_past_the_ends() {
+        let (mut m, _plugins) = machine(1);
+        m.core
+            .editor
+            .services
+            .media
+            .set_scene_cuts(&[100, 200, 300]);
+        // (pts, direction, count, where it ends up)
+        let cases = [
+            (150, "--prev", 1, 100),
+            (200, "--prev", 1, 100),
+            (250, "--prev", 9, 100),
+            (100, "--prev", 1, 100),
+            (150, "--next", 1, 200),
+            (200, "--next", 1, 300),
+            (0, "--next", 9, 300),
+            (300, "--next", 1, 300),
+        ];
+        for (from, direction, count, to) in cases {
+            seek_to(&mut m, from);
+            counted(&mut m, count, "seek_to_scene_change", &[direction]);
+            assert_eq!(pts(&m), Some(to), "{from} {direction} {count}");
+        }
+    }
+
+    #[test]
+    fn keyframe_seeks_say_when_there_are_none() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "seek_to_keyframe --next");
+        assert_eq!(core.editor.flash.as_deref(), Some("No keyframes"));
+    }
 }

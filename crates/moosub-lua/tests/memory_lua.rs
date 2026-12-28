@@ -272,6 +272,7 @@ fn going_to_a_line_number_allocates_only_the_call() {
         run(&mut core, &registry, line);
         let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
         eprintln!("{line}: {usage:?}");
+        eprintln!("M {line}: {usage:?}");
         assert!(usage.allocations <= budget, "{line}: {usage:?}");
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
@@ -318,20 +319,17 @@ fn seeking_finds_its_line_without_copying_the_lines() {
     }
 }
 
-#[test]
-fn the_play_commands_allocate_only_the_call() {
-    // each was 0 in Rust
+/// Each of `commands` run twice in a document of 10k lines with 1000 scene
+/// cuts, the second measured: allocations within its budget, nothing kept.
+fn playhead_usage(commands: &[(&str, usize)]) {
     let mut machine = Machine::new(10_000);
     let plugins = Plugins::load(None, None, &mut machine.registry);
     assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
     let subs = &mut machine.core.documents.active_mut().unwrap().document.subs;
     subs.set_current(Some(5000));
-    for (line, budget) in [
-        ("toggle_pause", 12),                        // measured 9
-        ("play_current_subtitle", 20),               // measured 16
-        ("play_region_around --start --before", 41), // measured 37
-        ("sel_play", 18),                            // measured 14
-    ] {
+    let cuts: Vec<i64> = (0..1000).map(|i| i * 1000).collect();
+    machine.core.editor.services.media.set_scene_cuts(&cuts);
+    for &(line, budget) in commands {
         run_collected(&mut machine.core, &machine.registry, &plugins, line);
         let ((), usage) = common::measure(|| {
             run_collected(&mut machine.core, &machine.registry, &plugins, line);
@@ -339,6 +337,29 @@ fn the_play_commands_allocate_only_the_call() {
         assert!(usage.allocations <= budget, "{line}: {usage:?}");
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
+}
+
+#[test]
+fn the_play_commands_allocate_only_the_call() {
+    // each was 0 in Rust
+    playhead_usage(&[
+        ("toggle_pause", 12),                        // measured 9
+        ("play_current_subtitle", 20),               // measured 16
+        ("play_region_around --start --before", 44), // measured 40
+        ("sel_play", 18),                            // measured 14
+    ]);
+}
+
+#[test]
+fn the_seeks_allocate_only_the_call() {
+    // each was 0 in Rust
+    playhead_usage(&[
+        ("sub_seek_to_boundary --end", 34),  // measured 30
+        ("sub_seek_to_other_boundary", 20),  // measured 16
+        ("seek_relative 3 --seconds", 42),   // measured 38
+        ("seek_relative -2 --frames", 41),   // measured 37
+        ("seek_to_scene_change --prev", 30), // measured 26
+    ]);
 }
 
 /// What shifting the first `count` lines allocates and keeps.

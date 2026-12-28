@@ -5,9 +5,8 @@
 //! itself, and a bound sequence's `move <motion>` step runs the motion
 //! ([`crate::keymap::MOVE`]).
 //!
-//! What plays the video or moves its playhead ([`playhead`]) and what
-//! times lines from it ([`boundaries`], [`lines`]) goes through the
-//! editor's media services.
+//! What times lines from the video's playhead ([`boundaries`], [`lines`])
+//! goes through the editor's media services.
 
 mod args;
 mod boundaries;
@@ -17,7 +16,6 @@ mod lines;
 mod navigation;
 mod once;
 pub(crate) mod paste;
-mod playhead;
 mod view;
 
 use std::borrow::Cow;
@@ -37,7 +35,6 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     navigation::register(registry)?;
     once::register(registry)?;
     paste::register(registry)?;
-    playhead::register(registry)?;
     view::register(registry)?;
     registry.register_all(cycle::commands())?;
     field::register(registry)

@@ -964,6 +964,9 @@ cx:insert(i + 1, {
                 ms: "integer",
                 /// `"prev"` (strictly before) or `"next"` (strictly after).
                 direction: "string",
+                /// How many marks that way; held to the last one there is.
+                /// Defaults to 1.
+                steps: "integer?",
             ) -> (
                 /// The mark's time, in ms; nil when there's none that way.
                 ms: "integer?",
@@ -1954,9 +1957,20 @@ impl LuaCx<'_, '_> {
             let frames = this.cx.editor_mut().services.media.frame_times();
             Ok(nearest_frame(frames, ms))
         });
+        methods.add_method_mut("no_video", |_, this, ()| {
+            Ok(no_video(&this.cx.editor_mut().services.media).to_string())
+        });
+        methods.add_method_mut("preview", |_, this, ms: i64| {
+            preview_around(this.cx.editor_mut(), ms);
+            Ok(())
+        });
+    }
+
+    /// The playhead: where it goes and what plays.
+    fn add_playhead_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut(
             "mark",
-            |_, this, (kind, ms, direction): (String, i64, String)| {
+            |_, this, (kind, ms, direction, steps): (String, i64, String, Option<usize>)| {
                 let media = &this.cx.editor_mut().services.media;
                 let found = match kind.as_str() {
                     "keyframe" => marks::<false>(media),
@@ -1971,9 +1985,17 @@ impl LuaCx<'_, '_> {
                     Ok(marks) => marks,
                     Err(error) => return Ok((None, Some(error.to_string()))),
                 };
+                let further = steps.unwrap_or(1).saturating_sub(1);
                 let at = match direction.as_str() {
-                    "prev" => marks.partition_point(|&mark| mark < ms).checked_sub(1),
-                    "next" => Some(marks.partition_point(|&mark| mark <= ms)),
+                    "prev" => marks
+                        .partition_point(|&mark| mark < ms)
+                        .checked_sub(1)
+                        .map(|nearest| nearest.saturating_sub(further)),
+                    "next" => {
+                        let nearest = marks.partition_point(|&mark| mark <= ms);
+                        (nearest < marks.len())
+                            .then(|| nearest.saturating_add(further).min(marks.len() - 1))
+                    }
                     other => {
                         let message =
                             format!("direction must be \"prev\" or \"next\", not {other:?}");
@@ -1983,17 +2005,6 @@ impl LuaCx<'_, '_> {
                 Ok((at.and_then(|at| marks.get(at)).copied(), None))
             },
         );
-        methods.add_method_mut("no_video", |_, this, ()| {
-            Ok(no_video(&this.cx.editor_mut().services.media).to_string())
-        });
-        methods.add_method_mut("preview", |_, this, ms: i64| {
-            preview_around(this.cx.editor_mut(), ms);
-            Ok(())
-        });
-    }
-
-    /// The playhead: where it goes and what plays.
-    fn add_playhead_methods<M: CxMethods>(methods: &mut M) {
         methods.add_method_mut("seek", |_, this, (ms, pause): (i64, Option<bool>)| {
             let media = &mut this.cx.editor_mut().services.media;
             Ok(media.seek(ms, pause.unwrap_or(false)))
