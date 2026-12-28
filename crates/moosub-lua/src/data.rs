@@ -37,7 +37,7 @@ pub(crate) const JSON: Group = Group {
         fn "moosub.json.encode"(
             /// A nil, boolean, number, string, the module's `null` or a
             /// table of them.
-            value: "any",
+            value: "any?",
         ) -> (
             /// One line of JSON.
             json: "string",

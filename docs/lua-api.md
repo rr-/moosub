@@ -21,6 +21,7 @@ This is version 7 of the API, for document scripts and plugins. The version coun
 - [Video frames](#video-frames)
 - [JSON](#json)
 - [INI files](#ini-files)
+- [Regular expressions](#regular-expressions)
 - [Plugin registration](#plugin-registration)
 - [Command context](#command-context)
 
@@ -1387,7 +1388,7 @@ JSON to and from Lua values, for the programs plugins talk to. `null` has no Lua
 *For plugins.*
 
 ```lua
-function moosub.json.encode(value: any): string
+function moosub.json.encode(value: any?): string
 ```
 
 The JSON text of a Lua value.
@@ -1398,7 +1399,7 @@ not finite cannot be written.
 
 **Parameters**
 
-- `value` (`any`): A nil, boolean, number, string, the module's `null` or a table of them.
+- `value` (`any?`): A nil, boolean, number, string, the module's `null` or a table of them.
 
 **Returns**
 
@@ -1509,6 +1510,164 @@ The sections of an INI file; none when it doesn't exist.
 ```lua
 local remote = moosub.ini.read(moosub.config_dir .. "/remote.ini").remote
 ```
+
+## Regular expressions
+
+Regular expressions in the syntax of Rust's `regex` crate (see its documentation for the full list), with lookahead and lookbehind (`(?<=a)b`, `a(?!b)`) and backreferences (`(\w)\1`) added. Matching is on Unicode text: `\w`, `\p{L}` and `\d` are Unicode's, and `.` is one character. Positions are bytes, counted from 1 and inclusive, as `string.find` gives them, so `text:sub(m.start, m.last)` is `m.text`. A match that backtracks too far raises an error instead of running on.
+
+### `moosub.regex.compile`
+
+*For plugins.*
+
+```lua
+function moosub.regex.compile(pattern: string, flags: string?): moosub.Regex
+```
+
+Compiles a regular expression.
+
+**Parameters**
+
+- `pattern` (`string`): The pattern.
+- `flags` (`string?`): Flags, any of `i` (ignore case), `m` (`^` and `$` match at each line), `s` (`.` matches a newline) and `x` (spaces and `#` comments in the pattern are ignored).
+
+**Returns**
+
+- `regex` (`moosub.Regex`): The expression, to match as often as needed.
+
+**Errors**: When the pattern is invalid, saying where, or a flag is unknown.
+
+**Example**
+
+```lua
+local rule = moosub.regex.compile("(?<![\\w-])(\\w+)\\s+\\1(?![\\w-])", "i")
+```
+
+### `moosub.Regex`
+
+*For plugins.*
+
+A compiled regular expression.
+
+#### `moosub.Regex:find`
+
+*For plugins.*
+
+```lua
+function moosub.Regex:find(text: string, init: integer?): moosub.Match?
+```
+
+The first match at or after byte `init`.
+
+**Parameters**
+
+- `text` (`string`): The text to search.
+- `init` (`integer?`): Where to start, from 1 (1). Lookbehind still sees the text before it.
+
+**Returns**
+
+- `match` (`moosub.Match?`): The match; nil when there is none.
+
+**Errors**: When the match backtracks too far.
+
+**Example**
+
+```lua
+local m = moosub.regex.compile("(?<=\\S) {2,}(?=\\S)"):find("a  b")
+-- m.start == 2, m.last == 3
+```
+
+#### `moosub.Regex:find_all`
+
+*For plugins.*
+
+```lua
+function moosub.Regex:find_all(text: string): moosub.Match[]
+```
+
+Every match, one after the other, none overlapping.
+
+**Parameters**
+
+- `text` (`string`): The text to search.
+
+**Returns**
+
+- `matches` (`moosub.Match[]`): The matches, in order; empty when there are none.
+
+**Errors**: When the match backtracks too far.
+
+**Example**
+
+```lua
+for _, m in ipairs(moosub.regex.compile("\\p{Lu}+"):find_all(text)) do
+  print(m.start, m.text)
+end
+```
+
+#### `moosub.Regex:test`
+
+*For plugins.*
+
+```lua
+function moosub.Regex:test(text: string): boolean
+```
+
+Whether the text has a match.
+
+**Parameters**
+
+- `text` (`string`): The text to search.
+
+**Returns**
+
+- `found` (`boolean`): True when something matches.
+
+**Errors**: When the match backtracks too far.
+
+#### `moosub.Regex:replace`
+
+*For plugins.*
+
+```lua
+function moosub.Regex:replace(text: string, with: string, limit: integer?): string
+```
+
+The text with its matches replaced.
+
+In `with`, `$1` and `${name}` are the match's groups
+and `$$` is a `$`.
+
+**Parameters**
+
+- `text` (`string`): The text to change.
+- `with` (`string`): What goes in place of each match.
+- `limit` (`integer?`): Replace this many matches at most (all).
+
+**Returns**
+
+- `text` (`string`): The new text.
+
+**Errors**: When the match backtracks too far.
+
+**Example**
+
+```lua
+local plain = moosub.regex.compile("\\{[^}]*\\}"):replace(line.text, "")
+```
+
+### `moosub.Match`
+
+*For plugins.*
+
+One match of a regular expression.
+
+| field | type | |
+|---|---|---|
+| `start` | `integer` | The first byte, from 1. |
+| `last` | `integer` | The last byte, inclusive; `start - 1` for an empty match. |
+| `text` | `string` | The matched text. |
+| `groups` | `(string\|false)[]` | The groups by number, from 1: their text, or `false` for one that took no part in the match. |
+| `named` | `table<string, string>` | The named groups' text, `(?<name>...)`; a name whose group took no part is left out. |
 
 ## Plugin registration
 

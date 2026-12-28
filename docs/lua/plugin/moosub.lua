@@ -15,6 +15,7 @@
 ---@field color moosub.color
 ---@field json moosub.json
 ---@field ini moosub.ini
+---@field regex moosub.regex
 ---@field config_dir string The editor's configuration directory, where `plugins/` is: the place for a plugin's own settings files.
 moosub = {}
 
@@ -30,6 +31,10 @@ moosub.json = {}
 ---Settings files such as a plugin's `remote.ini`: `[section]` headers and `key = value` (or `key: value`) lines. Keys read lower-cased, values trimmed. A line starting with `#` or `;` is a comment, and so is the rest of a line after whitespace and one of them; an indented line goes on with the value before it, after a newline.
 ---@class moosub.ini
 moosub.ini = {}
+
+---Regular expressions in the syntax of Rust's `regex` crate (see its documentation for the full list), with lookahead and lookbehind (`(?<=a)b`, `a(?!b)`) and backreferences (`(\w)\1`) added. Matching is on Unicode text: `\w`, `\p{L}` and `\d` are Unicode's, and `.` is one character. Positions are bytes, counted from 1 and inclusive, as `string.find` gives them, so `text:sub(m.start, m.last)` is `m.text`. A match that backtracks too far raises an error instead of running on.
+---@class moosub.regex
+moosub.regex = {}
 
 ---Splits a text into its leading override block's contents and the
 ---text after the block.
@@ -238,7 +243,7 @@ function moosub.outline_from(contours, width, height) end
 ---local payload = moosub.json.encode({id = 1, text = "こんにちは", tags = {"a", "b"}})
 ----- {"id":1,"tags":["a","b"],"text":"こんにちは"}
 ---```
----@param value any A nil, boolean, number, string, the module's `null` or a table of them.
+---@param value? any A nil, boolean, number, string, the module's `null` or a table of them.
 ---@return string json One line of JSON.
 function moosub.json.encode(value) end
 
@@ -288,6 +293,21 @@ function moosub.ini.parse(text) end
 ---@param path string The file's path.
 ---@return table<string, table<string, string>> sections As `moosub.ini.parse` gives them; empty for a missing file.
 function moosub.ini.read(path) end
+
+---Compiles a regular expression.
+---
+---*For plugins only.*
+---
+---Errors: When the pattern is invalid, saying where, or a flag is unknown.
+---
+---Example:
+---```lua
+---local rule = moosub.regex.compile("(?<![\\w-])(\\w+)\\s+\\1(?![\\w-])", "i")
+---```
+---@param pattern string The pattern.
+---@param flags? string Flags, any of `i` (ignore case), `m` (`^` and `$` match at each line), `s` (`.` matches a newline) and `x` (spaces and `#` comments in the pattern are ignored).
+---@return moosub.Regex regex The expression, to match as often as needed.
+function moosub.regex.compile(pattern, flags) end
 
 ---Registers an ex command.
 ---
@@ -604,6 +624,82 @@ function Outline:drawing(opts) end
 ---@param t? number The time the waves' `w` multiplies, in ms; 0 when left out.
 ---@return moosub.Outline outline The moved outline.
 function Outline:warped(field, t) end
+
+---A compiled regular expression.
+---
+---*For plugins only.*
+---@class moosub.Regex
+local Regex = {}
+
+---The first match at or after byte `init`.
+---
+---*For plugins only.*
+---
+---Errors: When the match backtracks too far.
+---
+---Example:
+---```lua
+---local m = moosub.regex.compile("(?<=\\S) {2,}(?=\\S)"):find("a  b")
+----- m.start == 2, m.last == 3
+---```
+---@param text string The text to search.
+---@param init? integer Where to start, from 1 (1). Lookbehind still sees the text before it.
+---@return moosub.Match? match The match; nil when there is none.
+function Regex:find(text, init) end
+
+---Every match, one after the other, none overlapping.
+---
+---*For plugins only.*
+---
+---Errors: When the match backtracks too far.
+---
+---Example:
+---```lua
+---for _, m in ipairs(moosub.regex.compile("\\p{Lu}+"):find_all(text)) do
+---  print(m.start, m.text)
+---end
+---```
+---@param text string The text to search.
+---@return moosub.Match[] matches The matches, in order; empty when there are none.
+function Regex:find_all(text) end
+
+---Whether the text has a match.
+---
+---*For plugins only.*
+---
+---Errors: When the match backtracks too far.
+---@param text string The text to search.
+---@return boolean found True when something matches.
+function Regex:test(text) end
+
+---The text with its matches replaced.
+---
+---In `with`, `$1` and `${name}` are the match's groups
+---and `$$` is a `$`.
+---
+---*For plugins only.*
+---
+---Errors: When the match backtracks too far.
+---
+---Example:
+---```lua
+---local plain = moosub.regex.compile("\\{[^}]*\\}"):replace(line.text, "")
+---```
+---@param text string The text to change.
+---@param with string What goes in place of each match.
+---@param limit? integer Replace this many matches at most (all).
+---@return string text The new text.
+function Regex:replace(text, with, limit) end
+
+---One match of a regular expression.
+---
+---*For plugins only.*
+---@class moosub.Match
+---@field start integer The first byte, from 1.
+---@field last integer The last byte, inclusive; `start - 1` for an empty match.
+---@field text string The matched text.
+---@field groups (string|false)[] The groups by number, from 1: their text, or `false` for one that took no part in the match.
+---@field named table<string, string> The named groups' text, `(?<name>...)`; a name whose group took no part is left out.
 
 ---A time argument, as `moosub.time` reads it; `cx:resolve_time` turns it into ms.
 ---

@@ -20,6 +20,7 @@ mod outline;
 pub mod plugins;
 pub mod previewing;
 pub mod reach;
+mod regex;
 pub mod runner;
 
 pub use engine::{Engine, TIME_LIMIT};

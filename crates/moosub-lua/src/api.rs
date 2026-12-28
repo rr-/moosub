@@ -284,6 +284,7 @@ pub const GROUPS: &[&Group] = &[
     &crate::frames::FRAMES,
     &crate::data::JSON,
     &crate::data::INI,
+    &crate::regex::REGEX,
     &crate::plugins::REGISTRATION,
     &crate::plugins::COMMAND_CONTEXT,
 ];
