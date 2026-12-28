@@ -488,6 +488,10 @@ impl Edit for JoinLines {
                 let end = edit.offset_for_row_col(row + 1, usize::MAX);
                 edit.replace_range(start..end, &joined);
                 edit.set_cursor(start + at);
+                // written back at once, as each normal mode change is: a
+                // move off the line would otherwise reopen it over the
+                // join and lose it
+                commit(cx)?;
                 continue;
             }
             let field = edit.field;
@@ -820,6 +824,7 @@ mod tests {
         core.editor.modal.field_edit.as_mut().unwrap().set_cursor(0);
         ex(&mut core, &registry, "join_lines");
         assert_eq!(field(&core), (FieldName::Text, "ab cd".into(), 2));
+        assert_eq!(texts(&core)[0], "ab cd");
         ex(&mut core, &registry, "join_lines");
         assert_eq!(texts(&core), ["ab cd ef", "2"]);
         assert_eq!(field(&core), (FieldName::Text, "ab cd ef".into(), 5));

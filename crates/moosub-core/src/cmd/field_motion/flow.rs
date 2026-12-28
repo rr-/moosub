@@ -111,6 +111,9 @@ impl FieldMotion for Flow {
             let Some(target) = target.filter(|&target| target < subs.count()) else {
                 return true;
             };
+            // what the buffer holds is written back before it leaves the
+            // line, so nothing typed or joined is dropped
+            edit.commit(subs);
             subs.set_current(Some(target));
             edit.reopen(subs, edit.field, target);
             let land_row = if up { edit.line_count() - 1 } else { 0 };
