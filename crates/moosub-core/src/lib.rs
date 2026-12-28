@@ -52,6 +52,7 @@ pub mod session;
 pub use moosub_settings::settings;
 pub mod spellcheck;
 pub mod state;
+pub mod stderr_log;
 pub mod style_edit;
 pub mod subtitle_files;
 pub use moosub_base::timeparse;

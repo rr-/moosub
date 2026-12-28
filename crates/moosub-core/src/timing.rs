@@ -1,4 +1,4 @@
-//! Timing the start-up's steps: each is logged at info level with how
+//! Timing the start-up's steps: each is logged at debug level with how
 //! long it took, under the `startup:` prefix, so `-v` shows where the
 //! time goes.
 
@@ -8,7 +8,7 @@ use std::time::Instant;
 pub fn timed<T>(name: &str, step: impl FnOnce() -> T) -> T {
     let started = Instant::now();
     let out = step();
-    log::info!(
+    log::debug!(
         "startup: {name} took {:.1} ms",
         started.elapsed().as_secs_f64() * 1000.0
     );
@@ -19,7 +19,7 @@ pub fn timed<T>(name: &str, step: impl FnOnce() -> T) -> T {
 /// started where the system says.
 pub fn mark(what: &str) {
     let since = process_age().map_or_else(String::new, |age| format!(" at {age:.0} ms"));
-    log::info!("startup: {what}{since}");
+    log::debug!("startup: {what}{since}");
 }
 
 /// How long ago the process started, in milliseconds, from Linux's

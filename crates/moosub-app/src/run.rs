@@ -32,6 +32,7 @@ use crate::bench;
 use crate::{App, Options, SceneCuts};
 use moosub_core::config::Paths;
 use moosub_core::headless::{Headless, HeadlessError};
+use moosub_core::stderr_log;
 
 const PROG: &str = "moosub run";
 
@@ -171,6 +172,11 @@ pub fn main(words: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         let _ = writeln!(out, "{USAGE}\n\n{HELP}");
         return 0;
     }
+    stderr_log::init(if args.verbose {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Info
+    });
     if args.list_commands.is_none() && args.paths.is_empty() {
         return usage_error(err, "no files given");
     }

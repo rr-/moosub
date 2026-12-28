@@ -42,6 +42,7 @@ use moosub_core::app_setup::{
     SettingsAutosave, load_bundled_keymap, load_persisted_keymap, wire_recovery,
 };
 use moosub_core::config::Paths;
+use moosub_core::stderr_log;
 use moosub_core::timing::{mark, timed};
 use moosub_core::view_memory;
 
@@ -51,40 +52,6 @@ const USAGE: &str = "usage: moosub-gui [-v] [FILE...]
 
   -v, --verbose  log debug output to stderr
   -h, --help     show this help";
-
-/// Logs to stderr: warnings and worse, everything with `-v`.
-#[derive(Debug)]
-struct StderrLogger;
-
-/// Targets whose errors are routine, logged as debug: pulseaudio's
-/// reactor reports the client dropped on every clean shutdown as
-/// "Client disconnected"; a server that goes away mid-run still
-/// reaches the player through cpal's stream error callback.
-const ROUTINE: &[&str] = &["pulseaudio::client::reactor"];
-
-/// The level `metadata`'s record is logged at.
-fn level(metadata: &log::Metadata<'_>) -> log::Level {
-    if ROUTINE.contains(&metadata.target()) {
-        log::Level::Debug
-    } else {
-        metadata.level()
-    }
-}
-
-impl log::Log for StderrLogger {
-    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        level(metadata) <= log::max_level()
-    }
-
-    fn log(&self, record: &log::Record<'_>) {
-        if self.enabled(record.metadata()) {
-            let level = level(record.metadata());
-            eprintln!("{level} {} {}", record.target(), record.args());
-        }
-    }
-
-    fn flush(&self) {}
-}
 
 /// The parsed command line: the files to open and `-v`.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -152,18 +119,6 @@ fn wire(app: &mut App, paths: Option<&Paths>) -> Option<SettingsAutosave> {
     })
 }
 
-/// Logs to stderr: warnings, or with `verbose` everything to debug.
-fn init_log(verbose: bool) {
-    log::set_max_level(if verbose {
-        log::LevelFilter::Debug
-    } else {
-        log::LevelFilter::Warn
-    });
-    if log::set_logger(&StderrLogger).is_err() {
-        eprintln!("a logger is already set");
-    }
-}
-
 fn main() -> ExitCode {
     let Some(args) = parse_args(std::env::args_os().skip(1)) else {
         eprintln!("{USAGE}");
@@ -171,7 +126,11 @@ fn main() -> ExitCode {
     };
     // first, so it is up soonest; the window stays hidden until it ends
     let splash = splash_child::SplashChild::spawn(args.verbose);
-    init_log(args.verbose);
+    stderr_log::init(if args.verbose {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Warn
+    });
     mark("main");
     let cjk = std::thread::spawn(fonts::find_cjk);
     let paths = Paths::discover();
@@ -261,25 +220,6 @@ mod tests {
 
     fn parse(args: &[&str]) -> Option<Args> {
         parse_args(args.iter().map(Into::into))
-    }
-
-    #[test]
-    fn routine_errors_wait_for_verbose() {
-        let error = |target| {
-            log::Log::enabled(
-                &StderrLogger,
-                &log::Metadata::builder()
-                    .level(log::Level::Error)
-                    .target(target)
-                    .build(),
-            )
-        };
-        // the only test that touches the global level
-        log::set_max_level(log::LevelFilter::Warn);
-        assert!(!error("pulseaudio::client::reactor"));
-        assert!(error("moosub_gui::app"));
-        log::set_max_level(log::LevelFilter::Debug);
-        assert!(error("pulseaudio::client::reactor"));
     }
 
     #[test]
