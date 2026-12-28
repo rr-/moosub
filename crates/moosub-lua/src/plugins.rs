@@ -40,7 +40,8 @@ use moosub_core::cmd::{
 use moosub_core::document::subtitle::SubtitleLine;
 use moosub_core::document::{AssStyle, Document, Selection};
 use moosub_core::editor::{Editor, Overlay};
-use moosub_core::includes::IncludeCache;
+use moosub_core::include_snap::snap;
+use moosub_core::includes::{IncludeCache, format_snap};
 use moosub_core::media::managers;
 use moosub_core::quote::quoted;
 use moosub_core::settings::Value as SettingValue;
@@ -1142,6 +1143,28 @@ cx:insert(i + 1, {
             errors "When there's no line `i`."
             scope Plugin since 6;
 
+            /// Lines the edges of the lines that line `i` includes up with
+            /// this video's scene cuts, where they sit a frame or two off
+            /// the included file's own, and keeps the moves in the line's
+            /// snap field, as `:snap` does.
+            fn "snap_includes"(
+                /// The line's number, from 1.
+                i: "integer",
+            ) -> (
+                /// How many edges already sit on a cut.
+                on_cuts: "integer",
+                /// How many edges were moved.
+                moved: "integer",
+                /// The times, in the included file, of the edges on a cut
+                /// there that found none here.
+                unmatched: "integer[]",
+            )
+            errors "When there's no line `i`; fails the command when `i` \
+                    includes nothing (`Not a line that includes another \
+                    file`) or the cuts can't be found (`Cannot snap: no \
+                    video backend`)."
+            scope Plugin since 7;
+
             /// Pauses the video if it is playing, else resumes it.
             fn "toggle_pause"() -> (
                 /// False, and nothing done, with no video ready.
@@ -2022,6 +2045,34 @@ impl LuaCx<'_, '_> {
                     .position(|line| line.start_time_ms > ms)
             });
             Ok(at.map(|at| at + 1))
+        });
+        methods.add_method_mut("snap_includes", |_, this, at: i64| {
+            let (document, editor, _) = this.cx.parts();
+            let document = document
+                .ok_or_else(|| mlua::Error::runtime(CommandError::NoDocument.to_string()))?;
+            let at = Self::index(at, document.subs.count())?;
+            let fail = |message: String| mlua::Error::external(Fail(message));
+            if document.subs.line(at).extras().include.is_empty() {
+                return Err(fail("Not a line that includes another file".to_owned()));
+            }
+            let cannot = |why: &str| fail(format!("Cannot snap: {why}"));
+            let cuts = editor
+                .services
+                .cuts
+                .as_deref_mut()
+                .ok_or_else(|| cannot("no video backend"))?;
+            let snapped = snap(
+                cuts,
+                &mut IncludeCache::new(),
+                document,
+                document.subs.line(at),
+            );
+            let snapped = snapped.map_err(|error| cannot(&error.to_string()))?;
+            let text = format_snap(&snapped.snaps);
+            if text != document.subs.line(at).extras().snap {
+                document.subs.line_mut(at).extras_mut().snap = text;
+            }
+            Ok((snapped.on_cuts, snapped.snaps.len(), snapped.unmatched))
         });
         methods.add_method_mut("duplicate", |_, this, at: i64| {
             let subs = &mut this.document()?.subs;

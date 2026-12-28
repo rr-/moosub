@@ -2110,3 +2110,122 @@ mod new_lines {
         assert_eq!(times(&mut core)[2], (-20, 700));
     }
 }
+
+mod snap {
+    use std::collections::HashMap;
+    use std::fs;
+    use std::path::Path;
+
+    use moosub_core::include_snap::CutSource;
+    use moosub_core::includes::IncludeError;
+    use moosub_core::subtitle_files::load_subtitles;
+
+    use super::*;
+
+    // test_include_snap.py through the command: cuts a fake supplies, by
+    // the video's file name.
+    #[derive(Debug)]
+    struct Canned(HashMap<&'static str, Vec<i64>>);
+
+    impl CutSource for Canned {
+        fn cuts(
+            &mut self,
+            video: &Path,
+            _: i64,
+            _: i64,
+            out: &mut Vec<i64>,
+        ) -> Result<f64, IncludeError> {
+            let name = video.file_name().unwrap().to_string_lossy().into_owned();
+            let Some(found) = self.0.get(name.as_str()) else {
+                return Err(IncludeError(name));
+            };
+            out.clone_from(found);
+            Ok(1000.0 / 24.0)
+        }
+    }
+
+    /// An episode whose one line includes an opening of two lines, the
+    /// edge between them at 1.5 s.
+    fn episode() -> (Core, Registry, Plugins, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("op.bsub"),
+            "[Script Info]\nVideo File: theirs.mkv\nLanguages: en\n\n[Events]\n\n\
+             0:00:00.500 0:00:01.500 Default\n  en: before\n\n\
+             0:00:01.500 0:00:02.500 Default\n  en: after\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("ep.bsub"),
+            "[Script Info]\nVideo File: ours.mkv\nLanguages: en\n\n[Events]\n\n\
+             0:00:00.000 0:00:03.000 Default | [op]\n  include: op.bsub\n",
+        )
+        .unwrap();
+        let (mut core, registry, plugins) = setup(&["a"]);
+        *document(&mut core) = load_subtitles(&dir.path().join("ep.bsub")).unwrap();
+        (core, registry, plugins, dir)
+    }
+
+    #[test]
+    fn snap_stores_the_moves_in_the_line_and_says_what_it_did() {
+        let (mut core, registry, _plugins, _dir) = episode();
+        run(&mut core, &registry, "snap");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("Cannot snap: no video backend")
+        );
+        core.editor.services.cuts = Some(Box::new(Canned(HashMap::from([
+            ("theirs.mkv", vec![1500]),
+            ("ours.mkv", vec![1542]),
+        ]))));
+        run(&mut core, &registry, "snap");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("1 edges on cuts, 1 moved")
+        );
+        let open = core.documents.active().unwrap();
+        assert_eq!(open.document.subs.line(0).extras().snap, "0:00:01.500 +42");
+        assert_eq!(open.history.undo_len(), 1);
+    }
+
+    #[test]
+    fn snap_names_the_edges_it_found_no_cut_for() {
+        let (mut core, registry, _plugins, _dir) = episode();
+        core.editor.services.cuts = Some(Box::new(Canned(HashMap::from([
+            ("theirs.mkv", vec![1500]),
+            ("ours.mkv", vec![]),
+        ]))));
+        run(&mut core, &registry, "snap");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("1 edges on cuts, 0 moved; no cut here for 0:00:01.500 (another edit?)")
+        );
+    }
+
+    #[test]
+    fn snap_reports_a_video_it_cannot_read() {
+        let (mut core, registry, _plugins, _dir) = episode();
+        core.editor.services.cuts = Some(Box::new(Canned(HashMap::new())));
+        run(&mut core, &registry, "snap");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("Cannot snap: theirs.mkv")
+        );
+    }
+
+    #[test]
+    fn a_line_that_includes_nothing_is_refused() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "snap");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("Not a line that includes another file")
+        );
+        let (mut core, registry, _plugins) = setup(&[]);
+        run(&mut core, &registry, "snap");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("Not a line that includes another file")
+        );
+    }
+}

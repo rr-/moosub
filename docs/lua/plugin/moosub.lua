@@ -1478,6 +1478,20 @@ function Cx:first_starting_after(ms) end
 ---@param i integer The line's number, from 1.
 function Cx:duplicate(i) end
 
+---Lines the edges of the lines that line `i` includes up with
+---this video's scene cuts, where they sit a frame or two off
+---the included file's own, and keeps the moves in the line's
+---snap field, as `:snap` does.
+---
+---*For plugins only.*
+---
+---Errors: When there's no line `i`; fails the command when `i` includes nothing (`Not a line that includes another file`) or the cuts can't be found (`Cannot snap: no video backend`).
+---@param i integer The line's number, from 1.
+---@return integer on_cuts How many edges already sit on a cut.
+---@return integer moved How many edges were moved.
+---@return integer[] unmatched The times, in the included file, of the edges on a cut there that found none here.
+function Cx:snap_includes(i) end
+
 ---Pauses the video if it is playing, else resumes it.
 ---
 ---*For plugins only.*

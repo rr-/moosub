@@ -12,11 +12,16 @@
 mod common;
 
 use moosub_core::ass::{DumpOptions, dump_ass};
+use std::fs;
+use std::path::Path;
+
 use moosub_core::cmd::{Registry, builtin, ex};
 use moosub_core::document::{Document, Selection, SubsNamespace, SubtitleLine};
-use moosub_core::includes::IncludeCache;
+use moosub_core::include_snap::CutSource;
+use moosub_core::includes::{IncludeCache, IncludeError};
 use moosub_core::scripting::{TrustStore, runnable_source, set_scripts_source, source_digest};
 use moosub_core::session::Core;
+use moosub_core::subtitle_files::load_subtitles;
 use moosub_core::testing::machine::Machine;
 use moosub_lua::{LintInput, Plugins, ScriptRunner};
 
@@ -473,4 +478,67 @@ fn resizing_a_line_allocates_only_the_call() {
 fn snapping_to_a_mark_keeps_only_its_undo_step() {
     // each was 0 in Rust, whose undo step the same lines made
     playhead_usage_keeping(&[("snap_to_scene_change --end --next", 54, 420)]); // measured 50, 380
+}
+
+/// A source whose every video has a cut at 1.5 s, the first frame after
+/// 1.542 s here.
+#[derive(Debug)]
+struct OneCut;
+
+impl CutSource for OneCut {
+    fn cuts(
+        &mut self,
+        video: &Path,
+        _: i64,
+        _: i64,
+        out: &mut Vec<i64>,
+    ) -> Result<f64, IncludeError> {
+        out.clear();
+        out.push(if video.ends_with("ours.mkv") {
+            1542
+        } else {
+            1500
+        });
+        Ok(1000.0 / 24.0)
+    }
+}
+
+#[test]
+fn snapping_an_include_costs_the_include_not_the_document() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("op.bsub"),
+        "[Script Info]\nVideo File: theirs.mkv\nLanguages: en\n\n[Events]\n\n\
+         0:00:00.500 0:00:01.500 Default\n  en: before\n\n\
+         0:00:01.500 0:00:02.500 Default\n  en: after\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("ep.bsub"),
+        "[Script Info]\nVideo File: ours.mkv\nLanguages: en\n\n[Events]\n\n\
+         0:00:00.000 0:00:03.000 Default | [op]\n  include: op.bsub\n",
+    )
+    .unwrap();
+    let (mut core, registry, plugins) = commands();
+    // the include line, then the commands' 10k lines
+    let mut document = load_subtitles(&dir.path().join("ep.bsub")).unwrap();
+    let mut lines: Vec<SubtitleLine> = document.subs.iter().cloned().collect();
+    lines.extend(
+        core.documents
+            .active()
+            .unwrap()
+            .document
+            .subs
+            .iter()
+            .cloned(),
+    );
+    document.subs.set_lines(lines);
+    document.subs.set_current(Some(0));
+    core.documents.active_mut().unwrap().document = document;
+    core.editor.services.cuts = Some(Box::new(OneCut));
+    run_collected(&mut core, &registry, &plugins, "snap");
+    let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, "snap"));
+    assert!(usage.allocations <= 72, "{usage:?}"); // measured 67
+    assert!(usage.peak <= 5500, "{usage:?}"); // measured 4791
+    assert_eq!(usage.retained, 0, "{usage:?}");
 }

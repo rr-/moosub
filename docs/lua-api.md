@@ -3123,6 +3123,31 @@ line and the selection stay as they are.
 
 **Errors**: When there's no line `i`.
 
+#### `moosub.Cx:snap_includes`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:snap_includes(i: integer): integer, integer, integer[]
+```
+
+Lines the edges of the lines that line `i` includes up with
+this video's scene cuts, where they sit a frame or two off
+the included file's own, and keeps the moves in the line's
+snap field, as `:snap` does.
+
+**Parameters**
+
+- `i` (`integer`): The line's number, from 1.
+
+**Returns**
+
+- `on_cuts` (`integer`): How many edges already sit on a cut.
+- `moved` (`integer`): How many edges were moved.
+- `unmatched` (`integer[]`): The times, in the included file, of the edges on a cut there that found none here.
+
+**Errors**: When there's no line `i`; fails the command when `i` includes nothing (`Not a line that includes another file`) or the cuts can't be found (`Cannot snap: no video backend`).
+
 #### `moosub.Cx:toggle_pause`
 
 *For plugins.*

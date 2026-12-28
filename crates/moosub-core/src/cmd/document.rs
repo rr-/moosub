@@ -7,7 +7,6 @@
 mod cmdline;
 mod keys;
 mod set;
-mod snap;
 mod substitute;
 mod tabs;
 mod undo;
@@ -19,7 +18,6 @@ use crate::cmd::{CommandError, Registry};
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     tabs::register(registry)?;
-    snap::register(registry)?;
     substitute::register(registry)?;
     set::register(registry)?;
     keys::register(registry)?;
