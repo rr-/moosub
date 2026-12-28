@@ -19,11 +19,15 @@ use moosub_core::cmd::{Registry, builtin, ex};
 use moosub_core::document::{Document, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::include_snap::CutSource;
 use moosub_core::includes::{IncludeCache, IncludeError};
+use moosub_core::input::dispatch_key;
+use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, load_keymap_overlay};
 use moosub_core::scripting::{TrustStore, runnable_source, set_scripts_source, source_digest};
 use moosub_core::session::Core;
+use moosub_core::state::VimMode;
 use moosub_core::subtitle_files::load_subtitles;
 use moosub_core::testing::machine::Machine;
 use moosub_lua::{LintInput, Plugins, ScriptRunner};
+use std::sync::Arc;
 
 install!();
 
@@ -620,4 +624,72 @@ fn set_from_the_command_line_allocates_a_small_constant() {
     assert!(usage.allocations <= 52, "{usage:?}"); // measured 49
     assert!(usage.peak <= 1200, "{usage:?}"); // measured 1128 B
     assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
+}
+
+/// The grid's own normal mode over the bundled bindings, so the keys run
+/// the Lua `relative`, `sub_delete` and `sub_yank`.
+fn keys() -> (Core, Registry, Plugins) {
+    let (mut core, registry, plugins) = commands();
+    let mut keymap = Keymap::new();
+    let warnings = load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    core.editor.keymap = Arc::new(keymap);
+    core.editor.modal.grid_normal = true;
+    core.editor.modal.field_edit = None;
+    core.editor.modal.mode = VimMode::Normal;
+    (core, registry, plugins)
+}
+
+/// Types `presses` (each a list of keys), then collects Lua's garbage.
+fn type_keys(core: &mut Core, registry: &Registry, plugins: &Plugins, presses: &[&str]) {
+    for press in presses {
+        for key in press.split(' ') {
+            dispatch_key(core, registry, key).unwrap();
+        }
+    }
+    plugins.collect_garbage().unwrap();
+    plugins.collect_garbage().unwrap();
+}
+
+fn key_usage(presses: &[&str]) -> common::Usage {
+    let (mut core, registry, plugins) = keys();
+    type_keys(&mut core, &registry, &plugins, presses);
+    let ((), usage) = common::measure(|| type_keys(&mut core, &registry, &plugins, presses));
+    eprintln!("{presses:?}: {usage:?}");
+    usage
+}
+
+#[test]
+fn j_and_k_allocate_only_the_call_and_keep_nothing() {
+    for key in ["j", "k"] {
+        let usage = key_usage(&[key]);
+        // the motion's call, its count and cx functions: Rust's was 0
+        assert!(usage.allocations <= 64, "{key}: {usage:?}"); // measured 49
+        assert_eq!(usage.retained, 0, "{key}: {usage:?}");
+    }
+}
+
+#[test]
+fn a_count_of_5000_j_costs_what_one_j_does() {
+    let usage = key_usage(&["5000 j"]);
+    assert!(usage.allocations <= 64, "{usage:?}"); // measured 49
+    assert_eq!(usage.retained, 0, "{usage:?}");
+}
+
+#[test]
+fn yy_allocates_only_the_call_and_keeps_nothing() {
+    let usage = key_usage(&["y y"]);
+    assert!(usage.allocations <= 32, "{usage:?}"); // measured 20
+    assert_eq!(usage.retained, 0, "{usage:?}");
+}
+
+#[test]
+fn dd_keeps_only_the_deleted_line_in_its_undo_step() {
+    let usage = key_usage(&["d d"]);
+    assert!(usage.allocations <= 32, "{usage:?}"); // measured 20
+    // the deleted line, which the undo step holds: not Lua's
+    assert!(usage.retained <= 256, "{usage:?}"); // measured 192
+    // undone, nothing is kept: the Lua side leaks nothing
+    let undone = key_usage(&["d d", "u"]);
+    assert_eq!(undone.retained, 0, "{undone:?}");
 }
