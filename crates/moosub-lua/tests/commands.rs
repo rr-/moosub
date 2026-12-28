@@ -3167,3 +3167,114 @@ mod lint {
         assert!(rows[2].ends_with("  żółć..."), "{}", rows[2]);
     }
 }
+
+mod settings {
+    use moosub_core::settings::{
+        Settings, Value, is_bool_setting, iter_setting_names, needs_restart,
+    };
+
+    use super::*;
+
+    fn flash(core: &Core) -> String {
+        core.editor.flash.clone().unwrap_or_default()
+    }
+
+    #[test]
+    fn set_forms() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "set scrolloff=3");
+        assert_eq!(
+            (core.editor.settings.scrolloff, flash(&core).as_str()),
+            (3, "scrolloff=3")
+        );
+        run(&mut core, &registry, "set scrolloff 4");
+        assert_eq!(core.editor.settings.scrolloff, 4);
+        run(&mut core, &registry, "set scrolloff&");
+        assert_eq!(
+            core.editor.settings.scrolloff,
+            Settings::default().scrolloff
+        );
+        let flag = iter_setting_names()
+            .find(|name| is_bool_setting(name) == Ok(true) && !needs_restart(name).unwrap())
+            .unwrap();
+        let value = |core: &Core| core.editor.settings.get_by_name(flag).unwrap();
+        run(&mut core, &registry, &format!("set no{flag}"));
+        assert_eq!(value(&core), Value::Bool(false));
+        run(&mut core, &registry, &format!("set {flag}"));
+        assert_eq!(value(&core), Value::Bool(true));
+        run(&mut core, &registry, &format!("set inv{flag}"));
+        assert_eq!(value(&core), Value::Bool(false));
+        run(&mut core, &registry, &format!("set {flag}!"));
+        assert_eq!(value(&core), Value::Bool(true));
+        run(&mut core, &registry, &format!("set {flag}?"));
+        assert_eq!(flash(&core), format!("{flag}=True"));
+        run(&mut core, &registry, "set scrolloff!");
+        assert_eq!(flash(&core), "Not an on/off setting: scrolloff");
+        run(&mut core, &registry, "set nosuch=1");
+        assert_eq!(flash(&core), "Unknown setting: nosuch");
+        run(&mut core, &registry, "set nosuch");
+        assert_eq!(flash(&core), "Unknown setting: nosuch");
+    }
+
+    #[test]
+    fn a_value_a_setting_does_not_take_is_refused_with_its_message() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "set scrolloff=abc");
+        let message = flash(&core);
+        assert!(
+            !message.is_empty() && !message.contains("runtime error"),
+            "{message}"
+        );
+        assert_eq!(
+            core.editor.settings.scrolloff,
+            Settings::default().scrolloff
+        );
+    }
+
+    #[test]
+    fn unset_resets_and_checks_its_word() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "set scrolloff=9");
+        run(&mut core, &registry, "unset scrolloff");
+        assert_eq!(
+            core.editor.settings.scrolloff,
+            Settings::default().scrolloff
+        );
+        let cases = [
+            ("unset", "Usage: unset <setting>"),
+            ("unset nosuch", "Unknown setting: nosuch"),
+        ];
+        for (line, message) in cases {
+            run(&mut core, &registry, line);
+            assert_eq!(flash(&core), message, "{line}");
+        }
+    }
+
+    #[test]
+    fn set_alone_lists_changed_settings() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "set");
+        assert_eq!(flash(&core), "No settings changed from their defaults");
+        run(&mut core, &registry, "set scrolloff=7");
+        run(&mut core, &registry, "set");
+        let overlay = core.editor.modal.overlay.clone().unwrap();
+        assert_eq!(overlay.title, "Changed settings");
+        assert_eq!(overlay.rows, ["scrolloff=7"]);
+        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
+        run(&mut core, &registry, "set all");
+        assert!(core.editor.modal.overlay.as_ref().unwrap().rows.len() > 10);
+    }
+
+    #[test]
+    fn the_setting_names_are_offered_to_complete() {
+        let (core, registry, _plugins) = setup(&[]);
+        for name in ["set", "unset"] {
+            let offered = registry
+                .get(name)
+                .unwrap()
+                .handler
+                .arg_candidates(&core.editor);
+            assert!(offered.iter().any(|word| word == "scrolloff"), "{name}");
+        }
+    }
+}

@@ -398,6 +398,12 @@ function moosub.usage(message) end
 ---@return string? error Why not, when it isn't (`invalid time "x"`).
 function moosub.time(word) end
 
+---The names of all the settings, sorted.
+---
+---*For plugins only.*
+---@return string[] names The names.
+function moosub.setting_names() end
+
 ---Writes `ms` as the editor shows times: `0:01:02.500`.
 ---
 ---*For plugins only.*
@@ -904,6 +910,15 @@ function Regex:replace(text, with, limit) end
 ---@field speed number The speed, a factor: 1.0 is normal.
 ---@field volume integer The volume, 0 to 100.
 ---@field muted boolean Whether the audio is muted.
+
+---What `cx:describe_setting` tells of a setting.
+---
+---*For plugins only.*
+---@class moosub.SettingInfo
+---@field text string The setting as `:set name?` shows it: `name=value`.
+---@field boolean boolean Whether it is an on/off setting.
+---@field restart boolean Whether it is only read at startup.
+---@field changed boolean Whether its value differs from its default.
 
 ---What `cx:set_playback` changes: any of the player's state.
 ---
@@ -1428,6 +1443,19 @@ function Cx:setting(name) end
 ---@param name string The setting's name.
 ---@param value boolean|integer|number|string Its new value.
 function Cx:set_setting(name, value) end
+
+---What is known of a setting: how `:set` shows it, and
+---whether it is on/off, needs a restart or was changed.
+---
+---*For plugins only.*
+---
+---Example:
+---```lua
+---local info = cx:describe_setting("scrolloff")
+---```
+---@param name string The setting's name.
+---@return moosub.SettingInfo? info Its description; nil when there's no setting `name`.
+function Cx:describe_setting(name) end
 
 ---Puts a setting back to its default, as `:set name&` does.
 ---

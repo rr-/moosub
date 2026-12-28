@@ -49,7 +49,9 @@ use moosub_core::karaoke::{
 use moosub_core::media::managers;
 use moosub_core::problems::{Environment, checking_language};
 use moosub_core::quote::quoted;
-use moosub_core::settings::Value as SettingValue;
+use moosub_core::settings::{
+    Settings, Value as SettingValue, is_bool_setting, iter_setting_names, needs_restart,
+};
 use moosub_core::state::VimMode;
 use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
 
@@ -228,6 +230,21 @@ pub(crate) const REGISTRATION: Group = Group {
                 })
             })?;
             Ok(Value::Function(time))
+        };
+
+        /// The names of all the settings, sorted.
+        fn "moosub.setting_names"() -> (
+            /// The names.
+            names: "string[]",
+        )
+        scope Plugin since 7
+        = |lua, _| {
+            let names = lua.create_function(|lua, ()| {
+                let mut names: Vec<&str> = iter_setting_names().collect();
+                names.sort_unstable();
+                lua.create_sequence_from(names)
+            })?;
+            Ok(Value::Function(names))
         };
 
         /// Writes `ms` as the editor shows times: `0:01:02.500`.
@@ -476,6 +493,23 @@ end)"#
                 volume: "integer",
                 /// Whether the audio is muted.
                 muted: "boolean",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.SettingInfo",
+            scope: Scope::Plugin,
+            since: 7,
+            doc: "What `cx:describe_setting` tells of a setting.",
+            fields: lua_fields![scope Plugin since 7;
+                /// The setting as `:set name?` shows it: `name=value`.
+                text: "string",
+                /// Whether it is an on/off setting.
+                boolean: "boolean",
+                /// Whether it is only read at startup.
+                restart: "boolean",
+                /// Whether its value differs from its default.
+                changed: "boolean",
             ],
             methods: &[],
         },
@@ -1117,6 +1151,18 @@ end"
             errors "When there's no setting `name`, or `value` isn't one it \
                     takes."
             example r#"cx:set_setting("waveform_span_ms", 6000)"#
+            scope Plugin since 7;
+
+            /// What is known of a setting: how `:set` shows it, and
+            /// whether it is on/off, needs a restart or was changed.
+            fn "describe_setting"(
+                /// The setting's name.
+                name: "string",
+            ) -> (
+                /// Its description; nil when there's no setting `name`.
+                info: "moosub.SettingInfo?",
+            )
+            example r#"local info = cx:describe_setting("scrolloff")"#
             scope Plugin since 7;
 
             /// Puts a setting back to its default, as `:set name&` does.
@@ -2250,6 +2296,25 @@ impl LuaCx<'_, '_> {
                 .set_by_name(&name, &raw)
                 .map(drop)
                 .map_err(|e| mlua::Error::runtime(e.to_string()))
+        });
+        methods.add_method_mut("describe_setting", |lua, this, name: String| {
+            let settings = &this.cx.editor_mut().settings;
+            let (Ok(text), Ok(boolean), Ok(restart)) = (
+                settings.format(&name),
+                is_bool_setting(&name),
+                needs_restart(&name),
+            ) else {
+                return Ok(Value::Nil);
+            };
+            let info = lua.create_table()?;
+            info.set("text", text)?;
+            info.set("boolean", boolean)?;
+            info.set("restart", restart)?;
+            info.set(
+                "changed",
+                settings.get_by_name(&name).ok() != Settings::default().get_by_name(&name).ok(),
+            )?;
+            Ok(Value::Table(info))
         });
         methods.add_method_mut("reset_setting", |_, this, name: String| {
             this.cx

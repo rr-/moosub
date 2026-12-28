@@ -45,7 +45,8 @@ mod tests {
 
     #[test]
     fn the_audio_delay_setting_reaches_playback() {
-        let m = Machine::new(1);
+        let mut m = Machine::new(1);
+        testing::register_set(&mut m.registry);
         let mut session = Session::new(m.core);
         testing::ex(&mut session.core, &m.registry, "set audio_delay=250");
         session.pump().unwrap();
@@ -61,7 +62,8 @@ mod tests {
 
     #[test]
     fn the_autobreak_setting_reaches_the_video() {
-        let m = Machine::new(1);
+        let mut m = Machine::new(1);
+        testing::register_set(&mut m.registry);
         let mut session = Session::new(m.core);
         testing::ex(&mut session.core, &m.registry, "set autobreak=off");
         session.pump().unwrap();

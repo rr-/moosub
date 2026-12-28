@@ -607,3 +607,18 @@ fn cycling_an_actor_costs_a_constant() {
     assert!(usage.allocations <= 50, "{usage:?}"); // measured 45
     assert!(usage.retained <= 384, "{usage:?}"); // measured 338 B
 }
+
+#[test]
+fn set_from_the_command_line_allocates_a_small_constant() {
+    let (mut core, registry, plugins) = commands();
+    for _ in 0..12 {
+        run_collected(&mut core, &registry, &plugins, "set scrolloff 3");
+    }
+    let ((), usage) =
+        common::measure(|| run_collected(&mut core, &registry, &plugins, "set scrolloff 3"));
+    assert_eq!(core.editor.settings.scrolloff, 3);
+    // the call, the words, the setting's description and the flash
+    assert!(usage.allocations <= 52, "{usage:?}"); // measured 49
+    assert!(usage.peak <= 1200, "{usage:?}"); // measured 1128 B
+    assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
+}

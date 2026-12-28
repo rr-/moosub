@@ -1828,6 +1828,20 @@ local time, err = moosub.time(args[1])
 if not time then moosub.usage(err) end
 ```
 
+### `moosub.setting_names`
+
+*For plugins.*
+
+```lua
+function moosub.setting_names(): string[]
+```
+
+The names of all the settings, sorted.
+
+**Returns**
+
+- `names` (`string[]`): The names.
+
 ### `moosub.format_time`
 
 *For plugins.*
@@ -2067,6 +2081,19 @@ The player's state, as `cx:playback` gives it.
 | `speed` | `number` | The speed, a factor: 1.0 is normal. |
 | `volume` | `integer` | The volume, 0 to 100. |
 | `muted` | `boolean` | Whether the audio is muted. |
+
+### `moosub.SettingInfo`
+
+*For plugins.*
+
+What `cx:describe_setting` tells of a setting.
+
+| field | type | |
+|---|---|---|
+| `text` | `string` | The setting as `:set name?` shows it: `name=value`. |
+| `boolean` | `boolean` | Whether it is an on/off setting. |
+| `restart` | `boolean` | Whether it is only read at startup. |
+| `changed` | `boolean` | Whether its value differs from its default. |
 
 ### `moosub.PlaybackEdit`
 
@@ -2982,6 +3009,31 @@ checked and clamped to the setting's range.
 
 ```lua
 cx:set_setting("waveform_span_ms", 6000)
+```
+
+#### `moosub.Cx:describe_setting`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:describe_setting(name: string): moosub.SettingInfo?
+```
+
+What is known of a setting: how `:set` shows it, and
+whether it is on/off, needs a restart or was changed.
+
+**Parameters**
+
+- `name` (`string`): The setting's name.
+
+**Returns**
+
+- `info` (`moosub.SettingInfo?`): Its description; nil when there's no setting `name`.
+
+**Example**
+
+```lua
+local info = cx:describe_setting("scrolloff")
 ```
 
 #### `moosub.Cx:reset_setting`

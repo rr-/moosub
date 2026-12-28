@@ -10,7 +10,7 @@ use crate::fixtures;
 
 use std::sync::Arc;
 
-use moosub_core::cmd::{Registry, builtin, ex};
+use moosub_core::cmd::{Registry, builtin};
 use moosub_core::document::SubtitleLine;
 use moosub_core::input::dispatch_key;
 use moosub_core::keymap::{Keymap, load_keymap};
@@ -75,22 +75,4 @@ fn a_key_press_that_moves_the_cursor_allocates_nothing() {
     // nor does the loop turn that delivers the move
     let (_, usage) = common::measure(|| session.pump().unwrap());
     assert_eq!(usage.allocations, 0); // measured 0
-}
-
-#[test]
-fn set_from_the_command_line_allocates_a_small_constant() {
-    let mut session = big_session();
-    let (registry, _) = commands();
-    ex::execute(&mut session.core, &registry, "set scrolloff 2").unwrap();
-    session.pump().unwrap();
-    let ((), usage) = common::measure(|| {
-        ex::execute(&mut session.core, &registry, "set scrolloff 3").unwrap();
-    });
-    assert_eq!(session.core.editor.settings.scrolloff, 3);
-    // the words (a `Vec` and three `String`s), the flashed value and the
-    // setting's parse; the undo step around it, a pointer pass over 10k
-    // lines, adds nothing
-    assert!(usage.allocations <= 8, "{usage:?}"); // measured 7
-    assert!(usage.peak <= 256, "{usage:?}"); // measured 146 B
-    assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
 }

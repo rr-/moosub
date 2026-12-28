@@ -607,6 +607,7 @@ mod tests {
     use std::ops::Range;
     use std::rc::Rc;
 
+    use crate::cmd::testing::register_set;
     use crate::cmd::{
         ArgError, AsEdit, Command, CommandResult, Cx, Edge, Edit, FieldMotion, Handler, ParseArgs,
         Spec, StaticSpec, builtin, enter_timing_once, set_boundary,
@@ -638,6 +639,7 @@ mod tests {
         fn new(lines: usize) -> Self {
             let mut registry = Registry::new();
             builtin::register(&mut registry).unwrap();
+            register_set(&mut registry);
             let mut keymap = Keymap::new();
             for line in BUNDLED_BINDINGS.lines() {
                 let words: Vec<&str> = line.split_whitespace().collect();

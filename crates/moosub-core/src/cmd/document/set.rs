@@ -1,17 +1,14 @@
-//! `:set`, `:unset` and `:themes`.
+//! `:themes` and `:theme` (`:set` and `:unset` are Lua, in
+//! `commands/settings.lua`).
 //!
 //! Differences from Python: the lists go to [`Editor::modal`] as plain
 //! rows; `<enter>` in `:themes` runs `:theme` with the selected row's
 //! name.
 
-use std::borrow::Cow;
-
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
-use crate::editor::{Editor, Overlay};
-use crate::settings::{
-    Settings, SettingsError, Value, is_bool_setting, iter_setting_names, needs_restart,
-};
+use crate::editor::Overlay;
+use crate::settings::SettingsError;
 use crate::theme::theme_names;
 
 #[expect(
@@ -20,163 +17,6 @@ use crate::theme::theme_names;
 )]
 fn failed(error: SettingsError) -> CommandError {
     CommandError::Failed(error.to_string())
-}
-
-#[derive(Default)]
-pub(super) struct Set;
-
-command!(
-    Set,
-    AsEdit,
-    "set",
-    "show or change settings, as vim's :set: alone lists the changed \
-     ones, `all` every one; X turns an on/off one on, noX off, X! or \
-     invX toggles, X? shows, X& resets, X=value or X value sets"
-);
-
-impl ParseArgs for Set {
-    type Args<'a> = Argv<'a>;
-
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
-        Ok(argv)
-    }
-
-    fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        std::iter::once("all")
-            .chain(iter_setting_names())
-            .map(Cow::Borrowed)
-            .collect()
-    }
-}
-
-impl Set {
-    fn flash_value(editor: &mut Editor, name: &str) -> CommandResult {
-        let mut message = editor.settings.format(name).map_err(failed)?;
-        if needs_restart(name).map_err(failed)? {
-            message.push_str(" (takes effect after a restart)");
-        }
-        editor.flash(message);
-        Ok(())
-    }
-
-    fn set(editor: &mut Editor, name: &str, value: &str) -> CommandResult {
-        editor.settings.set_by_name(name, value).map_err(failed)?;
-        Self::flash_value(editor, name)
-    }
-
-    fn show_list(editor: &mut Editor, title: &str, names: impl Iterator<Item = &'static str>) {
-        let rows = names
-            .filter_map(|name| editor.settings.format(name).ok())
-            .collect();
-        editor.enter_overlay_mode(Overlay::new(title.to_owned(), rows));
-    }
-
-    fn apply(editor: &mut Editor, arg: &str) -> CommandResult {
-        if let Some((name, value)) = arg.split_once('=') {
-            return Self::set(editor, name, value);
-        }
-        let is_bool = |name: &str| is_bool_setting(name).map_err(failed);
-        let name = if let Some(name) = arg.strip_suffix('?') {
-            is_bool(name)?;
-            name
-        } else if let Some(name) = arg.strip_suffix('&') {
-            editor.settings.reset_by_name(name).map_err(failed)?;
-            name
-        } else if let Some(name) = arg.strip_suffix('!').or_else(|| arg.strip_prefix("inv")) {
-            if !is_bool(name)? {
-                return Err(CommandError::Failed(format!(
-                    "Not an on/off setting: {name}"
-                )));
-            }
-            let on = editor.settings.get_by_name(name).map_err(failed)? == Value::Bool(true);
-            editor
-                .settings
-                .set_by_name(name, if on { "false" } else { "true" })
-                .map_err(failed)?;
-            name
-        } else if let Some(name) = arg
-            .strip_prefix("no")
-            .filter(|name| is_bool_setting(name) == Ok(true))
-        {
-            editor.settings.set_by_name(name, "false").map_err(failed)?;
-            name
-        } else {
-            if is_bool(arg)? {
-                editor.settings.set_by_name(arg, "true").map_err(failed)?;
-            }
-            arg
-        };
-        Self::flash_value(editor, name)
-    }
-}
-
-impl Edit for Set {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: Argv<'_>) -> CommandResult {
-        let editor = cx.editor_mut();
-        match (args.get(0), args.get(1), args.len()) {
-            (None, _, _) => {
-                let defaults = Settings::default();
-                let mut changed = iter_setting_names()
-                    .filter(|name| {
-                        editor.settings.get_by_name(name).ok() != defaults.get_by_name(name).ok()
-                    })
-                    .peekable();
-                if changed.peek().is_none() {
-                    editor.flash("No settings changed from their defaults");
-                    return Ok(());
-                }
-                let mut names: Vec<&'static str> = changed.collect();
-                names.sort_unstable();
-                Self::show_list(editor, "Changed settings", names.into_iter());
-                Ok(())
-            }
-            (Some("all"), None, _) => {
-                let mut names: Vec<&'static str> = iter_setting_names().collect();
-                names.sort_unstable();
-                Self::show_list(editor, "All settings", names.into_iter());
-                Ok(())
-            }
-            (Some(name), Some(value), 2) if !name.contains('=') && !value.contains('=') => {
-                Self::set(editor, name, value)
-            }
-            _ => args.iter().try_for_each(|arg| Self::apply(editor, arg)),
-        }
-    }
-}
-
-/// `:unset <name>`: resets a setting to its default.
-#[derive(Default)]
-pub(super) struct Unset;
-
-command!(
-    Unset,
-    AsEdit,
-    "unset",
-    "reset a setting to its default value"
-);
-
-impl ParseArgs for Unset {
-    type Args<'a> = Argv<'a>;
-
-    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
-        Ok(argv)
-    }
-
-    fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        iter_setting_names().map(Cow::Borrowed).collect()
-    }
-}
-
-impl Edit for Unset {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, words: Argv<'_>) -> CommandResult {
-        let (Some(name), 1) = (words.get(0), words.len()) else {
-            // unprefixed, as Python's own check flashes it
-            return Err(CommandError::Failed("Usage: unset <setting>".to_owned()));
-        };
-        let editor = cx.editor_mut();
-        editor.settings.reset_by_name(name).map_err(failed)?;
-        Set::flash_value(editor, name)
-    }
 }
 
 /// `:themes`: the bundled themes, the current one marked.
@@ -262,8 +102,6 @@ impl Edit for Theme {
 
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<Set>()?;
-    registry.add::<Unset>()?;
     registry.add::<Theme>()?;
     registry.add::<Themes>()?;
     Ok(())
@@ -271,67 +109,8 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::cmd::testing::{ex, setup};
-    use crate::session::Core;
     use crate::state::VimMode;
-
-    // test_vim_cmdline.py, the :set forms
-
-    #[test]
-    fn set_forms() {
-        let (mut core, registry) = setup(1);
-        let flash = |core: &Core| core.editor.flash.clone().unwrap_or_default();
-        ex(&mut core, &registry, "set scrolloff=3");
-        assert_eq!(
-            (core.editor.settings.scrolloff, flash(&core).as_str()),
-            (3, "scrolloff=3")
-        );
-        ex(&mut core, &registry, "set scrolloff 4");
-        assert_eq!(core.editor.settings.scrolloff, 4);
-        ex(&mut core, &registry, "set scrolloff&");
-        assert_eq!(
-            core.editor.settings.scrolloff,
-            Settings::default().scrolloff
-        );
-        let flag = iter_setting_names()
-            .find(|name| is_bool_setting(name) == Ok(true) && !needs_restart(name).unwrap())
-            .unwrap();
-        let value = |core: &Core| core.editor.settings.get_by_name(flag).unwrap();
-        ex(&mut core, &registry, &format!("set no{flag}"));
-        assert_eq!(value(&core), Value::Bool(false));
-        ex(&mut core, &registry, &format!("set {flag}"));
-        assert_eq!(value(&core), Value::Bool(true));
-        ex(&mut core, &registry, &format!("set inv{flag}"));
-        assert_eq!(value(&core), Value::Bool(false));
-        ex(&mut core, &registry, &format!("set {flag}!"));
-        assert_eq!(value(&core), Value::Bool(true));
-        ex(&mut core, &registry, &format!("set {flag}?"));
-        assert_eq!(flash(&core), format!("{flag}=True"));
-        ex(&mut core, &registry, "set scrolloff!");
-        assert_eq!(flash(&core), "Not an on/off setting: scrolloff");
-        ex(&mut core, &registry, "set nosuch=1");
-        assert_eq!(flash(&core), "Unknown setting: nosuch");
-    }
-
-    #[test]
-    fn unset_resets_and_checks_its_word() {
-        let (mut core, registry) = setup(1);
-        ex(&mut core, &registry, "set scrolloff=9");
-        ex(&mut core, &registry, "unset scrolloff");
-        assert_eq!(
-            core.editor.settings.scrolloff,
-            Settings::default().scrolloff
-        );
-        let cases = [
-            ("unset", "Usage: unset <setting>"),
-            ("unset nosuch", "Unknown setting: nosuch"),
-        ];
-        for (line, message) in cases {
-            ex(&mut core, &registry, line);
-            assert_eq!(core.editor.flash.as_deref(), Some(message), "{line}");
-        }
-    }
 
     #[test]
     fn themes_lists_the_bundled_ones_marking_the_current() {
@@ -341,25 +120,5 @@ mod tests {
         assert_eq!(overlay.title, "Themes");
         assert_eq!(overlay.rows, ["* dark", "  light"]);
         assert_eq!(core.editor.modal.mode, VimMode::Overlay);
-    }
-
-    #[test]
-    fn set_alone_lists_changed_settings() {
-        let (mut core, registry) = setup(1);
-        ex(&mut core, &registry, "set");
-        assert_eq!(
-            core.editor.flash.as_deref(),
-            Some("No settings changed from their defaults")
-        );
-        ex(&mut core, &registry, "set scrolloff=7");
-        ex(&mut core, &registry, "set");
-        let overlay = core.editor.modal.overlay.clone().unwrap();
-        assert_eq!(
-            (overlay.title.as_str(), overlay.rows.as_slice()),
-            ("Changed settings", ["scrolloff=7".to_owned()].as_slice())
-        );
-        assert_eq!(core.editor.modal.mode, VimMode::Overlay);
-        ex(&mut core, &registry, "set all");
-        assert!(core.editor.modal.overlay.as_ref().unwrap().rows.len() > 10);
     }
 }
