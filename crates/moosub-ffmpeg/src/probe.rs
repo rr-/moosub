@@ -12,6 +12,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ffmpeg_next::{self as ff, codec, media::Type};
+use moosub_core::media::backend::VideoInfo;
 use moosub_core::media::video_aspect::Shape;
 use serde_json::Value;
 
@@ -19,11 +21,54 @@ use serde_json::Value;
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The shape of `path`'s first video stream, from `ffprobe`; `None` when
-/// it is not installed, fails, takes too long or finds no picture.
+/// it fails, takes too long or finds no picture. Without `ffprobe` on the
+/// `PATH` (Windows has none) the linked ffmpeg reads the header instead,
+/// which does not see a container crop.
 pub fn probe_shape(path: &Path) -> Option<Shape> {
-    let stdout = run_ffprobe(path)?;
+    let Some(stdout) = run_ffprobe(path) else {
+        return if ffprobe_is_missing() {
+            header_shape(path)
+        } else {
+            None
+        };
+    };
     let json: Value = serde_json::from_str(&stdout).ok()?;
     shape_of(json.get("streams")?.get(0)?)
+}
+
+/// Whether `ffprobe` can't be started at all.
+fn ffprobe_is_missing() -> bool {
+    Command::new("ffprobe")
+        .arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The shape of the first video stream, from the file's header read with
+/// the linked ffmpeg: its size at its sample aspect ratio.
+pub fn header_shape(path: &Path) -> Option<Shape> {
+    crate::source::init().ok()?;
+    let input = ff::format::input(path).ok()?;
+    let video = input
+        .streams()
+        .best(Type::Video)
+        .and_then(|stream| codec::context::Context::from_parameters(stream.parameters()).ok())
+        .and_then(|context| context.decoder().video().ok())?;
+    let sar = video.aspect_ratio();
+    let sample = if sar.numerator() > 0 && sar.denominator() > 0 {
+        f64::from(sar)
+    } else {
+        1.0
+    };
+    Shape::of(&VideoInfo {
+        width: video.width(),
+        height: video.height(),
+        sample_aspect: sample,
+        ..VideoInfo::default()
+    })
 }
 
 fn run_ffprobe(path: &Path) -> Option<String> {
