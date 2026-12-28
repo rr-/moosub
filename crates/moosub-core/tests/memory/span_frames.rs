@@ -35,8 +35,10 @@ impl SpanDecoder for Grey {
     }
 }
 
-fn video() -> PathBuf {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("memory-span-frames.mkv");
+/// A file of the test's own: the tests run in parallel, and a shared one
+/// rewritten by another test changes the metadata the store keys on.
+fn video(test: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("memory-{test}.mkv"));
     fs::write(&path, b"not a real video").unwrap();
     path
 }
@@ -54,7 +56,7 @@ fn request(video: &Path, start: i64) -> SpanRequest {
 
 #[test]
 fn many_spans_keep_no_more_than_the_budget() {
-    let video = video();
+    let video = video("many-spans");
     let budget = 3 * SPAN_BYTES;
     let frames = SpanFrames::new(Box::new(Grey), None, budget);
     let ((), usage) = common::measure(|| {
@@ -71,7 +73,7 @@ fn many_spans_keep_no_more_than_the_budget() {
 
 #[test]
 fn a_kept_span_is_found_without_copying_it() {
-    let video = video();
+    let video = video("kept-span");
     let frames = SpanFrames::new(Box::new(Grey), None, 2 * SPAN_BYTES);
     let first = frames.get(&request(&video, 0), &|| false).unwrap();
     let (again, usage) = common::measure(|| frames.get(&request(&video, 0), &|| false).unwrap());
