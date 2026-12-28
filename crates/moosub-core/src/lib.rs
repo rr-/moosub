@@ -60,7 +60,6 @@ pub use moosub_document::undo;
 pub use moosub_formats::subtitle_files;
 pub use moosub_settings::theme;
 pub use moosub_text::timeparse;
-pub mod usage_log;
 pub mod view_memory;
 pub mod viewport_sync;
 pub use moosub_base::worker;

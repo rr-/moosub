@@ -97,10 +97,6 @@ impl Paths {
         self.config.join("history.json")
     }
 
-    pub fn usage_log_path(&self) -> PathBuf {
-        self.config.join("usage.jsonl")
-    }
-
     pub fn bindings_path(&self) -> PathBuf {
         self.config.join("bindings.txt")
     }
@@ -243,7 +239,6 @@ mod tests {
         let paths = Paths::under(Path::new("/r"));
         let config = Path::new("/r/config");
         assert_eq!(paths.history_path(), config.join("history.json"));
-        assert_eq!(paths.usage_log_path(), config.join("usage.jsonl"));
         assert_eq!(paths.bindings_path(), config.join("bindings.txt"));
         assert_eq!(paths.plugins_dir(), config.join("plugins"));
     }
