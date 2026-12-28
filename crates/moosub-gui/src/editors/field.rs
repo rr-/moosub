@@ -48,8 +48,9 @@ pub(crate) fn font() -> FontId {
     FontId::monospace(FONT_SIZE)
 }
 
-/// The insert mode cursor's width (Qt's default cursor width).
-const THIN_CURSOR: f32 = 1.0;
+/// The insert mode cursor's width: two points, so that one painted
+/// between pixels still shows as a line (Qt's was a device pixel).
+const THIN_CURSOR: f32 = 2.0;
 /// How thick the bar under a preedit is.
 const PREEDIT_BAR: f32 = 2.0;
 /// A wavy underline's half period and height.
@@ -526,7 +527,7 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
 
-    use eframe::egui::{Context, Event, ImeEvent, RawInput};
+    use eframe::egui::{Color32, Context, Event, ImeEvent, Key, Modifiers, RawInput, Shape};
     use moosub_core::app_setup::load_bundled_keymap;
     use moosub_core::cmd::{Registry, builtin, ex};
     use moosub_core::document::subtitle::SubtitleLine;
@@ -537,7 +538,7 @@ mod tests {
 
     use super::*;
     use crate::editors::ime::Ime;
-    use crate::keys::press;
+    use crate::keys::{press, take_keys};
     use crate::pane::Repaint;
 
     /// Flags every `...` as a bad ellipsis.
@@ -707,6 +708,87 @@ mod tests {
         assert!((fixture.layout().cursor_width - THIN_CURSOR).abs() < f32::EPSILON);
     }
 
+    /// Feeds `events` through the window's key path (`take_keys`), as
+    /// the app's input hook does, into the core.
+    fn type_events(fixture: &mut Fixture, mut events: Vec<Event>) {
+        let mut held = Modifiers::NONE;
+        take_keys(&mut events, &mut held, |token| {
+            press(&mut fixture.session.core, &fixture.registry, &token);
+        });
+        assert!(events.is_empty(), "every key and text event is taken");
+        fixture.editor.refresh(Topic::ALL, &fixture.session.core);
+    }
+
+    fn key(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn typing_in_insert_mode_edits_the_text() {
+        let mut fixture = Fixture::new("abc");
+        let events = vec![
+            key(Key::E),
+            Event::Text("e".into()),
+            key(Key::Escape),
+            key(Key::Num0),
+            Event::Text("0".into()),
+            key(Key::I),
+            Event::Text("i".into()),
+            key(Key::X),
+            Event::Text("x".into()),
+            key(Key::Y),
+            Event::Text("y".into()),
+        ];
+        type_events(&mut fixture, events);
+        assert_eq!(fixture.editor.view.text, "xyabc");
+    }
+
+    /// Fills of the rects painted in `color`, as `(width, height)`.
+    fn painted(fixture: &mut Fixture, color: Color32) -> Vec<(f32, f32)> {
+        let repaint = Repaint::new(fixture.ctx.clone());
+        let mut output = fixture.ctx.run_ui(RawInput::default(), |ui| {
+            let cx = PaneCx {
+                session: &mut fixture.session,
+                registry: &fixture.registry,
+                colors: &fixture.colors,
+                repaint: &repaint,
+            };
+            let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(300.0, 40.0));
+            fixture.editor.show(ui, &cx, rect);
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::Rect(rect) if rect.fill == color => {
+                    Some((rect.rect.width(), rect.rect.height()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_caret_is_painted_in_normal_and_in_insert_mode() {
+        let mut fixture = Fixture::new("abc");
+        let color = fixture.colors.field_edit_cursor_block;
+        fixture.press(&["e", "<esc>"]);
+        let block = painted(&mut fixture, color);
+        assert_eq!(block.len(), 1, "{block:?}");
+        assert!(block[0].0 > 4.0 && block[0].1 > 4.0, "{block:?}");
+        fixture.press(&["i"]);
+        let thin = painted(&mut fixture, color);
+        assert_eq!(thin.len(), 1, "{thin:?}");
+        assert!(thin[0].0 >= 2.0 && thin[0].1 > 4.0, "{thin:?}");
+    }
+
     #[test]
     fn a_block_is_as_wide_as_the_character_under_it() {
         // egui ships no CJK font, but its emoji font's glyphs are wider
@@ -736,7 +818,7 @@ mod tests {
     #[test]
     fn the_preedit_shows_at_the_cursor_and_the_commit_types_it() {
         let mut fixture = Fixture::new("ab");
-        fixture.press(&["e"]);
+        fixture.press(&["A"]);
         assert_eq!(
             fixture.session.core.editor.modal.mode,
             VimMode::TextInsert,
@@ -801,7 +883,7 @@ mod tests {
     #[test]
     fn a_new_line_never_scrolls_the_first_one_away() {
         let mut fixture = Fixture::new("first line");
-        fixture.press(&["e"]);
+        fixture.press(&["i"]);
         fixture.frame(300.0, Vec::new());
         let top = fixture.editor.caret_rect().unwrap().top();
         fixture.press(&["<enter>"]);
