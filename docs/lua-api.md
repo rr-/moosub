@@ -2354,6 +2354,30 @@ lines it covered.
 - `first` (`integer?`): Where it starts, from 1.
 - `last` (`integer?`): Where it ends.
 
+#### `moosub.Cx:swap_visual_ends`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:swap_visual_ends()
+```
+
+Makes the other end of the visual selection the active one,
+and the current line: where the cursor goes on `o`. Does
+nothing without a selection.
+
+#### `moosub.Cx:toggle_current_selected`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:toggle_current_selected()
+```
+
+Toggles the current line in the selection: selected when it
+was not, left out when it was, the selection gone when it
+ends up empty.
+
 #### `moosub.Cx:move_lines`
 
 *For plugins.*

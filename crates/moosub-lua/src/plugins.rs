@@ -776,6 +776,18 @@ end"#
             )
             scope Plugin since 7;
 
+            /// Makes the other end of the visual selection the active one,
+            /// and the current line: where the cursor goes on `o`. Does
+            /// nothing without a selection.
+            fn "swap_visual_ends"()
+            scope Plugin since 7;
+
+            /// Toggles the current line in the selection: selected when it
+            /// was not, left out when it was, the selection gone when it
+            /// ends up empty.
+            fn "toggle_current_selected"()
+            scope Plugin since 7;
+
             /// Moves `lines` one slot up (`direction` -1) or down (1) each,
             /// past whatever line is there, keeping their order; the current
             /// line and the selection go with them.
@@ -2462,6 +2474,19 @@ impl LuaCx<'_, '_> {
                 let (first, last) = selection.normalized();
                 (Some(first + 1), Some(last + 1))
             }))
+        });
+        methods.add_method_mut("swap_visual_ends", |_, this, ()| {
+            let subs = &mut this.document()?.subs;
+            if let Some(selection) = &mut subs.selection {
+                selection.swap_ends();
+                let active = selection.active;
+                subs.set_current(Some(active));
+            }
+            Ok(())
+        });
+        methods.add_method_mut("toggle_current_selected", |_, this, ()| {
+            this.document()?.subs.toggle_current_in_selection();
+            Ok(())
         });
         methods.add_method_mut(
             "set_visual",

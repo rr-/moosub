@@ -1068,6 +1068,20 @@ function Cx:visual() end
 ---@param last? integer Where it ends.
 function Cx:set_visual(first, last) end
 
+---Makes the other end of the visual selection the active one,
+---and the current line: where the cursor goes on `o`. Does
+---nothing without a selection.
+---
+---*For plugins only.*
+function Cx:swap_visual_ends() end
+
+---Toggles the current line in the selection: selected when it
+---was not, left out when it was, the selection gone when it
+---ends up empty.
+---
+---*For plugins only.*
+function Cx:toggle_current_selected() end
+
 ---Moves `lines` one slot up (`direction` -1) or down (1) each,
 ---past whatever line is there, keeping their order; the current
 ---line and the selection go with them.

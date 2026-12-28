@@ -2872,3 +2872,52 @@ Editing: ja
         assert_eq!(playback.restore_ms(), Some(10200));
     }
 }
+
+/// The commands that go to a counted line and move the selection's ends.
+mod selection_ends {
+    use super::*;
+
+    fn current(core: &mut Core) -> Option<usize> {
+        document(core).subs.current_sub()
+    }
+
+    fn selected(core: &mut Core) -> Option<Vec<usize>> {
+        let selection = document(core).subs.selection.as_ref()?;
+        Some(selection.ordered_indices().to_vec())
+    }
+
+    #[test]
+    fn goto_counted_subtitle_goes_to_the_count() {
+        let (mut core, registry, _plugins) = setup(&["a", "b", "c", "d", "e"]);
+        let id = registry.resolve("goto_counted_subtitle").unwrap();
+        cmd::run(&mut core, &registry, id, None, Argv::NONE).unwrap();
+        assert_eq!(current(&mut core), Some(0));
+        cmd::run(&mut core, &registry, id, Some(4), Argv::NONE).unwrap();
+        assert_eq!(current(&mut core), Some(3));
+    }
+
+    #[test]
+    fn swap_selection_ends_moves_to_the_other_end() {
+        let (mut core, registry, _plugins) = setup(&["a", "b", "c", "d", "e"]);
+        run(&mut core, &registry, "swap_selection_ends");
+        assert_eq!(current(&mut core), Some(0));
+        document(&mut core).subs.selection = Some(Selection::range(1, 3));
+        document(&mut core).subs.set_current(Some(3));
+        run(&mut core, &registry, "swap_selection_ends");
+        assert_eq!(current(&mut core), Some(1));
+        assert_eq!(
+            document(&mut core).subs.selection.as_ref().unwrap().active,
+            1
+        );
+    }
+
+    #[test]
+    fn toggle_current_selection_toggles_the_current_line() {
+        let (mut core, registry, _plugins) = setup(&["a", "b", "c"]);
+        document(&mut core).subs.set_current(Some(1));
+        run(&mut core, &registry, "toggle_current_selection");
+        assert_eq!(selected(&mut core), Some(vec![1]));
+        run(&mut core, &registry, "toggle_current_selection");
+        assert_eq!(selected(&mut core), None);
+    }
+}

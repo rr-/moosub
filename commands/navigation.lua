@@ -1,5 +1,6 @@
--- The grid's commands that go to a line by its number: :goto_subtitle_number
--- and :select_subtitle_number.
+-- The grid's commands that go to a line by its number: :goto_subtitle_number,
+-- :select_subtitle_number and :goto_counted_subtitle, and the two that move
+-- the selection's ends: :swap_selection_ends and :toggle_current_selection.
 
 -- Goes to line `number`, held to the first and last line; false, with a
 -- flash, when there are no lines.
@@ -34,9 +35,36 @@ moosub.command {
     -- a click takes text normal mode's edit along
     cx:reopen_field_edit(i)
     if args.toggle then
-      cx:run("toggle_current_selection")
+      cx:toggle_current_selected()
     else
       cx:set_visual()
     end
+  end,
+}
+
+moosub.command {
+  name = "goto_counted_subtitle",
+  description = "move to the subtitle line at the given count",
+  args = {},
+  run = function(cx, args)
+    if args.count then go(cx, args.count) end
+  end,
+}
+
+moosub.command {
+  name = "swap_selection_ends",
+  description = "swap the active end of the current selection",
+  args = {},
+  run = function(cx)
+    cx:swap_visual_ends()
+  end,
+}
+
+moosub.command {
+  name = "toggle_current_selection",
+  description = "toggle whether the current subtitle line is selected",
+  args = {},
+  run = function(cx)
+    cx:toggle_current_selected()
   end,
 }

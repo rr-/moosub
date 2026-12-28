@@ -254,7 +254,7 @@ mod tests {
         subs(&mut core).set_current(Some(1));
         for index in [0, 2] {
             subs(&mut core).set_current(Some(index));
-            ex(&mut core, &registry, "toggle_current_selection");
+            subs(&mut core).toggle_current_in_selection();
         }
         ex(&mut core, &registry, "cycle_actor");
         assert_eq!(subs(&mut core).line(0).actor, "Bob");

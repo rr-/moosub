@@ -227,7 +227,6 @@ fn the_waveform_commands_allocate_nothing_per_line() {
     ] {
         run(&mut core, &registry, line);
         let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
-        eprintln!("{line}: {usage:?}");
         // the call, and the settings store's note of each changed field
         assert!(usage.allocations <= CALL_ALLOCATIONS, "{line}: {usage:?}");
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
@@ -240,7 +239,6 @@ fn scrolling_the_grid_allocates_nothing_per_line() {
     let line = "scroll_grid 3";
     run(&mut core, &registry, line);
     let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
-    eprintln!("{line}: {usage:?}");
     // the call alone
     assert!(usage.allocations <= 28, "{usage:?}"); // measured 23; was 0 in Rust
     assert_eq!(usage.retained, 0, "{usage:?}");
@@ -257,7 +255,6 @@ fn shifting_a_selection_costs_the_lines_it_moved() {
     // command keeps
     run_collected(&mut core, &registry, &plugins, line);
     let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
-    eprintln!("{line}: {usage:?}");
     // the call and the undo step, then each line is read into Lua and
     // copied once
     assert!(usage.allocations <= 140, "{usage:?}"); // measured 130
@@ -276,9 +273,6 @@ fn going_to_a_line_number_allocates_only_the_call() {
     ] {
         run(&mut core, &registry, line);
         let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
-        eprintln!("{line}: {usage:?}");
-        eprintln!("M {line}: {usage:?}");
-        eprintln!("M {line}: {usage:?}");
         assert!(usage.allocations <= budget, "{line}: {usage:?}");
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
@@ -295,7 +289,6 @@ fn the_playback_commands_allocate_nothing_per_line() {
     ] {
         run(&mut core, &registry, line);
         let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
-        eprintln!("{line}: {usage:?}");
         assert!(usage.allocations <= CALL_ALLOCATIONS, "{line}: {usage:?}");
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
