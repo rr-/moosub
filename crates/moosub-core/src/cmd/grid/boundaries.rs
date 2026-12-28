@@ -2,7 +2,8 @@
 //! `resize_sub`, `snap_to_keyframe` and
 //! `snap_to_scene_change` move one end through [`set_boundary`], so a
 //! glued neighbour goes along, and most then preview it
-//! (`timing_preview`); `sub_place_at_frame` and `align` move both.
+//! (`timing_preview`). `sub_place_at_frame` and `align`, which move
+//! both, are Lua with them: the repo's `commands/boundaries.lua`.
 //! `sub_shift_time` is Lua: the repo's `commands/timing.lua`.
 //!
 //! Differences from Python: `--frames` steps through the loaded video's
@@ -12,7 +13,7 @@
 
 use crate::cmd::ArgError;
 use crate::cmd::grid::args::{Words, number, words};
-use crate::cmd::util::{Edge, failed, marks, nearest_frame, no_video, preview_edge, set_boundary};
+use crate::cmd::util::{Edge, failed, marks, preview_edge, set_boundary};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::SubtitleLine;
 
@@ -21,8 +22,6 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<ResizeSub>()?;
     registry.add::<SnapToMark<false>>()?;
     registry.add::<SnapToMark<true>>()?;
-    registry.add::<PlaceAtFrame>()?;
-    registry.add::<Align>()?;
     Ok(())
 }
 
@@ -205,77 +204,6 @@ impl<const SCENE: bool> Edit for SnapToMark<SCENE> {
     }
 }
 
-/// `sub_place_at_frame`: the lines start at the playhead, lasting
-/// `default_sub_duration_ms`.
-#[derive(Default)]
-struct PlaceAtFrame;
-
-command!(
-    PlaceAtFrame,
-    AsEdit,
-    "sub_place_at_frame",
-    "move the selected subtitles to start at the current pts",
-    takes_range
-);
-
-no_args!(PlaceAtFrame);
-
-impl Edit for PlaceAtFrame {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let Some(pts) = editor.services.media.position_ms() else {
-            return Ok(());
-        };
-        let duration = editor.settings.default_sub_duration_ms;
-        for index in subs.target_indices() {
-            let line = subs.line_mut(index);
-            (line.start_time_ms, line.end_time_ms) = (pts, pts + duration);
-        }
-        Ok(())
-    }
-}
-
-/// `align`: both ends of the lines to their nearest frames.
-#[derive(Default)]
-struct Align;
-
-command!(
-    Align,
-    AsEdit,
-    "align",
-    "snap the selected subtitles' boundaries to the nearest frames",
-    takes_range
-);
-
-no_args!(Align);
-
-impl Edit for Align {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let indices = subs.target_indices();
-        if indices.is_empty() {
-            return Ok(());
-        }
-        let media = &editor.services.media;
-        let frames = media.frame_times();
-        if frames.is_empty() {
-            return Err(no_video(media));
-        }
-        for index in indices {
-            let line = subs.line(index);
-            let start = nearest_frame(frames, line.start_time_ms);
-            let end = nearest_frame(frames, line.end_time_ms);
-            let line = subs.line_mut(index);
-            line.start_time_ms = start.unwrap_or(line.start_time_ms);
-            line.end_time_ms = end.unwrap_or(line.end_time_ms);
-        }
-        editor.clear_flash();
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::cmd::Registry;
@@ -410,49 +338,5 @@ mod tests {
         subs(&mut m.core).selection = Some(Selection::range(0, 1));
         m.ex("snap_to_scene_change --end --prev");
         assert_eq!(times(&mut m.core), [(500, 2000), (3000, 2400)]);
-    }
-
-    #[test]
-    fn sub_place_at_frame_starts_the_lines_at_the_playhead() {
-        let mut m = timed(&[(0, 1000), (2000, 2500)], 1, 4000);
-        m.ex("sub_place_at_frame");
-        let duration = m.core.editor.settings.default_sub_duration_ms;
-        assert_eq!(times(&mut m.core), [(0, 1000), (4000, 4000 + duration)]);
-    }
-
-    #[test]
-    fn align_snaps_both_ends_to_the_nearest_frames() {
-        let mut m = timed(&[(0, 1000)], 0, 0);
-        let frames = m.core.editor.services.media.frame_times().to_vec();
-        let step = frames[1] - frames[0];
-        let (start, end) = (frames[2] + step / 2 - 1, frames[5] + step / 2 + 1);
-        subs(&mut m.core).set_lines([SubtitleLine {
-            start_time_ms: start,
-            end_time_ms: end,
-            ..SubtitleLine::default()
-        }]);
-        m.ex("align");
-        assert_eq!(times(&mut m.core), [(frames[2], frames[6])]);
-    }
-
-    #[test]
-    fn align_needs_a_video() {
-        let (mut core, registry) = glued();
-        ex(&mut core, &registry, "align");
-        assert_eq!(core.editor.flash.as_deref(), Some("No active video"));
-    }
-
-    #[test]
-    fn nearest_frame_takes_the_earlier_on_a_tie() {
-        let frames = [0, 40, 80];
-        let cases = [(-5, 0), (19, 0), (20, 0), (21, 40), (79, 80), (500, 80)];
-        for (ms, expected) in cases {
-            assert_eq!(
-                crate::cmd::nearest_frame(&frames, ms),
-                Some(expected),
-                "{ms}"
-            );
-        }
-        assert_eq!(crate::cmd::nearest_frame(&[], 5), None);
     }
 }

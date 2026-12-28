@@ -273,6 +273,7 @@ fn going_to_a_line_number_allocates_only_the_call() {
         let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
         eprintln!("{line}: {usage:?}");
         eprintln!("M {line}: {usage:?}");
+        eprintln!("M {line}: {usage:?}");
         assert!(usage.allocations <= budget, "{line}: {usage:?}");
         assert_eq!(usage.retained, 0, "{line}: {usage:?}");
     }
@@ -435,4 +436,13 @@ fn sorting_a_selection_costs_the_lines_it_sorted() {
         "{usage:?}"
     );
     assert!(usage.retained <= 100_000, "{usage:?}");
+}
+
+#[test]
+fn placing_and_aligning_a_line_allocate_only_the_call() {
+    // each was 0 in Rust
+    playhead_usage(&[
+        ("sub_place_at_frame", 14), // measured 10
+        ("align", 33),              // measured 29
+    ]);
 }

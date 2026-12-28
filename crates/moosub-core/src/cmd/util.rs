@@ -217,6 +217,16 @@ mod tests {
     use crate::document::SubtitleLine;
 
     #[test]
+    fn nearest_frame_takes_the_earlier_on_a_tie() {
+        let frames = [0, 40, 80];
+        let cases = [(-5, 0), (19, 0), (20, 0), (21, 40), (79, 80), (500, 80)];
+        for (ms, expected) in cases {
+            assert_eq!(nearest_frame(&frames, ms), Some(expected), "{ms}");
+        }
+        assert_eq!(nearest_frame(&[], 5), None);
+    }
+
+    #[test]
     fn stepping_by_frames_stops_at_the_ends() {
         let frames = [0, 40, 80, 120];
         let cases = [

@@ -1758,6 +1758,45 @@ mod playhead {
         assert_eq!(core.editor.flash, None);
         assert_eq!(document(&mut core).subs.count(), 1);
     }
+
+    #[test]
+    fn sub_place_at_frame_starts_the_lines_at_the_playhead() {
+        let (mut m, _plugins) = timed(&[(0, 1000), (2000, 2500)], 1, 4000);
+        m.ex("sub_place_at_frame");
+        let duration = m.core.editor.settings.default_sub_duration_ms;
+        assert_eq!(times(&mut m), [(0, 1000), (4000, 4000 + duration)]);
+        // a selection moves every line to the same place
+        subs(&mut m).selection = Some(Selection::range(0, 1));
+        m.ex("sub_place_at_frame");
+        assert_eq!(times(&mut m), [(4000, 4000 + duration); 2]);
+    }
+
+    #[test]
+    fn sub_place_at_frame_does_nothing_without_a_video() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        let before = document(&mut core).subs.line(0).clone();
+        run(&mut core, &registry, "sub_place_at_frame");
+        assert_eq!(core.editor.flash, None);
+        assert_eq!(document(&mut core).subs.line(0), &before);
+    }
+
+    #[test]
+    fn align_snaps_both_ends_to_the_nearest_frames() {
+        let (mut m, _plugins) = timed(&[(0, 1000)], 0, 0);
+        let frames = m.core.editor.services.media.frame_times().to_vec();
+        let step = frames[1] - frames[0];
+        let (start, end) = (frames[2] + step / 2 - 1, frames[5] + step / 2 + 1);
+        set_times(&mut m, 0, start, end);
+        m.ex("align");
+        assert_eq!(times(&mut m), [(frames[2], frames[6])]);
+    }
+
+    #[test]
+    fn align_needs_a_video() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "align");
+        assert_eq!(core.editor.flash.as_deref(), Some("No active video"));
+    }
 }
 
 mod new_lines {
