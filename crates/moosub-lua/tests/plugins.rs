@@ -469,3 +469,33 @@ moosub.lint_text(function() error("boom") end)"#,
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert!(failed[0].starts_with("Text checker failed"), "{failed:?}");
 }
+
+#[test]
+fn a_line_inserted_in_a_multilingual_document_takes_its_languages() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("add.lua"),
+        r#"moosub.command{
+  name = "add",
+  run = function(cx)
+    cx:insert(1, {neutral = "all of them", texts = {ja = "konnichiwa"}})
+    cx:insert(2, {text = "hello"})
+    local first, second = cx:line(1), cx:line(2)
+    cx:edit(3, {text = first.neutral .. "|" .. first.texts.ja .. "|"
+      .. second.text .. "|" .. second.texts.en .. "|" .. tostring(cx:side_column())})
+  end,
+}"#,
+    )
+    .unwrap();
+    let (mut core, mut registry) = setup(&["a"]);
+    let document = &mut core.documents.active_mut().unwrap().document;
+    document.view = Some(std::sync::Arc::new(("en".to_owned(), "ja".to_owned())));
+    let mut plugins = load(dir.path(), &mut registry);
+    run(&mut core, &registry, "add");
+    assert_eq!(
+        texts(&core)[2],
+        "all of them|konnichiwa|hello|hello|ja",
+        "{:?}",
+        plugins.take_failures()
+    );
+}

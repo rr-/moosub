@@ -657,7 +657,9 @@ end"#
             /// Inserts a new line before line `i`.
             ///
             /// The new line is an empty dialogue line with the fields given.
-            /// `i` may be one past the last line, to append.
+            /// In a multilingual document it takes `texts` and `neutral`
+            /// like the others, and its `text` is the language being
+            /// edited. `i` may be one past the last line, to append.
             fn "insert"(
                 /// Where the new line goes, from 1 to `cx:count() + 1`.
                 i: "integer",
@@ -1812,9 +1814,16 @@ impl LuaCx<'_, '_> {
             line::apply(subs.line_mut(at), &fields).map_err(mlua::Error::runtime)
         });
         methods.add_method_mut("insert", |_, this, (at, fields): (i64, Option<Table>)| {
-            let subs = &mut this.document()?.subs;
+            let document = this.document()?;
+            // a new line shows what the document does, so that it can take
+            // texts in its languages
+            let view = document.view.clone();
+            let subs = &mut document.subs;
             let at = Self::index(at, subs.count() + 1)?;
-            let mut new = SubtitleLine::default();
+            let mut new = SubtitleLine {
+                view,
+                ..SubtitleLine::default()
+            };
             if let Some(fields) = fields {
                 line::apply(&mut new, &fields).map_err(mlua::Error::runtime)?;
             }

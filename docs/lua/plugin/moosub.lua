@@ -1039,7 +1039,9 @@ function Cx:edit(i, fields) end
 ---Inserts a new line before line `i`.
 ---
 ---The new line is an empty dialogue line with the fields given.
----`i` may be one past the last line, to append.
+---In a multilingual document it takes `texts` and `neutral`
+---like the others, and its `text` is the language being
+---edited. `i` may be one past the last line, to append.
 ---
 ---*For plugins only.*
 ---
