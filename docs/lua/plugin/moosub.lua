@@ -422,6 +422,80 @@ function moosub.format_time(ms) end
 ---@param checker moosub.Checker The checker.
 function moosub.lint(checker) end
 
+---Starts a job, which runs after the command that started it
+---ended.
+---
+---`work(job)` runs as a coroutine. What it returns goes to
+---`apply(cx, result)`, which edits the document the job started
+---on as one undo step, even when another is open by then; when
+---that document was closed, nothing is applied and the editor
+---says so. `cx:run` doesn't work in `apply`. An error in `work`
+---kills the job's processes and shows as `name: error`. A name
+---already running can't start a second job.
+---
+---*For plugins only.*
+---
+---Errors: When `spec` is wrong, the job's name is already running, or it isn't called from a command (or `apply` is given and no document is open).
+---
+---Example:
+---```lua
+---moosub.command{
+---  name = "sizes",
+---  run = function(cx)
+---    moosub.job{
+---      name = "sizes",
+---      work = function(job)
+---        local p = moosub.spawn{argv = {"wc", "-c", "/etc/hostname"}}
+---        p:wait()
+---        return p:read_line()
+---      end,
+---      apply = function(cx, result)
+---        cx:edit(1, {note = result})
+---      end,
+---    }
+---  end,
+---}
+---```
+---@param spec moosub.JobSpec The job's name, `work`, and `apply`.
+---@return moosub.Job job The job, to stop it.
+function moosub.job(spec) end
+
+---Starts a process without waiting for it.
+---
+---Its output and end come to `on_line` and `on_exit` as they
+---happen, or to a job that calls `proc:read_line()` and
+---`proc:wait()`. Spawned outside a job, it shows in the footer
+---until it ends.
+---
+---*For plugins only.*
+---
+---Errors: When `spec` is wrong, the program can't be started, or it isn't called from a command.
+---
+---Example:
+---```lua
+---moosub.spawn{
+---  argv = {"echo", "hello"},
+---  on_line = function(line) moosub.log(line) end,
+---}
+---```
+---@param spec moosub.SpawnSpec The program and its arguments, and what to do with them.
+---@return moosub.Proc proc The process.
+function moosub.spawn(spec) end
+
+---Stops the job with this name, if it runs.
+---
+---*For plugins only.*
+---
+---Errors: When `name` isn't a string.
+---
+---Example:
+---```lua
+---moosub.stop_job("transcribe")
+---```
+---@param name string The job's name.
+---@return boolean stopped Whether a job by that name was running.
+function moosub.stop_job(name) end
+
 ---What a line checker gets: the line, where it is, and its document. Within one pass over a document the same table serves every line, with the line's fields changed: don't keep it, or its views, past the call.
 ---@class moosub.LintContext
 ---@field line moosub.Line The line being checked.
@@ -1219,4 +1293,180 @@ function Cx:no_video() end
 ---*For plugins only.*
 ---@param ms integer The boundary, in ms.
 function Cx:preview(ms) end
+
+---What `moosub.job` starts.
+---
+---*For plugins only.*
+---@class moosub.JobSpec
+---@field name string Shown in the footer, and what `moosub.stop_job` takes.
+---@field work fun(job: moosub.Job): any The job's steps; what it returns goes to `apply`.
+---@field apply? (fun(cx: moosub.Cx, result: any)) Changes the document once `work` returned, as one undo step.
+
+---What `moosub.spawn` starts.
+---
+---*For plugins only.*
+---@class moosub.SpawnSpec
+---@field argv string[] The program, then its arguments; no shell reads them.
+---@field stdin? (string|boolean) A text to write to its input, which is closed after it; `true` keeps the input open for `proc:write`. Without it the process reads nothing.
+---@field cwd? string The directory it runs in.
+---@field label? string What the footer calls it outside a job (the program's name).
+---@field on_line? (fun(line: string, stream: string)) Called with each line it prints: the line without its end, and `out` or `err`.
+---@field on_exit? (fun(code: integer)) Called with its exit code (`-1` when a signal ended it).
+
+---A running job.
+---
+---*For plugins only.*
+---@class moosub.Job
+local Job = {}
+
+---Shows how far the job is in the footer.
+---
+---*For plugins only.*
+---
+---Errors: When an argument has the wrong type.
+---
+---Example:
+---```lua
+---job:progress(0.5, "uploading")
+---```
+---@param fraction? number From 0 to 1; nil when not known.
+---@param label? string What to call the job from now on.
+function Job:progress(fraction, label) end
+
+---Stops the job: its processes are killed, and `work`
+---is resumed with the error `stopped` at its next wait.
+---Nothing is applied.
+---
+---*For plugins only.*
+---
+---Errors: Never.
+---
+---Example:
+---```lua
+---job:stop()
+---```
+function Job:stop() end
+
+---Whether the job still runs.
+---
+---*For plugins only.*
+---
+---Errors: Never.
+---
+---Example:
+---```lua
+---if job:running() then job:stop() end
+---```
+---@return boolean running True until `work` ended and `apply` ran.
+function Job:running() end
+
+---Waits, inside `work`.
+---
+---*For plugins only.*
+---
+---Errors: When called outside `work`, or the job was stopped.
+---
+---Example:
+---```lua
+---job:sleep(2)
+---```
+---@param seconds number How long.
+function Job:sleep(seconds) end
+
+---A process `moosub.spawn` started.
+---
+---*For plugins only.*
+---@class moosub.Proc
+local Proc = {}
+
+---Writes to its input.
+---
+---*For plugins only.*
+---
+---Errors: When its input is closed or was never kept open (`stdin = true`).
+---
+---Example:
+---```lua
+---proc:write("hello\n")
+---```
+---@param text string The text.
+function Proc:write(text) end
+
+---Closes its input, so a program reading it sees the end.
+---
+---*For plugins only.*
+---
+---Errors: Never.
+---
+---Example:
+---```lua
+---proc:close_stdin()
+---```
+function Proc:close_stdin() end
+
+---Kills it.
+---
+---*For plugins only.*
+---
+---Errors: Never.
+---
+---Example:
+---```lua
+---proc:kill()
+---```
+function Proc:kill() end
+
+---Its process number.
+---
+---*For plugins only.*
+---
+---Errors: Never.
+---
+---Example:
+---```lua
+---local pid = proc:pid()
+---```
+---@return integer pid The pid.
+function Proc:pid() end
+
+---Its exit code, once it ended.
+---
+---*For plugins only.*
+---
+---Errors: Never.
+---
+---Example:
+---```lua
+---local code = proc:exit_code()
+---```
+---@return integer? code The code (`-1` when a signal ended it); nil while it runs.
+function Proc:exit_code() end
+
+---Waits for it to end, inside a job's `work`.
+---
+---*For plugins only.*
+---
+---Errors: When called outside `work`, or the job was stopped.
+---
+---Example:
+---```lua
+---local code = proc:wait()
+---```
+---@return integer code Its exit code.
+function Proc:wait() end
+
+---Waits for its next line, inside a job's `work`; lines
+---not given to an `on_line` wait here.
+---
+---*For plugins only.*
+---
+---Errors: When called outside `work`, or the job was stopped.
+---
+---Example:
+---```lua
+---local line = proc:read_line()
+---```
+---@return string? line The line without its end; nil once it ended and none is left.
+---@return string? stream `out` or `err`.
+function Proc:read_line() end
 

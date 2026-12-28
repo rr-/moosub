@@ -15,6 +15,7 @@ mod data;
 mod engine;
 mod frames;
 mod furigana;
+mod jobs;
 mod line;
 mod outline;
 pub mod plugins;

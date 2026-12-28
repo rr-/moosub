@@ -24,6 +24,7 @@ This is version 7 of the API, for document scripts and plugins. The version coun
 - [Regular expressions](#regular-expressions)
 - [Plugin registration](#plugin-registration)
 - [Command context](#command-context)
+- [Jobs and processes](#jobs-and-processes)
 
 ## Introduction
 
@@ -2790,4 +2791,394 @@ playing.
 **Parameters**
 
 - `ms` (`integer`): The boundary, in ms.
+
+## Jobs and processes
+
+Work that takes a while, such as running another program, shouldn't freeze the editor. A *job* is a function run in steps: it waits for a process, a line of its output or a timer, and the editor goes on meanwhile. Its progress shows in the footer. When it returns, `apply` changes the document as one undo step. Only a command can start them, and none runs inside the line checkers.
+
+Inside `work`, `proc:wait()`, `proc:read_line()` and `job:sleep(seconds)` wait; they raise `stopped` when the job was stopped, so a `pcall` around them can clean up.
+
+### `moosub.job`
+
+*For plugins.*
+
+```lua
+function moosub.job(spec: moosub.JobSpec): moosub.Job
+```
+
+Starts a job, which runs after the command that started it
+ended.
+
+`work(job)` runs as a coroutine. What it returns goes to
+`apply(cx, result)`, which edits the document the job started
+on as one undo step, even when another is open by then; when
+that document was closed, nothing is applied and the editor
+says so. `cx:run` doesn't work in `apply`. An error in `work`
+kills the job's processes and shows as `name: error`. A name
+already running can't start a second job.
+
+**Parameters**
+
+- `spec` (`moosub.JobSpec`): The job's name, `work`, and `apply`.
+
+**Returns**
+
+- `job` (`moosub.Job`): The job, to stop it.
+
+**Errors**: When `spec` is wrong, the job's name is already running, or it isn't called from a command (or `apply` is given and no document is open).
+
+**Example**
+
+```lua
+moosub.command{
+  name = "sizes",
+  run = function(cx)
+    moosub.job{
+      name = "sizes",
+      work = function(job)
+        local p = moosub.spawn{argv = {"wc", "-c", "/etc/hostname"}}
+        p:wait()
+        return p:read_line()
+      end,
+      apply = function(cx, result)
+        cx:edit(1, {note = result})
+      end,
+    }
+  end,
+}
+```
+
+### `moosub.spawn`
+
+*For plugins.*
+
+```lua
+function moosub.spawn(spec: moosub.SpawnSpec): moosub.Proc
+```
+
+Starts a process without waiting for it.
+
+Its output and end come to `on_line` and `on_exit` as they
+happen, or to a job that calls `proc:read_line()` and
+`proc:wait()`. Spawned outside a job, it shows in the footer
+until it ends.
+
+**Parameters**
+
+- `spec` (`moosub.SpawnSpec`): The program and its arguments, and what to do with them.
+
+**Returns**
+
+- `proc` (`moosub.Proc`): The process.
+
+**Errors**: When `spec` is wrong, the program can't be started, or it isn't called from a command.
+
+**Example**
+
+```lua
+moosub.spawn{
+  argv = {"echo", "hello"},
+  on_line = function(line) moosub.log(line) end,
+}
+```
+
+### `moosub.stop_job`
+
+*For plugins.*
+
+```lua
+function moosub.stop_job(name: string): boolean
+```
+
+Stops the job with this name, if it runs.
+
+**Parameters**
+
+- `name` (`string`): The job's name.
+
+**Returns**
+
+- `stopped` (`boolean`): Whether a job by that name was running.
+
+**Errors**: When `name` isn't a string.
+
+**Example**
+
+```lua
+moosub.stop_job("transcribe")
+```
+
+### `moosub.JobSpec`
+
+*For plugins.*
+
+What `moosub.job` starts.
+
+| field | type | |
+|---|---|---|
+| `name` | `string` | Shown in the footer, and what `moosub.stop_job` takes. |
+| `work` | `fun(job: moosub.Job): any` | The job's steps; what it returns goes to `apply`. |
+| `apply` | `(fun(cx: moosub.Cx, result: any))?` | Changes the document once `work` returned, as one undo step. |
+
+### `moosub.SpawnSpec`
+
+*For plugins.*
+
+What `moosub.spawn` starts.
+
+| field | type | |
+|---|---|---|
+| `argv` | `string[]` | The program, then its arguments; no shell reads them. |
+| `stdin` | `(string\|boolean)?` | A text to write to its input, which is closed after it; `true` keeps the input open for `proc:write`. Without it the process reads nothing. |
+| `cwd` | `string?` | The directory it runs in. |
+| `label` | `string?` | What the footer calls it outside a job (the program's name). |
+| `on_line` | `(fun(line: string, stream: string))?` | Called with each line it prints: the line without its end, and `out` or `err`. |
+| `on_exit` | `(fun(code: integer))?` | Called with its exit code (`-1` when a signal ended it). |
+
+### `moosub.Job`
+
+*For plugins.*
+
+A running job.
+
+#### `moosub.Job:progress`
+
+*For plugins.*
+
+```lua
+function moosub.Job:progress(fraction: number?, label: string?)
+```
+
+Shows how far the job is in the footer.
+
+**Parameters**
+
+- `fraction` (`number?`): From 0 to 1; nil when not known.
+- `label` (`string?`): What to call the job from now on.
+
+**Errors**: When an argument has the wrong type.
+
+**Example**
+
+```lua
+job:progress(0.5, "uploading")
+```
+
+#### `moosub.Job:stop`
+
+*For plugins.*
+
+```lua
+function moosub.Job:stop()
+```
+
+Stops the job: its processes are killed, and `work`
+is resumed with the error `stopped` at its next wait.
+Nothing is applied.
+
+**Errors**: Never.
+
+**Example**
+
+```lua
+job:stop()
+```
+
+#### `moosub.Job:running`
+
+*For plugins.*
+
+```lua
+function moosub.Job:running(): boolean
+```
+
+Whether the job still runs.
+
+**Returns**
+
+- `running` (`boolean`): True until `work` ended and `apply` ran.
+
+**Errors**: Never.
+
+**Example**
+
+```lua
+if job:running() then job:stop() end
+```
+
+#### `moosub.Job:sleep`
+
+*For plugins.*
+
+```lua
+function moosub.Job:sleep(seconds: number)
+```
+
+Waits, inside `work`.
+
+**Parameters**
+
+- `seconds` (`number`): How long.
+
+**Errors**: When called outside `work`, or the job was stopped.
+
+**Example**
+
+```lua
+job:sleep(2)
+```
+
+### `moosub.Proc`
+
+*For plugins.*
+
+A process `moosub.spawn` started.
+
+#### `moosub.Proc:write`
+
+*For plugins.*
+
+```lua
+function moosub.Proc:write(text: string)
+```
+
+Writes to its input.
+
+**Parameters**
+
+- `text` (`string`): The text.
+
+**Errors**: When its input is closed or was never kept open (`stdin = true`).
+
+**Example**
+
+```lua
+proc:write("hello\n")
+```
+
+#### `moosub.Proc:close_stdin`
+
+*For plugins.*
+
+```lua
+function moosub.Proc:close_stdin()
+```
+
+Closes its input, so a program reading it sees the end.
+
+**Errors**: Never.
+
+**Example**
+
+```lua
+proc:close_stdin()
+```
+
+#### `moosub.Proc:kill`
+
+*For plugins.*
+
+```lua
+function moosub.Proc:kill()
+```
+
+Kills it.
+
+**Errors**: Never.
+
+**Example**
+
+```lua
+proc:kill()
+```
+
+#### `moosub.Proc:pid`
+
+*For plugins.*
+
+```lua
+function moosub.Proc:pid(): integer
+```
+
+Its process number.
+
+**Returns**
+
+- `pid` (`integer`): The pid.
+
+**Errors**: Never.
+
+**Example**
+
+```lua
+local pid = proc:pid()
+```
+
+#### `moosub.Proc:exit_code`
+
+*For plugins.*
+
+```lua
+function moosub.Proc:exit_code(): integer?
+```
+
+Its exit code, once it ended.
+
+**Returns**
+
+- `code` (`integer?`): The code (`-1` when a signal ended it); nil while it runs.
+
+**Errors**: Never.
+
+**Example**
+
+```lua
+local code = proc:exit_code()
+```
+
+#### `moosub.Proc:wait`
+
+*For plugins.*
+
+```lua
+function moosub.Proc:wait(): integer
+```
+
+Waits for it to end, inside a job's `work`.
+
+**Returns**
+
+- `code` (`integer`): Its exit code.
+
+**Errors**: When called outside `work`, or the job was stopped.
+
+**Example**
+
+```lua
+local code = proc:wait()
+```
+
+#### `moosub.Proc:read_line`
+
+*For plugins.*
+
+```lua
+function moosub.Proc:read_line(): string?, string?
+```
+
+Waits for its next line, inside a job's `work`; lines
+not given to an `on_line` wait here.
+
+**Returns**
+
+- `line` (`string?`): The line without its end; nil once it ended and none is left.
+- `stream` (`string?`): `out` or `err`.
+
+**Errors**: When called outside `work`, or the job was stopped.
+
+**Example**
+
+```lua
+local line = proc:read_line()
+```
 

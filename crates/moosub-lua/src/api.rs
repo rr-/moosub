@@ -287,6 +287,7 @@ pub const GROUPS: &[&Group] = &[
     &crate::regex::REGEX,
     &crate::plugins::REGISTRATION,
     &crate::plugins::COMMAND_CONTEXT,
+    &crate::jobs::JOBS,
 ];
 
 /// The hand-written introduction the Markdown starts with.

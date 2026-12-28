@@ -150,6 +150,9 @@ fn run(core: &mut Core, registry: &Registry, line: &str) {
 /// command keeps, not what the collector hasn't reached yet.
 fn run_collected(core: &mut Core, registry: &Registry, plugins: &Plugins, line: &str) {
     run(core, registry, line);
+    // twice: a first collection runs the finalizers of what it found
+    // unreachable, and only the next one frees what they held
+    plugins.collect_garbage().unwrap();
     plugins.collect_garbage().unwrap();
 }
 

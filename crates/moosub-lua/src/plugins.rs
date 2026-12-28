@@ -45,6 +45,7 @@ use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
 
 use crate::api::{self, Class, Field, Group, InstallCx, Scope, lua_api, lua_fields};
 use crate::engine;
+use crate::jobs;
 use crate::line::{self, LineView, style_table};
 use crate::runner::{LintContext, LintInput, LintProblem, problems};
 
@@ -1409,6 +1410,8 @@ impl Edit for LuaCommand {
         (argv, parsed): (Argv<'_>, Option<Namespace>),
     ) -> CommandResult {
         let lua = &self.lua;
+        let host = jobs::host(lua).map_err(|e| CommandError::Failed(e.to_string()))?;
+        host.enter(cx.editor_mut().services.jobs.poster(), cx.document_key());
         let ran = lua.scope(|scope| {
             let arguments = lua.create_sequence_from(argv.iter())?;
             if let Some(count) = count {
@@ -1426,6 +1429,7 @@ impl Edit for LuaCommand {
             })?;
             self.run.call::<()>((handle, arguments))
         });
+        host.leave();
         ran.map_err(|e| match cause::<Usage>(&e) {
             Some(usage) => CommandError::Args {
                 command: self.name.clone(),
@@ -1472,11 +1476,30 @@ impl std::error::Error for Fail {}
 
 /// A plugin's error as the user reads it: a [`Fail`] as it is, any other
 /// as `Error: <message>`.
-fn failure(error: &mlua::Error) -> String {
+pub(crate) fn failure(error: &mlua::Error) -> String {
     cause::<Fail>(error).map_or_else(
         || format!("Error: {}", engine::message(error)),
         |fail| fail.0.clone(),
     )
+}
+
+/// Calls `function(cx, extra)` with `cx` as a plugin's command has it,
+/// for work that runs after the command ended.
+pub(crate) fn call_with_cx(
+    lua: &Lua,
+    cx: &mut Cx<'_>,
+    function: &Function,
+    extra: Value,
+) -> CommandResult {
+    lua.scope(|scope| {
+        let handle = scope.create_userdata(LuaCx {
+            cx,
+            styles: None,
+            soft: None,
+        })?;
+        function.call::<()>((handle, extra))
+    })
+    .map_err(|e| CommandError::Failed(failure(&e)))
 }
 
 /// `cx` in a plugin's command.
