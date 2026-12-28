@@ -1302,6 +1302,22 @@ function Cx:remove(i, n) end
 ---@param reg? string The register's name: `"a"` to `"z"`, `"A"` to `"Z"` to add to one, `"0"`, `"_"` or `"\""` (the default). Like a yank, it sets `"0"` unless it is named.
 function Cx:yank_lines(lines, reg) end
 
+---What a register holds, for a command that shows or uses it.
+---
+---*For plugins only.*
+---
+---Errors: When `reg` names no register.
+---
+---Example:
+---```lua
+---local text, linewise = cx:register("a")
+---```
+---@param reg string The register's name, as for `reg` of `cx:yank_lines`.
+---@return string? text Its text (whole subtitles a row each); nil when empty.
+---@return boolean? linewise Whether it is whole lines, as a yank of lines leaves it.
+---@return integer? lines How many subtitles, when it holds whole ones.
+function Cx:register(reg) end
+
 ---Removes lines, all at once and as one edit: the cursor goes
 ---to the first removed position (or the last line if that is
 ---gone), and the selection is dropped. Unlike `cx:remove` the

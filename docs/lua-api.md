@@ -2762,6 +2762,34 @@ copied, so a long span costs the same as a short one.
 
 **Errors**: When one is not a line, or `reg` names no register.
 
+#### `moosub.Cx:register`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:register(reg: string): string?, boolean?, integer?
+```
+
+What a register holds, for a command that shows or uses it.
+
+**Parameters**
+
+- `reg` (`string`): The register's name, as for `reg` of `cx:yank_lines`.
+
+**Returns**
+
+- `text` (`string?`): Its text (whole subtitles a row each); nil when empty.
+- `linewise` (`boolean?`): Whether it is whole lines, as a yank of lines leaves it.
+- `lines` (`integer?`): How many subtitles, when it holds whole ones.
+
+**Errors**: When `reg` names no register.
+
+**Example**
+
+```lua
+local text, linewise = cx:register("a")
+```
+
 #### `moosub.Cx:delete_lines`
 
 *For plugins.*

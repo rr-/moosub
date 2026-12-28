@@ -1027,6 +1027,22 @@ cx:insert(i + 1, {
                 errors "When one is not a line, or `reg` names no register."
                 scope Plugin since 7;
 
+                /// What a register holds, for a command that shows or uses it.
+                fn "register"(
+                    /// The register's name, as for `reg` of `cx:yank_lines`.
+                    reg: "string",
+                ) -> (
+                    /// Its text (whole subtitles a row each); nil when empty.
+                    text: "string?",
+                    /// Whether it is whole lines, as a yank of lines leaves it.
+                    linewise: "boolean?",
+                    /// How many subtitles, when it holds whole ones.
+                    lines: "integer?",
+                )
+                errors "When `reg` names no register."
+                example r#"local text, linewise = cx:register("a")"#
+                scope Plugin since 7;
+
                 /// Removes lines, all at once and as one edit: the cursor goes
                 /// to the first removed position (or the last line if that is
                 /// gone), and the selection is dropped. Unlike `cx:remove` the
@@ -2572,6 +2588,19 @@ impl LuaCx<'_, '_> {
                 Ok(())
             },
         );
+        methods.add_method_mut("register", |_, this, reg: String| {
+            let name = Self::register(Some(reg))?.unwrap_or_default();
+            let held = this.cx.editor_mut().registers.get(name);
+            Ok(if held.is_empty() {
+                (None, None, None)
+            } else {
+                (
+                    Some(held.text().to_owned()),
+                    Some(held.linewise()),
+                    held.lines().map(<[_]>::len),
+                )
+            })
+        });
         methods.add_method_mut(
             "delete_lines",
             |_, this, (wanted, reg): (LineSet, Option<String>)| {

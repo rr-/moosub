@@ -8,7 +8,7 @@ use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::input::dispatch_key;
 use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, check_target, load_keymap_overlay};
-use moosub_core::registers::RegisterName;
+use moosub_core::registers::{RegisterName, WriteKind};
 use moosub_core::session::Core;
 use moosub_core::state::VimMode;
 use moosub_lua::Plugins;
@@ -74,6 +74,39 @@ fn every_bundled_binding_runs_a_command() {
         }
     }
     assert_eq!(dead, Vec::<String>::new());
+}
+
+#[test]
+fn registers_lists_the_ones_that_hold_something() {
+    let (mut core, registry, _plugins) = setup(&["one", "two", "three"]);
+    run(&mut core, &registry, "registers");
+    assert_eq!(core.editor.flash.as_deref(), Some("no registers set"));
+    let editor = &mut core.editor;
+    let lines: Vec<_> = core
+        .documents
+        .active()
+        .unwrap()
+        .document
+        .subs
+        .lines()
+        .to_vec();
+    editor
+        .registers
+        .set_lines(RegisterName::Yank, WriteKind::Yank, &lines);
+    editor
+        .registers
+        .set_text(RegisterName::Named(1), WriteKind::Yank, "word", false);
+    for alias in ["registers", "reg", "display"] {
+        core.editor.modal.overlay = None;
+        run(&mut core, &registry, alias);
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
+        assert_eq!(overlay.title, "Registers", "{alias}");
+        assert_eq!(
+            overlay.rows,
+            ["\"\"   word", "\"0   ^J one  (3 subs)", "\"b   word"],
+            "{alias}"
+        );
+    }
 }
 
 #[test]
