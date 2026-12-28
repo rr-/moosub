@@ -570,6 +570,13 @@ impl Audio {
         );
         self.paint_karaoke(ui, &under_ruler, rect, top, colors);
         paint::ruler(ui, &mut self.texts, rect, &self.view, colors);
+        paint::warm_ranges(
+            &painter,
+            Rect::from_min_size(rect.min, vec2(rect.width(), self.ruler_h())),
+            &self.view,
+            &cx.core().editor.services.media.warm_ranges(),
+            colors.frame_cache_warm,
+        );
         self.paint_drag(&under_ruler, rect, top, cx);
         if let (Some(hover), None) = (self.hover_ms, &self.drag)
             && self.view.contains(hover)
@@ -711,13 +718,6 @@ impl Audio {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(texture.id(), rect, uv, eframe::egui::Color32::WHITE);
         }
-        paint::warm_ranges(
-            &painter,
-            rect,
-            &self.view,
-            &media.warm_ranges(),
-            colors.frame_cache_warm,
-        );
         if let Some(pts) = self.pts_ms.filter(|&pts| self.view.contains(pts)) {
             let span = (self.view.end_ms - self.view.start_ms).max(1) as f32;
             let x = ((pts - self.view.start_ms) as f32 / span * rect.width())

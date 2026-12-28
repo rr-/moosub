@@ -45,7 +45,9 @@ use moosub_core::media::backend::{
     FrameFormat, MediaError, MediaSource, Player, PlayerCommand, PlayerEvent,
 };
 use moosub_core::media::bin_cache::cache_path;
-use moosub_core::media::host::{AudioView, Hub, Media, Screenshot, Shown, VideoView};
+use moosub_core::media::host::{
+    AudioView, Hub, Media, Screenshot, Shown, VideoView, no_warm_ranges,
+};
 use moosub_core::media::managers::{
     AudioManager, BinManager, DocumentAudio, DocumentVideo, VideoManager, video_entry,
 };
@@ -590,7 +592,7 @@ impl VideoView for PlayingVideo {
     fn warm_ranges(&self) -> Arc<[Range<i64>]> {
         self.session
             .player()
-            .map_or_else(|| Arc::from([]), FfmpegPlayer::warm_ranges)
+            .map_or_else(no_warm_ranges, FfmpegPlayer::warm_ranges)
     }
 
     fn drive(&mut self, out: &mut Outbox<PlayerEvent>) {

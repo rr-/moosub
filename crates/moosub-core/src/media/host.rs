@@ -20,7 +20,7 @@
 use std::fmt;
 use std::ops::Range;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use crate::changes::Topic;
@@ -36,6 +36,13 @@ use crate::media::video_band::{SCENE_CHANGES_REFRESH, VideoBand};
 use crate::media::video_crop::Crop;
 use crate::media::video_frame::VideoFrame;
 use crate::session::{Documents, SessionEvent};
+
+/// No warm stretches, shared: an empty `Arc<[_]>` allocates, and the
+/// panes ask for the stretches on every paint.
+pub fn no_warm_ranges() -> Arc<[Range<i64>]> {
+    static NONE: LazyLock<Arc<[Range<i64>]>> = LazyLock::new(|| Arc::from([]));
+    Arc::clone(&NONE)
+}
 
 /// A picture of a video frame: tightly packed RGB.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,7 +100,7 @@ pub trait VideoView: DocumentVideo + PlaybackTarget {
 
     /// The stretches the player keeps decoded, in ms, ascending.
     fn warm_ranges(&self) -> Arc<[Range<i64>]> {
-        Arc::from([])
+        no_warm_ranges()
     }
 
     /// The playhead; `None` until a player exists and has a position.
@@ -168,7 +175,7 @@ pub trait MediaHost {
     /// The stretches of the active video the player keeps decoded, in
     /// ms, ascending; empty with none.
     fn warm_ranges(&self) -> Arc<[Range<i64>]> {
-        Arc::from([])
+        no_warm_ranges()
     }
 
     /// The active video's playhead; `None` with no player.
@@ -371,7 +378,7 @@ impl Media {
     /// The stretches of the video the player keeps decoded, in ms.
     pub fn warm_ranges(&self) -> Arc<[Range<i64>]> {
         self.host()
-            .map_or_else(|| Arc::from([]), MediaHost::warm_ranges)
+            .map_or_else(no_warm_ranges, MediaHost::warm_ranges)
     }
 
     /// Hints at where seeks are likely next, most likely first.
@@ -638,7 +645,7 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
     fn warm_ranges(&self) -> Arc<[Range<i64>]> {
         self.video
             .active_session()
-            .map_or_else(|| Arc::from([]), V::warm_ranges)
+            .map_or_else(no_warm_ranges, V::warm_ranges)
     }
 
     fn position_ms(&self) -> Option<i64> {

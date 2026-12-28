@@ -72,7 +72,7 @@ palette.ui.grid_cps_bg_warm = #dc000020
 palette.ui.grid_cps_bg_hot = #dc0000a0
 # the strip under the video band over the stretches of the video
 # the player keeps decoded, so that a seek there shows at once
-palette.ui.frame_cache_warm = #4aa0ffc8
+palette.ui.frame_cache_warm = #ff69b4
 palette.ui.ruler_bg = #1e1e1e
 palette.ui.ruler_fg = #dedede
 palette.ui.video_band_loading_bg = #1e1e1e

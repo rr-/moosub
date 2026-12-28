@@ -229,8 +229,8 @@ pub(crate) fn ruler(ui: &Ui, texts: &mut Texts, rect: Rect, view: &View, colors:
     );
 }
 
-/// The strip along the bottom of the video band over the stretches of
-/// the video the player keeps decoded, sorted `ranges` in ms.
+/// The strip along the bottom of the ruler (`rect`) over the stretches
+/// of the video the player keeps decoded, sorted `ranges` in ms.
 pub(crate) fn warm_ranges(
     painter: &Painter,
     rect: Rect,
