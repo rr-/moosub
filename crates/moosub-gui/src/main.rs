@@ -169,6 +169,7 @@ fn main() -> ExitCode {
     let exit_code = Rc::new(Cell::new(0));
     let ui = &core.editor.settings.ui;
     let size = layout::parse_sizes(&ui.window_size).unwrap_or([1400.0, 900.0]);
+    #[cfg(target_os = "linux")]
     let maximized = ui.window_maximized;
     let native = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
