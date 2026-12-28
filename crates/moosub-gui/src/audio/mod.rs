@@ -570,13 +570,6 @@ impl Audio {
         );
         self.paint_karaoke(ui, &under_ruler, rect, top, colors);
         paint::ruler(ui, &mut self.texts, rect, &self.view, colors);
-        paint::warm_ranges(
-            &painter,
-            Rect::from_min_size(rect.min, vec2(rect.width(), self.ruler_h())),
-            &self.view,
-            &cx.core().editor.services.media.warm_ranges(),
-            colors.frame_cache_warm,
-        );
         self.paint_drag(&under_ruler, rect, top, cx);
         if let (Some(hover), None) = (self.hover_ms, &self.drag)
             && self.view.contains(hover)
@@ -754,13 +747,23 @@ impl Audio {
         let x = |ms: i64| (ms as f64 / total as f64 * f64::from(rect.width())).floor() as f32;
         let vx0 = x(self.view.start_ms);
         let vx1 = x(self.view.end_ms).max(vx0 + 2.0);
-        paint::snapshot(
-            &ui.painter_at(rect),
+        let painter = ui.painter_at(rect);
+        paint::snapshot(&painter, rect, &self.runs, (vx0, vx1), cx.colors);
+        paint::snapshot_warm(
+            &painter,
             rect,
-            &self.runs,
-            (vx0, vx1),
-            cx.colors,
+            total,
+            &cx.core().editor.services.media.warm_ranges(),
+            cx.colors.frame_cache_warm,
         );
+        if let Some(pts) = self.pts_ms {
+            let px = (x(pts) + rect.left()).clamp(rect.left(), rect.right() - 2.0);
+            painter.rect_filled(
+                Rect::from_min_max(pos2(px, rect.top()), pos2(px + 2.0, rect.bottom())),
+                0.0,
+                cx.colors.playhead,
+            );
+        }
     }
 }
 

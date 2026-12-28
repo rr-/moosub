@@ -229,33 +229,33 @@ pub(crate) fn ruler(ui: &Ui, texts: &mut Texts, rect: Rect, view: &View, colors:
     );
 }
 
-/// The strip along the bottom of the ruler (`rect`) over the stretches
-/// of the video the player keeps decoded, sorted `ranges` in ms.
-pub(crate) fn warm_ranges(
+/// The strip over the snapshot's (`rect`'s) bottom bar, painted on top
+/// of it, over the stretches of the video the player keeps decoded: sorted `ranges` in ms of a video `total` ms long.
+pub(crate) fn snapshot_warm(
     painter: &Painter,
     rect: Rect,
-    view: &View,
+    total: i64,
     ranges: &[Range<i64>],
     color: Color32,
 ) {
-    let first = ranges.partition_point(|range| range.end < view.start_ms);
+    if total <= 0 {
+        return;
+    }
     let w = rect.width();
-    for range in &ranges[first..] {
-        if range.start > view.end_ms {
-            break;
-        }
-        let x0 = view.x_for_ms(range.start, w).clamp(0.0, w);
-        let x1 = view.x_for_ms(range.end, w).clamp(0.0, w);
+    let x = |ms: i64| (ms as f64 / total as f64 * f64::from(w)) as f32;
+    for range in ranges {
+        let x0 = x(range.start).clamp(0.0, w);
+        let x1 = x(range.end).clamp(0.0, w).max(x0 + 1.0);
         let strip = Rect::from_min_max(
-            pos2(rect.left() + x0, rect.bottom() - WARM_STRIP_H),
-            pos2(rect.left() + x1.max(x0 + 1.0), rect.bottom()),
+            pos2(rect.left() + x0, rect.bottom() - SNAPSHOT_BAR_H),
+            pos2(rect.left() + x1, rect.bottom()),
         );
         painter.rect_filled(strip, 0.0, color);
     }
 }
 
-/// How tall the strip of warm ranges is.
-const WARM_STRIP_H: f32 = 3.0;
+/// How tall the snapshot's viewport bars are.
+const SNAPSHOT_BAR_H: f32 = 3.0;
 
 /// Dashed lines at sorted `marks` (scene cuts) under the ruler.
 pub(crate) fn marks(
@@ -572,7 +572,7 @@ pub(crate) fn snapshot(
     viewport: (f32, f32),
     colors: &ThemedColors,
 ) {
-    let vbar = 3.0;
+    let vbar = SNAPSHOT_BAR_H;
     painter.rect_filled(rect, 0.0, colors.window_bg);
     let (top, bottom) = (rect.top() + vbar, rect.bottom() - vbar);
     for &(x0, x1, current) in runs {
