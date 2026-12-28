@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/splash.png" width="320" alt="moosub">
+  <img src="docs/assets/splash.png" width="460" alt="moosub">
 </p>
 
 <p align="center">
@@ -11,59 +11,61 @@
 
 ## What it does
 
-Translating a show into more than one language usually means one `.ass`
-file per language per episode, and they drift: one gets retimed, the
-others don't. moosub keeps one file per episode instead. Each line holds
-the Japanese, every translation and a note under a single start and
-end, and the grid shows them side by side. Retime a line once and it is
-retimed in every language. Switch the language you're editing and the
-video and the reading speeds switch with it. `moosub export` writes the
-`.ass` files when you release.
+Translating a show into several languages usually means one `.ass` file
+per language per episode, and they drift apart. moosub keeps one file per
+episode: each line holds the Japanese, every translation and a note under
+one start and end, side by side in the grid. Retime a line once and every
+language follows. `moosub export` writes the `.ass` files when you
+release ([export](docs/EXPORT.md)).
 
-### Timing
+- You time against a spectrogram with keyframes and scene cuts drawn on
+  it, and boundaries snap to them. Karaoke is timed per syllable, and
+  `:snap` fits a shared opening or ending onto each episode's cuts.
+- Editing is modal like vim, in the grid (`d3j`, `P`) and inside a line
+  (`ci"`). Everything else is one of 170-odd `:` commands, with counts,
+  ranges and completion.
+- The grid colours reading speed as you type, and the problems list
+  collects spelling mistakes in every language, unclosed quotes and a
+  show's own checks.
+- The preview is ffmpeg plus libass, the renderer most players use, so it
+  shows what the release will.
+- Most built-in commands are Lua, on the same [API](docs/lua-api.md)
+  plugins get. A document's own scripts (effects, checks) run once you
+  `:trust_scripts` them.
+- When git or another tool writes the open file, moosub merges the change
+  in instead of overwriting it, and `:conflicts` lists where it kept your
+  side.
 
-You time against a spectrogram of the episode's audio, with keyframes
-and scene cuts drawn over it, and a line's start and end snap to them.
-Karaoke is timed syllable by syllable. Openings and endings can live in
-one included file that every episode shares; `:snap` moves their lines
-onto this episode's cuts where they land a frame or two off.
+## Why does this exist???
 
-### Editing
+Aegisub is a LEGEND and if you say otherwise I will find you. But it
+doesn't speak vim, and my fingers physically cannot speak anything else.
+I tried. They just type `:wq` at people. Emacs people are like from
+another planet to me. A pretty planet, a cozy planet, A FAR AWAY planet.
 
-It's modal the whole way down, like vim. In the grid, `d3j` deletes
-four lines and `P` puts them back. Inside a line, `ci"` changes the
-text between quotes, with the motions and text objects you'd expect.
-Everything else goes through the `:` command line, which takes counts,
-ranges and history and completes the 170-odd commands.
+So I wrote [bubblesub](https://github.com/bubblesub/bubblesub), which spoke some vim and was made entirely of
+Python, and Python is SLOW. Have you ever seen a python run? No. Because
+it can't, not even after I bolted C extensions onto it. Also I use Arch
+btw, so PyQt5 died on every single `pacman -Syu`, screaming about some
+dynamic nantoka it couldn't link. Then "real life" happened, I quit
+subbing, and it was insufferable.
 
-### Checking
+Now I'm back, and it's 2026, so I asked the robots to rewrite it in Rust
+and they just... did?? I said "make it fast" and they said "ok" and now
+it's FAST. People keep telling me about lifetimes. My lifetime is fine,
+thanks. It's `'static`. I'm eternal.
 
-The grid colours each line's reading speed as you type. The problems
-list gathers spelling mistakes in every language, unclosed quotes and
-whatever rules a show's own scripts add, and takes you to each one.
-Japanese lines can carry furigana, read from a UniDic dictionary that
-moosub fetches the first time it's needed.
+In the rewrite, moosub became what it was always meant to be: a vim
+state machine that happens to play anime. Not "vim-inspired". Not "has
+a vim mode". VIM. Counts, operators, motions, text objects. `d3j` your
+subtitles. `ci"` your dialogue. The mouse belongs in a drawer, or in
+your normie friends' setups.
 
-The video is decoded by ffmpeg and its subtitles drawn by libass, the
-renderer most players use, with the document's scripts already run.
-What the preview shows is what the release will.
+Yes, it's a GUI. Video in a terminal is still too wonky, I tried. Sob. Maybe
+one day 🎀
 
-### Scripting
-
-Most of the built-in commands are written in Lua, against the same
-[API](docs/lua-api.md) plugins get. A document can carry Lua as well: a
-show's shared file can add effects to lines (`postprocess:`), read video
-frames, turn text into outlines and add its own checks. A document's
-scripts only run once you `:trust_scripts` them.
-
-### Working alongside other tools
-
-If something else writes the file while it's open (a script, git,
-another editor), moosub merges the change in three ways instead of
-overwriting it, and `:conflicts` lists every place it kept your side,
-where `t` takes the disk's instead. `moosub run` runs any command or the
-checks without a window, and `moosub export` builds a release from a
-shell ([export](docs/EXPORT.md)).
+And it's called moosub and comes in pink because I like ichigo milk. That's it.
+That's the lore.
 
 ## A `.moo` file
 
