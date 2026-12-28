@@ -102,4 +102,4 @@ often, such as adding a command.
 
 ## License
 
-MIT
+GPL-3.0-or-later; see [LICENSE](LICENSE).
