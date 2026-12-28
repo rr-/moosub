@@ -12,8 +12,8 @@ use std::path::Path;
 
 use crate::ass::{DumpError, DumpOptions, ParseError, parse_ass, write_ass};
 use crate::bsub_format::{BsubError, is_bsub_path, parse_bsub, write_bsub, write_bsub_single};
-use crate::document::Document;
 use crate::includes::IncludeCache;
+use moosub_document::document::Document;
 
 #[derive(Debug)]
 pub enum SaveError {

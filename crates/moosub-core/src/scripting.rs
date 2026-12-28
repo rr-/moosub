@@ -16,6 +16,7 @@ mod tags;
 
 pub use crate::scripting::call::{Call, Literal, call_name, parse_call};
 pub use crate::scripting::tags::{shift_times, split_tags, tag_args, without_tags};
+pub use moosub_formats::scripts::{SECTION, ScriptHost, scripts_source, set_scripts_source};
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -31,30 +32,12 @@ use crate::editor::Editor;
 use crate::includes::IncludeCache;
 use crate::state::VimMode;
 
-/// The section of a .bsub holding the document's scripts.
-pub const SECTION: &str = "scripts";
-
 /// The file the trusted digests are kept in, under the config dir.
 pub const TRUST_FILE: &str = "trusted_scripts.txt";
 
 pub const UNTRUSTED_SCRIPTS_MESSAGE: &str = "Scripts not trusted; :trust_scripts to run them";
 pub const TRUST_SCRIPTS_PROMPT: &str =
     "This file has scripts (:edit_scripts shows them). Run them? Enter: yes, Esc: no :";
-
-/// What `dump_ass` needs of a script runner.
-pub trait ScriptHost {
-    /// The events a line with a `postprocess` becomes, run in `owner`
-    /// (the document whose scripts and styles apply).
-    fn expand(
-        &mut self,
-        owner: &Document,
-        line: &SubtitleLine,
-        language: &str,
-    ) -> Vec<SubtitleLine>;
-
-    /// Tells the user something went wrong with a script or an include.
-    fn report(&mut self, message: &str);
-}
 
 /// Whether a document's scripts run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,25 +46,6 @@ pub enum ScriptsState {
     Unused,
     Untrusted,
     Trusted,
-}
-
-/// The scripts of `document` as written, one string (`"\n".join` of the
-/// section's lines).
-pub fn scripts_source(document: &Document) -> String {
-    document
-        .extra_sections
-        .get(SECTION)
-        .map_or_else(String::new, |lines| lines.join("\n"))
-}
-
-/// Replaces `document`'s scripts; an empty source drops the section.
-pub fn set_scripts_source(document: &mut Document, source: &str) {
-    let lines: Vec<String> = source.trim_end().lines().map(str::to_owned).collect();
-    if lines.is_empty() {
-        document.extra_sections.remove(SECTION);
-    } else {
-        document.extra_sections.insert(SECTION, lines);
-    }
 }
 
 /// The scripts `document`'s lines run: those of the files its header
@@ -241,13 +205,15 @@ pub fn ask_to_trust(editor: &mut Editor) {
 mod tests {
     /// The helpers behind the Lua API, whose `pub` lines
     /// [`PUBLIC_DIGESTS`] pins.
-    const PUBLIC_SOURCES: [&str; 3] = [
+    const PUBLIC_SOURCES: [&str; 4] = [
         include_str!("scripting.rs"),
         include_str!("scripting/call.rs"),
         include_str!("scripting/tags.rs"),
+        include_str!("../../moosub-formats/src/scripts.rs"),
     ];
     /// Each [`SCRIPT_API_VERSION`] with the digest of
-    /// [`PUBLIC_SOURCES`]' `pub` lines when it was bumped, oldest first.
+    /// [`PUBLIC_SOURCES`]' `pub` lines when it was bumped, oldest first; a
+    /// version listed again is a re-pin, items moved without changing.
     const PUBLIC_DIGESTS: &[(u32, &str)] = &[
         (
             1,
@@ -279,6 +245,12 @@ mod tests {
             6,
             "d63a1b9f2b5ad451eb494bb51064dd2afebb385db06e8eea2ff1619eba1ab1fd",
         ),
+        // re-pin: the section helpers and ScriptHost moved to
+        // moosub-formats, re-exported here unchanged
+        (
+            6,
+            "7f05403726eebafcdb654912686b121bcf2cdb7007cf81ce31c7b24ea4e93794",
+        ),
     ];
 
     use super::*;
@@ -297,7 +269,7 @@ mod tests {
             .flat_map(|line| [line, "\n"])
             .collect();
         let versions: Vec<u32> = PUBLIC_DIGESTS.iter().map(|&(version, _)| version).collect();
-        assert!(versions.is_sorted_by(|a, b| a < b), "versions only go up");
+        assert!(versions.is_sorted(), "versions only go up");
         assert_eq!(
             PUBLIC_DIGESTS.last(),
             Some(&(SCRIPT_API_VERSION, source_digest(&public).as_str())),

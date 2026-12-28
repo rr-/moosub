@@ -32,12 +32,12 @@ use crate::ass::{
     DumpError, DumpOptions, ParseError, StyleInterner, dump_ass, parse_ass_lines, parse_timestamp,
     strip_bom, write_ass_head, write_other_sections,
 };
-use crate::burned::is_burned_in;
-use crate::document::Document;
-use crate::document::languages::{ALL_COLUMNS, NEUTRAL, NOTE, apply_view, first_side};
-use crate::document::subtitle::{LineKind, SharedView, SubtitleLine};
 use crate::includes::IncludeCache;
-use crate::lines::split_lines;
+use moosub_document::burned::is_burned_in;
+use moosub_document::document::Document;
+use moosub_document::document::languages::{ALL_COLUMNS, NEUTRAL, NOTE, apply_view, first_side};
+use moosub_document::document::subtitle::{LineKind, SharedView, SubtitleLine};
+use moosub_text::lines::split_lines;
 
 pub const SUFFIX: &str = ".bsub";
 const LANGUAGES_KEY: &str = "Languages";

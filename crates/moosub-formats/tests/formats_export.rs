@@ -1,12 +1,12 @@
 //! Tests of the WYSIWYG export and the export parts of the burned-text
 //! handling.
 
-use moosub_core::ass::{DumpOptions, parse_ass};
-use moosub_core::autobreak::{AutoBreak, TextMeasurer};
-use moosub_core::bsub_format::{dump_bsub, export_ass, parse_bsub};
-use moosub_core::burned::is_burned_in;
-use moosub_core::document::{AssStyle, Document};
-use moosub_core::includes::IncludeCache;
+use moosub_document::burned::is_burned_in;
+use moosub_document::document::{AssStyle, Document};
+use moosub_formats::ass::{DumpOptions, parse_ass};
+use moosub_formats::autobreak::{AutoBreak, TextMeasurer};
+use moosub_formats::bsub_format::{dump_bsub, export_ass, parse_bsub};
+use moosub_formats::includes::IncludeCache;
 
 const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
 
@@ -61,7 +61,7 @@ fn export(document: &Document, language: &str, autobreak: bool) -> Vec<String> {
     let mut measurer = Tenfold;
     let mut breaker = AutoBreak::new(&mut measurer);
     let options = DumpOptions {
-        autobreak: autobreak.then_some(&mut breaker as &mut dyn moosub_core::ass::AutoBreaker),
+        autobreak: autobreak.then_some(&mut breaker as &mut dyn moosub_formats::ass::AutoBreaker),
         ..DumpOptions::default()
     };
     export_ass(document, language, &mut IncludeCache::new(), options)

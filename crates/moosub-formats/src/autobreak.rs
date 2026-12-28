@@ -53,10 +53,10 @@ use regex::Regex;
 use serde::Deserialize;
 
 use crate::ass::AutoBreaker;
-use crate::document::AssStyle;
-use crate::document::Document;
-use crate::document::subtitle::{LineKind, SubtitleLine};
 use crate::includes::IncludeCache;
+use moosub_document::document::AssStyle;
+use moosub_document::document::Document;
+use moosub_document::document::subtitle::{LineKind, SubtitleLine};
 
 pub const SOFT_BREAK: &str = "\\n";
 /// A header key (its own or an include's) capping the share of the room a

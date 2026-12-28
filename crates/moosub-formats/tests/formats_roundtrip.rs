@@ -3,16 +3,16 @@
 
 use std::path::Path;
 
-use moosub_core::ass::{
+use moosub_document::document::languages::{NOTE, apply_view};
+use moosub_document::document::subtitle::LineKind;
+use moosub_formats::ass::{
     DumpOptions, ass_color_to_rgb_hex, dump_ass, parse_ass, rgb_hex_to_ass_color,
 };
-use moosub_core::bsub_format::{
+use moosub_formats::bsub_format::{
     dump_bsub, export_ass, make_multilingual, parse_bsub, write_bsub_single,
 };
-use moosub_core::document::languages::{NOTE, apply_view};
-use moosub_core::document::subtitle::LineKind;
-use moosub_core::includes::IncludeCache;
-use moosub_core::subtitle_files::{parse_subtitles, write_subtitles};
+use moosub_formats::includes::IncludeCache;
+use moosub_formats::subtitle_files::{parse_subtitles, write_subtitles};
 
 const SAMPLE_ASS: &str = r"[Script Info]
 ; generated comment
@@ -60,7 +60,7 @@ Style: Default,Arial,32.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
 0:04:00.000 0:04:01.000 Other style
 ";
 
-fn dump(document: &moosub_core::document::Document) -> String {
+fn dump(document: &moosub_document::document::Document) -> String {
     dump_ass(
         document,
         &mut IncludeCache::default(),

@@ -23,14 +23,14 @@ use std::fmt::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::burned::is_burned_in;
-use crate::document::ordered_map::OrderedMap;
-use crate::document::subtitle::{LineKind, SubtitleLine};
-use crate::document::{AssStyle, Document};
 use crate::includes::{INCLUDE_KEY, IncludeCache, IncludeError};
-use crate::lines::split_lines;
-use crate::numbers::{FloatText, parse_float_or_zero, parse_int_or_zero};
-use crate::scripting::{SECTION as SCRIPTS_SECTION, ScriptHost};
+use crate::scripts::{SECTION as SCRIPTS_SECTION, ScriptHost};
+use moosub_document::burned::is_burned_in;
+use moosub_document::document::ordered_map::OrderedMap;
+use moosub_document::document::subtitle::{LineKind, SubtitleLine};
+use moosub_document::document::{AssStyle, Document};
+use moosub_text::lines::split_lines;
+use moosub_text::numbers::{FloatText, parse_float_or_zero, parse_int_or_zero};
 
 pub const DEFAULT_STYLE_FORMAT: [&str; 23] = [
     "Name",

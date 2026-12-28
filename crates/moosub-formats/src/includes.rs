@@ -24,12 +24,12 @@ use std::time::SystemTime;
 
 use regex::Regex;
 
-use crate::document::languages::NEUTRAL;
-use crate::document::ordered_map::OrderedMap;
-use crate::document::subtitle::SubtitleLine;
-use crate::document::{AssStyle, Document, LineKind};
-use crate::scripting::{SECTION as SCRIPTS_SECTION, scripts_source};
+use crate::scripts::{SECTION as SCRIPTS_SECTION, scripts_source};
 use crate::subtitle_files::parse_subtitles;
+use moosub_document::document::languages::NEUTRAL;
+use moosub_document::document::ordered_map::OrderedMap;
+use moosub_document::document::subtitle::SubtitleLine;
+use moosub_document::document::{AssStyle, Document, LineKind};
 
 pub const INCLUDE_KEY: &str = "Include";
 pub const ORIGIN_KEY: &str = "Include Origin";
@@ -350,7 +350,7 @@ impl IncludeCache {
         if !source.is_empty() {
             context.extra_sections.insert(
                 SCRIPTS_SECTION,
-                crate::lines::split_lines(&source)
+                moosub_text::lines::split_lines(&source)
                     .map(str::to_owned)
                     .collect(),
             );

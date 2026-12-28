@@ -6,14 +6,14 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use moosub_core::ass::{DumpOptions, dump_ass};
-use moosub_core::autobreak::{AutoBreak, TextMeasurer};
-use moosub_core::bsub_format::{dump_bsub, export_ass};
-use moosub_core::document::subtitle::SubtitleLine;
-use moosub_core::document::{AssStyle, Document};
-use moosub_core::includes::{IncludeCache, format_snap, parse_snap};
-use moosub_core::scripting::{ScriptHost, scripts_source};
-use moosub_core::subtitle_files::load_subtitles;
+use moosub_document::document::subtitle::SubtitleLine;
+use moosub_document::document::{AssStyle, Document};
+use moosub_formats::ass::{DumpOptions, dump_ass};
+use moosub_formats::autobreak::{AutoBreak, TextMeasurer};
+use moosub_formats::bsub_format::{dump_bsub, export_ass};
+use moosub_formats::includes::{IncludeCache, format_snap, parse_snap};
+use moosub_formats::scripts::{ScriptHost, scripts_source};
+use moosub_formats::subtitle_files::load_subtitles;
 
 const FORMAT: &str = "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, \
 OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, \

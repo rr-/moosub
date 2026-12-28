@@ -1844,6 +1844,7 @@ dependencies = [
  "lzma-rs",
  "moosub-base",
  "moosub-document",
+ "moosub-formats",
  "moosub-hack",
  "moosub-settings",
  "moosub-text",
@@ -1878,6 +1879,18 @@ dependencies = [
  "ffmpeg-next",
  "moosub-core",
  "moosub-hack",
+ "serde_json",
+]
+
+[[package]]
+name = "moosub-formats"
+version = "0.1.0"
+dependencies = [
+ "moosub-document",
+ "moosub-hack",
+ "moosub-text",
+ "regex",
+ "serde",
  "serde_json",
 ]
 

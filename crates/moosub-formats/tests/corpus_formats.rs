@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use moosub_core::bsub_format::{dump_bsub, parse_bsub};
+use moosub_formats::bsub_format::{dump_bsub, parse_bsub};
 
 const CORPUS: &str = "/home/dash/oc";
 
