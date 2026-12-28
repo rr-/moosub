@@ -326,7 +326,7 @@ fn a_row_is_found_by_its_height() {
 fn the_field_editor_covers_the_cell_and_room_to_edit() {
     let cell = Rect::from_min_max(pos2(100.0, 40.0), pos2(200.0, 58.0));
     let text = cell.shrink2(vec2(CELL_PADDING, 0.0));
-    let rect = inline_editor_rect(cell, text, SCREEN, 16.0, 1);
+    let rect = inline_editor_rect(cell, text, SCREEN, 16.0, 1, INLINE_EDITOR_MIN_WIDTH);
     assert_eq!(rect.min, pos2(104.0, 41.0));
     // a narrow column still gets room to edit in
     assert_eq!(rect.width(), INLINE_EDITOR_MIN_WIDTH);
@@ -334,8 +334,16 @@ fn the_field_editor_covers_the_cell_and_room_to_edit() {
     // but no more than the pane has
     let near_edge = cell.translate(vec2(700.0, 0.0));
     let text = near_edge.shrink2(vec2(CELL_PADDING, 0.0));
-    let rect = inline_editor_rect(near_edge, text, SCREEN, 16.0, 1);
+    let rect = inline_editor_rect(near_edge, text, SCREEN, 16.0, 1, INLINE_EDITOR_MIN_WIDTH);
     assert_eq!(rect.right(), SCREEN.right());
+}
+
+#[test]
+fn a_text_columns_editor_stays_inside_its_column() {
+    let cell = Rect::from_min_max(pos2(100.0, 40.0), pos2(200.0, 58.0));
+    let text = cell.shrink2(vec2(CELL_PADDING, 0.0));
+    let rect = inline_editor_rect(cell, text, SCREEN, 16.0, 1, 0.0);
+    assert_eq!(rect.right(), cell.right());
 }
 
 #[test]

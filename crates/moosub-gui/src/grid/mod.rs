@@ -54,7 +54,8 @@ const HEADER_PADDING: f32 = 1.0;
 const FIXED_PADDING: f32 = 12.0;
 /// The style and actor columns' width (Qt's default section size).
 const NAME_WIDTH: f32 = 100.0;
-/// Narrow columns (actor, style) get at least this much room to edit in.
+/// Narrow columns (actor, style) get at least this much room to edit in;
+/// the text columns' editors stay inside their column.
 const INLINE_EDITOR_MIN_WIDTH: f32 = 240.0;
 /// The most lines of a field edit shown at once.
 const MAX_FIELD_EDIT_LINES: usize = 4;
@@ -377,6 +378,11 @@ impl Grid {
             pane,
             line_height,
             edited.lines,
+            if edited.column >= COLUMN_TEXT {
+                0.0
+            } else {
+                INLINE_EDITOR_MIN_WIDTH
+            },
         ))
     }
 
@@ -597,22 +603,21 @@ fn rows_that_fit(height: f32, unit: f32) -> usize {
 
 /// The field editor's rect over the edited `cell`: its text at
 /// `text_rect`'s left, in a block of `lines` centred down the cell, as
-/// wide as the cell (at least [`INLINE_EDITOR_MIN_WIDTH`], at most what
-/// is left of the pane).
+/// wide as the cell (with `min_width` as the least, at most what is left
+/// of the pane).
 fn inline_editor_rect(
     cell: Rect,
     text_rect: Rect,
     pane: Rect,
     line_height: f32,
     lines: usize,
+    min_width: f32,
 ) -> Rect {
     #[expect(clippy::cast_precision_loss, reason = "a few lines")]
     let height = line_height * lines as f32;
     let top = text_rect.top() + (text_rect.height() - height) / 2.0;
     let room = pane.right() - text_rect.left();
-    let width = (cell.right() - text_rect.left())
-        .max(INLINE_EDITOR_MIN_WIDTH)
-        .min(room);
+    let width = (cell.right() - text_rect.left()).max(min_width).min(room);
     Rect::from_min_size(pos2(text_rect.left(), top), vec2(width, height + 1.0))
 }
 
