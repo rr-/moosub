@@ -665,6 +665,7 @@ mod tests {
     fn catalog() -> Registry {
         let mut registry = Registry::new();
         builtin::register(&mut registry).expect("registers");
+        crate::cmd::testing::register_stand_ins(&mut registry);
         registry
     }
 

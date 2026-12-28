@@ -12,8 +12,10 @@ use crate::fixtures;
 
 use std::sync::Arc;
 
-use moosub_core::cmd::{Registry, builtin};
-use moosub_core::document::SubtitleLine;
+use moosub_core::cmd::{
+    ArgError, Argv, Handler, Motion, MotionCx, ParseArgs, Registry, Spec, builtin,
+};
+use moosub_core::document::{Document, SubtitleLine};
 use moosub_core::input::dispatch_key;
 use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, load_keymap_overlay};
 use moosub_core::session::Session;
@@ -37,9 +39,41 @@ fn session_of(lines: usize) -> Session {
     fixtures::session((0..lines).map(sample_line), lines / 2)
 }
 
+/// What `relative` (Lua, so not in the built-in registry) does, as the
+/// motion in the budgets below: `relative N` goes N lines down.
+struct Relative;
+
+impl ParseArgs for Relative {
+    type Args<'a> = isize;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<isize, ArgError> {
+        let word = argv.get(0).ok_or(ArgError::Invalid("one number".into()))?;
+        word.parse()
+            .map_err(|_| ArgError::NotANumber(word.to_owned()))
+    }
+}
+
+impl Motion for Relative {
+    fn target(
+        &self,
+        document: &Document,
+        _: &mut MotionCx<'_>,
+        count: Option<u32>,
+        delta: isize,
+    ) -> Option<usize> {
+        let subs = &document.subs;
+        let count = isize::try_from(count.unwrap_or(1)).unwrap_or(isize::MAX);
+        let current = subs.current_sub().unwrap_or(0);
+        Some(subs.clamp_index(current.saturating_add_signed(delta.saturating_mul(count))))
+    }
+}
+
 fn commands() -> (Registry, Keymap) {
     let mut registry = Registry::new();
     builtin::register(&mut registry).unwrap();
+    registry
+        .register(Spec::new("relative").hidden(), Handler::motion(Relative))
+        .unwrap();
     let mut keymap = Keymap::new();
     load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
     (registry, keymap)

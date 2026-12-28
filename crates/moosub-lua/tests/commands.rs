@@ -6,7 +6,8 @@ use std::sync::Arc;
 use moosub_core::cmd::invoke::{Boundary, Invoke};
 use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
-use moosub_core::keymap::{BUNDLED_BINDINGS, check_target};
+use moosub_core::input::dispatch_key;
+use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, check_target, load_keymap_overlay};
 use moosub_core::session::Core;
 use moosub_core::state::VimMode;
 use moosub_lua::Plugins;
@@ -3260,4 +3261,121 @@ mod settings {
             assert!(offered.iter().any(|word| word == "scrolloff"), "{name}");
         }
     }
+}
+
+/// Runs the hidden `relative` as a key does, with an optional count;
+/// the cursor's line afterwards, from 0.
+fn relative(
+    core: &mut Core,
+    registry: &Registry,
+    count: Option<u32>,
+    delta: &str,
+) -> Option<usize> {
+    let id = registry.resolve("relative").unwrap();
+    cmd::run(core, registry, id, count, Argv::Strs(&[delta])).unwrap();
+    core.documents.active().unwrap().document.subs.current_sub()
+}
+
+#[test]
+fn relative_moves_by_n_times_the_count_clamped() {
+    let (mut core, registry, _plugins) = setup(&["a", "b", "c", "d", "e"]);
+    assert_eq!(relative(&mut core, &registry, None, "1"), Some(1));
+    assert_eq!(relative(&mut core, &registry, Some(2), "1"), Some(3));
+    assert_eq!(relative(&mut core, &registry, None, "-1"), Some(2));
+    assert_eq!(
+        relative(&mut core, &registry, Some(9), "-1"),
+        Some(0),
+        "clamped at the top"
+    );
+    assert_eq!(
+        relative(&mut core, &registry, Some(9), "1"),
+        Some(4),
+        "clamped at the end"
+    );
+}
+
+#[test]
+fn relative_without_lines_stays_and_a_motion_records_no_undo_step() {
+    let (mut core, registry, _plugins) = setup(&[]);
+    assert_eq!(relative(&mut core, &registry, Some(3), "1"), None);
+    let (mut core, registry, _plugins) = setup(&["a", "b", "c"]);
+    assert_eq!(relative(&mut core, &registry, Some(2), "1"), Some(2));
+    assert_eq!(core.documents.active().unwrap().history.undo_len(), 0);
+}
+
+#[test]
+fn relative_is_hidden_and_refuses_a_word_that_is_no_number() {
+    let (mut core, registry, _plugins) = setup(&["a", "b"]);
+    assert!(!registry.ex_names().contains(&"relative"));
+    let error = check_target(&registry, "relative", &["x".to_owned()]);
+    assert!(error.is_err(), "{error:?}");
+    assert!(check_target(&registry, "relative", &["-1".to_owned()]).is_ok());
+    assert_eq!(relative(&mut core, &registry, None, "1"), Some(1));
+}
+
+/// The editor's keys over the commands (the Lua ones too), on the grid's
+/// own normal mode: `line 0` .. `line N`.
+struct Keys {
+    core: Core,
+    registry: Registry,
+    _plugins: Plugins,
+}
+
+impl Keys {
+    fn new(lines: usize) -> Self {
+        let texts: Vec<String> = (0..lines).map(|i| format!("line {i}")).collect();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let (mut core, registry, plugins) = setup(&texts);
+        let mut keymap = Keymap::new();
+        let warnings =
+            load_keymap_overlay(&mut keymap, BUNDLED_BINDINGS, "bindings.txt", &registry);
+        assert_eq!(warnings, Vec::<String>::new());
+        core.editor.keymap = Arc::new(keymap);
+        core.editor.modal.grid_normal = true;
+        Self {
+            core,
+            registry,
+            _plugins: plugins,
+        }
+    }
+
+    /// Types `keys`, one token per space-separated word.
+    fn press(&mut self, keys: &str) {
+        for key in keys.split(' ') {
+            dispatch_key(&mut self.core, &self.registry, key).unwrap();
+        }
+    }
+
+    fn current(&self) -> Option<usize> {
+        self.core
+            .documents
+            .active()
+            .unwrap()
+            .document
+            .subs
+            .current_sub()
+    }
+}
+
+#[test]
+fn j_and_k_move_by_the_count() {
+    let mut keys = Keys::new(8);
+    keys.press("j");
+    assert_eq!(keys.current(), Some(1));
+    keys.press("3 j");
+    assert_eq!(keys.current(), Some(4));
+    keys.press("2 k");
+    assert_eq!(keys.current(), Some(2));
+    keys.press("9 k");
+    assert_eq!(keys.current(), Some(0));
+}
+
+#[test]
+fn an_operator_takes_the_lua_motion_and_both_counts() {
+    let mut keys = Keys::new(8);
+    keys.press("d j");
+    assert_eq!(texts(&keys.core)[..2], ["line 2", "line 3"]);
+    // 2d2j: four lines further, five lines gone
+    keys.press("2 d 2 j");
+    assert_eq!(texts(&keys.core), ["line 7"]);
 }

@@ -5,9 +5,10 @@ use crate::session::Core;
 use std::borrow::Cow;
 
 use crate::cmd::{
-    ArgError, Argv, AsEdit, Command, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry,
-    StaticSpec,
+    ArgError, Argv, AsEdit, AsMotion, Command, CommandError, CommandResult, Cx, Edit, Motion,
+    MotionCx, ParseArgs, Registry, StaticSpec,
 };
+use crate::document::Document;
 use crate::editor::{Editor, Overlay};
 use crate::settings::{SettingsError, iter_setting_names};
 pub(crate) use crate::testing::ex;
@@ -62,15 +63,60 @@ impl Edit for SetStandIn {
     }
 }
 
-/// Registers the stand-in `set` in `registry`.
-pub(crate) fn register_set(registry: &mut Registry) {
+/// What `relative` (Lua too) does, for the tests of the input machinery
+/// and the bindings: N lines down, up when negative, times the count.
+/// The real one is tested in `moosub-lua`.
+#[derive(Default)]
+struct RelativeStandIn;
+
+impl Command for RelativeStandIn {
+    const SPEC: StaticSpec = StaticSpec::named("relative")
+        .about("stand-in for the Lua one")
+        .hidden();
+    type Kind = AsMotion;
+}
+
+impl ParseArgs for RelativeStandIn {
+    type Args<'a> = isize;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<isize, ArgError> {
+        let word = argv
+            .get(0)
+            .ok_or(ArgError::Invalid("expected one number".into()))?;
+        word.parse()
+            .map_err(|_| ArgError::NotANumber(word.to_owned()))
+    }
+}
+
+impl Motion for RelativeStandIn {
+    fn target(
+        &self,
+        document: &Document,
+        _: &mut MotionCx<'_>,
+        count: Option<u32>,
+        delta: isize,
+    ) -> Option<usize> {
+        let subs = &document.subs;
+        if subs.count() == 0 {
+            return None;
+        }
+        let count = isize::try_from(count.unwrap_or(1)).unwrap_or(isize::MAX);
+        let current = subs.current_sub().unwrap_or(0);
+        Some(subs.clamp_index(current.saturating_add_signed(delta.saturating_mul(count))))
+    }
+}
+
+/// Registers the stand-ins for the commands that are Lua (`set`,
+/// `relative`) in `registry`.
+pub(crate) fn register_stand_ins(registry: &mut Registry) {
     registry.add::<SetStandIn>().unwrap();
+    registry.add::<RelativeStandIn>().unwrap();
 }
 
 /// [`crate::testing::setup`], with the stand-in `set`.
 pub(crate) fn setup(lines: usize) -> (Core, Registry) {
     let (core, mut registry) = crate::testing::setup(lines);
-    register_set(&mut registry);
+    register_stand_ins(&mut registry);
     (core, registry)
 }
 

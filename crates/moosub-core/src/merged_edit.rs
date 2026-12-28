@@ -67,7 +67,6 @@ impl Core {
         let Self {
             documents, editor, ..
         } = self;
-        #[cfg(test)]
         if editor.modal.grid_normal {
             return;
         }

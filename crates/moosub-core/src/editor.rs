@@ -211,8 +211,7 @@ pub struct Modal {
     pub normal_field: FieldName,
     /// Tests of the grid's own commands (the plain normal mode a document
     /// with no lines has) switch merged normal mode off here.
-    #[cfg(test)]
-    pub(crate) grid_normal: bool,
+    pub grid_normal: bool,
     pub overlay: Option<Overlay>,
     /// What `<c-t>` keeps aside while its one timing-mode key runs.
     pub timing_once: Option<TimingOnce>,

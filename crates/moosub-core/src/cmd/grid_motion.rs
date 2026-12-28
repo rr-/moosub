@@ -81,7 +81,6 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             |subs, editor, _| Some(scroll(subs, editor, page(editor), false)),
         ),
     ])?;
-    registry.add::<Relative>()?;
     registry.add::<SearchStep<false>>()?;
     registry.add::<SearchStep<true>>()?;
     registry.add::<SearchWord>()?;
@@ -99,44 +98,6 @@ fn parse_delta(argv: Argv<'_>) -> Result<isize, ArgError> {
             .parse()
             .map_err(|_| ArgError::NotANumber(word.to_owned())),
         _ => Err(ArgError::Invalid("expected one number".to_owned())),
-    }
-}
-
-/// `relative N`: N lines down (up when negative), times the count.
-#[derive(Default)]
-struct Relative;
-
-command!(
-    Relative,
-    AsMotion,
-    "relative",
-    "move the cursor by N lines",
-    hidden
-);
-
-impl ParseArgs for Relative {
-    type Args<'a> = isize;
-
-    fn parse(&self, argv: Argv<'_>) -> Result<isize, ArgError> {
-        parse_delta(argv)
-    }
-}
-
-impl Motion for Relative {
-    fn target(
-        &self,
-        document: &Document,
-        _: &mut MotionCx<'_>,
-        count: Option<u32>,
-        delta: isize,
-    ) -> Option<usize> {
-        let subs = &document.subs;
-        if subs.count() == 0 {
-            return None;
-        }
-        let count = isize::try_from(count.unwrap_or(1)).unwrap_or(isize::MAX);
-        let current = subs.current_sub().unwrap_or(0);
-        Some(subs.clamp_index(current.saturating_add_signed(delta.saturating_mul(count))))
     }
 }
 
@@ -547,16 +508,6 @@ mod tests {
                 .map(|line| (line.start_time_ms, line.end_time_ms))
                 .collect()
         }
-    }
-
-    #[test]
-    fn a_motion_records_no_undo_step() {
-        let (mut core, registry) = setup(3);
-        let id = registry.resolve("relative").unwrap();
-        crate::cmd::run(&mut core, &registry, id, Some(2), Argv::Strs(&["1"])).unwrap();
-        let open = core.documents.active().unwrap();
-        assert_eq!(open.document.subs.current_sub(), Some(2));
-        assert_eq!(open.history.undo_len(), 0);
     }
 
     #[test]
