@@ -5,12 +5,13 @@ use crate::session::Core;
 use std::borrow::Cow;
 
 use crate::cmd::{
-    ArgError, Argv, AsEdit, AsMotion, Command, CommandError, CommandResult, Cx, Edit, Motion,
-    MotionCx, ParseArgs, Registry, StaticSpec,
+    ArgError, Argv, AsEdit, AsMotion, AsOperator, Command, CommandError, CommandResult, Cx, Edit,
+    Motion, MotionCx, Operator, ParseArgs, Registry, Span, StaticSpec,
 };
-use crate::document::Document;
+use crate::document::{Document, SubsNamespace};
 use crate::editor::{Editor, Overlay};
 use crate::settings::{SettingsError, iter_setting_names};
+use crate::state::VimMode;
 pub(crate) use crate::testing::ex;
 
 /// What `set` (Lua, so not in the built-in registry) does, for the tests
@@ -106,11 +107,101 @@ impl Motion for RelativeStandIn {
     }
 }
 
+/// The lines an operator acts on, as `moosub.operator` works them out.
+fn span_lines(subs: &SubsNamespace, span: Span, count: Option<u32>) -> Vec<usize> {
+    let Some(current) = subs.current_sub() else {
+        return Vec::new();
+    };
+    match span {
+        Span::Doubled if subs.selection.is_some() => subs.target_indices(),
+        Span::Doubled => {
+            let count = count.unwrap_or(1).max(1) as usize;
+            (current..=subs.clamp_index(current.saturating_add(count - 1))).collect()
+        }
+        Span::To(target) => {
+            let target = subs.clamp_index(target);
+            (current.min(target)..=current.max(target)).collect()
+        }
+    }
+}
+
+/// What `sub_delete` (Lua too) does, for the tests that delete lines on
+/// the way to what they test. The real one is tested in `moosub-lua`.
+#[derive(Default)]
+struct SubDeleteStandIn;
+
+impl Command for SubDeleteStandIn {
+    const SPEC: StaticSpec = StaticSpec::named("sub_delete")
+        .about("stand-in for the Lua one")
+        .aliases(&["d"]);
+    type Kind = AsOperator;
+}
+
+impl ParseArgs for SubDeleteStandIn {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
+        crate::cmd::no_args(argv)
+    }
+}
+
+impl Operator for SubDeleteStandIn {
+    fn run(&self, cx: &mut Cx<'_>, span: Span, count: Option<u32>, (): ()) -> CommandResult {
+        let (document, editor, _) = cx.parts();
+        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+        let lines = span_lines(subs, span, count);
+        subs.delete_indices(lines);
+        if editor.modal.mode == VimMode::Visual {
+            editor.set_mode(VimMode::Normal);
+        }
+        Ok(())
+    }
+}
+
+/// What `sub_yank` (Lua too) does, as [`SubDeleteStandIn`] does `sub_delete`.
+#[derive(Default)]
+struct SubYankStandIn;
+
+impl Command for SubYankStandIn {
+    const SPEC: StaticSpec = StaticSpec::named("sub_yank")
+        .about("stand-in for the Lua one")
+        .aliases(&["y"]);
+    type Kind = AsOperator;
+}
+
+impl ParseArgs for SubYankStandIn {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
+        crate::cmd::no_args(argv)
+    }
+}
+
+impl Operator for SubYankStandIn {
+    fn run(&self, cx: &mut Cx<'_>, span: Span, count: Option<u32>, (): ()) -> CommandResult {
+        let (document, editor, _) = cx.parts();
+        let subs = &document.ok_or(CommandError::NoDocument)?.subs;
+        let wanted = span_lines(subs, span, count);
+        let all = subs.lines();
+        editor
+            .clipboard
+            .set_lines(wanted.iter().map(|&at| &all[at]));
+        let n = wanted.len();
+        editor.flash(format!("yanked {n} sub{}", if n == 1 { "" } else { "s" }));
+        if editor.modal.mode == VimMode::Visual {
+            editor.set_mode(VimMode::Normal);
+        }
+        Ok(())
+    }
+}
+
 /// Registers the stand-ins for the commands that are Lua (`set`,
-/// `relative`) in `registry`.
+/// `relative`, `sub_delete`, `sub_yank`) in `registry`.
 pub(crate) fn register_stand_ins(registry: &mut Registry) {
     registry.add::<SetStandIn>().unwrap();
     registry.add::<RelativeStandIn>().unwrap();
+    registry.add::<SubDeleteStandIn>().unwrap();
+    registry.add::<SubYankStandIn>().unwrap();
 }
 
 /// [`crate::testing::setup`], with the stand-in `set`.

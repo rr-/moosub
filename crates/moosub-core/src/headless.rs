@@ -344,9 +344,21 @@ mod tests {
         Headless::open(&[path], options()).unwrap()
     }
 
+    /// Registers the stand-ins of the Lua commands (`d` and the like).
+    struct StandIns;
+
+    impl PluginHost for StandIns {
+        fn load(&mut self, _: Option<&Path>, _: &mut Core, registry: &mut Registry) -> Vec<String> {
+            crate::cmd::testing::register_stand_ins(registry);
+            Vec::new()
+        }
+    }
+
     fn options<'a>() -> Options<'a> {
         Options {
             settings: Some(Settings::default()),
+            // a zero-sized host: nothing is leaked
+            plugins: Some(Box::leak(Box::new(StandIns))),
             ..Options::default()
         }
     }
@@ -390,6 +402,7 @@ mod tests {
 
     impl PluginHost for Plugins {
         fn load(&mut self, _: Option<&Path>, _: &mut Core, registry: &mut Registry) -> Vec<String> {
+            crate::cmd::testing::register_stand_ins(registry);
             registry
                 .register(
                     Spec::new("slow_job"),

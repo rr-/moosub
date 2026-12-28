@@ -3332,6 +3332,8 @@ impl Keys {
         assert_eq!(warnings, Vec::<String>::new());
         core.editor.keymap = Arc::new(keymap);
         core.editor.modal.grid_normal = true;
+        core.editor.modal.field_edit = None;
+        core.editor.modal.mode = VimMode::Normal;
         Self {
             core,
             registry,
@@ -3378,4 +3380,85 @@ fn an_operator_takes_the_lua_motion_and_both_counts() {
     // 2d2j: four lines further, five lines gone
     keys.press("2 d 2 j");
     assert_eq!(texts(&keys.core), ["line 7"]);
+}
+
+#[test]
+fn dd_deletes_count_lines_from_the_current_one() {
+    let mut keys = Keys::new(6);
+    keys.press("j 2 d d");
+    assert_eq!(texts(&keys.core), ["line 0", "line 3", "line 4", "line 5"]);
+    assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+    keys.press("u");
+    assert_eq!(texts(&keys.core).len(), 6);
+}
+
+#[test]
+fn escape_drops_a_pending_operator_then_leaves_visual_mode() {
+    let mut keys = Keys::new(4);
+    keys.press("d");
+    assert_eq!(keys.core.editor.modal.mode, VimMode::OpPending);
+    keys.press("<esc>");
+    assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+    keys.press("j");
+    assert_eq!((keys.current(), texts(&keys.core).len()), (Some(1), 4));
+    keys.press("v 2 <esc>");
+    // the first <esc> drops the count, the second leaves the mode
+    assert_eq!(keys.core.editor.modal.mode, VimMode::Visual);
+    keys.press("<esc>");
+    assert_eq!(keys.core.editor.modal.mode, VimMode::Normal);
+}
+
+#[test]
+fn an_unbound_key_in_op_pending_keeps_the_operator() {
+    let mut keys = Keys::new(4);
+    keys.press("d Z j");
+    assert_eq!(texts(&keys.core), ["line 2", "line 3"]);
+}
+
+#[test]
+fn v_d_deletes_the_selected_subs_and_leaves_visual_mode() {
+    let mut keys = Keys::new(6);
+    keys.press("j v j d");
+    assert_eq!(texts(&keys.core), ["line 0", "line 3", "line 4", "line 5"]);
+    assert_eq!(keys.core.editor.modal.mode, VimMode::TextNormal);
+    assert_eq!(keys.current(), Some(1));
+    keys.press("u");
+    assert_eq!(texts(&keys.core).len(), 6);
+}
+
+#[test]
+fn a_delete_of_a_non_contiguous_selection_is_one_undo_step() {
+    let mut keys = Keys::new(6);
+    document(&mut keys.core).subs.selection = Some(Selection::with_indices(0, 4, [0, 4]));
+    keys.core.editor.set_mode(VimMode::Visual);
+    keys.press("d");
+    assert_eq!(texts(&keys.core), ["line 1", "line 2", "line 3", "line 5"]);
+    keys.press("u");
+    assert_eq!(texts(&keys.core).len(), 6);
+}
+
+#[test]
+fn yank_copies_the_lines_flashes_and_leaves_visual_mode() {
+    let mut keys = Keys::new(5);
+    keys.press("y y");
+    assert_eq!(keys.core.editor.flash.as_deref(), Some("yanked 1 sub"));
+    assert_eq!(texts(&keys.core).len(), 5);
+    keys.press("j v j y");
+    assert_eq!(keys.core.editor.flash.as_deref(), Some("yanked 2 subs"));
+    assert_eq!(keys.core.editor.modal.mode, VimMode::TextNormal);
+    // yanking never moves the cursor
+    assert_eq!(keys.current(), Some(2));
+    let lines = keys.core.editor.clipboard.lines().unwrap();
+    let yanked: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(yanked, ["line 1", "line 2"]);
+}
+
+#[test]
+fn sub_delete_and_sub_yank_take_no_words() {
+    let mut keys = Keys::new(3);
+    for line in ["d foo", "y foo"] {
+        let result = ex::execute(&mut keys.core, &keys.registry, line);
+        assert!(result.is_err(), "{line}");
+    }
+    assert_eq!(texts(&keys.core).len(), 3);
 }

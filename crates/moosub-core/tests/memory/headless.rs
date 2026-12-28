@@ -5,7 +5,13 @@
 use std::fs;
 use std::path::PathBuf;
 
-use moosub_core::cmd::{Registry, builtin, ex};
+use std::path::Path;
+
+use moosub_core::app_setup::PluginHost;
+use moosub_core::cmd::{
+    ArgError, Argv, AsOperator, Command, CommandResult, Cx, Operator, ParseArgs, Registry, Span,
+    StaticSpec, builtin, ex, no_args,
+};
 use moosub_core::document::{Document, SubsNamespace, SubtitleLine};
 use moosub_core::headless::{Headless, Options};
 use moosub_core::session::Core;
@@ -58,11 +64,57 @@ impl Drop for Subtitles {
     }
 }
 
+/// What `sub_delete` (Lua, so not in the built-in registry) does with a
+/// range: the lines from the cursor to its end go.
+#[derive(Default)]
+struct SubDelete;
+
+impl Command for SubDelete {
+    const SPEC: StaticSpec = StaticSpec::named("sub_delete")
+        .about("delete the lines")
+        .aliases(&["d"]);
+    type Kind = AsOperator;
+}
+
+impl ParseArgs for SubDelete {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
+        no_args(argv)
+    }
+}
+
+impl Operator for SubDelete {
+    fn run(&self, cx: &mut Cx<'_>, span: Span, _: Option<u32>, (): ()) -> CommandResult {
+        let (document, ..) = cx.parts();
+        let subs = &mut document.unwrap().subs;
+        let Some(current) = subs.current_sub() else {
+            return Ok(());
+        };
+        let Span::To(target) = span else {
+            return Ok(());
+        };
+        let target = subs.clamp_index(target);
+        subs.delete_indices(current.min(target)..=current.max(target));
+        Ok(())
+    }
+}
+
+struct Plugins;
+
+impl PluginHost for Plugins {
+    fn load(&mut self, _: Option<&Path>, _: &mut Core, registry: &mut Registry) -> Vec<String> {
+        registry.add::<SubDelete>().unwrap();
+        Vec::new()
+    }
+}
+
 fn open(subtitles: &Subtitles) -> Headless {
     Headless::open(
         &[subtitles.path()],
         Options {
             settings: Some(Settings::default()),
+            plugins: Some(Box::leak(Box::new(Plugins))),
             ..Options::default()
         },
     )

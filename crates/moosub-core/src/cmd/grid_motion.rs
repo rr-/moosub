@@ -19,7 +19,6 @@ use crate::document::SubsNamespace;
 use crate::document::languages::{arrange_keeping_text, join_rows, merged_contents};
 use crate::document::subs_query::{current_or_default, resolved_selection_start};
 use crate::editor::Editor;
-use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -85,8 +84,6 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SearchStep<true>>()?;
     registry.add::<SearchWord>()?;
     registry.add::<GotoSilence>()?;
-    registry.add::<SubDelete>()?;
-    registry.add::<SubYank>()?;
     registry.add::<SubMerge>()?;
     Ok(())
 }
@@ -250,107 +247,6 @@ impl Motion for GotoSilence {
         group_starts
             .filter(|&start| wrapped || ahead(start))
             .nth(nth)
-    }
-}
-
-#[derive(Default)]
-struct SubDelete;
-
-command!(
-    SubDelete,
-    AsOperator,
-    "sub_delete",
-    "delete the subtitle lines covered by a motion or selection",
-    aliases(&["d"])
-);
-
-impl ParseArgs for SubDelete {
-    type Args<'a> = ();
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
-        no_args(argv)
-    }
-}
-
-impl Operator for SubDelete {
-    fn run(&self, cx: &mut Cx<'_>, span: Span, count: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let Some(current) = subs.current_sub() else {
-            return Ok(());
-        };
-        match span {
-            Span::Doubled if subs.selection.is_some() => {
-                let indices = subs.target_indices();
-                subs.delete_indices(indices);
-                if editor.modal.mode == VimMode::Visual {
-                    editor.set_mode(VimMode::Normal);
-                }
-            }
-            Span::Doubled => {
-                let count = count.unwrap_or(1).max(1) as usize;
-                let end = subs.clamp_index(current.saturating_add(count - 1));
-                subs.delete_range(current, end);
-            }
-            Span::To(target) => subs.delete_range(current, target),
-        }
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct SubYank;
-
-command!(
-    SubYank,
-    AsOperator,
-    "sub_yank",
-    "yank the subtitle lines covered by a motion or selection",
-    aliases(&["y"])
-);
-
-impl ParseArgs for SubYank {
-    type Args<'a> = ();
-
-    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
-        no_args(argv)
-    }
-}
-
-impl Operator for SubYank {
-    fn run(&self, cx: &mut Cx<'_>, span: Span, count: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let lines = subs.lines();
-        let yanked = match (span, subs.current_sub()) {
-            (Span::Doubled, _) if subs.selection.is_some() => {
-                let indices = subs.target_indices();
-                editor
-                    .clipboard
-                    .set_lines(indices.iter().map(|&index| &lines[index]));
-                indices.len()
-            }
-            (_, None) => return Ok(()),
-            (Span::Doubled, Some(current)) => {
-                let count = count.unwrap_or(1).max(1) as usize;
-                let high = subs.clamp_index(current.saturating_add(count - 1));
-                editor.clipboard.set_lines(&lines[current..=high]);
-                high - current + 1
-            }
-            (Span::To(target), Some(current)) => {
-                let (low, high) = (current.min(target), current.max(target));
-                editor.clipboard.set_lines(&lines[low..=high]);
-                high - low + 1
-            }
-        };
-        editor.flash(format!(
-            "yanked {yanked} sub{}",
-            if yanked == 1 { "" } else { "s" }
-        ));
-        if editor.modal.mode == VimMode::Visual {
-            editor.set_mode(VimMode::Normal);
-        }
-        Ok(())
     }
 }
 
