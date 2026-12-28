@@ -1,5 +1,6 @@
 -- The grid's commands that reorder or glue whole lines: :sub_move,
--- :sort_subs, :sub_glue_prev, :sub_glue_next and :merge_next.
+-- :sort_subs, :sub_glue_prev, :sub_glue_next and :merge_next, and the
+-- ones that add a line: :sub_insert.
 
 moosub.command {
   name = "sub_move",
@@ -124,5 +125,46 @@ moosub.command {
       local line = cx:line(merged)
       cx:select_time(line.start_time, line.end_time)
     end
+  end,
+}
+
+-- A new line's times right before line `first` or right after line `last`:
+-- glued to it, reaching to the neighbour on the other side when that is
+-- within `duration`.
+local function times_next_to(cx, first, last, before, duration)
+  if before then
+    local stop = cx:line(first).start_time
+    local start = math.max(stop - duration, 0)
+    local previous = cx:line(first - 1)
+    if previous and start < previous.end_time and previous.end_time < stop then
+      start = previous.end_time
+    end
+    return start, stop
+  end
+  local start = cx:line(last).end_time
+  local stop = start + duration
+  local following = cx:line(last + 1)
+  if following and start < following.start_time and following.start_time < stop then
+    stop = following.start_time
+  end
+  return start, stop
+end
+
+moosub.command {
+  name = "sub_insert",
+  description = "insert a new blank subtitle before or after the selection",
+  args = { { one_of = { "--before", "--after" }, required = true }, "--timed" },
+  run = function(cx, args)
+    local first, last = cx:range()
+    local at = 1
+    if first then at = args.before and first or last + 1 end
+    local start, stop
+    if first and args.timed then
+      local duration = cx:setting("default_sub_duration_ms")
+      start, stop = times_next_to(cx, first, last, args.before, duration)
+    end
+    cx:new_line(at)
+    if start then cx:edit(at, { start_time = start, end_time = stop }) end
+    if cx:mode() ~= "timing" then cx:run("enter_mode", "normal") end
   end,
 }

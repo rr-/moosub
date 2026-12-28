@@ -2303,6 +2303,28 @@ local line = cx:line(i)
 cx:edit(i, {end_time = line.end_time + 500, note = "extended"})
 ```
 
+#### `moosub.Cx:new_line`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:new_line(i: integer)
+```
+
+Inserts a blank line before line `i`, as the editor's own
+insert does: it takes the gap's times (up to five seconds
+after the line before, ending by the line after), becomes
+the current line, and the selection is cleared.
+
+`i` may be one past the last line, to append; a document
+with no lines takes `i` 1.
+
+**Parameters**
+
+- `i` (`integer`): The line to insert before, from 1.
+
+**Errors**: When `i` is past the end by more than one.
+
 #### `moosub.Cx:insert`
 
 *For plugins.*

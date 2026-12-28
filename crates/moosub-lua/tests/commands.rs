@@ -264,6 +264,78 @@ fn merge_next_merges_the_next_line_keeping_timing_mode() {
     assert_eq!(core.editor.flash.as_deref(), Some("No next subtitle"));
 }
 
+mod sub_insert {
+    use super::*;
+
+    /// The document's lines as (start, end) ms.
+    fn times(core: &mut Core) -> Vec<(i64, i64)> {
+        document(core)
+            .subs
+            .iter()
+            .map(|line| (line.start_time_ms, line.end_time_ms))
+            .collect()
+    }
+
+    #[test]
+    fn goes_before_or_after_the_selection() {
+        let (mut core, registry, _plugins) = setup(&["0", "1", "2"]);
+        document(&mut core).subs.set_current(Some(1));
+        run(&mut core, &registry, "sub_insert --after");
+        assert_eq!(texts(&core), ["0", "1", "", "2"]);
+        assert_eq!(document(&mut core).subs.current_sub(), Some(2));
+        document(&mut core).subs.selection = Some(Selection::range(0, 1));
+        run(&mut core, &registry, "sub_insert --before");
+        assert_eq!(texts(&core), ["", "0", "1", "", "2"]);
+        run(&mut core, &registry, "sub_insert");
+        assert!(core.editor.flash.as_deref().unwrap().contains("required"));
+    }
+
+    #[test]
+    fn a_timed_insert_glues_to_the_line_and_fills_the_gap() {
+        // (spans, current, flag, the new line's span)
+        type Case = (&'static [(i64, i64)], usize, &'static str, (i64, i64));
+        let cases: [Case; 4] = [
+            (&[(0, 1000), (1500, 2000)], 0, "--after", (1000, 1500)),
+            (&[(0, 1000), (9000, 9500)], 0, "--after", (1000, 4000)),
+            (&[(0, 1000), (1500, 2000)], 1, "--before", (1000, 1500)),
+            (&[(1000, 2000)], 0, "--before", (0, 1000)),
+        ];
+        for (spans, current, flag, expected) in cases {
+            let (mut core, registry, _plugins) = setup(&[]);
+            document(&mut core).subs.set_lines(spans.iter().map(
+                |&(start_time_ms, end_time_ms)| SubtitleLine {
+                    start_time_ms,
+                    end_time_ms,
+                    ..SubtitleLine::default()
+                },
+            ));
+            document(&mut core).subs.set_current(Some(current));
+            run(&mut core, &registry, &format!("sub_insert {flag} --timed"));
+            let new = document(&mut core).subs.current_sub().unwrap();
+            assert_eq!(times(&mut core)[new], expected, "{spans:?} {flag}");
+        }
+    }
+
+    #[test]
+    fn stays_in_timing_mode() {
+        let (mut core, registry, _plugins) = setup(&["0"]);
+        core.editor.set_mode(VimMode::Timing);
+        run(&mut core, &registry, "sub_insert --after");
+        assert_eq!(core.editor.modal.mode, VimMode::Timing);
+        core.editor.set_mode(VimMode::Visual);
+        run(&mut core, &registry, "sub_insert --after");
+        assert_eq!(core.editor.modal.mode, VimMode::Normal);
+    }
+
+    #[test]
+    fn fills_an_empty_document() {
+        let (mut core, registry, _plugins) = setup(&[]);
+        run(&mut core, &registry, "sub_insert --after --timed");
+        assert_eq!(texts(&core), [""]);
+        assert_eq!(document(&mut core).subs.current_sub(), Some(0));
+    }
+}
+
 mod actor_rename {
     use super::*;
 

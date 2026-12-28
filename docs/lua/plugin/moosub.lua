@@ -1046,6 +1046,20 @@ function Cx:permute(first, order) end
 ---@param fields moosub.LineFields The fields to set; the others stay as they are.
 function Cx:edit(i, fields) end
 
+---Inserts a blank line before line `i`, as the editor's own
+---insert does: it takes the gap's times (up to five seconds
+---after the line before, ending by the line after), becomes
+---the current line, and the selection is cleared.
+---
+---`i` may be one past the last line, to append; a document
+---with no lines takes `i` 1.
+---
+---*For plugins only.*
+---
+---Errors: When `i` is past the end by more than one.
+---@param i integer The line to insert before, from 1.
+function Cx:new_line(i) end
+
 ---Inserts a new line before line `i`.
 ---
 ---The new line is an empty dialogue line with the fields given.

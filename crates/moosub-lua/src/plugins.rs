@@ -666,6 +666,20 @@ end"#
         cx:edit(i, {end_time = line.end_time + 500, note = "extended"})"#
             scope Plugin since 1;
 
+            /// Inserts a blank line before line `i`, as the editor's own
+            /// insert does: it takes the gap's times (up to five seconds
+            /// after the line before, ending by the line after), becomes
+            /// the current line, and the selection is cleared.
+            ///
+            /// `i` may be one past the last line, to append; a document
+            /// with no lines takes `i` 1.
+            fn "new_line"(
+                /// The line to insert before, from 1.
+                i: "integer",
+            )
+            errors "When `i` is past the end by more than one."
+            scope Plugin since 7;
+
             /// Inserts a new line before line `i`.
             ///
             /// The new line is an empty dialogue line with the fields given.
@@ -1882,6 +1896,12 @@ impl LuaCx<'_, '_> {
                 line::apply(&mut new, &fields).map_err(mlua::Error::runtime)?;
             }
             subs.insert(at, new);
+            Ok(())
+        });
+        methods.add_method_mut("new_line", |_, this, at: i64| {
+            let subs = &mut this.document()?.subs;
+            let at = Self::index(at, subs.count() + 1)?;
+            subs.insert_line(at, None);
             Ok(())
         });
         methods.add_method_mut("remove", |_, this, (at, n): (i64, Option<i64>)| {

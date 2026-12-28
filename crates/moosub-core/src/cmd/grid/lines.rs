@@ -1,6 +1,6 @@
-//! The grid's commands that add whole lines: `sub_insert`, `split_sub`
-//! and `new_sub_at_pts`. `sub_move`, `sort_subs` and the glues are Lua,
-//! the repo's `commands/lines.lua`.
+//! The grid's commands that add whole lines: `split_sub` and
+//! `new_sub_at_pts`. `sub_insert`, `sub_move`, `sort_subs`, `merge_next`
+//! and the glues are Lua, the repo's `commands/lines.lua`.
 //!
 //! Differences from Python: no time is aligned to a frame. Without a
 //! pts, `split_sub` and `new_sub_at_pts` work at the playhead, and do
@@ -11,100 +11,11 @@ use crate::cmd::grid::args::{number, words};
 use crate::cmd::util::failed;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::{SubsNamespace, SubtitleLine};
-use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.add::<SubInsert>()?;
     registry.add::<SplitSub>()?;
     registry.add::<NewSubAtPts>()?;
     Ok(())
-}
-
-/// `sub_insert --before|--after [--timed]`.
-#[derive(Default)]
-struct SubInsert;
-
-command!(
-    SubInsert,
-    AsEdit,
-    "sub_insert",
-    "insert a new blank subtitle before or after the selection"
-);
-
-#[derive(Debug, Clone, Copy)]
-struct InsertArgs {
-    before: bool,
-    timed: bool,
-}
-
-impl ParseArgs for SubInsert {
-    type Args<'a> = InsertArgs;
-
-    fn parse(&self, argv: Argv<'_>) -> Result<InsertArgs, ArgError> {
-        let words = words(argv, ["--before", "--after", "--timed"], 0)?;
-        let before = words.one_of(&[0, 1], true)? == Some(0);
-        Ok(InsertArgs {
-            before,
-            timed: words.has(2),
-        })
-    }
-}
-
-impl Edit for SubInsert {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: InsertArgs) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let effective = subs.effective_range();
-        let index = match effective {
-            None => 0,
-            Some((first, _)) if args.before => first,
-            Some((_, last)) => last + 1,
-        };
-        let duration = editor.settings.default_sub_duration_ms;
-        let times = effective
-            .filter(|_| args.timed)
-            .map(|range| times_next_to(subs, range, args.before, duration));
-        let index = subs.insert_line(index, None);
-        if let Some((start, end)) = times {
-            let line = subs.line_mut(index);
-            (line.start_time_ms, line.end_time_ms) = (start, end);
-        }
-        if cx.editor().modal.mode == VimMode::Timing {
-            return Ok(());
-        }
-        cx.run("enter_mode", None, Argv::Strs(&["normal"]))
-    }
-}
-
-/// A new line's times right before the first selected subtitle or right
-/// after the last: glued to it, reaching to the neighbour on the other
-/// side when that is within `duration`.
-fn times_next_to(
-    subs: &SubsNamespace,
-    (first, last): (usize, usize),
-    before: bool,
-    duration: i64,
-) -> (i64, i64) {
-    if before {
-        let end = subs.line(first).start_time_ms;
-        let mut start = (end - duration).max(0);
-        if let Some(previous) = first.checked_sub(1).map(|index| subs.line(index))
-            && start < previous.end_time_ms
-            && previous.end_time_ms < end
-        {
-            start = previous.end_time_ms;
-        }
-        return (start, end);
-    }
-    let start = subs.line(last).end_time_ms;
-    let mut end = start + duration;
-    if let Some(next) = subs.get(last + 1)
-        && start < next.start_time_ms
-        && next.start_time_ms < end
-    {
-        end = next.start_time_ms;
-    }
-    (start, end)
 }
 
 /// `split_sub [--pts N]`.
@@ -279,10 +190,9 @@ impl Edit for NewSubAtPts {
 mod tests {
     use crate::cmd::grid::testing::ex;
     use crate::cmd::media::fixture::Machine;
-    use crate::cmd::testing::{setup, texts};
-    use crate::document::{Selection, SubsNamespace, SubtitleLine};
+    use crate::cmd::testing::setup;
+    use crate::document::{SubsNamespace, SubtitleLine};
     use crate::session::Core;
-    use crate::state::VimMode;
 
     fn subs(core: &mut Core) -> &mut SubsNamespace {
         &mut core.documents.active_mut().unwrap().document.subs
@@ -305,51 +215,6 @@ mod tests {
                     ..SubtitleLine::default()
                 }),
         );
-    }
-
-    #[test]
-    fn sub_insert_goes_before_or_after_the_selection() {
-        let (mut core, registry) = setup(3);
-        subs(&mut core).set_current(Some(1));
-        ex(&mut core, &registry, "sub_insert --after");
-        assert_eq!(texts(&core), ["0", "1", "", "2"]);
-        assert_eq!(subs(&mut core).current_sub(), Some(2));
-        subs(&mut core).selection = Some(Selection::range(0, 1));
-        ex(&mut core, &registry, "sub_insert --before");
-        assert_eq!(texts(&core), ["", "0", "1", "", "2"]);
-        ex(&mut core, &registry, "sub_insert");
-        assert!(core.editor.flash.as_deref().unwrap().contains("required"));
-    }
-
-    #[test]
-    fn a_timed_insert_glues_to_the_line_and_fills_the_gap() {
-        // (spans, current, flag, the new line's span)
-        type Case = (&'static [(i64, i64)], usize, &'static str, (i64, i64));
-        let cases: [Case; 4] = [
-            (&[(0, 1000), (1500, 2000)], 0, "--after", (1000, 1500)),
-            (&[(0, 1000), (9000, 9500)], 0, "--after", (1000, 4000)),
-            (&[(0, 1000), (1500, 2000)], 1, "--before", (1000, 1500)),
-            (&[(1000, 2000)], 0, "--before", (0, 1000)),
-        ];
-        for (spans, current, flag, expected) in cases {
-            let (mut core, registry) = setup(0);
-            timed(&mut core, spans);
-            subs(&mut core).set_current(Some(current));
-            ex(&mut core, &registry, &format!("sub_insert {flag} --timed"));
-            let new = subs(&mut core).current_sub().unwrap();
-            assert_eq!(times(&mut core)[new], expected, "{spans:?} {flag}");
-        }
-    }
-
-    #[test]
-    fn sub_insert_stays_in_timing_mode() {
-        let (mut core, registry) = setup(1);
-        core.editor.set_mode(VimMode::Timing);
-        ex(&mut core, &registry, "sub_insert --after");
-        assert_eq!(core.editor.modal.mode, VimMode::Timing);
-        core.editor.set_mode(VimMode::Visual);
-        ex(&mut core, &registry, "sub_insert --after");
-        assert_eq!(core.editor.modal.mode, VimMode::Normal);
     }
 
     // test_video.py, without video: the raw pts
