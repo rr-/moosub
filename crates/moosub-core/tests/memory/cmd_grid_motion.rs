@@ -121,7 +121,8 @@ fn a_merge_retains_about_the_lines_it_touched() {
     let mut session = big_session();
     let (registry, keymap) = commands();
     session.core.editor.keymap = Arc::new(keymap);
-    press(&mut session, &registry, &["_", "_"]);
+    // merged normal mode merges from timing mode, as bubblesub2 does
+    press(&mut session, &registry, &["T", "_", "_"]);
     session.pump().unwrap();
     let ((), usage) = common::measure(|| press(&mut session, &registry, &["_", "2", "j"]));
     let open = session.core.documents.active().unwrap();

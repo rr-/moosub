@@ -9,9 +9,9 @@
 //!   from its range; Python works it out afterwards by diffing the buffer
 //!   (`diff_deleted_text`), which picks another copy of the text when the
 //!   cut repeats what is around it.
-//! - Normal mode is the grid, not a text edit of the current line
-//!   (Python's merged normal mode, `reopen_merged_edit`, is not ported),
-//!   so `exit_to_grid` and `abort_edit` end the field edit.
+//! - `exit_to_grid` and `abort_edit` leave for normal mode, which
+//!   [`Core::sync_merged_edit`](crate::session::Core::sync_merged_edit)
+//!   reopens as a text edit of the current line (merged normal mode).
 
 mod commands;
 mod helpers;

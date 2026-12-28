@@ -36,7 +36,7 @@ fn big_document() -> Document {
 /// Two 10k-line tabs, the commands and a few bindings.
 fn session() -> (Session, Registry) {
     let registry = fixtures::registry();
-    let bindings = "normal gt next_tab\nnormal gT prev_tab\nnormal u undo\n";
+    let bindings = "text_normal gt next_tab\ntext_normal gT prev_tab\ntext_normal u undo\n";
     let mut session = fixtures::session((0..LINES).map(sample_line), 0);
     session.core.editor.keymap =
         Arc::new(load_keymap(bindings, "bindings.txt", &registry).unwrap());

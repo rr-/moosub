@@ -380,7 +380,7 @@ mod tests {
             "Verdana"
         );
         press(&mut core, &registry, "<esc>").unwrap();
-        assert_eq!(core.editor.modal.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
     }
 
     #[test]

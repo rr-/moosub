@@ -12,6 +12,7 @@ use crate::cmd::ArgError;
 use crate::cmd::{CommandError, CommandResult, Cx, Spec};
 use crate::document::SubsNamespace;
 use crate::field_edit::{FieldEdit, FieldName};
+use crate::merged_edit::reopen;
 use crate::session::{Core, OpenDocument};
 use crate::state::VimMode;
 
@@ -107,6 +108,9 @@ pub(super) fn open_on_line(cx: &mut Cx<'_>, index: usize, field: FieldName) -> C
     let (document, editor, _) = cx.parts();
     let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
     subs.set_current(Some(index));
+    if following {
+        editor.modal.normal_field = field;
+    }
     if following && !subs.is_empty() {
         let at = subs.current_sub().unwrap_or(0);
         match &mut editor.modal.field_edit {
@@ -123,6 +127,19 @@ pub(super) fn open_on_line(cx: &mut Cx<'_>, index: usize, field: FieldName) -> C
         editor.set_mode(VimMode::TextNormal);
     }
     Ok(())
+}
+
+/// Leaves for normal mode, which is a text edit of the current line
+/// (Python's `enter_normal_mode`): `fresh` drops the old edit first, so
+/// the cursor starts at the line's start, else it is kept. What was typed
+/// is the caller's to write first.
+pub(super) fn enter_normal(cx: &mut Cx<'_>, fresh: bool) {
+    let (document, editor, _) = cx.parts();
+    if fresh {
+        editor.modal.field_edit = None;
+    }
+    editor.enter_normal_mode();
+    reopen(document.map(|open| &mut open.subs), editor, true);
 }
 
 /// Fills a pending `r` (or visual `r`) with `character` and writes it

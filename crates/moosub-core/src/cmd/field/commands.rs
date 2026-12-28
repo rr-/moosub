@@ -9,7 +9,7 @@ use crate::cmd::field::helpers::{
     paste_linewise, to_line_end, toggle_case, word_start_before,
 };
 use crate::cmd::field::{Plain, commit_to, cut, flash_yanked, one_flag, visible_spec};
-use crate::cmd::field_base::{commit, spec};
+use crate::cmd::field_base::{commit, enter_normal, spec};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
@@ -241,16 +241,12 @@ fn exit_to_text_normal(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     commit_to(cx, VimMode::TextNormal)
 }
 
-/// Writes the edit back and ends it, for the grid's normal mode
-/// (Python's `enter_normal_mode`).
+/// Writes the edit back and leaves for normal mode (Python's
+/// `enter_normal_mode`), whose edit of the current line the next
+/// `Core::sync_merged_edit` reopens.
 fn leave_for_grid(cx: &mut Cx<'_>) -> CommandResult {
     let committed = commit(cx);
-    let editor = cx.editor_mut();
-    editor.modal.field_edit = None;
-    editor.modal.input.clear();
-    editor.modal.command_line = None;
-    editor.modal.overlay = None;
-    editor.set_mode(VimMode::Normal);
+    enter_normal(cx, false);
     committed
 }
 
@@ -545,15 +541,17 @@ mod tests {
         edit_mut(&mut core).insert_text(" new");
         run(&mut core, &registry, "exit_to_grid", &[]);
         assert_eq!(text(&core), "old new");
-        assert!(core.editor.modal.field_edit.is_none());
-        assert_eq!(core.editor.modal.mode, VimMode::Normal);
+        // merged normal mode: the edit of the same line, cursor kept
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
+        assert_eq!(state(&core), ("old new", 6));
 
         let (mut core, registry) = setup("old", 3);
         core.editor.modal.mode = VimMode::TextInsert;
         edit_mut(&mut core).insert_text(" new");
         run(&mut core, &registry, "abort_edit", &[]);
         assert_eq!(text(&core), "old");
-        assert_eq!(core.editor.modal.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
+        assert_eq!(state(&core), ("old", 2));
     }
 
     #[test]

@@ -20,7 +20,7 @@ use crate::clipboard::Clipboard;
 use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
-use crate::field_edit::FieldEdit;
+use crate::field_edit::{FieldEdit, FieldName};
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
 use crate::overlay::PopupState;
@@ -219,6 +219,13 @@ pub struct Modal {
     pub command_line: Option<CommandLineState>,
     /// The text being typed into a line's field (Python's `field_edit`).
     pub field_edit: Option<FieldEdit>,
+    /// The field normal mode edits on the current line (Python's
+    /// `Editor.normal_field`), see [`crate::merged_edit`].
+    pub normal_field: FieldName,
+    /// Tests of the grid's own commands (the plain normal mode a document
+    /// with no lines has) switch merged normal mode off here.
+    #[cfg(test)]
+    pub(crate) grid_normal: bool,
     pub overlay: Option<Overlay>,
     /// What `<c-t>` keeps aside while its one timing-mode key runs.
     pub timing_once: Option<TimingOnce>,
@@ -343,11 +350,13 @@ impl Editor {
         }
     }
 
-    /// The grid's normal mode, dropping the field edit (unwritten), the
-    /// prompt, any popup and what was half typed: Python's
-    /// `enter_normal_mode`, whose normal mode here is the grid.
+    /// Leaves for normal mode, closing the prompt and any popup and
+    /// dropping what was half typed: Python's `enter_normal_mode`. The
+    /// field edit is kept (unwritten typing is the caller's to commit); the
+    /// next [`Core::sync_merged_edit`](crate::session::Core::sync_merged_edit) reopens it as normal mode's edit of
+    /// the current line, or leaves the grid's normal mode when there are
+    /// no lines.
     pub fn enter_normal_mode(&mut self) {
-        self.modal.field_edit = None;
         self.modal.command_line = None;
         self.modal.overlay = None;
         self.modal.input.clear();

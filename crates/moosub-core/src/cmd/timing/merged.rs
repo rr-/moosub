@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use crate::clipboard::Clipboard;
-use crate::cmd::field_base::commit;
+use crate::cmd::field_base::{commit, enter_normal};
 use crate::cmd::grid::paste::before_after;
 use crate::cmd::{
     ArgError, Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Span,
@@ -47,19 +47,15 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 /// The fields `switch_field` cycles through (Python's `MERGED_FIELDS`).
 const MERGED_FIELDS: [FieldName; 2] = [FieldName::Text, FieldName::Note];
 
-/// The field of the edit that is open, if any.
-fn edited_field(cx: &Cx<'_>) -> Option<FieldName> {
-    cx.editor().modal.field_edit.as_ref().map(|edit| edit.field)
-}
-
 /// Writes what was typed back, then opens the edit on the current line's
-/// `field` with the cursor at its start (`reopen_merged_edit(keep_cursor=
-/// False)`), keeping the mode; with no edit open, one opens in text normal
-/// mode.
+/// `field`, now the one normal mode edits, with the cursor at its start
+/// (`reopen_merged_edit(keep_cursor=False)`), keeping the mode (insert
+/// mode's `<tab>`); in normal mode the edit is the one the sync opens.
 fn reopen(cx: &mut Cx<'_>, field: FieldName) -> CommandResult {
     commit(cx)?;
     let (document, editor, _) = cx.parts();
     let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+    editor.modal.normal_field = field;
     if subs.is_empty() {
         return Ok(());
     }
@@ -110,7 +106,7 @@ impl ParseArgs for SwitchField {
 
 impl Edit for SwitchField {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, Back(back): Back) -> CommandResult {
-        let field = edited_field(cx);
+        let field = Some(cx.editor().modal.normal_field);
         let merged = field.filter(|field| MERGED_FIELDS.contains(field));
         let next = match merged {
             Some(field) => match cx.document().ok().and_then(|d| next_column(d, field, back)) {
@@ -201,19 +197,10 @@ impl Edit for FocusField {
 }
 
 /// Python's `enter_normal_mode` after a merged command changed the
-/// lines: with an edit open (`field`), its normal mode, an edit of that
-/// field on the current line (unwritten typing dropped first); else the
-/// grid.
-fn back_to_normal(cx: &mut Cx<'_>, field: Option<FieldName>) -> CommandResult {
-    let (document, editor, _) = cx.parts();
-    let subs = &document.ok_or(CommandError::NoDocument)?.subs;
-    editor.enter_normal_mode();
-    if let (Some(field), Some(at)) = (field, subs.current_sub()) {
-        let text = field.get(subs.line(at)).to_owned();
-        editor.modal.field_edit = Some(FieldEdit::new(field, at, text, 0));
-        editor.set_mode(VimMode::TextNormal);
-    }
-    Ok(())
+/// lines: normal mode's edit of the current line, from its start (any
+/// unwritten typing dropped).
+fn back_to_normal(cx: &mut Cx<'_>) {
+    enter_normal(cx, true);
 }
 
 /// The current line and `count - 1` below it, clamped: `(first, last)`.
@@ -243,9 +230,9 @@ impl Edit for SubDeleteLine {
             return Ok(());
         };
         editor.clipboard.set_lines(&subs.lines()[start..=end]);
-        let field = editor.modal.field_edit.take().map(|edit| edit.field);
         subs.delete_range(start, end);
-        back_to_normal(cx, field)
+        back_to_normal(cx);
+        Ok(())
     }
 }
 
@@ -303,7 +290,6 @@ impl Edit for SmartPaste {
             let side = if before { "--before" } else { "--after" };
             return cx.run("field_paste", count, Argv::Strs(&[side]));
         }
-        let field = edited_field(cx);
         commit(cx)?;
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
@@ -318,7 +304,8 @@ impl Edit for SmartPaste {
             subs.selection = None;
             subs.set_current(Some(index));
         }
-        back_to_normal(cx, field)
+        back_to_normal(cx);
+        Ok(())
     }
 }
 
@@ -371,13 +358,13 @@ impl Edit for SubPasteText {
                 return Ok(());
             }
         };
-        let field = editor.modal.field_edit.take().map(|edit| edit.field);
         for (&index, text) in indices.iter().zip(texts) {
             subs.line_mut(index).text = text;
         }
         subs.selection = None;
         subs.set_current(Some(indices[0]));
-        back_to_normal(cx, field)
+        back_to_normal(cx);
+        Ok(())
     }
 }
 
@@ -416,13 +403,12 @@ impl Edit for OpenSub {
                 current + usize::from(!before)
             }
         };
-        editor.modal.field_edit = None;
         let index = subs.insert_line(index, Some(line));
         subs.selection = None;
         subs.set_current(Some(index));
-        editor.enter_normal_mode();
-        editor.modal.field_edit = Some(FieldEdit::new(FieldName::Text, index, String::new(), 0));
-        editor.enter_text_insert_mode();
+        editor.modal.normal_field = FieldName::Text;
+        enter_normal(cx, true);
+        cx.editor_mut().enter_text_insert_mode();
         Ok(())
     }
 }
@@ -494,7 +480,6 @@ impl Edit for JoinLines {
                 commit(cx)?;
                 continue;
             }
-            let field = edit.field;
             if current + 1 >= cx.document()?.subs.count() {
                 return Ok(());
             }
@@ -527,8 +512,8 @@ impl Edit for JoinLines {
             editor.modal.field_edit = None;
             subs.delete_range(current + 1, current + 1);
             subs.set_current(Some(current));
-            back_to_normal(cx, Some(field))?;
-            if field == FieldName::Text
+            back_to_normal(cx);
+            if cx.editor().modal.normal_field == FieldName::Text
                 && let Some(edit) = cx.editor_mut().modal.field_edit.as_mut()
             {
                 edit.set_cursor(offset + at);
@@ -582,7 +567,7 @@ impl Edit for VisualApply {
         if let Ok(document) = cx.document() {
             document.subs.selection = None;
         }
-        cx.editor_mut().enter_normal_mode();
+        enter_normal(cx, false);
         Ok(())
     }
 }
@@ -613,11 +598,11 @@ impl Edit for DeleteLineOrSub {
         }
         // an empty subtitle: drop it, leaving the clipboard alone so a
         // yank survives clearing out blank lines
-        let (document, editor, _) = cx.parts();
+        let (document, _, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-        let field = editor.modal.field_edit.take().map(|edit| edit.field);
         subs.delete_range(index, index);
-        back_to_normal(cx, field)
+        back_to_normal(cx);
+        Ok(())
     }
 }
 
@@ -848,7 +833,7 @@ mod tests {
         core.editor.set_mode(VimMode::Visual);
         ex(&mut core, &registry, "visual_apply sub_yank");
         assert_eq!(core.editor.flash.as_deref(), Some("yanked 2 subs"));
-        assert_eq!(core.editor.modal.mode, VimMode::Normal);
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         assert!(subs(&mut core).selection.is_none());
         subs(&mut core).selection = Some(Selection::range(3, 1));
         ex(&mut core, &registry, "visual_apply sub_merge");

@@ -37,6 +37,7 @@ pub mod keymap;
 pub mod list_popup;
 pub mod media;
 pub use moosub_document::media_entries;
+pub mod merged_edit;
 pub mod metadata_page;
 pub mod overlay;
 pub use moosub_settings::palette;

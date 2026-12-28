@@ -34,8 +34,9 @@ use crate::disk_merge::{EditField, LineField};
 use crate::document::{SubsNamespace, SubtitleLine};
 
 /// The field of a line an edit types into.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FieldName {
+    #[default]
     Text,
     Note,
     Actor,

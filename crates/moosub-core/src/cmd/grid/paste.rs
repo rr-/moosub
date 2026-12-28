@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::cmd::ArgError;
+use crate::cmd::field_base::enter_normal;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Selection;
 
@@ -73,7 +74,7 @@ impl Edit for SubPaste {
         let last = first + lines.len() - 1;
         subs.selection = Some(Selection::range(first, last));
         subs.set_current(Some(first));
-        editor.enter_normal_mode();
+        enter_normal(cx, false);
         Ok(())
     }
 }

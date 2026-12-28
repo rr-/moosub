@@ -51,6 +51,9 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     // a second handle, not a borrow of the editor: the command a key runs
     // may change the keymap (`:bind`)
     let keymap = Arc::clone(&core.editor.keymap);
+    // the current line may have changed outside a key (a click, a plugin):
+    // the key goes to the edit on the line that is current
+    core.sync_merged_edit();
     let before = Snapshot::take(core);
     let mut input = Input {
         core,
@@ -69,6 +72,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
         }
         result
     };
+    input.core.sync_merged_edit();
     before.announce(input.core);
     result
 }
@@ -617,8 +621,17 @@ mod tests {
     }
 
     impl Machine {
+        /// `new` with the grid's own normal mode, for the grid commands.
+        fn grid(lines: usize) -> Self {
+            let mut m = Self::new(lines);
+            m.core.editor.modal.grid_normal = true;
+            m.core.editor.modal.field_edit = None;
+            m.core.editor.modal.mode = VimMode::Normal;
+            m
+        }
+
         /// `lines` lines, `line 0` .. `line N`, on the bundled bindings
-        /// of the commands ported so far.
+        /// of the commands ported so far, in merged normal mode.
         fn new(lines: usize) -> Self {
             let mut registry = Registry::new();
             builtin::register(&mut registry).unwrap();
@@ -641,6 +654,7 @@ mod tests {
             let mut core = Core::default();
             core.editor.keymap = Arc::new(keymap);
             core.open(document);
+            core.sync_merged_edit();
             Self { core, registry }
         }
 
@@ -703,7 +717,7 @@ mod tests {
 
     #[test]
     fn dd_deletes_count_lines_from_the_current_one() {
-        let mut m = Machine::new(6);
+        let mut m = Machine::grid(6);
         m.press("j 2 d d");
         assert_eq!(m.texts(), ["line 0", "line 3", "line 4", "line 5"]);
         assert_eq!(m.mode(), VimMode::Normal);
@@ -713,7 +727,7 @@ mod tests {
 
     #[test]
     fn an_operator_takes_a_motion_and_both_counts() {
-        let mut m = Machine::new(8);
+        let mut m = Machine::grid(8);
         m.press("d j");
         assert_eq!(m.texts()[..2], ["line 2", "line 3"]);
         // 2d2j: four lines further, five lines gone
@@ -724,7 +738,7 @@ mod tests {
 
     #[test]
     fn escape_drops_a_pending_operator_then_leaves_visual_mode() {
-        let mut m = Machine::new(4);
+        let mut m = Machine::grid(4);
         m.press("d");
         assert_eq!(m.mode(), VimMode::OpPending);
         m.press("<esc>");
@@ -740,14 +754,14 @@ mod tests {
 
     #[test]
     fn an_unbound_key_in_op_pending_keeps_the_operator() {
-        let mut m = Machine::new(4);
+        let mut m = Machine::grid(4);
         m.press("d Z j");
         assert_eq!(m.texts(), ["line 2", "line 3"]);
     }
 
     #[test]
     fn visual_motions_extend_the_active_end() {
-        let mut m = Machine::new(6);
+        let mut m = Machine::grid(6);
         m.press("j v j j");
         let selection = m.subs().selection.clone().unwrap();
         assert_eq!((selection.anchor, selection.active), (1, 3));
@@ -763,6 +777,103 @@ mod tests {
         // that follows counts (straight after `g` it would be a mid count)
         m.press("g x 2 j");
         assert_eq!(m.current(), Some(2));
+    }
+
+    // the edit follows the current subtitle
+
+    #[test]
+    fn the_editor_starts_editing_the_current_subtitles_text() {
+        let m = Machine::new(6);
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert_eq!((edit(&m).0, edit(&m).2), ("line 0", 0));
+        assert_eq!(
+            m.core.editor.modal.field_edit.as_ref().unwrap().field,
+            FieldName::Text
+        );
+    }
+
+    #[test]
+    fn an_empty_document_stays_in_plain_normal_mode() {
+        let mut m = Machine::new(0);
+        m.press("j");
+        assert_eq!(m.mode(), VimMode::Normal);
+        assert!(m.core.editor.modal.field_edit.is_none());
+    }
+
+    #[test]
+    fn the_edit_follows_a_current_sub_changed_outside_a_key() {
+        let mut m = Machine::new(6);
+        let open = m.core.documents.active_mut().unwrap();
+        open.document.subs.set_current(Some(3));
+        m.core.sync_merged_edit();
+        assert_eq!(edit(&m).2, 3);
+    }
+
+    #[test]
+    fn the_next_key_edits_the_sub_made_current_outside_a_key() {
+        let mut m = Machine::new(6);
+        let open = m.core.documents.active_mut().unwrap();
+        open.document.subs.set_current(Some(3));
+        m.press("$ x");
+        assert_eq!(m.texts()[3], "line ");
+        assert_eq!(m.texts()[0], "line 0");
+    }
+
+    #[test]
+    fn each_normal_mode_change_is_one_undo_step() {
+        let mut m = Machine::new(1);
+        m.press("$ x x");
+        assert_eq!(m.texts(), ["line"]);
+        m.press("u");
+        assert_eq!(m.texts(), ["line "]);
+        m.press("u");
+        assert_eq!(m.texts(), ["line 0"]);
+    }
+
+    #[test]
+    fn j_flows_through_text_lines_into_the_next_sub() {
+        let mut m = Machine::new(3);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .line_mut(0)
+            .text = "abc\ndef".to_owned();
+        m.core.sync_merged_edit();
+        m.press("j");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 4));
+        m.press("j");
+        assert_eq!((m.current(), edit(&m).2), (Some(1), 1));
+    }
+
+    #[test]
+    fn tab_switches_to_the_note_and_it_sticks_across_subs() {
+        let mut m = Machine::new(3);
+        m.press("<tab>");
+        let note = m.core.editor.modal.field_edit.as_ref().unwrap().field;
+        assert_eq!(note, FieldName::Note);
+        m.press("j");
+        assert_eq!(m.current(), Some(1));
+        assert_eq!(
+            m.core.editor.modal.field_edit.as_ref().unwrap().field,
+            FieldName::Note
+        );
+        m.press("<tab>");
+        assert_eq!(
+            m.core.editor.modal.field_edit.as_ref().unwrap().field,
+            FieldName::Text
+        );
+    }
+
+    #[test]
+    fn v_d_deletes_the_selected_subs_and_returns_to_merged_normal() {
+        let mut m = Machine::new(6);
+        m.press("j V 2 J d");
+        assert_eq!(m.texts(), ["line 0", "line 4", "line 5"]);
+        assert_eq!((m.current(), m.mode()), (Some(1), VimMode::TextNormal));
+        assert_eq!(edit(&m).0, "line 4");
     }
 
     // an input method's text
@@ -802,7 +913,7 @@ mod tests {
         m.press(":");
         assert_eq!(m.mode(), VimMode::CommandLine);
         m.press("u n <esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
         assert!(m.core.editor.modal.command_line.is_none());
     }
 
@@ -822,7 +933,7 @@ mod tests {
         let mut m = Machine::new(5);
         m.press(": 2 d <enter>");
         assert_eq!(m.texts().len(), 4);
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
         m.press(": s e t <space> s c r o l l o f f = 3 <enter>");
         assert_eq!(m.core.editor.settings.scrolloff, 3);
         m.press(": <up>");
@@ -836,14 +947,14 @@ mod tests {
     #[test]
     fn any_mode_bindings_answer_where_the_mode_does_not_bind_the_key() {
         let mut m = Machine::new(3);
-        m.press("v");
+        m.press("V");
         assert_eq!(m.mode(), VimMode::Visual);
         // `any <esc> enter_mode normal`
         m.press("<esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
         // command_line binds <esc> itself (cmdline_cancel)
         m.press(": x <esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
     }
 
     #[test]
@@ -985,11 +1096,11 @@ mod tests {
     }
 
     #[test]
-    fn esc_in_text_normal_mode_leaves_for_the_grid() {
+    fn esc_in_text_normal_mode_stays_in_merged_normal_mode() {
         let mut m = Machine::editing("abc", 0);
         m.press("x <esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
-        assert!(m.core.editor.modal.field_edit.is_none());
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert_eq!(m.field(), ("bc", 0));
         assert_eq!(m.texts(), ["bc"]);
     }
 
@@ -1098,7 +1209,7 @@ mod tests {
         m.press("q");
         assert_eq!(
             m.mode(),
-            VimMode::Normal,
+            VimMode::TextNormal,
             "q closes once the filter is typed"
         );
 
@@ -1119,7 +1230,7 @@ mod tests {
                 .is_empty()
         );
         m.press("<esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
         assert!(m.core.editor.modal.overlay.is_none());
     }
 
@@ -1158,7 +1269,7 @@ mod tests {
         assert_eq!(marked, [other.as_str()]);
         // the first `<esc>` clears the filter, the second is the popup's
         m.press("<esc> <esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
     }
 
     #[test]
@@ -1184,7 +1295,7 @@ mod tests {
             "Themes"
         );
         m.press("<esc>");
-        assert_eq!(m.mode(), VimMode::Normal);
+        assert_eq!(m.mode(), VimMode::TextNormal);
         assert!(m.core.editor.modal.overlay.is_none());
     }
 
@@ -1239,7 +1350,7 @@ mod tests {
             .document
             .subs
             .set_current(Some(1));
-        m.press("e x <left> <c-t>");
+        m.press("A x <left> <c-t>");
         assert_eq!(m.mode(), VimMode::Timing);
         assert!(m.core.editor.modal.timing_once.is_some());
         m.press("B");
@@ -1256,7 +1367,7 @@ mod tests {
         for (setup, mode) in [
             ("", VimMode::TextNormal),
             ("v", VimMode::TextVisual),
-            ("<esc> v", VimMode::Visual),
+            ("V", VimMode::Visual),
             ("i", VimMode::TextInsert),
         ] {
             let (mut m, _dir) = with_video(Machine::new(3), 42000);
@@ -1267,7 +1378,7 @@ mod tests {
                 .document
                 .subs
                 .set_current(Some(1));
-            m.press("e <esc>");
+            m.press("A <esc>");
             if !setup.is_empty() {
                 m.press(setup);
             }
@@ -1290,7 +1401,7 @@ mod tests {
             .document
             .subs
             .set_current(Some(1));
-        m.press("e x <c-t> b <esc>");
+        m.press("A x <c-t> b <esc>");
         assert_eq!(m.mode(), VimMode::TextInsert);
         assert!(m.core.editor.modal.timing_once.is_none());
         assert!(m.core.editor.modal.input.keys.is_empty());
@@ -1307,7 +1418,7 @@ mod tests {
             .document
             .subs
             .set_current(Some(1));
-        m.press("e x <c-t> j");
+        m.press("A x <c-t> j");
         assert_eq!(m.mode(), VimMode::TextInsert);
         assert_eq!(m.texts()[1], "line 1x");
         assert_eq!(m.current(), Some(2));
@@ -1359,7 +1470,7 @@ mod tests {
     #[test]
     fn a_bound_move_step_runs_its_motion() {
         let mut m = Machine::new(3);
-        m.press("e x <c-j>");
+        m.press("A x <c-j>");
         assert_eq!(m.texts(), ["line 0x", "line 1", "line 2"]);
         assert_eq!(m.mode(), VimMode::TextNormal);
         assert_eq!(edit(&m).2, 1);
@@ -1378,7 +1489,7 @@ mod tests {
             "/"
         );
         m.press("<tab> <enter>");
-        assert_eq!((m.current(), m.mode()), (Some(2), VimMode::Normal));
+        assert_eq!((m.current(), m.mode()), (Some(2), VimMode::TextNormal));
         assert_eq!(m.core.editor.search.query, "line 2");
         m.press("? l i n e <enter>");
         assert_eq!(m.current(), Some(1));
@@ -1389,16 +1500,16 @@ mod tests {
         m.press("/ <up>");
         assert_eq!(m.prompt(), "line");
         m.press("<esc> / <enter>");
-        assert_eq!((m.current(), m.mode()), (Some(0), VimMode::Normal));
+        assert_eq!((m.current(), m.mode()), (Some(0), VimMode::TextNormal));
     }
 
     #[test]
-    fn slash_in_the_field_writes_it_back_and_searches_from_the_grid() {
+    fn slash_in_the_field_writes_it_back_and_searches_on() {
         let mut m = Machine::new(3);
-        m.press("e x <esc> / l i n e <enter>");
+        m.press("A x <esc> / l i n e <enter>");
         assert_eq!(m.texts(), ["line 0x", "line 1", "line 2"]);
-        assert!(m.core.editor.modal.field_edit.is_none());
-        assert_eq!((m.current(), m.mode()), (Some(1), VimMode::Normal));
+        assert_eq!(edit(&m).2, 1);
+        assert_eq!((m.current(), m.mode()), (Some(1), VimMode::TextNormal));
     }
 
     // search_word
@@ -1412,10 +1523,10 @@ mod tests {
         {
             subs.line_mut(index).text = text.to_owned();
         }
-        m.press("e <esc> 0 w *");
+        m.press("0 w *");
         assert_eq!(m.core.editor.search.query, r"\bcat\b");
         assert_eq!(m.current(), Some(2));
-        m.press("<esc> e <esc> 0 w #");
+        m.press("<esc> 0 w #");
         assert!(m.core.editor.search.backward);
         assert_eq!(m.current(), Some(0));
     }

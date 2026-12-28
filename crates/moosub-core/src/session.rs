@@ -510,6 +510,7 @@ impl Session {
         if result.is_ok() {
             result = self.deliver(&mut rounds);
         }
+        self.core.sync_merged_edit();
         let preview = self.core.sync_preview();
         self.core.editor.changes.notify(preview);
         let topics = self.core.editor.changes.take();
@@ -585,7 +586,10 @@ impl Session {
         if self.changed_paths.is_empty() {
             return;
         }
-        let list_may_open = self.core.editor.modal.mode == VimMode::Normal;
+        let list_may_open = matches!(
+            self.core.editor.modal.mode,
+            VimMode::Normal | VimMode::TextNormal
+        );
         for path in self.changed_paths.drain(..) {
             for open in &mut self.core.documents.open {
                 let viewer = Viewer {
