@@ -11,35 +11,59 @@
 
 ## What it does
 
-A `.moo` document keeps each line's Japanese, its translations and a
-note together under one set of times, so retiming a line retimes it in
-every language. Export writes one `.ass` file per language.
+Translating a show into more than one language usually means one `.ass`
+file per language per episode, and they drift: one gets retimed, the
+others don't. moosub keeps one file per episode instead. Each line holds
+the Japanese, every translation and a note under a single start and
+end, and the grid shows them side by side. Retime a line once and it is
+retimed in every language. Switch the language you're editing and the
+video and the reading speeds switch with it. `moosub export` writes the
+`.ass` files when you release.
 
-Editing is modal, like vim: move with `j` and `k`, type in insert mode,
-and run everything else from the `:` command line, with counts, ranges
-and history.
+### Timing
 
-Lines are timed on a spectrogram of the episode's audio, with keyframes
-and scene changes marked on it. Starts and ends snap to them, and
-karaoke can be timed syllable by syllable. The video preview decodes
-with ffmpeg and renders with libass, so it looks the way the release
-will.
+You time against a spectrogram of the episode's audio, with keyframes
+and scene cuts drawn over it, and a line's start and end snap to them.
+Karaoke is timed syllable by syllable. Openings and endings can live in
+one included file that every episode shares; `:snap` moves their lines
+onto this episode's cuts where they land a frame or two off.
 
-While you type, the grid shows each line's reading speed, and the
-problems list catches spelling mistakes, unclosed quotes and whatever
-rules a document's own scripts add.
+### Editing
 
-Most of the editor's commands are written in Lua, and so are plugins
-and the effects a document carries (`postprocess:` on a line). Scripts
-can read video frames, bend text as outlines and lay out furigana; the
-[Lua API](docs/lua-api.md) lists what they can reach.
+It's modal the whole way down, like vim. In the grid, `d3j` deletes
+four lines and `P` puts them back. Inside a line, `ci"` changes the
+text between quotes, with the motions and text objects you'd expect.
+Everything else goes through the `:` command line, which takes counts,
+ranges and history and completes the 170-odd commands.
 
-If another program writes the file while it's open, moosub folds the
-change in with a three-way merge instead of overwriting it. And it runs
-without a window too: `moosub run` executes commands and checks from a
-shell, and `moosub export` bakes a document into `.ass` files for release
-scripts
-([export](docs/EXPORT.md)).
+### Checking
+
+The grid colours each line's reading speed as you type. The problems
+list gathers spelling mistakes in every language, unclosed quotes and
+whatever rules a show's own scripts add, and takes you to each one.
+Japanese lines can carry furigana, read from a UniDic dictionary that
+moosub fetches the first time it's needed.
+
+The video is decoded by ffmpeg and its subtitles drawn by libass, the
+renderer most players use, with the document's scripts already run.
+What the preview shows is what the release will.
+
+### Scripting
+
+Most of the built-in commands are written in Lua, against the same
+[API](docs/lua-api.md) plugins get. A document can carry Lua as well: a
+show's shared file can add effects to lines (`postprocess:`), read video
+frames, turn text into outlines and add its own checks. A document's
+scripts only run once you `:trust_scripts` them.
+
+### Working alongside other tools
+
+If something else writes the file while it's open (a script, git,
+another editor), moosub merges the change in three ways instead of
+overwriting it, and `:conflicts` lists every place it kept your side,
+where `t` takes the disk's instead. `moosub run` runs any command or the
+checks without a window, and `moosub export` builds a release from a
+shell ([export](docs/EXPORT.md)).
 
 ## A `.moo` file
 
