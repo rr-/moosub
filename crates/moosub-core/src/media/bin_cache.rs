@@ -810,7 +810,9 @@ mod tests {
         }
         // the worker is stuck in its first bin until `step` sends
         drop(cache);
-        step.send(()).unwrap();
+        // a worker that saw the cancel before its first bin has quit and
+        // dropped `gate`: the send then fails, and drop didn't wait either
+        let _ = step.send(());
     }
 
     /// The save writes into a FIFO the test holds open without reading,
