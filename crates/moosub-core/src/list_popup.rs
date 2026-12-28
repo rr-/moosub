@@ -128,21 +128,6 @@ impl ListPopup {
         self.visible(rows).nth(at)
     }
 
-    /// `title` with the filter shown after it, while there is one.
-    pub fn filter_title(&self, title: &str) -> String {
-        if self.filtering || !self.filter_text.is_empty() {
-            format!("{title}  /{}", self.filter_text)
-        } else {
-            title.to_owned()
-        }
-    }
-
-    /// Moves the selection by `delta` rows, within `0..row_count`.
-    pub fn move_selection(&mut self, delta: isize, row_count: usize) {
-        let moved = self.selected_index.saturating_add_signed(delta);
-        self.move_to(moved, row_count);
-    }
-
     pub fn move_to(&mut self, index: usize, row_count: usize) {
         self.selected_index = index.min(row_count.saturating_sub(1));
     }
@@ -327,7 +312,6 @@ mod tests {
         assert!(popup.handle_filter_key("<enter>"));
         assert!(!popup.filtering);
         assert_eq!(popup.selected_row(&rows), Some(0));
-        assert_eq!(popup.filter_title("Styles"), "Styles  /Al");
         popup.selected_index = 7;
         assert_eq!(popup.selected_row(&rows), Some(3), "clamped");
         assert!(popup.handle_filter_key("<esc>"));
@@ -336,7 +320,6 @@ mod tests {
             !popup.handle_filter_key("<esc>"),
             "the second one is the popup's"
         );
-        assert_eq!(popup.filter_title("Styles"), "Styles");
     }
 
     #[test]

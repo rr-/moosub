@@ -72,13 +72,6 @@ pub fn video_crop_of(
     }
 }
 
-/// `crop` as mpv's `video-crop` (`WxH+X+Y`); empty for none.
-pub fn mpv_crop(crop: Option<Crop>) -> String {
-    crop.map_or_else(String::new, |c| {
-        format!("{}x{}+{}+{}", c.width, c.height, c.x, c.y)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -126,12 +119,6 @@ mod tests {
             let error = parse_video_crop(&info(value)).expect_err(value);
             assert!(error.to_string().contains("Video Crop"), "{value}");
         }
-    }
-
-    #[test]
-    fn mpv_gets_the_crop_in_its_own_format() {
-        assert_eq!(mpv_crop(Some(crop(240, 0, 1440, 1080))), "1440x1080+240+0");
-        assert_eq!(mpv_crop(None), "");
     }
 
     #[test]

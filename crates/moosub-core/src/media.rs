@@ -13,7 +13,6 @@ pub mod managers;
 pub mod npz;
 pub mod playback;
 pub mod preview;
-pub mod preview_subs;
 pub mod scene_changes;
 pub mod span_frames;
 pub mod spectrogram;

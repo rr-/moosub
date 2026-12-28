@@ -21,8 +21,6 @@ use crate::media::bin_cache::{BinCache, BinStore, ComputeBin, Notify};
 pub const BIN_DURATION_MS: i64 = 5000;
 pub const BIN_OVERLAP_MS: i64 = 250;
 pub const BIN_HEIGHT_PX: usize = 256;
-/// 5 ms a column.
-pub const BIN_COLUMN_DENSITY_PER_SEC: i64 = 200;
 pub const CORE_COLUMNS_PER_BIN: usize = 1000;
 pub const OVERLAP_COLUMNS: usize = 50;
 

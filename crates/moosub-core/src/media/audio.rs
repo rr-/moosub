@@ -5,9 +5,8 @@
 //! and the messages `AudioSession` shows when audio can't be loaded.
 
 use std::ops::Range;
-use std::path::Path;
 
-use crate::media::backend::{AudioFormat, MediaError};
+use crate::media::backend::AudioFormat;
 
 /// The sample frames `start_ms..end_ms` covers in a stream of `format`,
 /// as Python works them out: `int(ms * rate / 1000)` (truncated), the
@@ -42,15 +41,6 @@ pub fn downmix(interleaved: &[f32], channels: u32, out: &mut Vec<f32>) {
             .chunks_exact(channels)
             .map(|frame| frame.iter().sum::<f32>() * scale),
     );
-}
-
-/// What `AudioSession` shows when `path`'s audio could not be loaded.
-pub fn load_error(path: &Path, error: &MediaError) -> String {
-    match error {
-        MediaError::NotFound(_) => format!("Audio not found: {}", path.display()),
-        MediaError::Unavailable(why) => why.clone(),
-        MediaError::Decode(why) => format!("Failed to load audio metadata: {why}"),
-    }
 }
 
 #[cfg(test)]
@@ -88,17 +78,5 @@ mod tests {
         assert_eq!(out, [9.0, 0.5, 0.5, 0.0]);
         downmix(&[0.1, 0.2], 1, &mut out);
         assert_eq!(out[4..], [0.1, 0.2]);
-    }
-
-    #[test]
-    fn load_errors_read_as_pythons() {
-        let path = Path::new("/v/ep.mkv");
-        let missing = MediaError::NotFound("/v/ep.mkv".to_owned());
-        assert_eq!(load_error(path, &missing), "Audio not found: /v/ep.mkv");
-        let track = MediaError::Unavailable("No audio track 3 (the file has 1)".to_owned());
-        assert_eq!(
-            load_error(path, &track),
-            "No audio track 3 (the file has 1)"
-        );
     }
 }

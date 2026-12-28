@@ -15,7 +15,6 @@ pub mod cmd;
 pub use moosub_base::command_line;
 pub use moosub_base::config;
 pub use moosub_base::debounce;
-pub mod demo;
 pub use moosub_document::disk_merge;
 pub mod disk_sync;
 pub use moosub_document::document;

@@ -243,6 +243,7 @@ impl<'a> Environment<'a> {
     }
 
     /// As it is, at `content_version` of the document's history.
+    #[cfg(test)]
     #[must_use]
     pub const fn at_version(mut self, content_version: u64) -> Self {
         self.content_version = content_version;
@@ -297,12 +298,6 @@ fn register<T: ?Sized>(list: &mut Vec<(String, Rc<T>)>, name: &str, checker: Rc<
     }
 }
 
-fn unregister<T: ?Sized>(list: &mut Vec<(String, Rc<T>)>, name: &str) -> bool {
-    let before = list.len();
-    list.retain(|(have, _)| have != name);
-    list.len() != before
-}
-
 impl Problems {
     pub fn new() -> Self {
         Self::default()
@@ -314,21 +309,9 @@ impl Problems {
         self.checkers_changed();
     }
 
-    pub fn unregister_text_checker(&mut self, name: &str) -> bool {
-        let removed = unregister(&mut self.text_checkers, name);
-        self.checkers_changed();
-        removed
-    }
-
     pub fn register_line_checker(&mut self, name: &str, checker: Rc<dyn LineChecker>) {
         register(&mut self.line_checkers, name, checker);
         self.checkers_changed();
-    }
-
-    pub fn unregister_line_checker(&mut self, name: &str) -> bool {
-        let removed = unregister(&mut self.line_checkers, name);
-        self.checkers_changed();
-        removed
     }
 
     /// Sets where documents' own checkers come from (the scripts).
@@ -611,6 +594,13 @@ mod tests {
         }
     }
 
+    /// Flags nothing.
+    struct Quiet;
+
+    impl TextChecker for Quiet {
+        fn check(&self, _: &str, _: &str, _: &mut Vec<Problem>) {}
+    }
+
     fn lines(texts: &[&str]) -> Vec<Arc<SubtitleLine>> {
         texts
             .iter()
@@ -676,9 +666,6 @@ mod tests {
             }),
         );
         assert_eq!(problems.text_problems("xx", "en").len(), 2);
-        assert!(problems.unregister_text_checker("xs"));
-        assert!(!problems.unregister_text_checker("xs"));
-        assert!(problems.text_problems("xx", "en").is_empty());
     }
 
     #[test]
@@ -750,7 +737,7 @@ mod tests {
         };
         problems.line_problems(&lines, 0..2, &polish);
         assert_eq!(problems.stats().line_misses, 4);
-        problems.unregister_text_checker("xs");
+        problems.register_text_checker("xs", Rc::new(Quiet));
         assert!(problems.line_problems(&lines, 0..2, &polish).is_empty());
         assert_eq!(problems.stats().line_misses, 6);
     }
