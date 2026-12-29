@@ -46,7 +46,8 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use crate::palette::{Palette, PaletteValue};
+use crate::palette::{Palette, PaletteValue, theme_lines};
+use crate::theme::bundled_theme;
 use moosub_base::config::write_atomic;
 use moosub_base::event_hook::Outbox;
 use moosub_text::lines::split_lines;
@@ -945,7 +946,10 @@ pub fn load_settings(path: &Path) -> Loaded<Settings> {
 /// The settings in `text`, a file's contents; `origin` names it in
 /// warnings.
 pub fn parse_settings(text: &str, origin: &str) -> Loaded<Settings> {
-    let mut loaded = Loaded::<Settings>::default();
+    let mut loaded = Loaded {
+        value: themed_defaults(text),
+        warnings: Vec::new(),
+    };
     for (at, raw_line) in split_lines(text).enumerate() {
         let lineno = at + 1;
         let line = raw_line.trim();
@@ -974,10 +978,66 @@ pub fn parse_settings(text: &str, origin: &str) -> Loaded<Settings> {
     loaded
 }
 
+/// The defaults with the palette of the bundled theme `text` names, so a
+/// colour its file doesn't set (one added since it was saved) is that
+/// theme's, not the dark theme's.
+fn themed_defaults(text: &str) -> Settings {
+    let mut settings = Settings::default();
+    let theme = split_lines(text).find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        (name.trim() == THEME).then(|| value.trim())
+    });
+    for (name, value) in theme
+        .and_then(bundled_theme)
+        .into_iter()
+        .flat_map(|theme| theme_lines(theme, "palette."))
+    {
+        // the bundled themes are checked by their own tests: a line that
+        // won't apply leaves the dark default
+        if let Ok(entry) = entry(name)
+            && let Ok(value) = entry.parse(value)
+        {
+            let _ = entry.apply(&mut settings, value);
+        }
+    }
+    settings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use moosub_base::temp_dir::TempDir;
+
+    #[test]
+    fn a_colour_the_file_lacks_comes_from_its_theme() {
+        let loaded = parse_settings("theme = light\npalette.ui.grid_current_bg = #123456\n", "t");
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        let settings = loaded.value;
+        let light = parse_settings(crate::palette::LIGHT, "light").value;
+        assert_eq!(
+            settings
+                .get_by_name("palette.ui.grid_current_bg")
+                .map(|v| v.to_string())
+                .as_deref(),
+            Ok("#123456")
+        );
+        assert_eq!(
+            settings
+                .get_by_name("palette.ui.grid_current_unfocused_bg")
+                .map(|v| v.to_string()),
+            light
+                .get_by_name("palette.ui.grid_current_unfocused_bg")
+                .map(|v| v.to_string()),
+        );
+        assert_ne!(
+            settings
+                .get_by_name("palette.ui.grid_current_unfocused_bg")
+                .map(|v| v.to_string()),
+            Settings::default()
+                .get_by_name("palette.ui.grid_current_unfocused_bg")
+                .map(|v| v.to_string()),
+        );
+    }
 
     fn color(value: &str) -> Value {
         Value::Color(Color::parse(value).expect("a colour"))
