@@ -109,7 +109,7 @@ impl Window {
             "media_split",
             Axis::Horizontal,
             &ui.media_splitter_sizes,
-            0.0,
+            layout::HANDLE,
         );
         Self {
             grid: timed("making the grid", || Grid::new(setup)),
@@ -217,10 +217,7 @@ impl Window {
             self.fit_video(cx, media.size(), video_border);
         }
         let default = layout::video_16_9(media.size());
-        let [video, mut audio] = self.media_split.show(media, default);
-        // the panes touch: the spectrogram's border covers the video's
-        // inner one, so one line divides them
-        audio.min.x -= video_border.min(1.0);
+        let [video, audio] = self.media_split.show(media, default);
         bordered(
             ui,
             cx,
