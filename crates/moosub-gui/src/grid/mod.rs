@@ -21,6 +21,7 @@ mod text;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::lines::Lines;
 use eframe::egui::text::{CCursor, LayoutJob, TextWrapping};
 use eframe::egui::{
     Align, Color32, Event, FontId, Galley, MouseWheelSource, MouseWheelUnit, Painter, Pos2, Rect,
@@ -333,8 +334,8 @@ impl Grid {
                 .with_clip_rect(room.intersect(painter.clip_rect()))
                 .galley(pos, Arc::clone(galley), colors.window_fg);
         }
-        let separator = Stroke::new(1.0, colors.grid_sep);
-        painter.hline(header.x_range(), header.bottom() - 0.5, separator);
+        let lines = Lines::of(painter);
+        lines.bottom(painter, header, colors.grid_sep);
         for (at, row) in self.rows.iter().enumerate() {
             let hovered = self.hovered == Some(at);
             let offset = vec2(0.0, row.top);
@@ -358,7 +359,12 @@ impl Grid {
                     }
                 }
             }
-            painter.hline(header.x_range(), row.bottom - 0.5, separator);
+            lines.hline(
+                painter,
+                header.x_range(),
+                row.bottom - lines.width(),
+                colors.grid_sep,
+            );
         }
     }
 

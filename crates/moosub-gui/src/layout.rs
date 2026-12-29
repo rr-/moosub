@@ -10,7 +10,8 @@
 //! are saved (`ui.main_splitter_sizes` and friends, as `"a,b"` pixel
 //! counts, as Qt's) when a drag ends, not on every step of it.
 
-use eframe::egui::{CursorIcon, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use crate::lines::Lines;
+use eframe::egui::{CursorIcon, Id, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 /// How thick a splitter's handle is, in points: the room it grabs, and
 /// the gap between the panes of a splitter that has one.
@@ -207,9 +208,18 @@ impl Splitter {
         };
         if response.hovered() || response.dragged() {
             ui.ctx().set_cursor_icon(cursor);
-            let (from, to) = handle_line(self.grab, self.axis);
-            ui.painter()
-                .line_segment([from, to], Stroke::new(1.0, handle_color));
+            let (painter, lines, grab) = (ui.painter(), Lines::of(ui.painter()), self.grab);
+            let center = grab.center();
+            match self.axis {
+                Axis::Horizontal => {
+                    let x = center.x - lines.width() / 2.0;
+                    lines.vline(painter, x, grab.top(), grab.bottom(), handle_color);
+                }
+                Axis::Vertical => {
+                    let y = center.y - lines.width() / 2.0;
+                    lines.hline(painter, grab.x_range(), y, handle_color);
+                }
+            }
         }
         if response.dragged() {
             let delta = match self.axis {
@@ -229,23 +239,10 @@ impl Splitter {
     }
 }
 
-fn handle_line(handle: Rect, axis: Axis) -> (Pos2, Pos2) {
-    let center = handle.center();
-    match axis {
-        Axis::Horizontal => (
-            pos2(center.x, handle.top()),
-            pos2(center.x, handle.bottom()),
-        ),
-        Axis::Vertical => (
-            pos2(handle.left(), center.y),
-            pos2(handle.right(), center.y),
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::Pos2;
 
     #[test]
     fn saved_sizes_parse_as_two_pixel_counts() {

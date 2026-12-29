@@ -12,7 +12,8 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{Color32, Galley, Painter, Rect, Stroke, Ui, pos2, vec2};
+use crate::lines::Lines;
+use eframe::egui::{Color32, Galley, Painter, Rect, Ui, pos2, vec2};
 use moosub_core::document::subtitle::{LineId, SubtitleLine};
 use moosub_core::karaoke::{Syllable, move_boundary, parse_syllables};
 
@@ -234,15 +235,18 @@ impl Karaoke {
                 let sx0 = view.x_for_ms(start + syl.start_ms, w);
                 let sx1 = view.x_for_ms(start + syl.end_ms, w);
                 if index + 1 < syllables.len() && (0.0..=w).contains(&sx1) {
-                    let (color, width) = if style.picked == Some(index) {
+                    let (color, times) = if style.picked == Some(index) {
                         (colors.lane_edge_current, 2.0)
                     } else {
                         (style.edge, 1.0)
                     };
-                    let x = rect.left() + sx1.floor() + 0.5;
-                    painter.line_segment(
-                        [pos2(x, top), pos2(x, rect.bottom() - 1.0)],
-                        Stroke::new(width, color),
+                    Lines::of(painter).wide_vline(
+                        painter,
+                        rect.left() + sx1,
+                        top,
+                        rect.bottom() - 1.0,
+                        times,
+                        color,
                     );
                 }
                 let text_w = sx1 - sx0 - 4.0;

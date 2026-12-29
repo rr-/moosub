@@ -34,6 +34,7 @@ use crate::colors::ThemedColors;
 use crate::dpi;
 use crate::keys::{press, take_keys};
 use crate::layout;
+use crate::lines;
 use crate::palette;
 use crate::pane::{PaneCx, PaneSetup, Repaint};
 use crate::splash_child::{Handoff, SplashChild};
@@ -324,6 +325,8 @@ impl eframe::App for MoosubApp {
                 }
             }
         }
+        let line_width = self.session().core.editor.settings.ui.line_width;
+        lines::set_width(ui.ctx(), line_width);
         let (session, registry) = self.app.session_and_registry();
         let mut cx = PaneCx {
             session,

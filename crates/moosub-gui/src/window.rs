@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::lines::Lines;
 use eframe::egui::{
     Align2, FontId, Galley, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand,
     pos2, vec2,
@@ -340,11 +341,11 @@ fn bordered(
     width: f32,
     color: eframe::egui::Color32,
 ) {
+    let lines = Lines::of(ui.painter());
     if width > 0.0 {
-        ui.painter()
-            .rect_stroke(rect, 0.0, Stroke::new(width, color), StrokeKind::Inside);
+        lines.outline(ui.painter(), rect, width, color);
     }
-    child(ui, cx, pane, rect.shrink(width));
+    child(ui, cx, pane, rect.shrink(lines.width() * width));
 }
 
 #[cfg(test)]

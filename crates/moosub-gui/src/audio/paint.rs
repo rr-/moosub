@@ -14,10 +14,11 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::lines::Lines;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Align2, Color32, ColorImage, FontId, Galley, Painter, Rect, Stroke, StrokeKind, TextFormat,
-    TextureHandle, TextureOptions, Ui, pos2, vec2,
+    Align2, Color32, ColorImage, FontId, Galley, Painter, Rect, TextFormat, TextureHandle,
+    TextureOptions, Ui, pos2, vec2,
 };
 
 use crate::audio::view::{Overlay, View, ruler_intervals, tick_label};
@@ -31,10 +32,9 @@ pub(crate) fn font() -> FontId {
     FontId::proportional(FONT_SIZE)
 }
 
-/// A crisp one-point vertical line at `x`.
+/// A crisp thin vertical line, its left edge at `x`.
 pub(crate) fn vline(painter: &Painter, x: f32, top: f32, bottom: f32, color: Color32) {
-    let x = x.floor() + 0.5;
-    painter.line_segment([pos2(x, top), pos2(x, bottom)], Stroke::new(1.0, color));
+    Lines::of(painter).vline(painter, x, top, bottom, color);
 }
 
 /// A dashed vertical line; `offset` starts it with a gap.
@@ -46,11 +46,11 @@ pub(crate) fn dashed_vline(
     offset: bool,
     color: Color32,
 ) {
-    let x = x.floor() + 0.5;
+    let lines = Lines::of(painter);
     let mut y = top + if offset { MARK_DASH } else { 0.0 };
     while y < bottom {
         let end = (y + MARK_DASH).min(bottom);
-        painter.line_segment([pos2(x, y), pos2(x, end)], Stroke::new(1.0, color));
+        lines.vline(painter, x, y, end, color);
         y += 2.0 * MARK_DASH;
     }
 }
@@ -222,11 +222,7 @@ pub(crate) fn ruler(ui: &Ui, texts: &mut Texts, rect: Rect, view: &View, colors:
         let x = rect.left() + view.x_for_ms(*tick, w).clamp(0.0, w - 1.0);
         painter.galley(pos2(x + 4.0, top), Arc::clone(galley), colors.ruler_fg);
     }
-    painter.hline(
-        rect.x_range(),
-        top + height + 0.5,
-        Stroke::new(1.0, colors.lane_sep),
-    );
+    Lines::of(painter).hline(painter, rect.x_range(), top + height, colors.lane_sep);
 }
 
 /// The strip over the snapshot's (`rect`'s) bottom bar, painted on top
@@ -372,13 +368,8 @@ pub(crate) fn overlays(
                 colors.lane_edge_current,
             )
         };
-        painter.rect(
-            badge,
-            0.0,
-            badge_fill,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
+        painter.rect_filled(badge, 0.0, badge_fill);
+        Lines::of(painter).outline(painter, badge, 1.0, border);
         let edge = if overlay.is_current {
             colors.lane_edge_current
         } else {
@@ -528,12 +519,12 @@ impl BandImage {
 
 /// The band's bottom separator.
 pub(crate) fn bottom_separator(painter: &Painter, rect: Rect, color: Color32) {
-    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, color));
+    Lines::of(painter).bottom(painter, rect, color);
 }
 
-/// A 1 px line along `rect`'s top edge, inside it.
+/// A thin line along `rect`'s top edge, inside it.
 pub(crate) fn top_separator(painter: &Painter, rect: Rect, color: Color32) {
-    painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, color));
+    Lines::of(painter).top(painter, rect, color);
 }
 
 /// A snapshot run: `x0..x1` points across, whether current.

@@ -609,7 +609,12 @@ settings_group! {
     /// The window's last unmaximized size, `"width,height"` in points;
     /// empty: the built-in default.
     window_size: String = String::new();
+    /// How wide the video's border is, in thin lines.
     video_border_width: i64 = 1, Meta::min(0.0);
+    /// How wide the thin lines are (borders, separators, lane edges), in
+    /// screen pixels: whole ones, so each line is as crisp and as thick
+    /// as the others at a fractional scale.
+    line_width: i64 = 1, Meta::min(1.0);
     /// Everything in the window this many times bigger (text, rows,
     /// bands); read at startup (as Qt's `QT_SCALE_FACTOR`, which wins if
     /// it's set).
@@ -1200,7 +1205,7 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 8 + 21);
+        assert_eq!(names.len(), 25 + 59 + 9 + 21);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
