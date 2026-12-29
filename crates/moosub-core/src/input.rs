@@ -43,13 +43,15 @@ use crate::document::subs_query::ensure_visual_selection;
 use crate::editor::InputState;
 use crate::field_edit::FieldEdit;
 use crate::key_observer::KeyPress;
-use crate::keymap::{Binding, CommandKind, Keymap, Mode, unwrap_move};
+use crate::keymap::{Binding, CommandKind, Keymap, Mode, literal_key, unwrap_move};
 use crate::registers::RegisterName;
 use crate::session::Core;
 use crate::state::VimMode;
 
 /// Feeds one key press to the editor.
 pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandResult {
+    // the keymap holds `<` itself, the frontend may send it as `<lt>`
+    let key = literal_key(key);
     // a second handle, not a borrow of the editor: the command a key runs
     // may change the keymap (`:bind`)
     let keymap = Arc::clone(&core.editor.keymap);
@@ -746,6 +748,21 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    #[test]
+    fn a_key_sent_by_its_name_runs_its_binding() {
+        let mut m = Machine::timing(6);
+        let keymap = Arc::get_mut(&mut m.core.editor.keymap).unwrap();
+        keymap.add(Binding::Command {
+            mode: Mode::Timing,
+            keys: vec!["<".to_owned()],
+            kind: CommandKind::Command,
+            target: "relative".to_owned(),
+            args: vec!["2".to_owned()],
+        });
+        m.press("<lt>");
+        assert_eq!(m.subs().current_sub(), Some(2));
     }
 
     #[test]

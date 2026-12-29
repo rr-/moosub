@@ -343,6 +343,16 @@ pub fn spell_key(key: &str) -> &str {
         .map_or(key, |(name, _)| name)
 }
 
+/// `key` with a name [`spell_key`] gives read back as its character:
+/// `<` for `<lt>`, as a frontend may send it, since a lone `<` would
+/// start a key name.
+pub fn literal_key(key: &str) -> &str {
+    NAMED_LITERALS
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map_or(key, |(_, literal)| literal)
+}
+
 /// A line of a bindings file that can't be used; the text is Python's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeymapError(pub String);
