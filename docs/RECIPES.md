@@ -127,6 +127,23 @@ xterm-256 indices as values.
 4. Keep its layout maths in `layout.rs` as pure functions on `Rect`s,
    so it can be tested without a window.
 
+## Retake the README screenshot
+
+Retake it when the look changes, from the installed editor
+(`scripts/install.sh` first):
+
+```sh
+scripts/screenshot.sh path/to/mako/01.moo 63
+```
+
+It opens the file on its own Xvfb display with a copy of your config,
+so the theme and palette are yours and nothing is written back, puts
+the cursor on line 63 in a 1440x820 window, waits for the spectrogram
+and the video band to fill in (a minute or two), and writes
+`docs/assets/screenshot.png`. The episode is Mahou no Mako-chan #01,
+which isn't in this repository; any `.moo` with its media works. It
+needs Xvfb, xdotool and ImageMagick.
+
 ## Before committing
 
 Run `scripts/lint.sh` (it must print `== ok`), `cargo test`, then
