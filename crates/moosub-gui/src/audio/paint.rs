@@ -301,6 +301,7 @@ pub(crate) fn badge_rect(
 /// a badge and the text in each line's lane.
 #[expect(
     clippy::too_many_lines,
+    clippy::too_many_arguments,
     reason = "one pass over the lanes, as in Python"
 )]
 pub(crate) fn overlays(
@@ -310,6 +311,7 @@ pub(crate) fn overlays(
     top: f32,
     view: &View,
     overlays: &[Overlay],
+    current_fill: Color32,
     colors: &ThemedColors,
 ) {
     let painter = ui.painter();
@@ -323,7 +325,7 @@ pub(crate) fn overlays(
             continue;
         }
         let fill = if overlay.is_current {
-            colors.sub_ghost_current_fill
+            current_fill
         } else {
             colors.ghost_fill_other
         };

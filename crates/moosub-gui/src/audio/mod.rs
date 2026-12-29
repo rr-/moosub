@@ -84,6 +84,9 @@ pub(crate) struct Audio {
     pts_ms: Option<i64>,
     delay_ms: i64,
     timing: bool,
+    /// Whether the keys work on the timing: the current line's span is
+    /// painted stronger then.
+    focused: bool,
     current: Option<(i64, i64)>,
     overlays: Vec<Overlay>,
     lane_ends: Vec<i64>,
@@ -168,6 +171,7 @@ impl Audio {
             pts_ms: None,
             delay_ms: 0,
             timing: false,
+            focused: false,
             current: None,
             overlays: Vec::new(),
             lane_ends: Vec::new(),
@@ -540,6 +544,11 @@ impl Audio {
             top,
             &self.view,
             &self.overlays,
+            if self.focused {
+                colors.sub_ghost_current_focused_fill
+            } else {
+                colors.sub_ghost_current_fill
+            },
             colors,
         );
         let under_ruler = painter.with_clip_rect(
@@ -756,6 +765,7 @@ impl Pane for Audio {
         let settings = &core.editor.settings;
         self.delay_ms = settings.audio_delay;
         self.timing = core.editor.modal.mode == VimMode::Timing;
+        self.focused = core.editor.modal.is_timing();
         let Some(open) = active else {
             self.current = None;
             self.karaoke.sync(&[], None, None);

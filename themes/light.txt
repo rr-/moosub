@@ -47,8 +47,13 @@ palette.ui.lane_edge_current = #ff50a0
 palette.ui.lane_sep = #c8c8c8
 palette.ui.grid_sep = #cccccc
 palette.ui.sub_ghost_current_fill = #ff50a032
+# The current line's span in timing mode.
+palette.ui.sub_ghost_current_focused_fill = #ff50a064
 palette.ui.ghost_fill_other = #2020200d
-palette.ui.grid_current_bg = #ff9fcaff
+# The current line while the keys work on the grid, and the active tab.
+palette.ui.grid_current_bg = #ffcfe4ff
+# The current line while the keys work on the timing.
+palette.ui.grid_current_unfocused_bg = #ffebf4ff
 palette.ui.grid_selected_bg = #c8f0d2cc
 palette.ui.grid_hover_bg = #ff8c0028
 palette.ui.grid_match_fg = #c05000

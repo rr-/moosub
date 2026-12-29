@@ -240,6 +240,19 @@ pub struct Modal {
     pub unglued: Unglued,
 }
 
+impl Modal {
+    /// Whether the keys work on the timing: in timing mode, or on the
+    /// command line or in an operator started from it.
+    pub fn is_timing(&self) -> bool {
+        let mode = match self.mode {
+            VimMode::CommandLine => self.command_line_return,
+            VimMode::OpPending => self.operator_return,
+            mode => mode,
+        };
+        mode == VimMode::Timing
+    }
+}
+
 /// The mode and field edit (cursor and all) `timing_once` goes back to
 /// once its key has run (Python's `Editor._timing_once`).
 #[derive(Debug)]

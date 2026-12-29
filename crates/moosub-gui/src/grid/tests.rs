@@ -18,6 +18,7 @@ use moosub_lua::plugins::Plugins;
 
 use super::*;
 use crate::colors::ThemedColors;
+use crate::grid::model::CurrentMode;
 use crate::pane::{PaneSetup, Repaint};
 
 const SCREEN: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(900.0, 400.0));
@@ -354,10 +355,38 @@ fn char_index_counts_characters_before_a_byte() {
 }
 
 #[test]
+fn the_current_line_is_pale_while_the_keys_work_on_the_timing() {
+    let mut fixture = Fixture::new();
+    fixture.frame(Vec::new());
+    let current = |fixture: &Fixture| fixture.grid.model.rows[0].current;
+    assert_eq!(current(&fixture), Some(CurrentMode::Focused));
+    for (mode, back, shown) in [
+        (VimMode::Timing, VimMode::Normal, CurrentMode::Unfocused),
+        (VimMode::TextInsert, VimMode::Normal, CurrentMode::Focused),
+        // the command line counts as the mode it goes back to
+        (
+            VimMode::CommandLine,
+            VimMode::Timing,
+            CurrentMode::Unfocused,
+        ),
+        (VimMode::TextNormal, VimMode::Normal, CurrentMode::Focused),
+    ] {
+        let modal = &mut fixture.session.core.editor.modal;
+        modal.mode = mode;
+        modal.command_line_return = back;
+        fixture.grid.model.rows[0].dirty = false;
+        // a mode change alone recolours the line
+        fixture.grid.refresh(Topic::MODE, &fixture.session.core);
+        assert_eq!(current(&fixture), Some(shown));
+        assert!(fixture.grid.model.rows[0].dirty);
+    }
+}
+
+#[test]
 fn a_popup_key_does_not_refresh_the_rows() {
     let mut fixture = Fixture::new();
     fixture.frame(Vec::new());
-    assert!(fixture.grid.model.rows[0].current);
+    assert!(fixture.grid.model.rows[0].current.is_some());
     // the cursor moves behind the pane's back: only a topic it listens
     // to shows it
     fixture
@@ -370,7 +399,7 @@ fn a_popup_key_does_not_refresh_the_rows() {
         .subs
         .set_current(Some(4));
     fixture.grid.refresh(Topic::OVERLAY, &fixture.session.core);
-    assert!(fixture.grid.model.rows[0].current);
+    assert!(fixture.grid.model.rows[0].current.is_some());
     fixture.grid.refresh(Topic::CURSOR, &fixture.session.core);
-    assert!(!fixture.grid.model.rows[0].current);
+    assert!(fixture.grid.model.rows[0].current.is_none());
 }

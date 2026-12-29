@@ -18,6 +18,7 @@ use moosub_core::document::Document;
 use moosub_core::document::languages::{NOTE, column_keys, shows_neutral, text_of};
 use moosub_core::document::subs_query::{compile_query, extend_spans};
 use moosub_core::document::subtitle::{LineKind, SubtitleLine};
+use moosub_core::editor::Modal;
 use moosub_core::field_edit::FieldName;
 use moosub_core::problems::{Environment, checking_language};
 use moosub_core::session::Core;
@@ -216,10 +217,6 @@ pub(crate) struct ColumnView {
 
 /// What one line on show looks like.
 #[derive(Debug, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts about a line, as Python's LineState has them"
-)]
 pub(crate) struct Row {
     /// The line's index in the document.
     pub(crate) index: usize,
@@ -234,7 +231,8 @@ pub(crate) struct Row {
     pub(crate) texts: Vec<String>,
     pub(crate) comment: bool,
     pub(crate) accent: Option<Accent>,
-    pub(crate) current: bool,
+    /// How the current line is highlighted, `None` on the others.
+    pub(crate) current: Option<CurrentMode>,
     pub(crate) selected: bool,
     /// The most lines any of its texts has: how many grid rows it takes.
     pub(crate) units: usize,
@@ -248,6 +246,32 @@ pub(crate) struct Row {
     pub(crate) problems: Vec<(usize, usize)>,
     /// What the row shows changed since it was last painted.
     pub(crate) dirty: bool,
+}
+
+/// How strongly the current line is highlighted: strongly while the keys
+/// work on the grid, palely while they work on the timing, so which pane
+/// they go to shows at a glance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CurrentMode {
+    Focused,
+    Unfocused,
+}
+
+impl CurrentMode {
+    pub(crate) fn of(modal: &Modal) -> Self {
+        if modal.is_timing() {
+            Self::Unfocused
+        } else {
+            Self::Focused
+        }
+    }
+
+    const fn bg(self, colors: &ThemedColors) -> Color32 {
+        match self {
+            Self::Focused => colors.grid_current_bg,
+            Self::Unfocused => colors.grid_current_unfocused_bg,
+        }
+    }
 }
 
 impl Row {
@@ -268,8 +292,8 @@ impl Row {
         {
             return Some(background);
         }
-        if self.current {
-            return Some(colors.grid_current_bg);
+        if let Some(mode) = self.current {
+            return Some(mode.bg(colors));
         }
         self.accent.map(|accent| accent.bg(colors))
     }
@@ -543,6 +567,20 @@ impl GridModel {
     }
 
     /// Updates the rows from `core`; whether any changed.
+    /// Recolours the current line for the mode the editor is now in: all
+    /// a mode change touches.
+    pub(crate) fn update_mode(&mut self, core: &Core) {
+        let mode = CurrentMode::of(&core.editor.modal);
+        for row in &mut self.rows {
+            if let Some(current) = &mut row.current
+                && *current != mode
+            {
+                *current = mode;
+                row.dirty = true;
+            }
+        }
+    }
+
     pub(crate) fn update(&mut self, core: &Core) -> bool {
         let Some(open) = core.documents.active() else {
             let changed = !self.rows.is_empty();
@@ -554,6 +592,7 @@ impl GridModel {
         let editor = &core.editor;
         let subs = &document.subs;
         let keys = column_keys(document);
+        let mode = CurrentMode::of(&editor.modal);
         self.update_columns(document, keys.as_deref());
 
         let top = editor.viewport.top.min(subs.count());
@@ -620,7 +659,7 @@ impl GridModel {
 
             let comment = line.kind == LineKind::Comment;
             let accent = Accent::of(&line.actor);
-            let current = subs.current_sub() == Some(index);
+            let current = (subs.current_sub() == Some(index)).then_some(mode);
             let selected = subs
                 .selection
                 .as_ref()

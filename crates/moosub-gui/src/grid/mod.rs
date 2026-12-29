@@ -488,7 +488,7 @@ impl Grid {
         let Some(note) = self.model.column_for_field(FieldName::Note) else {
             return;
         };
-        let Some(at) = self.model.rows.iter().position(|row| row.current) else {
+        let Some(at) = self.model.rows.iter().position(|row| row.current.is_some()) else {
             return;
         };
         // none, or the top row: no row above to use
@@ -658,7 +658,7 @@ impl CellLayout<'_> {
         let colors = &self.laid.colors;
         let scratch = &mut *self.scratch;
         let text = row.cell(column);
-        let compacted = if column >= COLUMN_TEXT && !row.current {
+        let compacted = if column >= COLUMN_TEXT && row.current.is_none() {
             compact_tags(text)
         } else {
             None
@@ -783,6 +783,7 @@ impl Pane for Grid {
     fn topics(&self) -> Topic {
         Topic::DOCUMENT
             | Topic::CURSOR
+            | Topic::MODE
             | Topic::VIEWPORT
             | Topic::OVERLAY
             | Topic::SETTINGS
@@ -791,12 +792,15 @@ impl Pane for Grid {
 
     fn refresh(&mut self, topics: Topic, core: &Core) {
         // the rows hold the lines, the cursor and selection marks, the
-        // window, the matches and the misspellings; a popup or the text
-        // being typed only moves the field editor over a row
+        // window, the matches and the misspellings; a mode only recolours
+        // the current line; a popup or the text being typed only moves the
+        // field editor over a row
         if topics.intersects(
             Topic::DOCUMENT | Topic::CURSOR | Topic::VIEWPORT | Topic::SETTINGS | Topic::MEDIA,
         ) {
             self.model.update(core);
+        } else if topics.contains(Topic::MODE) {
+            self.model.update_mode(core);
         }
         if topics.intersects(Topic::OVERLAY | Topic::CURSOR | Topic::DOCUMENT) {
             self.editing = editing_of(core);
