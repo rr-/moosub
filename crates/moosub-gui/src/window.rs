@@ -215,7 +215,11 @@ impl Window {
         #[expect(clippy::cast_precision_loss, reason = "a border of a few pixels")]
         let video_border = cx.core().editor.settings.ui.video_border_width as f32;
         if std::mem::take(&mut cx.core_mut().editor.fit_video_requested) {
-            self.fit_video(cx, media.size(), video_border);
+            self.fit_video(
+                cx,
+                media.size(),
+                video_border * Lines::of(ui.painter()).width(),
+            );
         }
         let default = layout::video_16_9(media.size());
         let [video, audio] = self.media_split.show(media, default);
@@ -345,7 +349,7 @@ fn bordered(
     if width > 0.0 {
         lines.outline(ui.painter(), rect, width, color);
     }
-    child(ui, cx, pane, rect.shrink(lines.width() * width));
+    child(ui, cx, pane, lines.inside(rect, width));
 }
 
 #[cfg(test)]

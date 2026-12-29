@@ -97,10 +97,7 @@ impl Lines {
     /// A border `times` as wide as a line, inside `rect`.
     pub(crate) fn outline(self, painter: &Painter, rect: Rect, times: f32, color: Color32) {
         let width = self.width() * times;
-        let rect = Rect::from_min_max(
-            pos2(self.edge(rect.left()), self.edge(rect.top())),
-            pos2(self.edge(rect.right()), self.edge(rect.bottom())),
-        );
+        let rect = self.snap(rect);
         let sides = [
             Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + width)),
             Rect::from_min_max(pos2(rect.left(), rect.bottom() - width), rect.max),
@@ -112,9 +109,19 @@ impl Lines {
         }
     }
 
-    /// `at` moved onto the pixel grid.
-    fn edge(self, at: f32) -> f32 {
-        (at * self.ppp).round() / self.ppp
+    /// What a border `times` as wide as a line leaves inside `rect`, on
+    /// the pixel grid as the border is.
+    pub(crate) fn inside(self, rect: Rect, times: f32) -> Rect {
+        self.snap(rect).shrink(self.width() * times)
+    }
+
+    /// `rect` with its edges moved onto the pixel grid.
+    fn snap(self, rect: Rect) -> Rect {
+        let edge = |at: f32| (at * self.ppp).round() / self.ppp;
+        Rect::from_min_max(
+            pos2(edge(rect.left()), edge(rect.top())),
+            pos2(edge(rect.right()), edge(rect.bottom())),
+        )
     }
 }
 
@@ -148,6 +155,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_border_leaves_its_inside_on_the_pixel_grid() {
+        let lines = Lines::new(1.0, 1.5);
+        let rect = Rect::from_min_max(pos2(4.1, 4.1), pos2(100.2, 50.3));
+        let inside = lines.inside(rect, 1.0);
+        for edge in [inside.left(), inside.top(), inside.right(), inside.bottom()] {
+            assert!(((edge * 1.5) - (edge * 1.5).round()).abs() < 1e-3, "{edge}");
+        }
+        assert!((lines.snap(rect).width() - inside.width() - 2.0 / 1.5).abs() < 1e-4);
     }
 
     #[test]

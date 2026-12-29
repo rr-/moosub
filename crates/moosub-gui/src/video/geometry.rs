@@ -81,6 +81,22 @@ pub(crate) fn fit(area: Rect, aspect: f32, ppp: f32) -> Rect {
     } else {
         vec2(area.width(), area.width() / aspect)
     };
+    // a bar that rounds to a pixel or none is a rounding's, not the
+    // picture's: the picture fills that side, stretched by too little to
+    // see
+    let fills = |room: f32, side: f32| (room - side) * ppp < 1.5;
+    let size = vec2(
+        if fills(area.width(), size.x) {
+            area.width()
+        } else {
+            size.x
+        },
+        if fills(area.height(), size.y) {
+            area.height()
+        } else {
+            size.y
+        },
+    );
     let min = area.center() - size / 2.0;
     let snap = |v: Vec2| (v * ppp).round() / ppp;
     let min = snap(min.to_vec2());
@@ -213,6 +229,17 @@ mod tests {
             rect,
             Rect::from_min_size(pos2(10.0, 120.0), vec2(400.0, 200.0))
         );
+    }
+
+    #[test]
+    fn a_pixel_bar_left_by_rounding_is_filled() {
+        // 16:9 at 300 points high is 533.3 wide: in a pane 534 wide at
+        // 1.5 px a point the bar would be one pixel
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(534.0, 300.0));
+        assert_eq!(fit(area, 16.0 / 9.0, 1.5), area);
+        // two pixels is a bar
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(534.7, 300.0));
+        assert!(fit(area, 16.0 / 9.0, 1.5).width() < 534.0);
     }
 
     #[test]
