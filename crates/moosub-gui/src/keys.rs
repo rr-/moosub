@@ -282,6 +282,9 @@ mod tests {
             (Key::V, CTRL, "<c-v>"),
             (Key::Comma, CTRL, "<c-,>"),
             (Key::Minus, CTRL, "<c-->"),
+            (Key::Equals, CTRL, "<c-=>"),
+            (Key::Plus, CTRL | SHIFT, "<c-+>"),
+            (Key::Num0, CTRL, "<c-0>"),
             (Key::Num1, CTRL, "<c-1>"),
             (Key::OpenBracket, CTRL, "<c-[>"),
         ] {

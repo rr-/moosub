@@ -325,6 +325,21 @@ fn the_waveform_zooms_scrolls_and_resets() {
     assert_eq!(core.editor.settings.waveform_span_ms, 100);
 }
 
+#[test]
+fn the_window_zooms_by_tenths_within_bounds_and_resets() {
+    let (mut core, registry, _plugins) = setup(&["a"]);
+    with_count(&mut core, &registry, "zoom_ui", 3, &["1"]);
+    run(&mut core, &registry, "zoom_ui -1");
+    assert!((core.editor.settings.ui.scale - 1.2).abs() < 1e-9);
+    assert_eq!(core.editor.flash.as_deref(), Some("Zoom: 120%"));
+    run(&mut core, &registry, "zoom_ui 100");
+    assert!((core.editor.settings.ui.scale - 4.0).abs() < 1e-9);
+    run(&mut core, &registry, "zoom_ui -100");
+    assert!((core.editor.settings.ui.scale - 0.5).abs() < 1e-9);
+    run(&mut core, &registry, "reset_ui_zoom");
+    assert!((core.editor.settings.ui.scale - 1.0).abs() < 1e-9);
+}
+
 /// What the waveform pane's gestures invoke.
 #[test]
 fn the_waveform_pane_invokes_the_lua_commands() {

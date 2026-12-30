@@ -6,8 +6,8 @@
 //! has none of it: every size is in points, the display's scale
 //! (fractional or not) maps points to pixels, and strokes are snapped to
 //! pixels when painted. What is left is the `ui.scale` setting, which
-//! Python fed to `QT_SCALE_FACTOR` and which becomes egui's zoom factor,
-//! applied once at start-up as the setting needs a restart.
+//! Python fed to `QT_SCALE_FACTOR` (read at start-up) and which becomes
+//! egui's zoom factor, applied again whenever the setting changes.
 
 /// The zoom factor for the `ui.scale` setting; the setting's own minimum
 /// keeps it positive, and a value egui cannot use is 1.

@@ -106,6 +106,8 @@ impl MoosubApp {
         let settings = &session.core.editor.settings;
         let colors = ThemedColors::new(&settings.palette.ui);
         ctx.set_visuals(palette::visuals(&colors));
+        // the zoom keys are bindings (`:zoom_ui`), which save ui.scale
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
         ctx.set_zoom_factor(dpi::zoom_factor(settings.ui.scale));
         let Session { core, buses, .. } = session;
         let mut window = Window::new(&mut PaneSetup {
@@ -290,10 +292,14 @@ impl eframe::App for MoosubApp {
                 log::warn!("cannot save the settings: {error}");
             }
         }
-        if topics.intersects(Topic::SETTINGS)
-            && self.colors.update(&core.editor.settings.palette.ui)
-        {
-            ctx.set_visuals(palette::visuals(&self.colors));
+        if topics.intersects(Topic::SETTINGS) {
+            if self.colors.update(&core.editor.settings.palette.ui) {
+                ctx.set_visuals(palette::visuals(&self.colors));
+            }
+            let zoom = dpi::zoom_factor(core.editor.settings.ui.scale);
+            if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
+                ctx.set_zoom_factor(zoom);
+            }
         }
         if !topics.is_empty() {
             self.window.refresh(topics, core);

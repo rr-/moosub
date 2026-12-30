@@ -360,6 +360,7 @@ impl Meta {
         }
     }
 
+    #[allow(dead_code, reason = "no setting is read only at startup now")]
     const fn restart(self) -> Self {
         Self {
             restart: true,
@@ -616,9 +617,8 @@ settings_group! {
     /// as the others at a fractional scale.
     line_width: i64 = 1, Meta::min(1.0);
     /// Everything in the window this many times bigger (text, rows,
-    /// bands); read at startup (as Qt's `QT_SCALE_FACTOR`, which wins if
-    /// it's set).
-    scale: f64 = 1.0, Meta::min(0.5).restart();
+    /// bands), as egui's zoom; `:zoom_ui` steps it.
+    scale: f64 = 1.0, Meta::min(0.5);
 }
 
 settings_group! {
@@ -1229,7 +1229,7 @@ mod tests {
 
     #[test]
     fn restart_and_bool_are_asked_by_name() {
-        assert_eq!(needs_restart("ui.scale"), Ok(true));
+        assert_eq!(needs_restart("ui.scale"), Ok(false));
         assert_eq!(needs_restart("scrolloff"), Ok(false));
         assert_eq!(is_bool_setting("furigana"), Ok(true));
         assert_eq!(is_bool_setting("scrolloff"), Ok(false));

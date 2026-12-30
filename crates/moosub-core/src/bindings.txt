@@ -4,6 +4,12 @@ any <c-q> q
 any <c-s> w
 any <f11> toggle_fullscreen
 any <a-enter> toggle_fullscreen
+# the window's zoom, as a browser's; timing mode zooms the spectrogram
+# instead (<c-+> is what a layout with + over = sends with shift held)
+any <c--> zoom_ui -1
+any <c-=> zoom_ui 1
+any <c-+> zoom_ui 1
+any <c-0> reset_ui_zoom
 # one timing-mode key (or chord) from any mode, then back, as vim's <c-o>
 any <c-t> timing_once
 # ctrl is for text and the app, alt for time and media: the alt keys
@@ -54,6 +60,10 @@ timing  o          sub_seek_to_other_boundary
 timing  -          zoom_waveform 1 --seconds
 timing  =          zoom_waveform -1 --seconds
 timing  z0         reset_waveform_zoom
+timing  <c-->      zoom_waveform 1 --seconds
+timing  <c-=>      zoom_waveform -1 --seconds
+timing  <c-+>      zoom_waveform -1 --seconds
+timing  <c-0>      reset_waveform_zoom
 
 # visual: whole subtitles, from V in normal mode; the keys work on the
 # selection
