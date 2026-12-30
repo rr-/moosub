@@ -291,6 +291,9 @@ impl eframe::App for MoosubApp {
             if let Err(error) = autosave.pump(&core.editor.settings) {
                 log::warn!("cannot save the settings: {error}");
             }
+            if let Err(error) = autosave.pump_history(&core.editor) {
+                log::warn!("cannot save the command history: {error}");
+            }
         }
         if topics.intersects(Topic::SETTINGS) {
             if self.colors.update(&core.editor.settings.palette.ui) {

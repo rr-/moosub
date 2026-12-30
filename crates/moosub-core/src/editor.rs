@@ -311,6 +311,9 @@ pub struct Editor {
     pub command_history: Vec<String>,
     /// What was searched for with `/` and `?`, oldest first.
     pub search_history: Vec<String>,
+    /// Bumped whenever a line is added to either history, so the
+    /// frontend knows when to save them.
+    pub history_generation: u64,
     pub flash: Option<String>,
     /// The installed font families, for the frontend to fill in: the
     /// style edit popup's `<c-a>`/`<c-x>` cycle the font name through them.
@@ -561,12 +564,16 @@ impl Editor {
 
     /// Remembers an executed line, dropping an earlier copy of it.
     pub fn remember_command(&mut self, line: &str) {
-        remember(&mut self.command_history, line);
+        if remember(&mut self.command_history, line) {
+            self.history_generation += 1;
+        }
     }
 
     /// Remembers a search, dropping an earlier copy of it.
     pub fn remember_search(&mut self, query: &str) {
-        remember(&mut self.search_history, query);
+        if remember(&mut self.search_history, query) {
+            self.history_generation += 1;
+        }
     }
 
     /// Steps through the history entries that start with what was typed
@@ -611,12 +618,14 @@ impl Editor {
 
 /// Appends `line` to `history`, dropping an earlier copy; a blank line
 /// is not kept.
-fn remember(history: &mut Vec<String>, line: &str) {
-    if line.trim().is_empty() {
-        return;
+/// Whether `history` changed: not for a blank line or the last one again.
+fn remember(history: &mut Vec<String>, line: &str) -> bool {
+    if line.trim().is_empty() || history.last().is_some_and(|last| last == line) {
+        return false;
     }
     history.retain(|old| old != line);
     history.push(line.to_owned());
+    true
 }
 
 #[cfg(test)]

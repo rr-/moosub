@@ -2,8 +2,7 @@
 //! the entry point: the arguments, the logger and the editor's start-up
 //! wiring, shared with `moosub` through [`moosub_app::App`].
 //!
-//! Not ported: the history file and the usage log, which the core has
-//! not got yet.
+//! Not ported: the usage log, which the core has not got yet.
 
 // A release build on Windows has no console window of its own. `moosub`
 // (the console program: `run`, `export`, `--help`) stays a console
@@ -45,7 +44,8 @@ use std::sync::{Arc, OnceLock};
 use eframe::egui::{self, ViewportBuilder};
 use moosub_app::{App, Options, SceneCuts};
 use moosub_core::app_setup::{
-    SettingsAutosave, load_bundled_keymap, load_persisted_keymap, wire_recovery,
+    SettingsAutosave, load_bundled_keymap, load_persisted_history, load_persisted_keymap,
+    wire_recovery,
 };
 use moosub_core::config::Paths;
 use moosub_core::stderr_log;
@@ -83,8 +83,9 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<Args
 
 /// Wires the opened session: the keymaps (the bundled one after the
 /// plugins, whose commands its bindings may name, then the user's), the
-/// load's failures flashed, the views remembered and the recovery
-/// copies; the settings' autosave where there is a config directory.
+/// load's failures flashed, the views remembered, the command history
+/// and the recovery copies; the settings' autosave where there is a
+/// config directory.
 fn wire(app: &mut App, paths: Option<&Paths>) -> Option<SettingsAutosave> {
     let failures = app.take_failures();
     let plugin_errors = app.plugin_errors().to_vec();
@@ -114,6 +115,9 @@ fn wire(app: &mut App, paths: Option<&Paths>) -> Option<SettingsAutosave> {
     paths.map(|paths| {
         for warning in load_persisted_keymap(&mut core.editor, paths, registry) {
             log::warn!("bindings: {warning}");
+        }
+        for warning in load_persisted_history(&mut core.editor, paths) {
+            log::warn!("history: {warning}");
         }
         for index in 0..core.documents.len() {
             if let Some(open) = core.documents.get_mut(index) {

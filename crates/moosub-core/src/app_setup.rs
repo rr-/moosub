@@ -10,12 +10,14 @@
 //!   [`Debouncer`].
 //! - Plugins load through a [`PluginHost`], which the Lua round provides;
 //!   core knows no scripting runtime.
-//! - History persistence and the usage log are not wired yet: the editor
-//!   keeps its command history as a plain list, not an
-//!   [`EntryHistory`](crate::history_persistence::EntryHistory).
+//! - The command and search history are saved by [`SettingsAutosave`]
+//!   (the GUI's; the headless runner neither loads nor saves them) right
+//!   after a line is added, not debounced; the editor keeps them as plain
+//!   lists, not [`EntryHistory`].
+//! - The usage log is not wired yet.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +26,7 @@ use crate::cmd::Registry;
 use crate::config::Paths;
 use crate::debounce::{Clock, Debouncer, SystemClock};
 use crate::editor::Editor;
+use crate::history_persistence::{EntryHistory, History, load_history, save_history};
 use crate::keymap::{BUNDLED_BINDINGS, CommandCatalog, Keymap, UserBindings, load_keymap_overlay};
 use crate::recovery::Recovery;
 use crate::session::Core;
@@ -36,6 +39,15 @@ pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(300);
 /// The user's saved settings, and what was skipped loading them.
 pub fn load_persisted_settings(paths: &Paths) -> Loaded<Settings> {
     load_settings(&paths.settings_path())
+}
+
+/// Puts the command and search history a previous run saved back into
+/// `editor`; what was skipped, for the log.
+pub fn load_persisted_history(editor: &mut Editor, paths: &Paths) -> Vec<String> {
+    let loaded = load_history(&paths.history_path());
+    editor.command_history = loaded.value.command.entries;
+    editor.search_history = loaded.value.search.entries;
+    loaded.warnings
 }
 
 /// The bundled bindings, for `catalog`'s commands, and the
@@ -102,12 +114,16 @@ pub fn load_user_plugins(
 
 /// Writes the settings to the user's file a moment after they last
 /// changed. [`flush`](Self::flush) on a clean quit, so a change right
-/// before it is not lost.
+/// before it is not lost. The command and search history go to their
+/// own file as soon as a line is added ([`pump_history`](Self::pump_history)).
 #[derive(Debug)]
 pub struct SettingsAutosave<C: Clock = SystemClock> {
-    path: std::path::PathBuf,
+    path: PathBuf,
     debouncer: Debouncer,
     clock: C,
+    history_path: PathBuf,
+    /// The editor's `history_generation` last written.
+    history_saved: u64,
 }
 
 impl SettingsAutosave {
@@ -122,7 +138,26 @@ impl<C: Clock> SettingsAutosave<C> {
             path: paths.settings_path(),
             debouncer: Debouncer::new(AUTOSAVE_DELAY),
             clock,
+            history_path: paths.history_path(),
+            history_saved: 0,
         }
+    }
+
+    /// Writes `editor`'s command and search history if a line was added
+    /// to either since the last write.
+    pub fn pump_history(&mut self, editor: &Editor) -> io::Result<()> {
+        if editor.history_generation == self.history_saved {
+            return Ok(());
+        }
+        self.history_saved = editor.history_generation;
+        let owned = |entries: &[String]| EntryHistory {
+            entries: entries.to_vec(),
+        };
+        let history = History {
+            command: owned(&editor.command_history),
+            search: owned(&editor.search_history),
+        };
+        save_history(&history, &self.history_path)
     }
 
     /// Notes what a pump returned: a settings change schedules a write.
@@ -169,6 +204,34 @@ mod tests {
         let mut registry = Registry::new();
         builtin::register(&mut registry).unwrap();
         registry
+    }
+
+    #[test]
+    fn the_history_is_saved_once_a_line_is_added_and_loads_back() {
+        let dir = TempDir::new();
+        let paths = Paths::under(dir.path());
+        let mut autosave = SettingsAutosave::with_clock(&paths, ManualClock::new());
+        let mut editor = Editor::default();
+        autosave.pump_history(&editor).unwrap();
+        assert!(!paths.history_path().exists());
+        editor.remember_command("set furigana");
+        editor.remember_command("w");
+        editor.remember_search("ruby");
+        autosave.pump_history(&editor).unwrap();
+        // the same line again changes nothing, so nothing is written
+        fs::remove_file(paths.history_path()).unwrap();
+        editor.remember_command("w");
+        autosave.pump_history(&editor).unwrap();
+        assert!(!paths.history_path().exists());
+        editor.remember_command("set furigana");
+        autosave.pump_history(&editor).unwrap();
+
+        let mut fresh = Editor::default();
+        let warnings = load_persisted_history(&mut fresh, &paths);
+
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(fresh.command_history, ["w", "set furigana"]);
+        assert_eq!(fresh.search_history, ["ruby"]);
     }
 
     #[test]
