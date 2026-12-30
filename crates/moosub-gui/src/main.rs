@@ -142,7 +142,7 @@ fn main() -> ExitCode {
         log::LevelFilter::Warn
     });
     mark("main");
-    let cjk = std::thread::spawn(fonts::find_cjk);
+    let fallbacks = std::thread::spawn(fonts::find_fallbacks);
     let paths = Paths::discover();
     // the waker is made before the window: a wake before it exists is
     // dropped, and the first frame drives the players anyway
@@ -191,8 +191,10 @@ fn main() -> ExitCode {
         native,
         Box::new(move |cc| {
             mark("the window is made");
-            let cjk = timed("waiting for the CJK font", || cjk.join().ok().flatten());
-            fonts::install(&cc.egui_ctx, cjk);
+            let fallbacks = timed("waiting for the fallback fonts", || {
+                fallbacks.join().unwrap_or_default()
+            });
+            fonts::install(&cc.egui_ctx, fallbacks);
             let _ = window.set(cc.egui_ctx.clone());
             let mut app = timed("making the panes", || {
                 MoosubApp::new(

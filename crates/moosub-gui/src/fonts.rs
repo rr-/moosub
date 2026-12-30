@@ -1,7 +1,9 @@
 //! The fonts: egui's own, with a CJK font from the system after them so
 //! Japanese renders (egui ships none). Qt found one through fontconfig,
 //! so fontconfig is asked first; a few usual paths are the fallback
-//! where it is missing (Windows, a bare container).
+//! where it is missing (Windows, a bare container). Windows also gets
+//! Segoe UI Symbol after it, for the grid's marks (✦, ⤷, 📺), which no
+//! Japanese font there has; on Linux the CJK font covers them.
 
 #[cfg(not(windows))]
 use std::process::Command;
@@ -18,6 +20,10 @@ const CJK_CANDIDATES: &[&str] = &[
     "C:\\Windows\\Fonts\\meiryo.ttc",
     "C:\\Windows\\Fonts\\msgothic.ttc",
 ];
+
+/// Where Windows keeps a font with the grid's marks.
+#[cfg(windows)]
+const SYMBOLS: &str = "C:\\Windows\\Fonts\\seguisym.ttf";
 
 /// Hiragana "a" and the fullwidth asterisk of `TAG_GLYPH`: a font that
 /// lacks either is fontconfig's stand-in, not a CJK font.
@@ -65,10 +71,21 @@ fn fontconfig_font() -> Option<String> {
 /// the edited text lines up with the cell's.
 pub(crate) const FONT_SIZE: f32 = 13.0;
 
+/// The fonts egui's own fall back to, by name, in order: the CJK font
+/// [`find_cjk`] finds and, on Windows, the symbol font. Slow enough
+/// (fontconfig, files of megabytes) to run on a thread while the editor
+/// opens.
+pub(crate) fn find_fallbacks() -> Vec<(&'static str, Vec<u8>)> {
+    let cjk = find_cjk().map(|bytes| ("cjk", bytes));
+    #[cfg(windows)]
+    let symbols = std::fs::read(SYMBOLS).ok().map(|bytes| ("symbols", bytes));
+    #[cfg(not(windows))]
+    let symbols = None;
+    cjk.into_iter().chain(symbols).collect()
+}
+
 /// The first CJK font found: fontconfig's, else one of the usual paths.
-/// Slow enough (fontconfig, a file of megabytes) to run on a thread
-/// while the editor opens.
-pub(crate) fn find_cjk() -> Option<Vec<u8>> {
+fn find_cjk() -> Option<Vec<u8>> {
     let path = timed("asking fontconfig for a CJK font", fontconfig_font);
     let from_fontconfig =
         path.and_then(|path| timed(&format!("reading {path}"), || std::fs::read(&path).ok()));
@@ -79,19 +96,23 @@ pub(crate) fn find_cjk() -> Option<Vec<u8>> {
     })
 }
 
-/// Adds `cjk`, the font [`find_cjk`] found, to both families, as a
-/// fallback.
-pub(crate) fn install(ctx: &Context, cjk: Option<Vec<u8>>) {
-    let Some(bytes) = cjk else {
+/// Adds `fallbacks`, the fonts [`find_fallbacks`] found, to both
+/// families, after egui's own.
+pub(crate) fn install(ctx: &Context, fallbacks: Vec<(&'static str, Vec<u8>)>) {
+    if !fallbacks.iter().any(|(name, _)| *name == "cjk") {
         log::warn!("no CJK font found; Japanese will render as boxes");
+    }
+    if fallbacks.is_empty() {
         return;
-    };
+    }
     let mut fonts = FontDefinitions::default();
-    fonts
-        .font_data
-        .insert("cjk".into(), FontData::from_owned(bytes).into());
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        fonts.families.entry(family).or_default().push("cjk".into());
+    for (name, bytes) in fallbacks {
+        fonts
+            .font_data
+            .insert(name.into(), FontData::from_owned(bytes).into());
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(name.into());
+        }
     }
     ctx.set_fonts(fonts);
 }
