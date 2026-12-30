@@ -1,6 +1,7 @@
 //! The furigana strip (the current line's ruby): the readings of the
-//! current line's note, in a half-row band at the bottom of the row above's
-//! note cell, each centred over its kanji and pushed right where it would
+//! current line's Japanese (its `ja` column, else its note; Python read
+//! only the note), in a half-row band at the bottom of the row above's
+//! cell in that column, each centred over its kanji and pushed right where it would
 //! run into the one before. Nothing else shows ruby: not the video, the
 //! exports or other rows.
 //!

@@ -48,6 +48,8 @@ pub(crate) const WIDEST_TIME: [&str; 2] = ["00:00.000", "0:00:00.000"];
 /// The widest CPS.
 pub(crate) const WIDEST_CPS: &str = "99.9";
 /// A column's title when it's the language the video and the CPS follow.
+/// The language furigana are read from when the document has it.
+const JAPANESE: &str = "ja";
 const EDITED_MARK: &str = " \u{25cf}";
 const HOUR_MS: i64 = 3_600_000;
 
@@ -209,6 +211,9 @@ pub(crate) const fn column_align(column: usize) -> Align {
 /// edits in it (the text, the note; `None`: shown only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ColumnView {
+    /// The language it shows, or `text`/`note` in a single-language
+    /// document.
+    pub(crate) key: String,
     pub(crate) title: String,
     pub(crate) field: Option<FieldName>,
     /// The language the video and the CPS follow (`:language`).
@@ -493,6 +498,16 @@ impl GridModel {
         }
     }
 
+    /// The column furigana read: the Japanese one when the document has
+    /// one on show, else the note's (never another language's, though
+    /// normal mode edits that one as the note).
+    pub(crate) fn furigana_column(&self) -> Option<usize> {
+        let at = |key: &str| self.columns.iter().position(|column| column.key == key);
+        at(JAPANESE)
+            .or_else(|| at(NOTE))
+            .map(|offset| COLUMN_TEXT + offset)
+    }
+
     pub(crate) fn column_count(&self) -> usize {
         COLUMN_TEXT + self.columns.len()
     }
@@ -537,7 +552,10 @@ impl GridModel {
         let same = self.columns.len() == keys.len()
             && self.columns.iter().zip(keys).all(|(have, key)| {
                 let (title, field, edited) = column(key);
-                have.title == title && have.field == field && have.edited == edited
+                have.key == *key
+                    && have.title == title
+                    && have.field == field
+                    && have.edited == edited
             });
         if same {
             return;
@@ -546,6 +564,7 @@ impl GridModel {
         self.columns.extend(keys.iter().map(|key| {
             let (title, field, edited) = column(key);
             ColumnView {
+                key: (*key).to_owned(),
                 title: title.to_owned(),
                 field,
                 edited,
@@ -1079,6 +1098,26 @@ mod tests {
     }
 
     #[test]
+    fn furigana_read_the_japanese_column_else_the_note() {
+        let lines = || vec![SubtitleLine::with_text("a")];
+        let mut model = GridModel::default();
+        model.update(&core_with(lines(), Document::new()));
+        assert_eq!(model.furigana_column(), Some(COLUMN_TEXT + 1));
+
+        let mut document = Document::new();
+        document.languages = vec!["en".to_owned(), "pl".to_owned()];
+        document.view = Some(Arc::new(("en".to_owned(), "pl".to_owned())));
+        model.update(&core_with(lines(), document));
+        assert_eq!(model.furigana_column(), None);
+
+        let mut document = Document::new();
+        document.languages = vec!["en".to_owned(), "ja".to_owned()];
+        document.view = Some(Arc::new(("en".to_owned(), "ja".to_owned())));
+        model.update(&core_with(lines(), document));
+        assert_eq!(model.furigana_column(), Some(COLUMN_TEXT + 1));
+    }
+
+    #[test]
     fn every_language_shown_gets_a_column_the_edited_one_marked() {
         let view = Arc::new(("en".to_owned(), "note".to_owned()));
         let mut document = Document::new();
@@ -1114,6 +1153,7 @@ mod tests {
             model.column_for_field(FieldName::Note),
             Some(COLUMN_TEXT + 3)
         );
+        assert_eq!(model.furigana_column(), Some(COLUMN_TEXT));
     }
 
     #[test]

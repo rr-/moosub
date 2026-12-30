@@ -10,7 +10,8 @@
 //! moves is painted where it went, and a frame on a steady screen only
 //! paints.
 //!
-//! Furigana are drawn above the current line's note cell ([`ruby`]); the
+//! Furigana are drawn above the current line's Japanese cell, its `ja`
+//! column or else its note ([`ruby`]); the
 //! dictionary is downloaded the first time the setting is on, and the grid
 //! flashes what it is doing, as Python flashes that it is not installed.
 
@@ -477,8 +478,9 @@ impl Grid {
         }
     }
 
-    /// Draws the current line's note readings over the row above's note
-    /// cell, when there are any.
+    /// Draws the readings of the current line's Japanese (its `ja`
+    /// column, else its note) over the row above's cell in that column,
+    /// when there are any.
     fn paint_furigana(&mut self, ui: &Ui, cx: &PaneCx<'_>, font: &FontId, unit: f32) {
         let settings = &cx.core().editor.settings;
         if !settings.furigana {
@@ -491,7 +493,7 @@ impl Grid {
         if !self.rubies.available() {
             return;
         }
-        let Some(note) = self.model.column_for_field(FieldName::Note) else {
+        let Some(note) = self.model.furigana_column() else {
             return;
         };
         let Some(at) = self.model.rows.iter().position(|row| row.current.is_some()) else {
