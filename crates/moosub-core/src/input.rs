@@ -299,10 +299,7 @@ impl Input<'_> {
         match key {
             "<enter>" => {
                 let command = overlay.enter;
-                let word = overlay
-                    .selected_row()
-                    .and_then(|row| overlay.rows[row].split_whitespace().next_back());
-                if let (Some(command), Some(word)) = (command, word) {
+                if let (Some(command), Some(word)) = (command, overlay.enter_arg()) {
                     let args = [word.to_owned()];
                     return self.run(command, None, &args);
                 }

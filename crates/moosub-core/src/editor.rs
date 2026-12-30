@@ -177,6 +177,8 @@ pub struct Overlay {
     /// (`theme`, for the themes): the popup stays open, as Python's does,
     /// so several can be tried in a row.
     pub enter: Option<&'static str>,
+    /// What of the selected row `enter` gets.
+    pub enter_arg: EnterArg,
     /// The popup this one was opened from, back to which closing it goes.
     pub parent: Option<Box<Overlay>>,
     /// What a popup keeps besides its rows; its keys are `input::popup`'s.
@@ -190,6 +192,7 @@ impl Overlay {
             rows,
             list: ListPopup::default_const(),
             enter: None,
+            enter_arg: EnterArg::LastWord,
             parent: None,
             popup: None,
         }
@@ -209,10 +212,37 @@ impl Overlay {
         self
     }
 
+    /// Runs `command` with the selected row past its mark column on
+    /// `<enter>`, for rows whose names have spaces (sound cards).
+    #[must_use]
+    pub const fn on_enter_row(mut self, command: &'static str) -> Self {
+        self.enter = Some(command);
+        self.enter_arg = EnterArg::AfterMark;
+        self
+    }
+
     /// The index in `rows` of the selected row, if the filter leaves one.
     pub fn selected_row(&self) -> Option<usize> {
         self.list.selected_row(&self.rows)
     }
+
+    /// What `<enter>` passes its command for the selected row.
+    pub fn enter_arg(&self) -> Option<&str> {
+        let row = self.rows[self.selected_row()?].as_str();
+        match self.enter_arg {
+            EnterArg::LastWord => row.split_whitespace().next_back(),
+            EnterArg::AfterMark => row.get(2..).filter(|rest| !rest.is_empty()),
+        }
+    }
+}
+
+/// What of the selected row an [`Overlay`]'s `<enter>` command gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnterArg {
+    /// Its last word (a theme's name after its `*` mark).
+    LastWord,
+    /// All of it past the two-column mark (`* ` or two spaces).
+    AfterMark,
 }
 
 /// The modal UI state: where the keys go and what they have typed so far.
