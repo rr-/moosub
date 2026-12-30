@@ -833,7 +833,8 @@ impl Pane for Audio {
             pos2(rect.left(), rect.bottom() - SNAPSHOT_H),
             vec2(rect.width(), SNAPSHOT_H),
         );
-        let band_h = BAND_HEIGHT as f32;
+        #[expect(clippy::cast_precision_loss, reason = "a height in points")]
+        let band_h = cx.core().editor.settings.ui.video_band_height as f32;
         let band = Rect::from_min_size(
             pos2(rect.left(), snapshot.top() - band_h),
             vec2(rect.width(), band_h),

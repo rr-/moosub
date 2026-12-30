@@ -619,6 +619,9 @@ settings_group! {
     /// Everything in the window this many times bigger (text, rows,
     /// bands), as egui's zoom; `:zoom_ui` steps it.
     scale: f64 = 1.0, Meta::min(0.5);
+    /// How tall the video band under the spectrogram is, in points: its
+    /// picture keeps its own rows and is stretched to fit.
+    video_band_height: i64 = 45, Meta::min(1.0);
 }
 
 settings_group! {
@@ -1211,7 +1214,7 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 9 + 22);
+        assert_eq!(names.len(), 25 + 59 + 10 + 22);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();

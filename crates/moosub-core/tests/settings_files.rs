@@ -14,6 +14,7 @@ const MOOSUB_ONLY: &[&str] = &[
     "palette.ui.frame_cache_warm ",
     "ui.window_maximized ",
     "ui.window_size ",
+    "ui.video_band_height ",
     "frame_cache_mib ",
     "audio_device ",
 ];
