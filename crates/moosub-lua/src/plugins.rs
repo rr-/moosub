@@ -1267,6 +1267,19 @@ end"
                 fn "fit_video"()
                 scope Plugin since 6;
 
+                /// Asks the frontend to move a splitter by `steps` of a
+                /// twentieth of its length each: `media` grows the video and
+                /// the spectrogram over the grid, `video` the video over the
+                /// spectrogram; negative steps shrink them. A frontend
+                /// without panes ignores it.
+                fn "resize_pane"(
+                    /// `media` or `video`.
+                    split: "string",
+                    /// How far, negative to shrink.
+                    steps: "integer",
+                )
+                scope Plugin since 8;
+
                 /// Asks the frontend to switch its window in or out of
                 /// fullscreen; a frontend without a window ignores it.
                 fn "toggle_fullscreen"()
@@ -3410,6 +3423,20 @@ impl LuaCx<'_, '_> {
                 .and_then(|top| top.checked_sub(1))
                 .ok_or_else(|| mlua::Error::runtime(format!("top must be 1 or more, not {top}")))?;
             this.cx.editor_mut().set_viewport_top(top);
+            Ok(())
+        });
+        methods.add_method_mut("resize_pane", |_, this, (split, steps): (String, i64)| {
+            let requested = &mut this.cx.editor_mut().pane_resize_requested;
+            let pending = match split.as_str() {
+                "media" => &mut requested.media,
+                "video" => &mut requested.video,
+                _ => {
+                    return Err(mlua::Error::runtime(format!(
+                        "resize_pane: no split {split:?}; media or video"
+                    )));
+                }
+            };
+            *pending = pending.saturating_add(steps);
             Ok(())
         });
     }

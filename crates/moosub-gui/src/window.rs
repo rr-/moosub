@@ -17,6 +17,7 @@ use eframe::egui::{
     pos2, vec2,
 };
 use moosub_core::changes::Topic;
+use moosub_core::editor::PaneResize;
 use moosub_core::session::Core;
 use moosub_core::state::VimMode;
 
@@ -233,6 +234,25 @@ impl Window {
         );
         bordered(ui, cx, &mut self.audio, audio, 1.0, colors.window_fg);
         bordered(ui, cx, &mut self.grid, body, 1.0, colors.grid_sep);
+        let resize = std::mem::take(&mut cx.core_mut().editor.pane_resize_requested);
+        if resize != PaneResize::default() {
+            // the panes move from the next frame, as after a drag
+            ui.ctx().request_repaint();
+        }
+        if resize.media != 0 {
+            let sizes = self.main_split.nudge(resize.media);
+            cx.core_mut()
+                .editor
+                .settings
+                .edit(|s| s.ui.main_splitter_sizes = layout::format_sizes(sizes));
+        }
+        if resize.video != 0 {
+            let sizes = self.media_split.nudge(resize.video);
+            cx.core_mut()
+                .editor
+                .settings
+                .edit(|s| s.ui.media_splitter_sizes = layout::format_sizes(sizes));
+        }
         if let Some(sizes) = self.main_split.drag(ui, colors.grid_sep) {
             cx.core_mut()
                 .editor

@@ -10,6 +10,14 @@ any <c--> zoom_ui -1
 any <c-=> zoom_ui 1
 any <c-+> zoom_ui 1
 any <c-0> reset_ui_zoom
+# the panes' splitters, as vim's window sizes: + and - the video and the
+# spectrogram over the grid, > and < the video over the spectrogram (an
+# "any" sequence binds in every mode but text insert and the command line)
+any <c-w>+ resize_pane media 1
+any <c-w>= resize_pane media 1
+any <c-w>- resize_pane media -1
+any <c-w><gt> resize_pane video 1
+any <c-w><lt> resize_pane video -1
 # one timing-mode key (or chord) from any mode, then back, as vim's <c-o>
 any <c-t> timing_once
 # ctrl is for text and the app, alt for time and media: the alt keys

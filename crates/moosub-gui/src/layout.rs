@@ -130,6 +130,9 @@ pub(crate) fn popup_rect(parent: Rect, extra_height: f32) -> Rect {
     Rect::from_min_size(parent.min + offset, size)
 }
 
+/// How many steps of [`Splitter::nudge`] cross a splitter.
+const NUDGE_STEPS: f32 = 20.0;
+
 /// A two-pane splitter: its sizes, while dragged or once restored.
 #[derive(Debug, Clone)]
 pub(crate) struct Splitter {
@@ -167,6 +170,18 @@ impl Splitter {
             lengths: [0.0; 2],
             sizes,
         }
+    }
+
+    /// Moves the handle by `steps` twentieths of the length last laid out
+    /// (negative: toward the first pane), as a drag would: the sizes to
+    /// save.
+    pub(crate) fn nudge(&mut self, steps: i64) -> [f32; 2] {
+        let [a, b] = self.lengths;
+        #[expect(clippy::cast_precision_loss, reason = "a few steps")]
+        let moved = (a + steps as f32 * (a + b) / NUDGE_STEPS).clamp(0.0, a + b);
+        let sizes = [moved, a + b - moved];
+        self.sizes = Some(sizes);
+        sizes
     }
 
     /// The room between the panes.

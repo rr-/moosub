@@ -301,6 +301,16 @@ pub enum Unglued {
     Active,
 }
 
+/// The splitter steps `:resize_pane` asked for and the frontend has not
+/// taken yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PaneResize {
+    /// The media row (the video and the spectrogram) over the grid.
+    pub media: i64,
+    /// The video over the spectrogram.
+    pub video: i64,
+}
+
 #[derive(Debug, Default)]
 pub struct Editor {
     /// What the keyboard is in the middle of: the mode, the pending keys,
@@ -324,6 +334,11 @@ pub struct Editor {
     /// `:fit_video` asked the frontend to size the video pane to the
     /// picture; the frontend clears it.
     pub fit_video_requested: bool,
+    /// `:resize_pane` asked the frontend to move a splitter: the steps
+    /// the media row grows over the grid (`media`) and the video over
+    /// the spectrogram (`video`), negative to shrink; the frontend takes
+    /// them.
+    pub pane_resize_requested: PaneResize,
     /// `:toggle_fullscreen` asked the frontend to switch the window in or
     /// out of fullscreen; the frontend clears it.
     pub fullscreen_toggle_requested: bool,

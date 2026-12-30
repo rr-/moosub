@@ -6,6 +6,7 @@ use std::sync::Arc;
 use moosub_core::cmd::invoke::{Boundary, Invoke};
 use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
+use moosub_core::editor::PaneResize;
 use moosub_core::input::dispatch_key;
 use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, check_target, load_keymap_overlay};
 use moosub_core::registers::{RegisterName, WriteKind};
@@ -128,6 +129,21 @@ fn fit_video_asks_the_frontend() {
     let (mut core, registry, _plugins) = setup(&["a"]);
     run(&mut core, &registry, "fit_video");
     assert!(core.editor.fit_video_requested);
+}
+
+#[test]
+fn resize_pane_adds_up_the_steps_for_the_frontend() {
+    let (mut core, registry, _plugins) = setup(&["a"]);
+    run(&mut core, &registry, "resize_pane media 2");
+    run(&mut core, &registry, "resize_pane media -1");
+    run(&mut core, &registry, "resize_pane video -3");
+    assert_eq!(
+        core.editor.pane_resize_requested,
+        PaneResize {
+            media: 1,
+            video: -3
+        }
+    );
 }
 
 #[test]
@@ -3413,6 +3429,17 @@ impl Keys {
             .document
             .subs
             .current_sub()
+    }
+}
+
+#[test]
+fn ctrl_w_resizes_the_panes_in_normal_and_timing_mode() {
+    for mut keys in [Keys::merged(2), Keys::new(2)] {
+        keys.press("<c-w> + <c-w> + <c-w> - 3 <c-w> <gt> <c-w> <lt>");
+        assert_eq!(
+            keys.core.editor.pane_resize_requested,
+            PaneResize { media: 1, video: 2 }
+        );
     }
 }
 

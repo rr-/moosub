@@ -3124,6 +3124,25 @@ Asks the frontend to size the video pane to the picture's
 aspect, so it shows no bars; a frontend without panes
 ignores it.
 
+#### `moosub.Cx:resize_pane`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:resize_pane(split: string, steps: integer)
+```
+
+Asks the frontend to move a splitter by `steps` of a
+twentieth of its length each: `media` grows the video and
+the spectrogram over the grid, `video` the video over the
+spectrogram; negative steps shrink them. A frontend
+without panes ignores it.
+
+**Parameters**
+
+- `split` (`string`): `media` or `video`.
+- `steps` (`integer`): How far, negative to shrink.
+
 #### `moosub.Cx:toggle_fullscreen`
 
 *For plugins.*

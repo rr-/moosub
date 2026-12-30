@@ -1515,6 +1515,17 @@ function Cx:set_playback(fields) end
 ---*For plugins only.*
 function Cx:fit_video() end
 
+---Asks the frontend to move a splitter by `steps` of a
+---twentieth of its length each: `media` grows the video and
+---the spectrogram over the grid, `video` the video over the
+---spectrogram; negative steps shrink them. A frontend
+---without panes ignores it.
+---
+---*For plugins only.*
+---@param split string `media` or `video`.
+---@param steps integer How far, negative to shrink.
+function Cx:resize_pane(split, steps) end
+
 ---Asks the frontend to switch its window in or out of
 ---fullscreen; a frontend without a window ignores it.
 ---
