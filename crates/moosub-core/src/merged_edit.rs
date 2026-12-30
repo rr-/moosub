@@ -23,6 +23,13 @@ pub(crate) fn reopen(subs: Option<&mut SubsNamespace>, editor: &mut Editor, keep
         editor.set_mode(VimMode::Normal);
         return;
     };
+    move_edit(subs, editor, keep_cursor);
+    editor.set_mode(VimMode::TextNormal);
+}
+
+/// Moves (or opens) the edit onto the current line of `subs`, which has
+/// lines, leaving the mode alone.
+fn move_edit(subs: &mut SubsNamespace, editor: &mut Editor, keep_cursor: bool) {
     if subs.current_sub().is_none() {
         subs.set_current(Some(0));
     }
@@ -44,7 +51,6 @@ pub(crate) fn reopen(subs: Option<&mut SubsNamespace>, editor: &mut Editor, keep
             ));
         }
     }
-    editor.set_mode(VimMode::TextNormal);
 }
 
 impl Core {
@@ -62,7 +68,9 @@ impl Core {
 
     /// Keeps normal mode's text edit on the current line: writes back what
     /// was changed (one undo step per change) and follows the cursor to
-    /// whichever line is current now. Does nothing outside normal mode.
+    /// whichever line is current now. In timing mode the edit only follows
+    /// (the grid shows it on its line, and normal mode comes back to it);
+    /// other modes are left alone.
     pub fn sync_merged_edit(&mut self) {
         let Self {
             documents, editor, ..
@@ -70,6 +78,18 @@ impl Core {
         let Modal {
             mode, field_edit, ..
         } = &mut editor.modal;
+        if *mode == VimMode::Timing {
+            if let (Some(edit), Some(open)) = (field_edit.as_ref(), documents.active_mut()) {
+                let subs = &mut open.document.subs;
+                if subs
+                    .current_sub()
+                    .is_some_and(|current| current != edit.subtitle_index)
+                {
+                    move_edit(subs, editor, true);
+                }
+            }
+            return;
+        }
         if !matches!(*mode, VimMode::Normal | VimMode::TextNormal) {
             return;
         }

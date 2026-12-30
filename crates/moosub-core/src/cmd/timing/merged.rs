@@ -869,4 +869,20 @@ mod tests {
         assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
         assert_eq!(field(&core), (FieldName::Text, "2".into(), 0));
     }
+
+    #[test]
+    fn the_edit_follows_the_line_timing_mode_moves_to() {
+        let (mut core, registry) = setup(3);
+        core.editor.keymap = Arc::new(load_bundled_keymap(&registry).0);
+        ex(&mut core, &registry, "start_field_edit text --normal");
+        for key in ["T", "j", "j"] {
+            dispatch_key(&mut core, &registry, key).unwrap();
+        }
+        assert_eq!(core.editor.modal.mode, VimMode::Timing);
+        let edit = core.editor.modal.field_edit.as_ref().unwrap();
+        assert_eq!((edit.subtitle_index, edit.buffer()), (2, "2"));
+        dispatch_key(&mut core, &registry, "<esc>").unwrap();
+        assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
+        assert_eq!(field(&core), (FieldName::Text, "2".into(), 0));
+    }
 }
