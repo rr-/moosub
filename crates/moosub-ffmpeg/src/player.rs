@@ -426,6 +426,8 @@ struct Engine {
     audio_done: bool,
     out: Option<AudioOut>,
     audio_error: Option<MediaError>,
+    /// The output device asked for by name; `None` is the default.
+    device: Option<Arc<str>>,
     track: Option<u32>,
     paused: bool,
     speed: f64,
@@ -499,7 +501,7 @@ impl Engine {
             .max(0) as f64;
         let opened = match options.audio {
             _ if index.audio.is_empty() => None,
-            AudioOutput::Device => Some(AudioOut::open()),
+            AudioOutput::Device => Some(AudioOut::open(None)),
             AudioOutput::Simulated => Some(AudioOut::simulated()),
             AudioOutput::None => None,
         };
@@ -522,6 +524,7 @@ impl Engine {
             audio_done: true,
             out,
             audio_error,
+            device: None,
             track: None,
             paused: true,
             speed: 1.0,
@@ -549,6 +552,23 @@ impl Engine {
         engine.open_sound()?;
         engine.update_gain();
         Ok(engine)
+    }
+
+    /// Play through [`device`](Self::device) from now on: the stream is
+    /// opened afresh for its rate and channels. Does nothing for a player
+    /// without a real device (none asked for, or a file without sound).
+    fn reopen_output(&mut self) -> Result<(), MediaError> {
+        if self.options.audio != AudioOutput::Device || self.spans.is_empty() {
+            return Ok(());
+        }
+        // the old stream goes first: some hosts open a card only once
+        self.sound = None;
+        self.out = None;
+        let out = AudioOut::open(self.device.as_deref()).map_err(MediaError::Unavailable)?;
+        self.out = Some(out);
+        self.sync_stop();
+        self.update_gain();
+        self.open_sound()
     }
 
     /// Open the chosen audio stream for the output, if there is one.
@@ -668,6 +688,18 @@ impl Engine {
                 }
                 #[expect(clippy::cast_possible_truncation, reason = "a playhead in ms")]
                 self.seek(now as i64, events, shown);
+            }
+            PlayerCommand::AudioDevice(ref device) => {
+                if *device != self.device {
+                    self.device.clone_from(device);
+                    // read off the old device's clock, before it goes
+                    let now = self.clock_ms();
+                    if let Err(error) = self.reopen_output() {
+                        report(PlayerEvent::Error(error));
+                    }
+                    #[expect(clippy::cast_possible_truncation, reason = "a playhead in ms")]
+                    self.seek(now as i64, events, shown);
+                }
             }
             PlayerCommand::AudioDelayMs(delay) => {
                 let now = self.clock_ms();

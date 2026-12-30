@@ -283,12 +283,33 @@ impl Drop for Simulated {
     }
 }
 
+/// The names of the output devices, as the `audio_device` setting takes them;
+/// none when the host cannot list them.
+pub fn audio_devices() -> Vec<String> {
+    let Ok(devices) = cpal::default_host().output_devices() else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = devices.filter_map(|device| device_name(&device)).collect();
+    names.dedup();
+    names
+}
+
+fn device_name(device: &cpal::Device) -> Option<String> {
+    let description = device.description().ok()?;
+    Some(description.name().to_owned())
+}
+
 impl AudioOut {
-    /// The default output device at its default format.
-    pub(crate) fn open() -> Result<Self, String> {
+    /// The output device called `name` (the default one with `None`, or
+    /// when no device has that name) at its default format.
+    pub(crate) fn open(name: Option<&str>) -> Result<Self, String> {
         let host = cpal::default_host();
-        let device = host
-            .default_output_device()
+        let named = name.and_then(|name| {
+            let mut devices = host.output_devices().ok()?;
+            devices.find(|device| device_name(device).as_deref() == Some(name))
+        });
+        let device = named
+            .or_else(|| host.default_output_device())
             .ok_or("No audio output device")?;
         let supported = device
             .default_output_config()

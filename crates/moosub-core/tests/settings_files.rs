@@ -15,6 +15,7 @@ const MOOSUB_ONLY: &[&str] = &[
     "ui.window_maximized ",
     "ui.window_size ",
     "frame_cache_mib ",
+    "audio_device ",
 ];
 
 /// `text` without the lines of [`MOOSUB_ONLY`] settings.

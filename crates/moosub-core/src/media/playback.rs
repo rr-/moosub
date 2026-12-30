@@ -57,6 +57,7 @@ pub struct Playback {
     muted: bool,
     audio_track: Option<u32>,
     audio_delay_ms: i64,
+    audio_device: Option<Arc<str>>,
     frame_cache_mib: usize,
     fonts_dir: Option<Arc<str>>,
     active_range_end_ms: Option<i64>,
@@ -81,6 +82,7 @@ impl Playback {
             muted: false,
             audio_track: None,
             audio_delay_ms: 0,
+            audio_device: None,
             frame_cache_mib: 1024,
             fonts_dir: None,
             active_range_end_ms: None,
@@ -204,6 +206,17 @@ impl Playback {
         }
     }
 
+    /// Plays through the output device called `name`; `None` (or an
+    /// empty name) is the system's default.
+    pub fn set_audio_device(&mut self, target: Target<'_>, name: Option<&str>) {
+        let name = name.filter(|name| !name.is_empty());
+        if name != self.audio_device.as_deref() {
+            self.audio_device = name.map(Arc::from);
+            let device = self.audio_device.clone();
+            self.emit(target, PlayerCommand::AudioDevice(device));
+        }
+    }
+
     pub fn set_fonts_dir(&mut self, target: Target<'_>, value: Option<&str>) {
         if value != self.fonts_dir.as_deref() {
             self.fonts_dir = value.map(Arc::from);
@@ -287,10 +300,11 @@ impl Playback {
         true
     }
 
-    fn session_commands(&self) -> [PlayerCommand; 4] {
+    fn session_commands(&self) -> [PlayerCommand; 5] {
         [
             PlayerCommand::AudioTrack(self.audio_track),
             PlayerCommand::AudioDelayMs(self.audio_delay_ms),
+            PlayerCommand::AudioDevice(self.audio_device.clone()),
             PlayerCommand::FrameCache(self.frame_cache_mib),
             PlayerCommand::FontsDir(self.fonts_dir.clone()),
         ]

@@ -59,7 +59,7 @@ use moosub_core::media::video_crop::Crop;
 use moosub_core::session::{Core, SessionEvent};
 use moosub_core::timing::timed;
 use moosub_ffmpeg::{
-    FfmpegBackend, FfmpegPlayer, FfmpegSource, OpenedSource, PlayerOptions, Waker,
+    FfmpegBackend, FfmpegPlayer, FfmpegSource, OpenedSource, PlayerOptions, Waker, audio_devices,
 };
 use moosub_render::blend::{RgbaTarget, blend_rgba};
 use moosub_render::libass::FontSetup;
@@ -186,6 +186,7 @@ fn hub<V: VideoView + 'static>(
     Hub::new(audio, video, |path| {
         FfmpegSource::open(path).map_or_else(|_| Vec::new(), |source| source.info().audio.clone())
     })
+    .with_audio_devices(audio_devices)
 }
 
 /// `opened` as a video: one with a video stream, or why not, in Python's

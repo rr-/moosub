@@ -656,6 +656,10 @@ settings_group! {
     /// Milliseconds; positive means the audio is later than the subtitles
     /// think: played later, and drawn later on the spectrogram.
     audio_delay: i64 = 0;
+    /// The sound card the player plays through, by the name
+    /// `:audio_devices` lists; empty, or one not plugged in: the system's
+    /// default.
+    audio_device: String = String::new();
     /// The most memory, in MiB, the video player spends on decoded frames
     /// kept so that a seek anywhere in them shows at once (the stretches
     /// are drawn on the video band); 0 keeps none.
@@ -761,6 +765,7 @@ pub enum SettingId {
     Theme,
     Scrolloff,
     AudioDelay,
+    AudioDevice,
     FrameCache,
     Autobreak,
     Undolevels,
@@ -770,10 +775,11 @@ pub enum SettingId {
 
 impl SettingId {
     /// The named setting every variant but `Other` stands for.
-    const NAMED: [(Self, &'static str); 6] = [
+    const NAMED: [(Self, &'static str); 7] = [
         (Self::Theme, THEME),
         (Self::Scrolloff, "scrolloff"),
         (Self::AudioDelay, "audio_delay"),
+        (Self::AudioDevice, "audio_device"),
         (Self::FrameCache, "frame_cache_mib"),
         (Self::Autobreak, "autobreak"),
         (Self::Undolevels, "undolevels"),
@@ -1205,7 +1211,7 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 9 + 21);
+        assert_eq!(names.len(), 25 + 59 + 9 + 22);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();

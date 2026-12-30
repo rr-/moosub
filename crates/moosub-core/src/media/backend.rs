@@ -220,6 +220,9 @@ pub enum PlayerCommand {
     AudioTrack(Option<u32>),
     /// Positive plays the audio later.
     AudioDelayMs(i64),
+    /// The output device to play through, by name; `None` is the
+    /// system's default (as is a name no device has).
+    AudioDevice(Option<Arc<str>>),
     /// Where the subtitles' fonts are; `None` is the player's default.
     FontsDir(Option<Arc<str>>),
     /// Jump to this time.

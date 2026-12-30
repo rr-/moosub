@@ -1,6 +1,6 @@
 //! The media commands (media, audio, video, burned and overlay), one
 //! submodule each (`sources` for the media files, `capture` for the audio
-//! sample and the screenshot).
+//! sample and the screenshot, `devices` for the sound card).
 //!
 //! They reach the media through [`Editor::media`](crate::editor::Editor),
 //! so they work against whatever backend was installed there (the fake
@@ -9,6 +9,7 @@
 
 mod burned;
 mod capture;
+mod devices;
 mod encode;
 mod overlay;
 mod sources;
@@ -23,6 +24,7 @@ use crate::cmd::{Argv, CommandError, Registry};
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     sources::register(registry)?;
     capture::register(registry)?;
+    devices::register(registry)?;
     burned::register(registry)?;
     overlay::register(registry)?;
     Ok(())

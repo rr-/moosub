@@ -197,6 +197,11 @@ pub trait MediaHost {
     /// The audio streams of the file at `path`; none when unreadable.
     fn audio_tracks(&mut self, path: &Path) -> Vec<AudioTrackInfo>;
 
+    /// The names of the output devices the player can play through.
+    fn audio_devices(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Whether the videos show autobreak's breaks (the `autobreak`
     /// setting).
     fn set_autobreak(&mut self, enabled: bool);
@@ -394,6 +399,20 @@ impl Media {
         playback.set_frame_cache_mib(target, mib);
     }
 
+    /// Plays through the output device called `name`, empty for the
+    /// system's default (the `audio_device` setting).
+    pub fn set_audio_device(&mut self, name: &str) {
+        let (playback, target) = self.playback_with_target();
+        playback.set_audio_device(target, Some(name));
+    }
+
+    /// The names of the sound cards the player can play through; none
+    /// without a backend.
+    pub fn audio_devices(&mut self) -> Vec<String> {
+        self.host_mut()
+            .map_or_else(Vec::new, MediaHost::audio_devices)
+    }
+
     /// Delays the audio by `ms` (the `audio_delay` setting).
     pub fn set_audio_delay_ms(&mut self, ms: i64) {
         let (playback, target) = self.playback_with_target();
@@ -505,12 +524,14 @@ impl Media {
 }
 
 type Probe = Box<dyn FnMut(&Path) -> Vec<AudioTrackInfo>>;
+type ListDevices = Box<dyn FnMut() -> Vec<String>>;
 
 /// A [`MediaHost`] over an audio and a video manager.
 pub struct Hub<A, V> {
     pub audio: AudioManager<A>,
     pub video: VideoManager<V>,
     probe: Probe,
+    devices: Option<ListDevices>,
     active: Option<u64>,
     /// What the active player reported this turn; kept to reuse its
     /// buffer.
@@ -538,9 +559,17 @@ impl<A: AudioView, V: VideoView> Hub<A, V> {
             audio,
             video,
             probe: Box::new(probe),
+            devices: None,
             active: None,
             events: Outbox::new(),
         }
+    }
+
+    /// `devices` lists the output devices the player can play through.
+    #[must_use]
+    pub fn with_audio_devices(mut self, devices: impl FnMut() -> Vec<String> + 'static) -> Self {
+        self.devices = Some(Box::new(devices));
+        self
     }
 
     /// Python's `_sync_audio_track`.
@@ -682,6 +711,10 @@ impl<A: AudioView, V: VideoView> MediaHost for Hub<A, V> {
 
     fn audio_tracks(&mut self, path: &Path) -> Vec<AudioTrackInfo> {
         (self.probe)(path)
+    }
+
+    fn audio_devices(&mut self) -> Vec<String> {
+        self.devices.as_mut().map_or_else(Vec::new, |list| list())
     }
 
     fn set_autobreak(&mut self, enabled: bool) {

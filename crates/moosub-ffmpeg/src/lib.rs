@@ -21,6 +21,7 @@ mod span;
 mod video;
 mod warm;
 
+pub use output::audio_devices;
 pub use player::{AudioOutput, FfmpegPlayer, PlayerOptions, Waker};
 pub use source::{FfmpegBackend, FfmpegSource, OpenedSource};
 pub use span::FfmpegSpans;

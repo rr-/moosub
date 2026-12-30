@@ -271,6 +271,10 @@ impl Core {
         editor
             .services
             .media
+            .set_audio_device(&editor.settings.audio_device);
+        editor
+            .services
+            .media
             .set_frame_cache_mib(editor.settings.frame_cache_mib);
         editor
             .services
@@ -391,6 +395,13 @@ impl Buses {
             if event.id() == SettingId::AudioDelay {
                 let delay_ms = core.editor.settings.audio_delay;
                 core.editor.services.media.set_audio_delay_ms(delay_ms);
+            }
+            if event.id() == SettingId::AudioDevice {
+                let editor = &mut core.editor;
+                editor
+                    .services
+                    .media
+                    .set_audio_device(&editor.settings.audio_device);
             }
             if event.id() == SettingId::FrameCache {
                 let mib = core.editor.settings.frame_cache_mib;
