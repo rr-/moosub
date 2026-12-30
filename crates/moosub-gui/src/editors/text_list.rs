@@ -42,6 +42,9 @@ struct ListView {
     /// The overlay's rows shown, from the top: the visible ones and one
     /// more, to know when they overflow.
     rows: Vec<usize>,
+    /// The text of each of `rows`, as last shown: a command may rewrite a
+    /// row in place (`:theme` and `:audio_device` move the `*` mark).
+    texts: Vec<String>,
     /// Which of `rows` is selected.
     selected: Option<usize>,
     /// The next `rows`, swapped in when they differ.
@@ -55,6 +58,7 @@ impl ListView {
             let was_open = self.open;
             self.open = false;
             self.rows.clear();
+            self.texts.clear();
             self.selected = None;
             return was_open;
         };
@@ -80,7 +84,12 @@ impl ListView {
             || self.filtering != list.filtering
             || self.hint != hint
             || self.selected != selected
-            || self.rows != self.next_rows;
+            || self.rows != self.next_rows
+            || !self
+                .next_rows
+                .iter()
+                .map(|&index| overlay.rows[index].as_str())
+                .eq(self.texts.iter().map(String::as_str));
         if changed {
             self.open = true;
             overlay.title.clone_into(&mut self.title);
@@ -89,6 +98,10 @@ impl ListView {
             self.hint = hint;
             self.selected = selected;
             std::mem::swap(&mut self.rows, &mut self.next_rows);
+            self.texts.resize_with(self.rows.len(), String::new);
+            for (text, &index) in self.texts.iter_mut().zip(&self.rows) {
+                overlay.rows[index].clone_into(text);
+            }
         }
         changed
     }
@@ -435,6 +448,18 @@ mod tests {
         );
         fixture.popup.refresh(Topic::OVERLAY, &fixture.session.core);
         assert_eq!(fixture.popup.view.hint, HINT_ENTER);
+    }
+
+    #[test]
+    fn a_row_rewritten_in_place_is_laid_out_again() {
+        let mut fixture = Fixture::new(&["* a", "  b"]);
+        fixture.frame(300.0, 300.0);
+        assert!(fixture.popup.galleys.is_some());
+        let overlay = fixture.session.core.editor.modal.overlay.as_mut().unwrap();
+        overlay.rows[0].replace_range(..1, " ");
+        overlay.rows[1].replace_range(..1, "*");
+        fixture.popup.refresh(Topic::OVERLAY, &fixture.session.core);
+        assert!(fixture.popup.galleys.is_none());
     }
 
     #[test]
