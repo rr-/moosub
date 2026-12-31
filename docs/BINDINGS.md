@@ -291,8 +291,8 @@ A selection inside a field (`v`).
 | `d` | `field_visual_delete` | delete the visual selection |
 | `x` | `field_visual_delete` | delete the visual selection |
 | `y` | `field_visual_yank` | yank the visual selection to the clipboard |
-| `p` | `field_visual_paste` | replace the visual selection with the clipboard |
-| `P` | `field_visual_paste` | replace the visual selection with the clipboard |
+| `p` | `field_visual_paste` | replace the visual selection with the clipboard; the replaced text goes to the unnamed register (vim's p, the visual_paste_swaps setting) |
+| `P` | `field_visual_paste_keep` | replace the visual selection with the clipboard, keeping the register (vim's P) |
 | `c` | `field_visual_change` | delete the visual selection and enter insert mode |
 | `s` | `field_visual_change` | delete the visual selection and enter insert mode |
 | `~` | `field_visual_toggle_case` | toggle the case of the visual selection |
@@ -539,8 +539,8 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `d` | `visual_apply sub_delete` | apply a subtitle operator (delete, yank, merge) to the selection |
 | `x` | `visual_apply sub_delete` | apply a subtitle operator (delete, yank, merge) to the selection |
 | `y` | `visual_apply sub_yank` | apply a subtitle operator (delete, yank, merge) to the selection |
-| `p` | `sub_paste_text` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing |
-| `P` | `sub_paste_text` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing |
+| `p` | `sub_paste_text` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing; the replaced subtitles go to the unnamed register (the visual_paste_swaps setting) unless --keep |
+| `P` | `sub_paste_text --keep` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing; the replaced subtitles go to the unnamed register (the visual_paste_swaps setting) unless --keep |
 | `_` | `visual_apply sub_merge` | apply a subtitle operator (delete, yank, merge) to the selection |
 | `J` | `join_selection` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
 | `gJ` | `join_selection --no-space` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |

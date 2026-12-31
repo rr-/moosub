@@ -28,7 +28,7 @@ use crate::document::languages::{
 };
 use crate::document::{Document, SubsNamespace, SubtitleLine};
 use crate::field_edit::{CursorAt, FieldEdit, FieldName};
-use crate::registers::{Register, WriteKind};
+use crate::registers::{Register, RegisterName, WriteKind};
 use crate::state::VimMode;
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -411,13 +411,25 @@ command!(
     SubPasteText,
     AsEdit,
     "sub_paste_text",
-    "replace the selected subtitles' text with the clipboard, one line each, keeping their timing"
+    "replace the selected subtitles' text with the clipboard, one line each, keeping their timing; \
+     the replaced subtitles go to the unnamed register (the visual_paste_swaps setting) unless --keep"
 );
 
-no_args!(SubPasteText);
+impl ParseArgs for SubPasteText {
+    /// Whether the register stays as it was (`--keep`, vim's visual `P`).
+    type Args<'a> = bool;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (None, _) => Ok(false),
+            (Some("--keep"), 1) => Ok(true),
+            _ => Err(ArgError::Invalid("expected --keep or nothing".to_owned())),
+        }
+    }
+}
 
 impl Edit for SubPasteText {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, keep: bool) -> CommandResult {
         let (document, editor, _) = cx.parts();
         let Some(document) = document else {
             return Ok(());
@@ -434,6 +446,14 @@ impl Edit for SubPasteText {
                 return Ok(());
             }
         };
+        if !keep && editor.settings.visual_paste_swaps {
+            let lines = subs.lines();
+            editor.registers.set_lines(
+                RegisterName::Unnamed,
+                WriteKind::Delete,
+                indices.iter().map(|&index| &lines[index]),
+            );
+        }
         for (&index, text) in indices.iter().zip(texts) {
             subs.line_mut(index).text = text;
         }
@@ -942,6 +962,19 @@ mod tests {
         assert_eq!(texts(&core), ["0", "x", "y"]);
         assert_eq!(subs(&mut core).line(1).id, id);
         assert_eq!(subs(&mut core).current_sub(), Some(1));
+        // the replaced subtitles went to the clipboard, as vim's p
+        let unnamed = core.editor.registers.unnamed();
+        let held: Vec<&str> = unnamed
+            .lines()
+            .unwrap()
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect();
+        assert_eq!(held, ["1", "2"]);
+        subs(&mut core).selection = Some(Selection::range(1, 2));
+        ex(&mut core, &registry, "sub_paste_text --keep");
+        assert_eq!(texts(&core), ["0", "1", "2"]);
+        assert_eq!(core.editor.registers.unnamed().lines().unwrap().len(), 2);
         subs(&mut core).selection = Some(Selection::range(0, 2));
         ex(&mut core, &registry, "sub_paste_text");
         assert_eq!(

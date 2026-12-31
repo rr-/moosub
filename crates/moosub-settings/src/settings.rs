@@ -648,6 +648,10 @@ settings_group! {
     /// Moving a boundary takes the neighbour's along when they were on the
     /// same frame (glued lines stay glued).
     timing_autoglue: bool = true;
+    /// Visual `p` puts the text it replaces in the unnamed register, as
+    /// vim's does, so the next `p` puts that back; `P` keeps the register
+    /// as it was. Off, `p` keeps it too.
+    visual_paste_swaps: bool = true;
     /// Readings above the kanji of the current line's note, this many
     /// percent of the text's size.
     furigana: bool = false;
@@ -1221,7 +1225,7 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 11 + 23);
+        assert_eq!(names.len(), 25 + 59 + 11 + 24);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();

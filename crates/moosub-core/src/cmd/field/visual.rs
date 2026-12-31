@@ -75,7 +75,7 @@ fn exit_lines(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     Ok(())
 }
 
-pub(super) fn all() -> [(Spec, Handler); 10] {
+pub(super) fn all() -> [(Spec, Handler); 11] {
     let plain = |spec, run: Plain| (spec, Handler::edit(run));
     [
         plain(
@@ -121,9 +121,17 @@ pub(super) fn all() -> [(Spec, Handler); 10] {
         plain(
             spec(
                 "field_visual_paste",
-                "replace the visual selection with the clipboard",
+                "replace the visual selection with the clipboard; the replaced text goes to the \
+                 unnamed register (vim's p, the visual_paste_swaps setting)",
             ),
             Plain::Cx(paste),
+        ),
+        plain(
+            spec(
+                "field_visual_paste_keep",
+                "replace the visual selection with the clipboard, keeping the register (vim's P)",
+            ),
+            Plain::Cx(paste_keep),
         ),
         plain(
             spec(
@@ -232,19 +240,35 @@ fn append(editor: &mut Editor, _: usize) {
 }
 
 fn paste(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    let swap = cx.editor_mut().settings.visual_paste_swaps;
+    put_over(cx, swap)
+}
+
+fn paste_keep(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    put_over(cx, false)
+}
+
+/// Replaces the selection with the register's text; with `swap` the
+/// replaced text goes to the unnamed register, as vim's `p` does, so
+/// pasting it over the next selection swaps the two.
+fn put_over(cx: &mut Cx<'_>, swap: bool) -> CommandResult {
     let editor = cx.editor_mut();
     let Some((edit, registers, name, range)) = selected(editor) else {
         return Ok(());
     };
-    let pasted = registers.get(name).text();
-    if pasted.is_empty() {
+    if registers.get(name).text().is_empty() {
         exit(editor);
         return Ok(());
     }
-    // unlike vim, the replaced text doesn't go to the clipboard, so the
-    // same text can be pasted over one selection after another
     let start = range.start;
-    edit.replace_range(range, pasted);
+    if swap {
+        let pasted = registers.get(name).text().to_owned();
+        let replaced = text_in(edit, range.clone()).unwrap_or_default();
+        registers.set_text(RegisterName::Unnamed, WriteKind::Delete, replaced, false);
+        edit.replace_range(range, &pasted);
+    } else {
+        edit.replace_range(range, registers.get(name).text());
+    }
     edit.set_cursor(edit.prev_boundary(edit.cursor()).max(start));
     exit(editor);
     commit_to(cx, VimMode::TextNormal)
@@ -339,11 +363,30 @@ mod tests {
     }
 
     #[test]
-    fn p_pastes_over_the_selection_keeping_the_clipboard() {
-        // test_text_visual_paste_replaces_selection
+    fn p_pastes_over_the_selection_and_takes_what_it_replaced() {
         let (mut core, registry) = visual("foo bar", 4, 6);
         core.editor.registers.set_unnamed("baz", false);
         run(&mut core, &registry, "field_visual_paste", &[]);
+        assert_eq!(state(&core), ("foo baz", 6));
+        assert_eq!(clipboard(&core), ("bar", false));
+        assert_eq!(text(&core), "foo baz");
+        assert_normal(&core);
+        // the setting off, p keeps the clipboard as P does
+        let (mut core, registry) = visual("foo bar", 4, 6);
+        core.editor
+            .settings
+            .edit(|settings| settings.visual_paste_swaps = false);
+        core.editor.registers.set_unnamed("baz", false);
+        run(&mut core, &registry, "field_visual_paste", &[]);
+        assert_eq!(clipboard(&core), ("baz", false));
+    }
+
+    #[test]
+    fn capital_p_pastes_over_the_selection_keeping_the_clipboard() {
+        // test_text_visual_paste_replaces_selection
+        let (mut core, registry) = visual("foo bar", 4, 6);
+        core.editor.registers.set_unnamed("baz", false);
+        run(&mut core, &registry, "field_visual_paste_keep", &[]);
         assert_eq!(state(&core), ("foo baz", 6));
         assert_eq!(clipboard(&core), ("baz", false));
         assert_eq!(text(&core), "foo baz");
