@@ -29,9 +29,10 @@ fn find_range(
 ) -> Option<Range<usize>> {
     let target = edit.find_character(character, backward, count.unwrap_or(1))?;
     let cursor = edit.cursor();
+    // F and T are exclusive, as in vim: dFx leaves the cursor's character
     Some(match (backward, till) {
-        (true, true) => edit.next_boundary(target)..edit.next_boundary(cursor),
-        (true, false) => target..edit.next_boundary(cursor),
+        (true, true) => edit.next_boundary(target)..cursor,
+        (true, false) => target..cursor,
         (false, true) => cursor..target,
         (false, false) => cursor..edit.next_boundary(target),
     })

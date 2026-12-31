@@ -234,12 +234,13 @@ fn delete_find_forward() {
 }
 
 #[test]
-fn delete_find_backward() {
+fn delete_find_backward_leaves_the_cursors_character() {
+    // F and T are exclusive in vim: the cursor's c stays
     let cases: [(Option<u32>, &str, &str); 4] = [
-        (None, "find", "aXb"),
-        (Some(2), "find", "a"),
-        (None, "till", "aXbX"),
-        (Some(2), "till", "aX"),
+        (None, "find", "aXbc"),
+        (Some(2), "find", "ac"),
+        (None, "till", "aXbXc"),
+        (Some(2), "till", "aXc"),
     ];
     let (core, registry) = setup("aXbXc", 4);
     for (count, motion, expected) in cases {
