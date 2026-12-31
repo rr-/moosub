@@ -54,6 +54,14 @@ use moosub_core::view_memory;
 
 use crate::app::MoosubApp;
 
+/// The window's icon (scripts/make-icon.sh). Windows's own, in the
+/// exe, is built in by build.rs.
+const ICON: &[u8] = include_bytes!("../assets/icon.png");
+
+fn icon() -> Arc<egui::IconData> {
+    Arc::new(eframe::icon_data::from_png_bytes(ICON).expect("the icon is a PNG"))
+}
+
 const USAGE: &str = "usage: moosub-gui [-v] [FILE...]
 
   -v, --verbose  log debug output to stderr
@@ -179,6 +187,7 @@ fn main() -> ExitCode {
     let native = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("moosub")
+            .with_icon(icon())
             .with_inner_size(size)
             .with_maximized(ui.window_maximized),
         // Ctrl+C, X and V are the editor's keys, not egui's
@@ -230,6 +239,13 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_is_a_square_picture() {
+        let icon = icon();
+        assert_eq!((icon.width, icon.height), (256, 256));
+        assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+    }
 
     fn parse(args: &[&str]) -> Option<Args> {
         parse_args(args.iter().map(Into::into))

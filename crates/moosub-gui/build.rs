@@ -2,11 +2,15 @@
 //! definition, the `palette.ui.*` lines of `themes/dark.txt`: one
 //! `Color32` field per line, the `#` lines just above it as its doc. A
 //! name `light.txt` doesn't set, or sets out of order, stops the build.
+//!
+//! For Windows it also builds the icon (`assets/icon.ico`) into the exe,
+//! with mingw's windres (`WINDRES`, else `x86_64-w64-mingw32-windres`).
 
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const PREFIX: &str = "palette.ui.";
 
@@ -34,6 +38,7 @@ fn names(path: &Path) -> Vec<(String, Vec<String>)> {
 }
 
 fn main() {
+    windows_icon();
     let themes =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it")).join("../../themes");
     let dark = names(&themes.join("dark.txt"));
@@ -85,4 +90,31 @@ fn main() {
 
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it")).join("themed_colors.rs");
     fs::write(&out, code).unwrap_or_else(|error| panic!("writing {}: {error}", out.display()));
+}
+
+/// Links `assets/icon.ico` into a Windows exe as its icon resource, the
+/// one Explorer and the taskbar show.
+fn windows_icon() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let ico = Path::new("assets/icon.ico");
+    println!("cargo::rerun-if-changed={}", ico.display());
+    println!("cargo::rerun-if-env-changed=WINDRES");
+    let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it"));
+    let rc = out.join("icon.rc");
+    let ico = fs::canonicalize(ico).expect("assets/icon.ico is there");
+    let ico = ico.to_str().expect("a UTF-8 path").replace('\\', "/");
+    fs::write(&rc, format!("1 ICON \"{ico}\"\n")).expect("writing icon.rc");
+    let object = out.join("icon.o");
+    let windres = env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".to_owned());
+    let status = Command::new(&windres)
+        .args(["-O", "coff", "-i"])
+        .arg(&rc)
+        .arg("-o")
+        .arg(&object)
+        .status()
+        .unwrap_or_else(|error| panic!("running {windres}: {error}"));
+    assert!(status.success(), "{windres} failed: {status}");
+    println!("cargo::rustc-link-arg-bins={}", object.display());
 }
