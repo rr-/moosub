@@ -108,6 +108,39 @@ impl Edit for FormatLine {
     }
 }
 
+/// `text` with each run of whitespace outside override tags one space and
+/// none at either end; what is between `{` and `}` is left as typed (a
+/// `{` with no `}` after it is text).
+fn collapse_whitespace(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if c == '{'
+            && let Some(close) = rest.find('}')
+        {
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+            out.push_str(&rest[..=close]);
+            rest = &rest[close + 1..];
+            continue;
+        }
+        if c.is_whitespace() {
+            space = true;
+        } else {
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+            out.push(c);
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
 /// Breaks the text of subtitles `first..=last` (clamped) again: their
 /// hand breaks go, then the room they have decides the rows.
 fn format_subtitles(cx: &mut Cx<'_>, first: usize, last: usize, keep: bool) -> CommandResult {
@@ -133,7 +166,7 @@ fn format_subtitles(cx: &mut Cx<'_>, first: usize, last: usize, keep: bool) -> C
     let lines: Vec<_> = (first..=last)
         .map(|index| {
             let mut line = document.subs.line(index).duplicate();
-            line.text = line.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            line.text = collapse_whitespace(&line.text);
             line
         })
         .collect();
@@ -164,4 +197,27 @@ fn format_subtitles(cx: &mut Cx<'_>, first: usize, last: usize, keep: bool) -> C
         edit.clamp_cursor_for_normal_mode();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collapse_whitespace;
+
+    #[test]
+    fn whitespace_collapses_outside_override_tags_only() {
+        let cases = [
+            (
+                "  a 
+ b	 c  ",
+                "a b c",
+            ),
+            (r"{\fn Arial  Bold}a  b", r"{\fn Arial  Bold}a b"),
+            (r"a   {\i1}  b {\fn  X} ", r"a {\i1} b {\fn  X}"),
+            ("a {open  b", "a {open b"),
+            ("", ""),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(collapse_whitespace(text), expected, "{text:?}");
+        }
+    }
 }
