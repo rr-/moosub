@@ -709,8 +709,12 @@ impl Input<'_> {
     /// The operator's own keys again (`dd`): it runs on the current lines,
     /// with the count typed before it.
     fn doubled_operator(&mut self) -> CommandResult {
-        let operator = &self.core.editor.modal.input.operator;
-        let (Some(id), count) = (operator.command, operator.count) else {
+        // d3d as 3dd, and 2d3d as six lines
+        let input = &mut self.core.editor.modal.input;
+        let motion_count = input.take_count();
+        let operator = &input.operator;
+        let count = resolve_count(operator.count, motion_count);
+        let Some(id) = operator.command else {
             self.core.editor.finish_operator();
             return Ok(());
         };
@@ -1084,6 +1088,15 @@ mod tests {
         m.press("2 d 2 j");
         assert_eq!(m.texts(), ["line 7"]);
         assert_eq!(m.mode(), VimMode::Timing);
+    }
+
+    #[test]
+    fn a_count_inside_a_doubled_operator_counts_lines() {
+        let mut m = Machine::timing(8);
+        m.press("d 3 d");
+        assert_eq!(m.texts()[0], "line 3");
+        m.press("2 d 2 d");
+        assert_eq!(m.texts()[0], "line 7");
     }
 
     #[test]
