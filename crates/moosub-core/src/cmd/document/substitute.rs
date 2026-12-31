@@ -76,7 +76,7 @@ enum Piece<'a> {
     Group(usize),
 }
 
-/// Reads Python's `re.sub` template syntax: `\1`, `\12`, `\g<1>`,
+/// Reads Python's `re.sub` template syntax: `\0` (the whole match), `\1` to `\9` (one digit: `\10` is `\1` and a `0`, as in vim), `\g<1>`,
 /// `\g<name>`, `&` (the whole match, `\&` a literal one), the escapes `\n \t \r \a \b \f \v \\`; another escaped
 /// ASCII letter is an error, any other escaped character stays as typed.
 fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>, ArgError> {
@@ -110,16 +110,7 @@ fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>
             'v' => Piece::Char('\x0b'),
             '\\' => Piece::Char('\\'),
             '&' | '~' => Piece::Char(c),
-            '0' => Piece::Char('\0'),
-            '1'..='9' => {
-                let digits = escaped
-                    .bytes()
-                    .take(2)
-                    .take_while(u8::is_ascii_digit)
-                    .count();
-                used = digits;
-                group(escaped[..digits].parse().unwrap_or(usize::MAX))?
-            }
+            '0'..='9' => group(usize::from(c as u8 - b'0'))?,
             'g' => {
                 let name = escaped[1..]
                     .strip_prefix('<')
@@ -381,11 +372,14 @@ mod tests {
 
     #[test]
     fn substitutes() {
-        let cases: [(&[&str], &[&str], &[&str]); 28] = [
+        let cases: [(&[&str], &[&str], &[&str]); 30] = [
             // & is the match, ~ the last replacement, \& a literal &
             (&["a b"], &["s/a/<&>/"], &["<a> b"]),
             (&["a b"], &["s/a/x/", "s/b/~~/"], &["x xx"]),
             (&["a"], &[r"s/a/\&/"], &["&"]),
+            // \0 is the whole match, \10 is \1 and a 0
+            (&["ab"], &[r"s/ab/[\0]/"], &["[ab]"]),
+            (&["ab"], &[r"s/(a)b/\10/"], &["a0"]),
             // :s and :& repeat without the flags, :&& with them
             (&["a a", "a a"], &["s/a/x/g", "2s"], &["x x", "x a"]),
             (&["a a", "a a"], &["s/a/x/g", "2&&"], &["x x", "x x"]),
