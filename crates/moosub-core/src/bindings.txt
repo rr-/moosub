@@ -164,6 +164,7 @@ command_line <c-p>       cmdline_history_previous_any
 command_line <c-n>       cmdline_history_next_any
 command_line <c-c>       cmdline_cancel
 command_line <tab>       cmdline_complete
+command_line <s-tab>     cmdline_complete_backward
 command_line <c-v>       cmdline_paste
 command_line <c-r>       await_char cmdline_register
 

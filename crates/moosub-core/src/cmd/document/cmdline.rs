@@ -207,6 +207,35 @@ no_args!(CmdlineComplete);
 
 impl Edit for CmdlineComplete {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        complete(cx, false);
+        Ok(())
+    }
+}
+
+/// `<s-tab>`: [`CmdlineComplete`] the other way round, the last match
+/// first.
+#[derive(Default)]
+pub(super) struct CmdlineCompleteBackward;
+
+command!(
+    CmdlineCompleteBackward,
+    AsEdit,
+    "cmdline_complete_backward",
+    "complete the command line's current word, cycling backward",
+    hidden
+);
+
+no_args!(CmdlineCompleteBackward);
+
+impl Edit for CmdlineCompleteBackward {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        complete(cx, true);
+        Ok(())
+    }
+}
+
+fn complete(cx: &mut Cx<'_>, backward: bool) {
+    {
         let (document, editor, registry) = cx.parts();
         let document_dir = document
             .and_then(|document| document.source_path.as_deref())
@@ -215,7 +244,7 @@ impl Edit for CmdlineComplete {
         // out of the editor for the while, so the candidates can read it
         // a search completes nothing
         let Some(mut line) = editor.modal.command_line.take_if(|line| !line.is_search()) else {
-            return Ok(());
+            return;
         };
         let command_names = || {
             registry
@@ -224,7 +253,7 @@ impl Edit for CmdlineComplete {
                 .map(|name| Cow::Owned(name.to_owned()))
                 .collect()
         };
-        line.complete(|command, prefix| {
+        line.complete(backward, |command, prefix| {
             let Some(name) = command else {
                 return command_names();
             };
@@ -243,7 +272,6 @@ impl Edit for CmdlineComplete {
             }
         });
         editor.modal.command_line = Some(line);
-        Ok(())
     }
 }
 
@@ -450,6 +478,7 @@ impl TopLevel for CmdlineExecute {
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<CmdlineExecute>()?;
     registry.add::<CmdlineComplete>()?;
+    registry.add::<CmdlineCompleteBackward>()?;
     registry.add::<CmdlinePaste>()?;
     registry.add::<CmdlineRegister>()?;
     registry.register_all(CmdlineEdit::ALL.map(|(edit, name, description)| {

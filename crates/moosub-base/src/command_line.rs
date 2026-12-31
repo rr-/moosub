@@ -235,6 +235,7 @@ impl CommandLineState {
     /// search prompts complete nothing.
     pub fn complete(
         &mut self,
+        backward: bool,
         candidates: impl FnOnce(Option<&str>, &str) -> Vec<Cow<'static, str>>,
     ) {
         if matches!(self.prompt, "/" | "?") {
@@ -242,10 +243,18 @@ impl CommandLineState {
         }
         match self.completion.as_mut() {
             Some(completion) => {
-                completion.index = (completion.index + 1) % completion.matches.len();
+                let count = completion.matches.len();
+                completion.index =
+                    (completion.index + if backward { count - 1 } else { 1 }) % count;
             }
             None => match build_completion(&self.buffer, self.cursor, candidates) {
-                Some(completion) => self.completion = Some(completion),
+                Some(mut completion) => {
+                    // the first backward step wraps to the last match
+                    if backward {
+                        completion.index = completion.matches.len() - 1;
+                    }
+                    self.completion = Some(completion);
+                }
                 None => return,
             },
         }
@@ -412,7 +421,7 @@ mod tests {
         line.set_cursor(2);
         let mut seen = Vec::new();
         for _ in 0..3 {
-            line.complete(names);
+            line.complete(false, names);
             seen.push((line.buffer().to_owned(), line.cursor()));
         }
         let expected = [("undo x", 4), ("unset x", 5), ("undo x", 4)];
@@ -420,14 +429,23 @@ mod tests {
         // an edit ends the cycle: the next one starts over from the word
         line.delete_backward();
         line.delete_backward();
-        line.complete(names);
+        line.complete(false, names);
         assert_eq!(line.buffer(), "undo x");
         line.set_buffer("zz");
-        line.complete(names);
+        line.complete(false, names);
         assert_eq!((line.buffer(), line.completion.is_none()), ("zz", true));
+        // backward: the last match first, then the one before
+        line.set_buffer("un x");
+        line.set_cursor(2);
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            line.complete(true, names);
+            seen.push(line.buffer().to_owned());
+        }
+        assert_eq!(seen, ["unset x", "undo x", "unset x"]);
         let mut search = CommandLineState::new("/");
         search.insert_text("un");
-        search.complete(names);
+        search.complete(false, names);
         assert_eq!(search.buffer(), "un");
     }
 }
