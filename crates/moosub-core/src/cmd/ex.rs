@@ -226,6 +226,13 @@ fn substitute_line(core: &mut Core, text: &str) -> Result<Option<Vec<String>>, C
     };
     let words = if let Some([name, mut pattern, replacement, flags]) = substitute_words(text) {
         let replacement = expand_tilde(&replacement, last.as_ref().map_or("", |l| &l.replacement));
+        if pattern_has_tilde(&pattern) {
+            let previous = last
+                .as_ref()
+                .map(|l| l.replacement.as_str())
+                .ok_or_else(|| CommandError::Failed("No previous substitute".to_owned()))?;
+            pattern = expand_pattern_tilde(&pattern, previous);
+        }
         last_search_pattern(core, &mut pattern)?;
         let flags = with_last_flags(&flags);
         vec![name, pattern, replacement, flags]
@@ -249,6 +256,39 @@ fn substitute_line(core: &mut Core, text: &str) -> Result<Option<Vec<String>>, C
         flags: words[3].chars().filter(|c| "giI".contains(*c)).collect(),
     });
     Ok(Some(words))
+}
+
+/// Whether `pattern` has a `~` (not escaped) in it.
+fn pattern_has_tilde(pattern: &str) -> bool {
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '~' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `pattern` with each `~` (not escaped) the previous replacement, matched
+/// as text, as in vim.
+fn expand_pattern_tilde(pattern: &str, previous: &str) -> String {
+    let mut out = String::new();
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                out.push(c);
+                out.extend(chars.next());
+            }
+            '~' => out.push_str(&regex::escape(previous)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// `replacement` with each `~` (not escaped) the previous replacement.

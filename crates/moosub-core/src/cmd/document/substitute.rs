@@ -372,11 +372,14 @@ mod tests {
 
     #[test]
     fn substitutes() {
-        let cases: [(&[&str], &[&str], &[&str]); 30] = [
+        let cases: [(&[&str], &[&str], &[&str]); 32] = [
             // & is the match, ~ the last replacement, \& a literal &
             (&["a b"], &["s/a/<&>/"], &["<a> b"]),
             (&["a b"], &["s/a/x/", "s/b/~~/"], &["x xx"]),
             (&["a"], &[r"s/a/\&/"], &["&"]),
+            // ~ in a pattern is the last replacement, matched as text
+            (&["a x.y"], &["s/a/x.y/", "s/~/Z/"], &["Z x.y"]),
+            (&["a ~"], &[r"s/a/b/", r"s/\~/Z/"], &["b Z"]),
             // \0 is the whole match, \10 is \1 and a 0
             (&["ab"], &[r"s/ab/[\0]/"], &["[ab]"]),
             (&["ab"], &[r"s/(a)b/\10/"], &["a0"]),
