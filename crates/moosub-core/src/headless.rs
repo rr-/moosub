@@ -6,7 +6,8 @@
 //! say) are done and their results applied. What the commands flashed is
 //! returned. Nothing is persisted: no settings, history or keymap is
 //! written, and the open files only change through commands such as
-//! `:w`.
+//! `:w`. A popup a command opens is closed and printed as its title,
+//! then its rows.
 //!
 //! Seams for the rounds not landed yet, each `None` until wired:
 //!
@@ -231,7 +232,14 @@ impl Headless {
             };
         }
         let core = &mut self.session.core;
-        let messages = std::mem::replace(&mut core.editor.flash_log, outer).unwrap_or_default();
+        let mut messages = std::mem::replace(&mut core.editor.flash_log, outer).unwrap_or_default();
+        // a popup (`:help`, `:set all`, `:bindings`) has no screen to
+        // open on: its title and rows are what the command said
+        if let Some(overlay) = core.editor.modal.overlay.take() {
+            core.editor.exit_overlay_mode();
+            messages.push(overlay.title);
+            messages.extend(overlay.rows);
+        }
         result.map(|()| messages)
     }
 
@@ -436,6 +444,20 @@ mod tests {
         assert_eq!(
             bsub.run(":nosuchcmd", true, None).unwrap(),
             ["Unknown command: nosuchcmd"]
+        );
+    }
+
+    #[test]
+    fn run_prints_a_popup_and_closes_it() {
+        let dir = TempDir::new();
+        let mut bsub = open(&subtitles(&dir));
+        let lines = bsub.run("help undo", true, None).unwrap();
+        assert_eq!(lines[..2], ["Help: undo", "usage: undo"]);
+        assert!(bsub.session.core.editor.modal.overlay.is_none());
+        let lines = bsub.run("set all", true, None).unwrap();
+        assert!(
+            lines.iter().any(|line| line.contains("scrolloff")),
+            "{lines:?}"
         );
     }
 
