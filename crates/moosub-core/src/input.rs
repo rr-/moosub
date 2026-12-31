@@ -2667,6 +2667,14 @@ mod tests {
             ("j l y e 0 ` [", (Some(1), 1)),
             ("j l y e 0 ` ]", (Some(1), 4)),
             ("j y j G ' ]", (Some(2), 0)),
+            // a delete leaves them where the text was
+            ("j l d l 0 ` [", (Some(1), 1)),
+            ("j l d l 0 ` ]", (Some(1), 1)),
+            ("j d d ` [", (Some(1), 0)),
+            ("j d d ` ]", (Some(1), 0)),
+            // what was typed
+            ("j l c e X Y <esc> 0 ` [", (Some(1), 1)),
+            ("j l c e X Y <esc> 0 ` ]", (Some(1), 2)),
             // m sets them too
             ("j l m [ 0 ` [", (Some(1), 1)),
         ];

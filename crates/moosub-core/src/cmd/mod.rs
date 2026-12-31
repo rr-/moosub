@@ -1228,8 +1228,9 @@ pub fn apply_field_operator(
         LineSpan::Nothing => return Ok(false),
         LineSpan::Lines(first, last) => {
             let target = Target::Lines(first, last);
-            mark_changed(core, &target);
+            let changed = changed_before(core, &target);
             cx::dispatch(core, registry, operator, &target, count, Argv::NONE)?;
+            mark_changed(core, &target, changed);
             return Ok(true);
         }
     }
@@ -1244,50 +1245,104 @@ pub fn apply_field_operator(
             .field_spanned(&entry.spec.name, edit, count, argv)?;
     }
     let target = Target::Chars(range);
-    mark_changed(core, &target);
+    let changed = changed_before(core, &target);
     let result = cx::dispatch(core, registry, operator, &target, count, Argv::NONE);
+    if result.is_ok() {
+        mark_changed(core, &target, changed);
+    }
     if let Some(edit) = core.editor.modal.field_edit.as_mut() {
         edit.linewise_rows = None;
     }
     result.map(|()| true)
 }
 
-/// Sets the marks `[` and `]` to the first and last character a field
-/// operator is about to act on, as vim's `` `[ `` and `` `] ``; for a
-/// delete they name where the text was.
-fn mark_changed(core: &mut Core, target: &Target) {
-    let Some(open) = core.documents.active() else {
-        return;
-    };
+/// What a field operator is about to act on, for [`mark_changed`].
+struct Changed {
+    first: (usize, usize),
+    last: (usize, usize),
+    /// The characters the operator takes, or the subtitles it takes.
+    size: usize,
+    /// The field's characters, or the document's subtitles, before.
+    before: usize,
+}
+
+/// What `target` covers, before the operator runs.
+fn changed_before(core: &Core, target: &Target) -> Option<Changed> {
+    let open = core.documents.active()?;
     let subs = &open.document.subs;
-    let editor = &mut core.editor;
-    let ends = match target {
+    let editor = &core.editor;
+    let changed = match target {
         Target::Chars(range) => editor.modal.field_edit.as_ref().map(|edit| {
             let chars = |offset: usize| edit.buffer()[..offset].chars().count();
             let index = edit.subtitle_index;
-            (
-                (index, chars(range.start)),
-                (index, chars(range.end).saturating_sub(1)),
-            )
+            Changed {
+                first: (index, chars(range.start)),
+                last: (index, chars(range.end).saturating_sub(1)),
+                size: edit.buffer()[range.clone()].chars().count(),
+                before: edit.buffer().chars().count(),
+            }
         }),
         &Target::Lines(first, last) => {
             let field = editor.modal.normal_field;
             let length = field.get(subs.line(last)).chars().count();
-            Some(((first, 0), (last, length.saturating_sub(1))))
+            Some(Changed {
+                first: (first, 0),
+                last: (last, length.saturating_sub(1)),
+                size: last - first + 1,
+                before: subs.count(),
+            })
         }
         Target::Span(_) => None,
     };
-    let Some(((first, start), (last, end))) =
-        ends.filter(|((_, _), (last, _))| *last < subs.count())
-    else {
+    changed.filter(|changed| changed.last.0 < subs.count())
+}
+
+/// Sets the marks `[` and `]` to the first and last character a field
+/// operator changed or yanked, as vim's `` `[ `` and `` `] ``, once it ran
+/// (`changed` is from [`changed_before`]); for a delete both name where
+/// the text was.
+fn mark_changed(core: &mut Core, target: &Target, changed: Option<Changed>) {
+    let (Some(changed), Some(open)) = (changed, core.documents.active()) else {
         return;
     };
+    let subs = &open.document.subs;
+    let editor = &mut core.editor;
+    let (mut first, mut last) = (changed.first, changed.last);
+    match target {
+        Target::Chars(_) => {
+            let now = editor.modal.field_edit.as_ref();
+            let Some(edit) = now.filter(|edit| edit.subtitle_index == first.0) else {
+                return;
+            };
+            let after = edit.buffer().chars().count();
+            let size = (changed.size + after).saturating_sub(changed.before);
+            last.1 = if size == 0 {
+                first.1
+            } else {
+                first.1 + size - 1
+            };
+            first.1 = first.1.min(after.saturating_sub(1));
+            last.1 = last.1.min(after.saturating_sub(1));
+        }
+        Target::Lines(..) => {
+            let removed = changed.before.saturating_sub(subs.count());
+            if removed > 0 {
+                let row = first.0.min(subs.count().saturating_sub(1));
+                first = (row, 0);
+                last = (row, 0);
+            }
+        }
+        Target::Span(_) => return,
+    }
+    if first.0 >= subs.count() || last.0 >= subs.count() {
+        return;
+    }
     editor
         .marks
-        .set(marks::CHANGED_START, marks::pos_at(subs, first, start));
+        .set(marks::CHANGED_START, marks::pos_at(subs, first.0, first.1));
     editor
         .marks
-        .set(marks::CHANGED_END, marks::pos_at(subs, last, end));
+        .set(marks::CHANGED_END, marks::pos_at(subs, last.0, last.1));
 }
 
 /// Runs field operator `operator` up to where motion `motion` lands
@@ -1343,8 +1398,11 @@ pub fn apply_field_operator_to_motion(
         }
         _ => Target::Lines(current.min(target), current.max(target)),
     };
-    mark_changed(core, &span);
+    let changed = changed_before(core, &span);
     let result = cx::dispatch(core, registry, operator, &span, count, Argv::NONE);
+    if result.is_ok() {
+        mark_changed(core, &span, changed);
+    }
     if let Some(edit) = core.editor.modal.field_edit.as_mut() {
         edit.linewise_rows = None;
     }

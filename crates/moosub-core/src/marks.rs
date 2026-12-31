@@ -122,6 +122,8 @@ pub fn column_offset(text: &str, column: usize) -> usize {
 #[derive(Debug, Default)]
 pub struct Marks {
     marks: HashMap<char, MarkPos>,
+    /// Where the insert mode now running began, for `[` and `]`.
+    insert_start: Option<MarkPos>,
 }
 
 impl Marks {
@@ -264,6 +266,20 @@ pub fn after_key(core: &mut Core, before: &BeforeKey) {
         && let Some(at) = before.at
     {
         core.editor.marks.set(INSERT, at);
+        // what was typed is what the operator changed, as vim's `[ and `]
+        if let Some(start) = core.editor.marks.insert_start.take()
+            && start.line == at.line
+            && at.column > start.column
+        {
+            core.editor.marks.set(CHANGED_START, start);
+            core.editor.marks.set(CHANGED_END, at);
+        }
+    }
+    if before.mode != VimMode::TextInsert && mode == VimMode::TextInsert {
+        core.editor.marks.insert_start = core
+            .documents
+            .active()
+            .and_then(|open| cursor_pos(&open.document.subs, &core.editor));
     }
     if let Some((start, end)) = before.visual
         && mode != before.mode
