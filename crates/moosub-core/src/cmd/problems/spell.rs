@@ -8,6 +8,7 @@
 //! `field_helpers.range_inner_word`, which is not ported yet.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::cmd::ArgError;
 use crate::cmd::problems::text_jump::{Finder, Match, jump_in_text};
@@ -17,7 +18,8 @@ use crate::cmd::{
 };
 use crate::document::Document;
 use crate::document::languages::shows_neutral;
-use crate::editor::Editor;
+use crate::editor::{Editor, Overlay};
+use crate::field_edit::FieldEdit;
 use crate::spellcheck::{Scope, SpellChecker};
 
 /// How a word is changed in a list.
@@ -51,7 +53,7 @@ fn class(character: char) -> u8 {
 
 /// The inner word at `cursor`: the run of same-class characters, and on
 /// whitespace the word before, else the one after.
-fn inner_word(buffer: &str, cursor: usize) -> Option<&str> {
+fn inner_word(buffer: &str, cursor: usize) -> Option<Range<usize>> {
     let characters: Vec<(usize, char)> = buffer.char_indices().collect();
     let mut at = characters.iter().rposition(|&(start, _)| start <= cursor)?;
     if class(characters[at].1) == 0 {
@@ -75,7 +77,105 @@ fn inner_word(buffer: &str, cursor: usize) -> Option<&str> {
         .map_or(characters.len(), |after| at + after);
     let start = characters[first].0;
     let end = characters.get(last).map_or(buffer.len(), |&(end, _)| end);
-    Some(&buffer[start..end])
+    Some(start..end)
+}
+
+/// The inner word under the field editor's cursor.
+fn word_under_cursor(edit: &FieldEdit) -> Option<String> {
+    let range = inner_word(edit.buffer(), edit.cursor())?;
+    Some(edit.buffer()[range].to_owned())
+}
+
+/// `spell_suggest`, vim's `z=`: a popup of the dictionary's suggestions
+/// for the word under the cursor, `<enter>` putting the selected one in
+/// its place (`spell_replace_word`).
+#[derive(Default)]
+struct Suggest;
+
+command!(
+    Suggest,
+    AsEdit,
+    "spell_suggest",
+    "list spelling suggestions for the word under the cursor to replace it with"
+);
+
+impl ParseArgs for Suggest {
+    type Args<'a> = ();
+
+    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
+        no_args(argv)
+    }
+}
+
+impl Edit for Suggest {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let (document, editor, _) = cx.parts();
+        let document = document.ok_or(CommandError::NoDocument)?;
+        let Some(word) = editor.modal.field_edit.as_ref().and_then(word_under_cursor) else {
+            editor.flash("No word under the cursor");
+            return Ok(());
+        };
+        let mut spell = editor.services.spell.borrow_mut();
+        let checker = spell.for_document(document);
+        // the user asked: worth waiting for a dictionary still loading
+        checker.wait_ready();
+        let suggestions = checker.suggest(&word);
+        drop(spell);
+        if suggestions.is_empty() {
+            editor.flash(format!("No suggestions for '{word}'"));
+            return Ok(());
+        }
+        // a suggestion may have spaces: the rows have the mark column
+        let rows = suggestions.iter().map(|word| format!("  {word}")).collect();
+        let title = format!("Suggestions for '{word}'");
+        editor.enter_overlay_mode(Overlay::new(title, rows).on_enter_row("spell_replace_word"));
+        Ok(())
+    }
+}
+
+/// `spell_replace_word TEXT`: closes the suggestions popup and puts
+/// `TEXT` in place of the word under the cursor.
+#[derive(Default)]
+struct ReplaceWord;
+
+command!(
+    ReplaceWord,
+    AsEdit,
+    "spell_replace_word",
+    "replace the word under the cursor (z='s choice)",
+    hidden()
+);
+
+impl ParseArgs for ReplaceWord {
+    type Args<'a> = &'a str;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (Some(text), 1) => Ok(text),
+            _ => Err(ArgError::Invalid("expected the replacement".to_owned())),
+        }
+    }
+}
+
+impl Edit for ReplaceWord {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, text: &str) -> CommandResult {
+        let (document, editor, _) = cx.parts();
+        let document = document.ok_or(CommandError::NoDocument)?;
+        if editor.modal.overlay.is_some() {
+            editor.exit_overlay_mode();
+        }
+        let Some(edit) = editor.modal.field_edit.as_mut() else {
+            return Ok(());
+        };
+        let Some(range) = inner_word(edit.buffer(), edit.cursor()) else {
+            return Ok(());
+        };
+        let start = range.start;
+        edit.replace_range(range, text);
+        edit.set_cursor(start);
+        edit.commit(&mut document.subs);
+        Ok(())
+    }
 }
 
 /// A command changing a word list.
@@ -99,7 +199,7 @@ impl Edit for WordCommand {
         let Some(edit) = &editor.modal.field_edit else {
             return Ok(());
         };
-        let Some(word) = inner_word(edit.buffer(), edit.cursor()).map(str::to_owned) else {
+        let Some(word) = word_under_cursor(edit) else {
             return Ok(());
         };
         let mut spell = editor.services.spell.borrow_mut();
@@ -343,7 +443,15 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Scope::Global,
             Verb::Remove,
         ),
+        word(
+            "spell_ignore_word",
+            "accept the word under the cursor until moosub quits",
+            Scope::Session,
+            Verb::Add,
+        ),
     ])?;
+    registry.add::<Suggest>()?;
+    registry.add::<ReplaceWord>()?;
     registry.add::<JumpMisspelled<false>>()?;
     registry.add::<JumpMisspelled<true>>()?;
     registry.add::<SpellcheckMotion<false>>()?;
@@ -359,6 +467,7 @@ mod tests {
     use crate::cmd::testing::{self, ex};
     use crate::cmd::{CommandId, run};
     use crate::field_edit::{FieldEdit, FieldName};
+    use crate::input::dispatch_key;
     use crate::session::Core;
     use crate::test_support::TempDir;
 
@@ -430,7 +539,8 @@ mod tests {
             ("   ", 1, None),
             ("", 0, None),
         ] {
-            assert_eq!(inner_word(buffer, cursor), word, "{buffer:?} at {cursor}");
+            let found = inner_word(buffer, cursor).map(|range| &buffer[range]);
+            assert_eq!(found, word, "{buffer:?} at {cursor}");
         }
     }
 
@@ -476,6 +586,52 @@ mod tests {
         assert_eq!(
             core.editor.flash.as_deref(),
             Some("Marked 'wrooong' as wrong (global)")
+        );
+    }
+
+    #[test]
+    fn an_ignored_word_is_accepted_without_a_file() {
+        let dir = TempDir::new();
+        let (mut core, registry) = machine(&dir, &["wrooong text"]);
+        edit_text(&mut core, 0);
+        go(&mut core, &registry, "spell_ignore_word");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("Added 'wrooong' as good (this session)")
+        );
+        let spell = core.editor.services.spell.borrow();
+        assert!(spell.get().unwrap().find_misspellings("wrooong").is_empty());
+    }
+
+    #[test]
+    fn a_suggestion_picked_replaces_the_word() {
+        let dir = TempDir::new();
+        let (mut core, registry) = machine(&dir, &["hello wurld!"]);
+        edit_text(&mut core, 8);
+        go(&mut core, &registry, "spell_suggest");
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
+        assert_eq!(overlay.title, "Suggestions for 'wurld'");
+        assert_eq!(overlay.rows.first().map(String::as_str), Some("  world"));
+        dispatch_key(&mut core, &registry, "<enter>").unwrap();
+        assert!(core.editor.modal.overlay.is_none());
+        assert_eq!(
+            core.editor.modal.field_edit.as_ref().unwrap().buffer(),
+            "hello world!"
+        );
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.line(0).text, "hello world!");
+    }
+
+    #[test]
+    fn a_word_without_suggestions_says_so() {
+        let dir = TempDir::new();
+        let (mut core, registry) = machine(&dir, &["qqqqqqqqqqqq"]);
+        edit_text(&mut core, 0);
+        go(&mut core, &registry, "spell_suggest");
+        assert!(core.editor.modal.overlay.is_none());
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("No suggestions for 'qqqqqqqqqqqq'")
         );
     }
 

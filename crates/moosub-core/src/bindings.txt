@@ -255,6 +255,9 @@ text_normal  zw     spell_mark_wrong
 text_normal  zW     spell_mark_wrong_global
 text_normal  zu     spell_remove_word
 text_normal  zU     spell_remove_word_global
+# z= picks a suggestion for the word, zi accepts it until moosub quits
+text_normal  z=     spell_suggest
+text_normal  zi     spell_ignore_word
 text_normal  ]s     spell_next_misspelled
 text_normal  [s     spell_previous_misspelled
 text_normal  ]p     problem_next_in_text

@@ -142,6 +142,8 @@ fn load_dictionary(tag: &str, dirs: &[PathBuf]) -> Option<Dictionary> {
 pub enum Scope {
     Project,
     Global,
+    /// Kept in memory until the editor quits (vim's `zG`).
+    Session,
 }
 
 impl Scope {
@@ -150,6 +152,7 @@ impl Scope {
         match self {
             Self::Project => "project",
             Self::Global => "global",
+            Self::Session => "this session",
         }
     }
 }
@@ -359,6 +362,8 @@ pub struct SpellChecker {
     loader: RefCell<Option<JoinHandle<()>>>,
     global: WordList,
     project: WordList,
+    /// The words accepted until the editor quits; no file.
+    session: WordList,
     /// Words already looked up, cleared when a list changes.
     known: RefCell<HashMap<Box<str>, bool>>,
     /// Bumped by everything that changes an answer.
@@ -405,6 +410,7 @@ impl SpellChecker {
             loader: RefCell::new(Some(handle)),
             global: WordList::new(global_path),
             project: WordList::new(project_path),
+            session: WordList::new(None),
             known: RefCell::default(),
             generation: Cell::new(0),
         }
@@ -504,7 +510,7 @@ impl SpellChecker {
     }
 
     fn lookup(&self, word: &str) -> bool {
-        for list in [&self.project, &self.global] {
+        for list in [&self.session, &self.project, &self.global] {
             if list.is_wrong(word) {
                 return false;
             }
@@ -518,10 +524,21 @@ impl SpellChecker {
         }
     }
 
+    /// The dictionary's suggestions for `word`, best first; none before it
+    /// has loaded.
+    pub fn suggest(&self, word: &str) -> Vec<String> {
+        let mut suggestions = Vec::new();
+        if let Some(Some(dictionary)) = self.loaded.get() {
+            dictionary.suggest(word, &mut suggestions);
+        }
+        suggestions
+    }
+
     fn list_mut(&mut self, scope: Scope) -> Option<&mut WordList> {
         let list = match scope {
             Scope::Project => &mut self.project,
             Scope::Global => &mut self.global,
+            Scope::Session => return Some(&mut self.session),
         };
         list.path.is_some().then_some(list)
     }
