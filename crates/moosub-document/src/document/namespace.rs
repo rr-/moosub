@@ -40,6 +40,10 @@ pub enum SubsEvent {
 pub struct SubsNamespace {
     lines: Vec<Arc<SubtitleLine>>,
     pub selection: Option<Selection>,
+    /// The selection the lines' visual mode last ended with, for `gv`
+    /// (`reselect_visual`): leaving visual mode clears
+    /// [`selection`](Self::selection), as neovim does.
+    pub last_visual: Option<Selection>,
     current_sub: Option<usize>,
     /// Events recorded since the owner last drained it.
     pub outbox: Outbox<SubsEvent>,

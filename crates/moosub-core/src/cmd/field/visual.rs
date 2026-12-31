@@ -6,17 +6,29 @@ use crate::cmd::field::helpers::toggle_case_range;
 use crate::cmd::field::{Plain, commit_to, cut, text_in, visible_spec, yanked_message};
 use crate::cmd::field_base::spec;
 use crate::cmd::{CommandError, CommandResult, Cx, Handler, Spec};
+use crate::document::Selection;
 use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
 use crate::registers::{RegisterName, Registers, WriteKind};
 use crate::state::VimMode;
 
 /// `gv`: back into visual mode over the last selection. In a field it is
-/// the field's last one; elsewhere the lines' selection, which leaving
-/// visual mode keeps.
+/// the field's last one, unless the lines' visual mode was left since;
+/// elsewhere the lines' selection: the one still held (left for the
+/// command line, or built with `t`), else the one visual mode last ended
+/// with.
 fn reselect(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     let (document, editor, _) = cx.parts();
+    let subs = document.map(|document| &mut document.subs);
+    let lines = subs.as_ref().and_then(|subs| {
+        subs.selection
+            .clone()
+            .or_else(|| subs.last_visual.clone())
+            .filter(|_| subs.count() > 0)
+    });
+    let lines_first = editor.modal.lines_visual_last && lines.is_some();
     if matches!(editor.modal.mode, VimMode::TextNormal | VimMode::TextVisual)
+        && !lines_first
         && let Some(edit) = editor.modal.field_edit.as_mut()
     {
         let Some((anchor, cursor)) = edit.last_visual else {
@@ -28,25 +40,56 @@ fn reselect(cx: &mut Cx<'_>, _: usize) -> CommandResult {
         editor.set_mode(VimMode::TextVisual);
         return Ok(());
     }
-    let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
-    let Some(active) = subs.selection.as_ref().map(|selection| selection.active) else {
+    let subs = subs.ok_or(CommandError::NoDocument)?;
+    let Some(mut selection) = lines else {
         editor.flash("no previous visual selection".to_owned());
         return Ok(());
     };
-    subs.goto(active);
+    // lines deleted since leave it pointing past the end
+    let last = subs.count() - 1;
+    if selection.end() > last {
+        selection = Selection::range(selection.anchor.min(last), selection.active.min(last));
+    }
+    subs.goto(selection.active);
+    subs.selection = Some(selection);
     editor.modal.input.clear();
     editor.set_mode(VimMode::Visual);
     Ok(())
 }
 
-pub(super) fn all() -> [(Spec, Handler); 8] {
+/// Leaves the lines' visual mode for normal mode, the selection gone as
+/// neovim leaves it; `gv` brings it back.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "it needs a document's subtitles, so it is a Plain::Cx command"
+)]
+fn exit_lines(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    let (document, editor, _) = cx.parts();
+    if let Some(subs) = document.map(|document| &mut document.subs)
+        && let Some(selection) = subs.selection.take()
+    {
+        subs.last_visual = Some(selection);
+    }
+    editor.modal.input.clear();
+    editor.set_mode(VimMode::Normal);
+    Ok(())
+}
+
+pub(super) fn all() -> [(Spec, Handler); 9] {
     let plain = |spec, run: Plain| (spec, Handler::edit(run));
     [
         plain(
             visible_spec(
+                "exit_visual",
+                "leave visual mode for normal mode, clearing the selection; gv selects it again",
+            ),
+            Plain::Cx(exit_lines),
+        ),
+        plain(
+            visible_spec(
                 "reselect_visual",
-                "select the last visual selection again (vim's gv): the field's from text \
-                 normal mode, the lines' from timing mode",
+                "select the last visual selection again (vim's gv): from text normal mode \
+                 the field's or the lines', whichever was left last; the lines' from timing mode",
             ),
             Plain::Cx(reselect),
         ),

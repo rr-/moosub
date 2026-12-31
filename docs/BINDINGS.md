@@ -152,6 +152,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `i'` | `inner_quote '` | select the contents of the enclosing quote pair |
 | `a'` | `around_quote '` | select the enclosing quote pair and their contents |
 | `v` | `enter_field_visual` | enter visual mode, anchoring the selection at the cursor |
+| `gv` | `reselect_visual` | select the last visual selection again (vim's gv): from text normal mode the field's or the lines', whichever was left last; the lines' from timing mode |
 | `zg` | `spell_add_word` | always accept the word under the cursor in this project |
 | `zG` | `spell_add_word_global` | always accept the word under the cursor, in every project |
 | `zw` | `spell_mark_wrong` | always flag the word under the cursor in this project |
@@ -402,6 +403,7 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `gc` | `toggle_comment` | toggle the comment state of the selected subtitles |
 | `gp` | `save_screenshot` | save a screenshot of the current video frame |
 | `gw` | `save_audio_sample` | save the selected subtitles' audio to a WAV file |
+| `gv` | `reselect_visual` | select the last visual selection again (vim's gv): from text normal mode the field's or the lines', whichever was left last; the lines' from timing mode |
 | `n` | `sub_place_at_frame` | move the selected subtitles to start at the current pts |
 | `]k` | `seek_to_keyframe --next` | seek the video to a nearby keyframe |
 | `[k` | `seek_to_keyframe --prev` | seek the video to a nearby keyframe |
@@ -483,7 +485,8 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 
 | Keys | Runs | Does |
 | --- | --- | --- |
-| `v` | `enter_mode normal` | switch to the given editor mode |
+| `<esc>` | `exit_visual` | leave visual mode for normal mode, clearing the selection; gv selects it again |
+| `v` | `exit_visual` | leave visual mode for normal mode, clearing the selection; gv selects it again |
 | `o` | `swap_selection_ends` | swap the active end of the current selection |
 | `j` | `relative 1` | move the cursor by N lines |
 | `k` | `relative -1` | move the cursor by N lines |
@@ -540,7 +543,7 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `J` | `join_selection` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
 | `gJ` | `join_selection --no-space` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
 | `K` | `relative -1` | move the cursor by N lines |
-| `V` | `enter_mode normal` | switch to the given editor mode |
+| `V` | `exit_visual` | leave visual mode for normal mode, clearing the selection; gv selects it again |
 | `t` | `toggle_current_selection` | toggle whether the current subtitle line is selected |
 
 ## command_line
@@ -638,7 +641,6 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `registers` | list what the registers hold |
 | `reload_bindings` | apply the user's bindings.txt again, after editing it |
 | `request_quit` | quit the app, refusing if there are unsaved changes |
-| `reselect_visual` | select the last visual selection again (vim's gv): the field's from text normal mode, the lines' from timing mode |
 | `reset_playback_speed` | reset the playback speed to 1.0 |
 | `resize_sub` | set the selected subtitles' start or end time to a given pts |
 | `saveas` | save the active document to another file and carry on in that one, refusing to replace an existing file |

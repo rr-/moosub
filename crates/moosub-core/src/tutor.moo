@@ -46,7 +46,7 @@ Style: Default,Arial,64.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
 
 0:00:40.000 0:00:45.000 Default | Tutor
   en: Press V, then j twice, to select three lines; <esc> leaves.
-  note: Visual mode works on whole subtitles: gc comments them out, gs cycles their style, d deletes them.
+  note: Visual mode works on whole subtitles: gc comments them out, gs cycles their style, d deletes them. Leaving clears the selection; gv selects it again.
 
 0:00:45.000 0:00:50.000 Default | Tutor
   en: Press T for timing mode, then <esc> to come back.

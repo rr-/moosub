@@ -307,6 +307,10 @@ pub struct Modal {
     pub repeat: ChangeRecorder,
     /// The macros recorded and the one recording, for `record_macro`.
     pub macros: MacroRecorder,
+    /// Whether the last visual mode left was the lines' (`V`) rather
+    /// than a field's (`v`), so `gv` in the field knows which to bring
+    /// back.
+    pub lines_visual_last: bool,
 }
 
 impl Modal {
@@ -520,6 +524,11 @@ impl Editor {
             edit.replaced = None;
         }
         if self.modal.mode != mode {
+            match self.modal.mode {
+                VimMode::Visual => self.modal.lines_visual_last = true,
+                VimMode::TextVisual => self.modal.lines_visual_last = false,
+                _ => {}
+            }
             self.modal.mode = mode;
             self.changes.notify(Topic::MODE | Topic::OVERLAY);
         }

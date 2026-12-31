@@ -79,7 +79,8 @@ timing  <c-0>      reset_waveform_zoom
 
 # visual: whole subtitles, from V in normal mode; the keys work on the
 # selection
-visual  v          enter_mode normal
+visual  <esc>      exit_visual
+visual  v          exit_visual
 visual  o          swap_selection_ends
 visual  j          relative 1
 visual  k          relative -1
@@ -261,6 +262,7 @@ text_normal  a"     around_quote "
 text_normal  i'     inner_quote '
 text_normal  a'     around_quote '
 text_normal  v      enter_field_visual
+text_normal  gv     reselect_visual
 text_normal  zg     spell_add_word
 text_normal  zG     spell_add_word_global
 text_normal  zw     spell_mark_wrong
@@ -436,6 +438,7 @@ timing       gm         toggle_mute
 timing       gc         toggle_comment
 timing       gp         save_screenshot
 timing       gw         save_audio_sample
+timing       gv         reselect_visual
 text_normal  /          enter_mode search
 text_normal  ?          enter_mode search_backward
 text_normal  *          search_word
@@ -457,7 +460,7 @@ visual  _          visual_apply sub_merge
 visual  J          join_selection
 visual  gJ         join_selection --no-space
 visual  K          relative -1
-visual  V          enter_mode normal
+visual  V          exit_visual
 
 # keys that mean something else right after an operator (d, c, y)
 text_operator  T          till -1

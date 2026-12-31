@@ -1524,9 +1524,8 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_gv_selects_the_field_s_last_visual_area_again() {
+    fn gv_selects_the_field_s_last_visual_area_again() {
         let mut m = Machine::editing("foo bar baz", 0);
-        m.bind("text_normal", "gv", &["reselect_visual"]);
         m.press("g v");
         assert_eq!(m.mode(), VimMode::TextNormal);
         m.press("v e <esc> $ g v");
@@ -1537,9 +1536,8 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_gv_selects_the_last_lines_again() {
+    fn gv_selects_the_last_lines_again() {
         let mut m = Machine::timing(5);
-        m.bind("timing", "gv", &["reselect_visual"]);
         m.press("j v j j <esc> T g g");
         assert_eq!(m.mode(), VimMode::Timing);
         m.press("g v");
@@ -1547,6 +1545,59 @@ mod tests {
         assert_eq!(m.current(), Some(3));
         let selection = m.subs().selection.as_ref().unwrap();
         assert_eq!((selection.anchor, selection.active), (1, 3));
+    }
+
+    #[test]
+    fn esc_ends_the_lines_visual_mode_and_clears_its_selection() {
+        for (timing, keys) in [
+            (false, "V j <esc>"),
+            (false, "V j V"),
+            (true, "v j <esc>"),
+            (true, "v j v"),
+        ] {
+            let mut m = if timing {
+                Machine::timing(4)
+            } else {
+                Machine::new(4)
+            };
+            m.press(keys);
+            assert_ne!(m.mode(), VimMode::Visual, "{keys}");
+            assert!(m.subs().selection.is_none(), "{keys}");
+            assert_eq!(
+                m.subs().last_visual.as_ref().map(|s| (s.anchor, s.active)),
+                Some((0, 1)),
+                "{keys}"
+            );
+        }
+    }
+
+    #[test]
+    fn gv_in_the_field_brings_back_the_last_visual_of_either_kind() {
+        let mut m = Machine::new(4);
+        m.press("V j <esc> g g g v");
+        assert_eq!(m.mode(), VimMode::Visual);
+        let selection = m.subs().selection.as_ref().unwrap();
+        assert_eq!((selection.anchor, selection.active), (0, 1));
+        assert_eq!(m.current(), Some(1));
+        m.press("<esc> v e <esc> g v");
+        assert_eq!(m.mode(), VimMode::TextVisual);
+    }
+
+    #[test]
+    fn esc_ends_the_field_s_visual_mode_and_clears_its_selection() {
+        let mut m = Machine::editing("foo bar baz", 0);
+        m.press("v e <esc>");
+        let edit = m.core.editor.modal.field_edit.as_ref().unwrap();
+        assert_eq!((m.mode(), edit.selection()), (VimMode::TextNormal, None));
+    }
+
+    #[test]
+    fn a_visual_operator_still_acts_on_the_selection_gv_brings_back() {
+        let mut m = Machine::new(4);
+        m.press("j V j <esc>");
+        assert_eq!(m.texts().len(), 4);
+        m.press("g g g v J");
+        assert_eq!(m.texts(), ["line 0", "line 1 line 2", "line 3"]);
     }
 
     #[test]
