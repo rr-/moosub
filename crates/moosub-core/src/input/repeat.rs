@@ -191,6 +191,35 @@ fn play_steps(core: &mut Core, registry: &Registry, recorded: &str, counts: bool
     })
 }
 
+/// `recorded` with the register it names moved on: a change that began
+/// `"1` (up to `"8`) now begins `"2`, so `"1pu..` pastes `"1p`, `"2p`,
+/// `"3p` ..., as in vim. Anything else is as it was.
+fn next_numbered_register(recorded: &str) -> Option<String> {
+    let parts: Vec<&str> = recorded.split_terminator(END).collect();
+    let at = parts
+        .iter()
+        .take_while(|part| part.starts_with(COUNT))
+        .count();
+    let is_key = |part: Option<&&str>, keys: &[&str]| {
+        part.is_some_and(|part| keys.iter().any(|key| part.strip_prefix(KEY) == Some(key)))
+    };
+    if !is_key(parts.get(at), &["\""])
+        || !is_key(parts.get(at + 1), &["1", "2", "3", "4", "5", "6", "7", "8"])
+    {
+        return None;
+    }
+    // the digit's byte: past the quote's step and the digit's tag
+    let digit: usize = parts[..=at]
+        .iter()
+        .map(|part| part.len() + 1)
+        .sum::<usize>()
+        + 1;
+    let mut moved = recorded.to_owned();
+    let next = char::from(recorded.as_bytes()[digit] + 1);
+    moved.replace_range(digit..=digit, next.encode_utf8(&mut [0; 4]));
+    Some(moved)
+}
+
 /// Plays the last change, with `count` in place of the count it was
 /// typed with; the first failing key stops it. A selection is no place
 /// to repeat a change from (vim's `.` does nothing in visual mode), so
@@ -204,6 +233,10 @@ pub fn repeat(core: &mut Core, registry: &Registry, count: Option<u32>) -> Comma
     if recorded.is_empty() || visual {
         return Ok(());
     }
+    if let Some(moved) = next_numbered_register(&recorded) {
+        core.editor.modal.repeat.last = moved;
+    }
+    let recorded = core.editor.modal.repeat.last.clone();
     core.editor.modal.repeat.replaying = true;
     let result = match count {
         None => play(core, registry, &recorded),

@@ -2936,6 +2936,23 @@ mod tests {
     }
 
     #[test]
+    fn dot_steps_a_numbered_register_on() {
+        let mut m = Machine::timing(4);
+        m.press("\" a d d \" a d d \" a d d");
+        let [one, two, three] = ['1', '2', '3'].map(|name| register(&m, name).0);
+        assert_ne!(one, two);
+        m.press("\" 1 P");
+        assert_eq!(m.texts()[0], one);
+        m.press("u .");
+        assert_eq!(m.texts()[0], two);
+        m.press("u .");
+        assert_eq!(m.texts()[0], three);
+        // a named register is no sequence
+        m.press("u \" a P u .");
+        assert_eq!(m.texts()[0], one);
+    }
+
+    #[test]
     fn a_macro_records_another_macros_key_not_its_keys() {
         let mut m = Machine::editing("abcdef", 0);
         m.press("q b x q q a @ b q");
