@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Remakes the app icon, crates/moosub-gui/assets/icon.{png,ico}, from
 # cow.svg there: the cow in the splash's pinks, its face filled, on a
-# rounded square of milk. Needs ImageMagick 7 (magick).
+# rounded square of milk; and the console program's,
+# crates/moosub-app/assets/icon.ico: the same with a prompt's > in the
+# corner. Needs ImageMagick 7 (magick).
 # Usage: scripts/make-icon.sh
 set -euo pipefail
 
-assets=$(cd "$(dirname "$0")/.." && pwd)/crates/moosub-gui/assets
+root=$(cd "$(dirname "$0")/.." && pwd)
+assets=$root/crates/moosub-gui/assets
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -33,3 +36,10 @@ magick -size 256x256 xc:none -fill "$milk" -stroke "$spot" -strokewidth 8 \
     -strip "$assets/icon.png"
 magick "$assets/icon.png" -filter Lanczos -define icon:auto-resize=256,64,48,32,24,16 \
     "$assets/icon.ico"
+# the console program's: a > on a halo of milk, bottom left
+prompt='stroke-linecap round stroke-linejoin round polyline 34,168 72,198 34,228'
+magick "$assets/icon.png" -fill none \
+    -stroke "$milk" -strokewidth 32 -draw "$prompt" \
+    -stroke "$glow" -strokewidth 16 -draw "$prompt" \
+    -filter Lanczos -define icon:auto-resize=256,64,48,32,24,16 \
+    "$root/crates/moosub-app/assets/icon.ico"
