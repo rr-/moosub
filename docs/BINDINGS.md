@@ -49,6 +49,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 
 | Keys | Runs | Does |
 | --- | --- | --- |
+| `ZZ` | `xit` | save the active document if it has unsaved changes, then close it |
+| `ZQ` | `q!` | close the active document, discarding unsaved changes |
 | `<esc>` | `exit_to_grid` | commit the field edit and return to the subtitle grid |
 | `<c-c>` | `abort_edit` | discard the field edit and return to the subtitle grid |
 | `:` | `enter_mode command_line` | switch to the given editor mode |
@@ -333,6 +335,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 
 | Keys | Runs | Does |
 | --- | --- | --- |
+| `ZZ` | `xit` | save the active document if it has unsaved changes, then close it |
+| `ZQ` | `q!` | close the active document, discarding unsaved changes |
 | `:` | `enter_mode command_line` | switch to the given editor mode |
 | `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
 | `d` | `sub_delete` | delete the subtitle lines covered by a motion or selection |
@@ -641,7 +645,6 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `prev_tab` | switch to the previous tab (count tabs back) |
 | `problem_next` | move to the next subtitle line with a problem |
 | `problem_previous` | move to the previous subtitle line with a problem |
-| `q!` | close the active document, discarding unsaved changes |
 | `qa` | quit the app, refusing if any document has unsaved changes |
 | `qa!` | quit the app, discarding unsaved changes |
 | `recover` | load the recovery copy of the active document, newer than its file, as unsaved changes |
@@ -699,4 +702,3 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `worktime` | list how long each document was worked on, without breaks |
 | `wq` | save the active document, then close it |
 | `xall` | save every document with unsaved changes, then quit the app |
-| `xit` | save the active document if it has unsaved changes, then close it |

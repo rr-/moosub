@@ -2,6 +2,11 @@
 any <esc> enter_mode normal
 any <c-q> q
 any <c-s> w
+# vim's ZZ (:x, save if changed and close) and ZQ (:q!, close discarding)
+text_normal  ZZ  xit
+text_normal  ZQ  q!
+timing       ZZ  xit
+timing       ZQ  q!
 any <f11> toggle_fullscreen
 any <a-enter> toggle_fullscreen
 # the window's zoom, as a browser's; timing and normal mode zoom the

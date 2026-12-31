@@ -1241,7 +1241,7 @@ mod tests {
     #[test]
     fn a_key_that_is_no_motion_cancels_the_operator() {
         let mut m = Machine::timing(4);
-        m.press("d Z");
+        m.press("d Z Z");
         assert_eq!(m.mode(), VimMode::Timing);
         m.press("d x");
         assert_eq!(m.mode(), VimMode::Timing);
@@ -2501,6 +2501,21 @@ mod tests {
         assert_eq!(m.core.editor.modal.normal_field, FieldName::Actor);
         m.press("- s");
         assert_eq!(m.core.editor.modal.normal_field, FieldName::Style);
+    }
+
+    #[test]
+    fn zq_quits_discarding_and_zz_refuses_without_a_file() {
+        for start in [VimMode::TextNormal, VimMode::Timing] {
+            let mut m = Machine::new(2);
+            m.core.editor.set_mode(start);
+            m.press("d d Z Q");
+            assert!(m.core.editor.quit_requested, "{start:?}");
+        }
+        // :x saves first, and a document with no file can't be
+        let mut m = Machine::new(2);
+        m.press("d d Z");
+        assert!(dispatch_key(&mut m.core, &m.registry, "Z").is_err());
+        assert!(!m.core.editor.quit_requested);
     }
 
     #[test]
