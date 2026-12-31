@@ -159,6 +159,10 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `a'` | `around_quote '` | select the enclosing quote pair and their contents |
 | `` i` `` | `` inner_quote ` `` | select the contents of the enclosing quote pair |
 | `` a` `` | `` around_quote ` `` | select the enclosing quote pair and their contents |
+| `ip` | `inner_paragraph` | select the rows of the paragraph under the cursor |
+| `ap` | `around_paragraph` | select the paragraph under the cursor and the blank rows after it |
+| `it` | `inner_tag` | select the contents of the enclosing tag block |
+| `at` | `around_tag` | select the enclosing tag block with its tags |
 | `v` | `enter_field_visual` | enter visual mode, anchoring the selection at the cursor |
 | `gv` | `reselect_visual` | select the last visual selection again (vim's gv): from text normal mode the field's or the lines', whichever was left last; the lines' from timing mode |
 | `zg` | `spell_add_word` | always accept the word under the cursor in this project |

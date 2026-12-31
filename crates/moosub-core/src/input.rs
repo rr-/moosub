@@ -2545,6 +2545,26 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_objects_take_whole_rows() {
+        let mut m = with_texts(&["a\nb\n\nc\nd", "a\nb\n\nc\nd", "a\nb\n\nc"]);
+        m.press("d i p");
+        assert_eq!(m.texts()[0], "\nc\nd");
+        m.press("j 0 d a p");
+        assert_eq!(m.texts()[1], "c\nd");
+        m.press("j 0 f c d a p");
+        assert_eq!(m.texts()[2], "a\nb");
+    }
+
+    #[test]
+    fn tag_objects_take_the_block_around_the_cursor() {
+        let mut m = with_texts(&["a <i>b <b>c</b> d</i> e", "a <i>b <b>c</b> d</i> e"]);
+        m.press("f c d i t");
+        assert_eq!(m.texts()[0], "a <i>b <b></b> d</i> e");
+        m.press("j 0 f c d 2 a t");
+        assert_eq!(m.texts()[1], "a  e");
+    }
+
+    #[test]
     fn g_semicolon_and_g_comma_walk_the_change_list() {
         let mut m = with_texts(&["a", "bcd", "e", "f"]);
         m.press("j l x G k x g g g ;");

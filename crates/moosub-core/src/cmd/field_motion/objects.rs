@@ -1,6 +1,7 @@
 //! Text objects: the word or WORD under the cursor (`iw`, `aw`, `iW`,
 //! `aW`), the enclosing delimiter pair (`ib`, `a[`, `i„`...) and quote
-//! pair (`i"`, `a'`).
+//! pair (`i"`, `a'`), the paragraph (`ip`, `ap`) and the tag block
+//! (`it`, `at`).
 
 use std::ops::Range;
 
@@ -20,6 +21,10 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Delimited<true>>()?;
     registry.add::<Quote<false>>()?;
     registry.add::<Quote<true>>()?;
+    registry.add::<Paragraph<false>>()?;
+    registry.add::<Paragraph<true>>()?;
+    registry.add::<Tag<false>>()?;
+    registry.add::<Tag<true>>()?;
     Ok(())
 }
 
@@ -399,5 +404,217 @@ impl<const AROUND: bool> FieldMotion for Quote<AROUND> {
         quote: char,
     ) -> bool {
         field_base::navigate_text_object(edit, mode, self.range(edit, None, count, quote))
+    }
+}
+
+/// The paragraph under the cursor: the rows up to the next blank row;
+/// with `around` the blank rows after it too, or before it when none
+/// follow. A count takes more paragraphs. The range takes whole rows,
+/// with the row break after them or, for the last row, the one before.
+#[derive(Default)]
+struct Paragraph<const AROUND: bool>;
+
+command!(
+    Paragraph<false>,
+    AsFieldMotion,
+    "inner_paragraph",
+    "select the rows of the paragraph under the cursor",
+    hidden,
+    requires_count
+);
+command!(
+    Paragraph<true>,
+    AsFieldMotion,
+    "around_paragraph",
+    "select the paragraph under the cursor and the blank rows after it",
+    hidden,
+    requires_count
+);
+
+no_words!(Paragraph<AROUND>);
+
+/// The rows of `text` as byte ranges (without their row breaks).
+fn row_ranges(text: &str) -> Vec<Range<usize>> {
+    let mut start = 0;
+    text.split('\n')
+        .map(|row| {
+            let range = start..start + row.len();
+            start = range.end + 1;
+            range
+        })
+        .collect()
+}
+
+fn paragraph_object(edit: &FieldEdit, around: bool, count: u32) -> Range<usize> {
+    let text = edit.buffer();
+    let rows = row_ranges(text);
+    let blank = |row: usize| text[rows[row].clone()].trim().is_empty();
+    let cursor_row = rows
+        .iter()
+        .position(|row| row.end >= edit.cursor())
+        .unwrap_or(rows.len() - 1);
+    let run_start = |mut row: usize| {
+        while row > 0 && blank(row - 1) == blank(row) {
+            row -= 1;
+        }
+        row
+    };
+    let run_end = |mut row: usize| {
+        while row + 1 < rows.len() && blank(row + 1) == blank(row) {
+            row += 1;
+        }
+        row
+    };
+    let first = run_start(cursor_row);
+    let mut last = run_end(cursor_row);
+    let mut start = first;
+    if around {
+        // the paragraph and the blanks after it, or the blanks before
+        // it when it is the last one; on blanks, those and the next
+        // paragraph
+        for step in 0..count.max(1) {
+            if step > 0 {
+                last = run_end(last + 1).min(rows.len() - 1);
+            }
+            if last + 1 < rows.len() {
+                last = run_end(last + 1);
+            } else if !blank(first) && first > 0 && step == 0 {
+                start = run_start(first - 1);
+            }
+        }
+    } else {
+        for _ in 1..count.max(1) {
+            if last + 1 >= rows.len() {
+                break;
+            }
+            last = run_end(last + 1);
+        }
+    }
+    let (from, to) = (rows[start].start, rows[last].end);
+    if to < text.len() {
+        from..to + 1
+    } else if from > 0 {
+        from - 1..to
+    } else {
+        from..to
+    }
+}
+
+impl<const AROUND: bool> FieldMotion for Paragraph<AROUND> {
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        count: Option<u32>,
+        (): (),
+    ) -> Option<Range<usize>> {
+        Some(paragraph_object(edit, AROUND, count.unwrap_or(1)))
+    }
+
+    fn navigate(&self, edit: &mut FieldEdit, mode: VimMode, count: Option<u32>, (): ()) -> bool {
+        field_base::navigate_text_object(edit, mode, self.range(edit, None, count, ()))
+    }
+}
+
+/// The tag block around the cursor, `<i>...</i>`: `it` takes what is
+/// between the tags, `at` the tags too. A count takes the `n`th block
+/// out from the innermost.
+#[derive(Default)]
+struct Tag<const AROUND: bool>;
+
+command!(
+    Tag<false>,
+    AsFieldMotion,
+    "inner_tag",
+    "select the contents of the enclosing tag block",
+    hidden,
+    requires_count
+);
+command!(
+    Tag<true>,
+    AsFieldMotion,
+    "around_tag",
+    "select the enclosing tag block with its tags",
+    hidden,
+    requires_count
+);
+
+no_words!(Tag<AROUND>);
+
+/// A matched tag pair: the opening tag, the closing tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TagPair {
+    open: Range<usize>,
+    close: Range<usize>,
+}
+
+/// Every `<name ...>` with its `</name>`; unmatched tags and self
+/// closing ones (`<br/>`) pair with nothing.
+fn tag_pairs(text: &str) -> Vec<TagPair> {
+    let mut stack: Vec<(&str, Range<usize>)> = Vec::new();
+    let mut pairs = Vec::new();
+    let mut at = 0;
+    while let Some(found) = text[at..].find('<') {
+        let start = at + found;
+        at = start + 1;
+        let Some(length) = text[start..].find('>') else {
+            break;
+        };
+        let end = start + length + 1;
+        let inside = &text[start + 1..end - 1];
+        if inside.contains('<') || inside.ends_with('/') {
+            continue;
+        }
+        let (closing, rest) = match inside.strip_prefix('/') {
+            Some(rest) => (true, rest),
+            None => (false, inside),
+        };
+        let name = rest.split_whitespace().next().unwrap_or("");
+        if !name.starts_with(|first: char| first.is_alphabetic()) {
+            continue;
+        }
+        if !closing {
+            stack.push((name, start..end));
+        } else if let Some(depth) = stack.iter().rposition(|(open, _)| *open == name) {
+            let (_, open) = stack.remove(depth);
+            stack.truncate(depth);
+            pairs.push(TagPair {
+                open,
+                close: start..end,
+            });
+        }
+        at = end;
+    }
+    pairs
+}
+
+fn tag_object(edit: &FieldEdit, around: bool, count: u32) -> Option<Range<usize>> {
+    let cursor = edit.cursor();
+    let mut around_cursor: Vec<TagPair> = tag_pairs(edit.buffer())
+        .into_iter()
+        .filter(|pair| pair.open.start <= cursor && cursor < pair.close.end)
+        .collect();
+    around_cursor.sort_by_key(|pair| std::cmp::Reverse(pair.open.start));
+    let pair = around_cursor.get(count.max(1) as usize - 1)?;
+    Some(if around {
+        pair.open.start..pair.close.end
+    } else {
+        pair.open.end..pair.close.start
+    })
+}
+
+impl<const AROUND: bool> FieldMotion for Tag<AROUND> {
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        count: Option<u32>,
+        (): (),
+    ) -> Option<Range<usize>> {
+        tag_object(edit, AROUND, count.unwrap_or(1))
+    }
+
+    fn navigate(&self, edit: &mut FieldEdit, mode: VimMode, count: Option<u32>, (): ()) -> bool {
+        field_base::navigate_text_object(edit, mode, self.range(edit, None, count, ()))
     }
 }
