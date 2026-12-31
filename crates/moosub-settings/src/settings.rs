@@ -1252,7 +1252,7 @@ mod tests {
         let text = Settings::default().dump();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "palette.term.bg = 232");
-        assert!(lines.contains(&"palette.ui.field_edit_selection_bg = #4a1c5e80"));
+        assert!(lines.contains(&"palette.ui.field_edit_selection_bg = #9a52c4"));
         assert!(lines.contains(&"ui.scale = 1.0"));
         assert!(lines.contains(&"ui.main_splitter_sizes = "));
         assert!(lines.contains(&"cps_ok_threshold = 15.0"));
