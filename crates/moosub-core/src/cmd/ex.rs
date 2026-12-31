@@ -165,6 +165,12 @@ fn execute_line(
         )));
     }
     if is_operator {
+        // as in vim, `:j` on a single line joins it with the next
+        let end = if &*entry.spec.name == "sub_merge" && start == end {
+            (end + 1).min(subs.count() - 1)
+        } else {
+            end
+        };
         subs.set_current(Some(start));
         return cmd::run_operator(core, registry, id, Span::To(end), None, argv);
     }

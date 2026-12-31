@@ -1225,7 +1225,7 @@ mod lines {
     #[test]
     fn ex_moves_copies_and_joins_lines() {
         // lines, the ex line, texts after
-        let cases: [(usize, &str, &[&str]); 8] = [
+        let cases: [(usize, &str, &[&str]); 12] = [
             (4, "1m$", &["1", "2", "3", "0"]),
             (4, "3m0", &["2", "0", "1", "3"]),
             (5, "2,3m4", &["0", "3", "1", "2", "4"]),
@@ -1234,6 +1234,12 @@ mod lines {
             (3, "1,2t$", &["0", "1", "2", "0", "1"]),
             (3, ".t.", &["0", "0", "1", "2"]),
             (3, "1,2j", &["0\n1", "2"]),
+            // one line (or none given) joins with the next, the last
+            // line with nothing
+            (3, "j", &["0\n1", "2"]),
+            (3, "2j", &["0", "1\n2"]),
+            (3, "2,2j", &["0", "1\n2"]),
+            (3, "$j", &["0", "1", "2"]),
         ];
         for (lines, line, expected) in cases {
             let (mut core, registry, _plugins) = numbered(lines);
