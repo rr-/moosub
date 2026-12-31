@@ -298,6 +298,9 @@ pub struct Modal {
     pub overlay: Option<Overlay>,
     /// What `<c-t>` keeps aside while its one timing-mode key runs.
     pub timing_once: Option<TimingOnce>,
+    /// `normal_once` (vim's insert-mode `<c-o>`): insert mode waits for
+    /// one text-normal command to run, then comes back.
+    pub normal_once: bool,
     /// Whether `\` turned autoglue off for the next command.
     pub unglued: Unglued,
     /// The keys of the last change, for `repeat_change`.

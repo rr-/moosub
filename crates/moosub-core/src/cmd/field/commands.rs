@@ -17,7 +17,7 @@ use crate::registers::{RegisterName, WriteKind};
 use crate::state::VimMode;
 
 /// The commands that take no words of their own.
-const PLAIN: [(&str, &str, Plain); 18] = [
+const PLAIN: [(&str, &str, Plain); 19] = [
     (
         "enter_field_visual",
         "enter visual mode, anchoring the selection at the cursor",
@@ -62,6 +62,11 @@ const PLAIN: [(&str, &str, Plain); 18] = [
         "delete_previous_character",
         "delete the character before the cursor and commit",
         Plain::Cx(delete_previous_character),
+    ),
+    (
+        "normal_once",
+        "run one normal-mode command, then go back to insert mode (vim's insert-mode <c-o>)",
+        Plain::Editor(normal_once),
     ),
     (
         "start_replace_character",
@@ -301,6 +306,17 @@ fn delete_in_insert(editor: &mut Editor, range_of: impl Fn(&FieldEdit) -> std::o
     if !range.is_empty() {
         cut(edit, registers, name, range);
     }
+}
+
+/// Insert mode's `<c-o>`: text normal mode for one command, the field
+/// edit kept; the key loop comes back ([`Modal::normal_once`]).
+fn normal_once(editor: &mut Editor, _: usize) {
+    if editor.modal.mode != VimMode::TextInsert || editor.modal.field_edit.is_none() {
+        return;
+    }
+    editor.modal.input.clear();
+    editor.modal.normal_once = true;
+    editor.set_mode(VimMode::TextNormal);
 }
 
 fn delete_backward(editor: &mut Editor, count: usize) {

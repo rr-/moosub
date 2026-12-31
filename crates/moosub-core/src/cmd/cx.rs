@@ -215,7 +215,13 @@ fn navigate(
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> Result<bool, CommandError> {
-    let mode = editor.modal.mode;
+    // under insert mode's <c-o> a motion moves as in insert mode, the
+    // cursor free to sit after the line's end (`<c-o>$`), as in vim
+    let mode = if editor.modal.normal_once {
+        VimMode::TextInsert
+    } else {
+        editor.modal.mode
+    };
     match editor.modal.field_edit.as_mut() {
         Some(edit) => command.navigate_dyn(name, edit, subs, mode, count, argv),
         None => Ok(false),

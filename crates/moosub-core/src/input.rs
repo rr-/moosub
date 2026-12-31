@@ -71,13 +71,20 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     let result = if input.core.editor.modal.timing_once.is_some() && key == "<esc>" {
         once::cancel(input.core);
         Ok(())
+    } else if input.core.editor.modal.normal_once && key == "<esc>" {
+        once::settle_normal_once(&mut input.core.editor, key);
+        Ok(())
     } else {
+        let normal_once = input.core.editor.modal.normal_once;
         let once = input.core.editor.modal.timing_once.is_some();
         let result = input.key(key);
         settle_register(&mut input.core.editor.modal.input);
         once::settle_unglued(&mut input.core.editor);
         if once && !once::pending(&input.core.editor) {
             once::leave(input.core);
+        }
+        if normal_once {
+            once::settle_normal_once(&mut input.core.editor, key);
         }
         result
     };
@@ -210,9 +217,11 @@ impl Input<'_> {
         if is_text(mode) {
             let result = self.text_normal(key);
             // whatever the key did, normal mode's cursor ends on a
-            // character, never past the last one (vim's `$ daw`, `e`)
+            // character, never past the last one (vim's `$ daw`, `e`),
+            // but for insert mode's <c-o> (`<c-o>$`)
             let editor = &mut self.core.editor;
             if editor.modal.mode == VimMode::TextNormal
+                && !editor.modal.normal_once
                 && let Some(edit) = editor.modal.field_edit.as_mut()
             {
                 edit.clamp_cursor_for_normal_mode();
@@ -1578,6 +1587,20 @@ mod tests {
         let mut m = Machine::editing("foo bar", 5);
         m.press("v i w i w d");
         assert_eq!(m.field().0, "foo ");
+    }
+
+    #[test]
+    fn a_bound_ctrl_o_runs_one_normal_command_from_insert_mode() {
+        let mut m = Machine::editing("foo bar baz", 0);
+        m.bind("text_insert", "<c-o>", &["normal_once"]);
+        m.press("i x <c-o> $");
+        assert_eq!(m.mode(), VimMode::TextInsert);
+        m.press("y <c-o> 0 <c-o> d w z");
+        assert_eq!(m.field().0, "zbar bazy");
+        assert_eq!(m.mode(), VimMode::TextInsert);
+        m.press("<c-o> f a q <c-o> <esc> w");
+        assert_eq!(m.field().0, "zbqwar bazy");
+        assert_eq!(m.mode(), VimMode::TextInsert);
     }
 
     #[test]

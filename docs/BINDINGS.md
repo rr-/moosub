@@ -612,6 +612,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `metadata_set_fields` | commit the metadata edit popup's working copy to the document (key only) |
 | `mute` | show, set, or toggle whether playback audio is muted |
 | `nohighlight` | clear the current search highlight |
+| `normal_once` | run one normal-mode command, then go back to insert mode (vim's insert-mode <c-o>) (key only) |
 | `oldfiles` | list the files opened lately, newest first; enter opens one |
 | `oldfiles_open` | close the recent files and open the one picked, as :e (key only) |
 | `open_include` | open the file the current line includes, in a tab |

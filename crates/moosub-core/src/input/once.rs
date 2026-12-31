@@ -36,6 +36,28 @@ pub(super) fn settle_unglued(editor: &mut Editor) {
     }
 }
 
+/// After a key run under `normal_once`: once it leaves nothing to
+/// finish (a find's or `r`'s character included), back to insert mode,
+/// unless the command went to another mode itself (`<c-o>v`, `:`);
+/// `<esc>` goes back at once, dropping what was typed.
+pub(super) fn settle_normal_once(editor: &mut Editor, key: &str) {
+    if key == "<esc>" && editor.modal.mode == VimMode::TextNormal {
+        editor.modal.input.clear();
+        editor.modal.input.operator.command = None;
+    } else {
+        let waiting = editor.modal.field_edit.as_ref().is_some_and(|edit| {
+            edit.pending_find.is_some() || edit.pending_replace_count.is_some()
+        });
+        if pending(editor) || waiting {
+            return;
+        }
+    }
+    editor.modal.normal_once = false;
+    if editor.modal.mode == VimMode::TextNormal && editor.modal.field_edit.is_some() {
+        editor.set_mode(VimMode::TextInsert);
+    }
+}
+
 /// `<esc>` while `<c-t>` waits: drops what was typed and goes back.
 pub(super) fn cancel(core: &mut Core) {
     let modal = &mut core.editor.modal;
