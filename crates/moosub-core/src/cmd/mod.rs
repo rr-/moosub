@@ -411,6 +411,11 @@ impl<'a> MotionCx<'a> {
         self.text_cursor
     }
 
+    /// Shows the search's matches again after `:nohlsearch`.
+    pub fn show_search(&mut self) {
+        self.editor.search.hidden = false;
+    }
+
     pub fn set_viewport_top(&mut self, top: usize) {
         self.editor.set_viewport_top(top);
     }

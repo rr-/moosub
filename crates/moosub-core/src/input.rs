@@ -3066,6 +3066,16 @@ mod tests {
         assert_eq!(edit(&m).1, 0);
     }
 
+    #[test]
+    fn nohlsearch_hides_the_matches_and_n_shows_them_again() {
+        let mut m = with_texts(&["baka", "no", "baka"]);
+        m.press("/ b a k a <enter> : n o h <enter>");
+        assert_eq!(m.core.editor.search.highlighted(), "");
+        m.press("n");
+        assert_eq!(m.current(), Some(0));
+        assert_eq!(m.core.editor.search.highlighted(), "baka");
+    }
+
     // search_word
     #[test]
     fn star_and_hash_search_the_word_under_the_text_cursor() {

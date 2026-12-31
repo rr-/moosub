@@ -142,7 +142,7 @@ impl TopLevel for File {
                 Ok(())
             }
             Action::NoHighlight => {
-                core.editor.search.query.clear();
+                core.editor.search.hidden = true;
                 Ok(())
             }
             Action::Conflicts => {
@@ -539,7 +539,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             file(Action::Unselect),
         ),
         (
-            Spec::new("nohighlight").describe("clear the current search highlight"),
+            Spec::new("nohighlight").describe("hide the search highlight until the next search"),
             file(Action::NoHighlight),
         ),
         (
@@ -965,6 +965,7 @@ mod tests {
                 .selection
                 .is_none()
         );
-        assert!(core.editor.search.query.is_empty());
+        assert_eq!(core.editor.search.query, "x");
+        assert_eq!(core.editor.search.highlighted(), "");
     }
 }

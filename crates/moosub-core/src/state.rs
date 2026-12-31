@@ -77,6 +77,16 @@ pub struct SearchState {
     pub query: String,
     /// The last search went up (`?`, `#`): `n` goes on up, `N` down.
     pub backward: bool,
+    /// `:nohlsearch` hid the matches; `n`, `N` and a new search show them
+    /// again. The query stays, so `n` still finds it.
+    pub hidden: bool,
+}
+
+impl SearchState {
+    /// What the frontends highlight: the query, or nothing while hidden.
+    pub fn highlighted(&self) -> &str {
+        if self.hidden { "" } else { &self.query }
+    }
 }
 
 #[cfg(test)]

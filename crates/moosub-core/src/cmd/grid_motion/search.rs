@@ -117,6 +117,8 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
         if query.is_empty() {
             return None;
         }
+        editor.show_search();
+        let query = editor.search.query.as_str();
         let results = find_matches(subs.iter(), query, options);
         if results.is_empty() {
             let message = format!("No matches: {query}");

@@ -619,7 +619,7 @@ impl GridModel {
         // one more row, partly clipped, below the viewport as a preview
         let shown_end = (end + 1).min(subs.count());
 
-        let query_changed = self.update_query(&editor.search.query);
+        let query_changed = self.update_query(editor.search.highlighted());
         let document_changed = self.document_key != Some(open.key);
         self.document_key = Some(open.key);
 

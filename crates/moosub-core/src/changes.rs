@@ -210,7 +210,7 @@ impl Snapshot {
                 editor.modal.macros.recording(),
             )),
             modal: editor.modal.mode != VimMode::Normal,
-            search: hashed(&editor.search.query),
+            search: hashed(editor.search.highlighted()),
             view: open.map_or(0, |open| {
                 hashed((&open.document.view, column_keys(&open.document)))
             }),
