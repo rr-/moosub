@@ -31,6 +31,7 @@ mod pane;
 mod splash_child;
 mod styles;
 mod video;
+mod which_key;
 mod window;
 #[cfg(target_os = "linux")]
 mod x11;

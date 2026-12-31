@@ -201,13 +201,7 @@ impl Edit for Bindings {
                     binding.mode().name(),
                     binding.keys().concat()
                 );
-                for (at, (target, args)) in steps(binding).into_iter().enumerate() {
-                    if at > 0 {
-                        row.push_str(" | ");
-                    }
-                    row.push_str(target);
-                    push_words(&mut row, args.iter().map(String::as_str));
-                }
+                binding.write_steps(&mut row);
                 row.truncate(row.trim_end().len());
                 row
             })

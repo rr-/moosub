@@ -66,6 +66,7 @@ pub use moosub_settings::theme;
 pub use moosub_text::timeparse;
 pub mod view_memory;
 pub mod viewport_sync;
+pub mod which_key;
 pub use moosub_base::worker;
 
 #[cfg(test)]

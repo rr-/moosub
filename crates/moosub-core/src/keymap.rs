@@ -161,6 +161,39 @@ impl Binding {
             Self::Command { keys, .. } | Self::Sequence { keys, .. } => keys,
         }
     }
+
+    /// Writes what the binding runs, `target args`, a sequence's steps
+    /// joined by ` | `.
+    pub fn write_steps(&self, out: &mut String) {
+        fn step(out: &mut String, target: &str, args: &[String]) {
+            out.push_str(target);
+            for arg in args {
+                out.push(' ');
+                out.push_str(arg);
+            }
+        }
+        match self {
+            Self::Command { target, args, .. } => step(out, target, args),
+            Self::Sequence { steps, .. } => {
+                for (at, Step { target, args }) in steps.iter().enumerate() {
+                    if at > 0 {
+                        out.push_str(" | ");
+                    }
+                    step(out, target, args);
+                }
+            }
+        }
+    }
+}
+
+/// A key that may follow a prefix, see [`Keymap::continuations`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Continuation<'a> {
+    pub key: &'a str,
+    /// What the prefix and this key run, if they are bound.
+    pub binding: Option<&'a Binding>,
+    /// Whether longer bindings start with the prefix and this key.
+    pub longer: bool,
 }
 
 /// What the keymap needs to know of the command registry.
@@ -324,6 +357,32 @@ impl Keymap {
             at = mode.parent();
         }
         self.has_longer(Mode::Any, keys)
+    }
+
+    /// The keys that may follow `keys` in `mode`, its parents or `Any`,
+    /// as [`Keymap::get`] and [`Keymap::is_prefix`] look them up: a key
+    /// the mode binds hides the same key of a parent or of `Any`. Sorted
+    /// by key; empty when `keys` start nothing longer.
+    pub fn continuations<K: AsRef<str>>(&self, mode: Mode, keys: &[K]) -> Vec<Continuation<'_>> {
+        let mut out: Vec<Continuation<'_>> = Vec::new();
+        let chain = std::iter::successors(Some(mode), |mode| mode.parent());
+        for mode in chain.chain((mode != Mode::Any).then_some(Mode::Any)) {
+            let Some(node) = self.modes[mode.index()].find(keys) else {
+                continue;
+            };
+            for (key, child) in &node.children {
+                if out.iter().any(|seen| seen.key == &**key) {
+                    continue;
+                }
+                out.push(Continuation {
+                    key,
+                    binding: child.binding.as_deref(),
+                    longer: !child.children.is_empty(),
+                });
+            }
+        }
+        out.sort_unstable_by(|a, b| a.key.cmp(b.key));
+        out
     }
 
     fn has_longer<K: AsRef<str>>(&self, mode: Mode, keys: &[K]) -> bool {
@@ -793,6 +852,40 @@ mod tests {
         assert!(!keymap.is_prefix(Mode::TextVisual, &["g", "e"]));
         assert!(!keymap.is_prefix(Mode::Timing, &["g"]));
         assert!(!keymap.is_prefix::<&str>(Mode::TextNormal, &[]));
+    }
+
+    #[test]
+    fn continuations_list_the_next_keys_the_mode_hiding_its_parents() {
+        let keymap = keymap_of(&[
+            (Mode::Normal, CommandKind::Command, &["g", "t"], "tab_next"),
+            (
+                Mode::TextNormal,
+                CommandKind::Motion,
+                &["g", "t"],
+                "word_end",
+            ),
+            (
+                Mode::TextNormal,
+                CommandKind::Motion,
+                &["g", "e"],
+                "word_end",
+            ),
+            (Mode::Any, CommandKind::Command, &["g", "x", "y"], "undo"),
+        ]);
+        let next = keymap.continuations(Mode::Normal, &["g"]);
+        let shown: Vec<_> = next
+            .iter()
+            .map(|c| (c.key, target(c.binding), c.longer))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("e", Some("word_end"), false),
+                ("t", Some("tab_next"), false),
+                ("x", None, true),
+            ]
+        );
+        assert!(keymap.continuations(Mode::Timing, &["t"]).is_empty());
     }
 
     #[test]

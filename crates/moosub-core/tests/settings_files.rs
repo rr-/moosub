@@ -15,6 +15,7 @@ const MOOSUB_ONLY: &[&str] = &[
     "ui.window_maximized ",
     "ui.window_size ",
     "ui.video_band_height ",
+    "ui.which_key_delay ",
     "frame_cache_mib ",
     "audio_device ",
 ];

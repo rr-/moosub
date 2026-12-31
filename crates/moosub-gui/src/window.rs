@@ -32,6 +32,7 @@ use crate::layout::{self, Axis, Splitter};
 use crate::pane::{Pane, PaneCx, PaneSetup, Popup, refresh_if_stale};
 use crate::styles::StylesEditor;
 use crate::video::Video;
+use crate::which_key::WhichKey;
 use moosub_core::timing::timed;
 
 const MARGIN: f32 = 6.0;
@@ -78,6 +79,7 @@ pub(crate) struct Window {
     video: Video,
     audio: Audio,
     footer: Footer,
+    which_key: WhichKey,
     ime: Ime,
     text_list: TextListPopup,
     metadata: MetadataEditor,
@@ -118,6 +120,7 @@ impl Window {
             video: timed("making the video pane", || Video::new(setup)),
             audio: timed("making the audio pane", || Audio::new(setup)),
             footer: Footer::default(),
+            which_key: WhichKey::default(),
             ime: Ime::default(),
             text_list: timed("making the text list", || TextListPopup::new(setup)),
             metadata: timed("making the metadata editor", || MetadataEditor::new(setup)),
@@ -134,12 +137,13 @@ impl Window {
         }
     }
 
-    fn panes(&mut self) -> [&mut dyn Pane; 7] {
+    fn panes(&mut self) -> [&mut dyn Pane; 8] {
         [
             &mut self.grid,
             &mut self.video,
             &mut self.audio,
             &mut self.footer,
+            &mut self.which_key,
             &mut self.text_list,
             &mut self.metadata,
             &mut self.styles,
@@ -266,6 +270,7 @@ impl Window {
                 .edit(|s| s.ui.media_splitter_sizes = layout::format_sizes(sizes));
         }
         child(ui, cx, &mut self.footer, footer_rect);
+        child(ui, cx, &mut self.which_key, middle);
         let core = &cx.session.core;
         if let Some(popup) = self.open_popup(core) {
             let width = layout::popup_rect(middle, 0.0).width() - 2.0 * POPUP_BORDER;

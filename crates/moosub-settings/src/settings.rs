@@ -622,6 +622,10 @@ settings_group! {
     /// How tall the video band under the spectrogram is, in points: its
     /// picture keeps its own rows and is stretched to fit.
     video_band_height: i64 = 45, Meta::min(1.0);
+    /// How long a typed prefix (`g`, `z`, `<c-w>`) waits, in
+    /// milliseconds, before a popup lists the keys that may follow it;
+    /// negative: never.
+    which_key_delay: i64 = 400;
 }
 
 settings_group! {
@@ -1217,7 +1221,7 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 10 + 23);
+        assert_eq!(names.len(), 25 + 59 + 11 + 23);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
