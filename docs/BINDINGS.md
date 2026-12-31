@@ -96,7 +96,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `g0` | `home` | move the cursor to the start of the row |
 | `g$` | `end` | move the cursor to the end of the row |
 | `g^` | `first_non_blank` | move the cursor to the first non-blank character of the row |
-| `g_` | `last_non_blank` | move the cursor to the last non-blank character of the line |
+| `g_` | `field_last_non_blank` | move the cursor to the last non-blank character of the field (on the subtitle's last row) |
 | `<home>` | `field_home` | move the cursor to the start of the field (the subtitle's first row) |
 | `<end>` | `field_end` | move the cursor to the end of the field (the subtitle's last row) |
 | `b` | `word -1` | move the cursor to the previous or next word |
@@ -616,6 +616,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `lang_copy` | copy the selected lines' text in one language (or the note) to another |
 | `lang_move` | move the selected lines' text in one language (or the note) to another, leaving the first empty |
 | `lang_swap` | swap the selected lines' texts in two languages (or a language and the note) |
+| `last_non_blank` | move the cursor to the last non-blank character of the row (key only) |
 | `line` | select the current line and count-1 below, whole (vim's _); alone, go to the first non-blank count-1 lines down (key only) |
 | `lint` | list every problem the checkers find |
 | `metadata` | open the script metadata (Script Info) editor popup |

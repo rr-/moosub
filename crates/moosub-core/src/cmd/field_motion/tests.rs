@@ -704,6 +704,21 @@ fn line_goes_to_the_first_non_blank_count_minus_one_rows_down() {
 }
 
 #[test]
+fn g_underscore_goes_to_the_subtitles_last_non_blank() {
+    let (mut core, registry) = setup("ab \ncd  ", 0);
+    assert_eq!(
+        range(&core, &registry, None, None, "field_last_non_blank", &[]),
+        Some(0..6)
+    );
+    assert_eq!(
+        go(&mut core, &registry, None, "field_last_non_blank", &[]),
+        5
+    );
+    let (mut core, registry) = setup("ab \ncd  ", 0);
+    assert_eq!(go(&mut core, &registry, None, "last_non_blank", &[]), 1);
+}
+
+#[test]
 fn home_and_end_span_to_the_line_edges() {
     let (core, registry) = setup("abc\ndef", 5);
     assert_eq!(range(&core, &registry, None, None, "home", &[]), Some(4..5));

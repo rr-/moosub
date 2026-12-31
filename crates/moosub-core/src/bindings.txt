@@ -203,7 +203,7 @@ text_normal  ^      field_first_non_blank
 text_normal  g0     home
 text_normal  g$     end
 text_normal  g^     first_non_blank
-text_normal  g_     last_non_blank
+text_normal  g_     field_last_non_blank
 text_normal  <home> field_home
 text_normal  <end>  field_end
 text_normal  b      word -1

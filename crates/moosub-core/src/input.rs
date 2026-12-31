@@ -1901,14 +1901,14 @@ mod tests {
     }
 
     #[test]
-    fn g_caret_and_g_underscore_go_to_the_row_s_non_blanks() {
-        let mut m = Machine::editing("ab\n  foo bar  \ncd", 9);
+    fn g_caret_goes_by_row_and_g_underscore_by_subtitle() {
+        let mut m = Machine::editing("ab\n  foo bar  \ncd  ", 9);
         m.press("g ^");
         assert_eq!(m.field().1, 5);
         m.press("g _");
-        assert_eq!(m.field().1, 11);
-        m.press("g ^ d g _");
-        assert_eq!(m.field().0, "ab\n    \ncd");
+        assert_eq!(m.field().1, 16);
+        m.press("0 d g _");
+        assert_eq!(m.field().0, "  ");
         let mut m = Machine::editing("ab\n  foo bar  \ncd", 9);
         m.press("d g ^");
         assert_eq!(m.field().0, "ab\n  bar  \ncd");
