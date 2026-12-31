@@ -14,11 +14,13 @@ moosub.command {
   },
   run = function(cx, args)
     local current = cx:current()
-    if not current then return end
+    if not current then moosub.fail("No subtitles") end
     local edge = args.start and "start" or "end"
     local at = args.prev and current - 1 or current + 1
     local neighbour = at >= 1 and cx:line(at)
-    if not neighbour then return end
+    if not neighbour then
+      moosub.fail(args.prev and "No previous subtitle to snap to" or "No next subtitle to snap to")
+    end
     -- a start goes to the other line's end, an end to its start
     cx:set_boundary(current, edge, neighbour[FIELDS[args.start and "end" or "start"]])
     cx:preview(cx:line(current)[FIELDS[edge]])

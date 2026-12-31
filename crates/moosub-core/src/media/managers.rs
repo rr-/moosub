@@ -37,9 +37,9 @@ pub fn first_existing_entry(entries: &[MediaEntry]) -> Option<&MediaEntry> {
 pub fn video_entry(document: &Document) -> Result<&MediaEntry, &'static str> {
     first_existing_entry(&document.remembered_videos).ok_or(
         if document.remembered_videos.is_empty() {
-            "No remembered video"
+            "No video loaded: open one with :video PATH"
         } else {
-            "Remembered video not found"
+            "The remembered video is missing from disk: open another with :video PATH"
         },
     )
 }
@@ -49,9 +49,9 @@ pub fn video_entry(document: &Document) -> Result<&MediaEntry, &'static str> {
 pub fn audio_entry(document: &Document) -> Result<&MediaEntry, &'static str> {
     first_existing_entry(&document.remembered_audios).ok_or(
         if document.remembered_audios.is_empty() {
-            "No remembered audio"
+            "No audio loaded: open one with :audio PATH"
         } else {
-            "Remembered audio not found"
+            "The remembered audio is missing from disk: open another with :audio PATH"
         },
     )
 }
@@ -644,7 +644,10 @@ mod tests {
         let dir = TempDir::new();
         let doc = document(&dir, &["gone.mkv", "ep.mkv"], &[], &["ep.mkv"]);
         assert!(video_entry(&doc).unwrap().resolved_path.ends_with("ep.mkv"));
-        assert_eq!(audio_entry(&doc), Err("No remembered audio"));
+        assert_eq!(
+            audio_entry(&doc),
+            Err("No audio loaded: open one with :audio PATH")
+        );
         // no Audio File at all: the video's track
         assert!(
             audio_or_video_entry(&doc)
@@ -655,11 +658,17 @@ mod tests {
         let doc = document(&dir, &["ep.mkv"], &["gone.flac"], &[]);
         assert_eq!(
             audio_or_video_entry(&doc),
-            Err("Remembered audio not found")
+            Err("The remembered audio is missing from disk: open another with :audio PATH")
         );
         let doc = document(&dir, &["gone.mkv"], &[], &[]);
-        assert_eq!(video_entry(&doc), Err("Remembered video not found"));
-        assert_eq!(video_entry(&Document::new()), Err("No remembered video"));
+        assert_eq!(
+            video_entry(&doc),
+            Err("The remembered video is missing from disk: open another with :video PATH")
+        );
+        assert_eq!(
+            video_entry(&Document::new()),
+            Err("No video loaded: open one with :video PATH")
+        );
     }
 
     #[test]
@@ -711,7 +720,10 @@ mod tests {
             |_path: &Path, _: &Document| -> Result<BinCache, _> { unreachable!() },
         );
         missing.set_active_document(Some((2, &Document::new())));
-        assert_eq!(missing.error(), Some("No remembered audio"));
+        assert_eq!(
+            missing.error(),
+            Some("No audio loaded: open one with :audio PATH")
+        );
     }
 
     #[derive(Debug, Default)]

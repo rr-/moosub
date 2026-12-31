@@ -39,6 +39,11 @@ fn texts(core: &Core) -> Vec<String> {
 }
 
 /// Runs `line` as `:line`; an error is flashed, as the editor shows it.
+/// The message of the error the ex line fails with.
+fn failure(core: &mut Core, registry: &Registry, line: &str) -> String {
+    ex::execute(core, registry, line).unwrap_err().to_string()
+}
+
 fn run(core: &mut Core, registry: &Registry, line: &str) {
     if let Err(error) = ex::execute(core, registry, line) {
         core.editor.flash(error.to_string());
@@ -1820,13 +1825,24 @@ mod playhead {
     }
 
     #[test]
+    fn deleting_more_than_two_lines_says_how_many() {
+        let (mut m, _plugins) = machine(6);
+        m.ex("1,2d");
+        assert_eq!(m.flash(), "");
+        m.ex("1,3d");
+        assert_eq!(m.flash(), "3 fewer lines");
+    }
+
+    #[test]
     fn sub_set_time_does_nothing_without_a_video_or_lines() {
         let (mut core, registry, _plugins) = setup(&["a"]);
-        run(&mut core, &registry, "sub_set_time --end");
-        assert_eq!(core.editor.flash, None);
+        assert_eq!(
+            failure(&mut core, &registry, "sub_set_time --end"),
+            "No playhead: open a video with :video PATH"
+        );
         let (mut m, _plugins) = machine(0);
         m.ex("sub_set_time --end");
-        assert_eq!(m.flash(), "");
+        assert_ne!(m.flash(), "");
     }
 
     #[test]
@@ -1850,11 +1866,14 @@ mod playhead {
     }
 
     #[test]
-    fn the_playhead_ones_do_nothing_without_a_video() {
+    fn the_playhead_ones_say_so_without_a_video() {
         let (mut core, registry, _plugins) = setup(&["a"]);
-        run(&mut core, &registry, "split_sub");
-        run(&mut core, &registry, "new_sub_at_pts");
-        assert_eq!(core.editor.flash, None);
+        for command in ["split_sub", "new_sub_at_pts"] {
+            assert_eq!(
+                failure(&mut core, &registry, command),
+                "No playhead: open a video with :video PATH"
+            );
+        }
         assert_eq!(document(&mut core).subs.count(), 1);
     }
 
@@ -1899,8 +1918,10 @@ mod playhead {
             assert_eq!(preview(&m), (None, None), "{flags}");
         }
         let (mut core, registry, _plugins) = setup(&[]);
-        run(&mut core, &registry, "snap_sub_boundary --end --next");
-        assert_eq!(core.editor.flash, None);
+        assert_eq!(
+            failure(&mut core, &registry, "snap_sub_boundary --end --next"),
+            "No subtitles"
+        );
     }
 
     #[test]
@@ -2183,9 +2204,11 @@ mod new_lines {
             .run(&mut core, &registry)
             .unwrap();
         assert_eq!(times(&mut core), [(0, 400), (400, 1000)]);
-        Invoke::SplitSub { pts: -700 }
-            .run(&mut core, &registry)
-            .unwrap();
+        let outside = Invoke::SplitSub { pts: -700 }.run(&mut core, &registry);
+        assert_eq!(
+            outside.unwrap_err().to_string(),
+            "No subtitle spans that pts"
+        );
         assert_eq!(times(&mut core), [(0, 400), (400, 1000)]);
         Invoke::NewSubAtPts {
             pts: -500,

@@ -190,7 +190,8 @@ moosub.command {
   },
   run = function(cx, args)
     local pts = cx:position()
-    if not pts or cx:count() == 0 then return end
+    if not pts then moosub.fail("No playhead: open a video with :video PATH") end
+    if cx:count() == 0 then moosub.fail("No subtitles") end
     local edge = args.start and "start" or "end"
     for _, i in ipairs(cx:selection()) do
       cx:set_boundary(i, edge, pts)

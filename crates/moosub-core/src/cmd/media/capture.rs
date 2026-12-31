@@ -274,9 +274,9 @@ mod tests {
             .media
             .reload(&m.core.documents.active().unwrap().document);
         m.ex("save_audio_sample");
-        assert_eq!(m.flash(), "No remembered audio");
+        assert_eq!(m.flash(), "No audio loaded: open one with :audio PATH");
         m.ex("save_screenshot");
-        assert_eq!(m.flash(), "No remembered video");
+        assert_eq!(m.flash(), "No video loaded: open one with :video PATH");
     }
 
     #[test]

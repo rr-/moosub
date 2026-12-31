@@ -9,7 +9,10 @@ moosub.operator {
   run = function(cx, span, args)
     -- kept in the unnamed register unless another was typed (`"add`),
     -- so `p` puts them back as in vim
+    if span.count == 0 then moosub.fail("No subtitles to delete") end
     cx:delete_lines(span, args.register or '"')
+    -- as vim's `report`: only a bigger deletion is announced
+    if span.count > 2 then cx:flash(("%d fewer lines"):format(span.count)) end
     if cx:mode() == "visual" then
       cx:normal_mode()
     end

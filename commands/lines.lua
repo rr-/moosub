@@ -270,12 +270,13 @@ moosub.command {
   description = "split the subtitle at the current or given pts",
   args = { { "--pts", type = "int" } },
   run = function(cx, args)
-    if cx:count() == 0 then return end
+    if cx:count() == 0 then moosub.fail("No subtitles to split") end
     local pts = args.pts
     if not pts then
       local at = cx:current()
       local playhead = cx:position()
-      if not (at and playhead) then return end
+      if not playhead then moosub.fail("No playhead: open a video with :video PATH") end
+      if not at then moosub.fail("No current subtitle") end
       local line = cx:line(at)
       if not (line.start_time < playhead and playhead < line.end_time) then
         moosub.fail("PTS not inside current subtitle")
@@ -285,6 +286,7 @@ moosub.command {
       return
     end
     local spanning = cx:lines_spanning(pts)
+    if #spanning == 0 then moosub.fail("No subtitle spans that pts") end
     -- highest first, so each insertion leaves the lower ones in place
     for k = #spanning, 1, -1 do split_at(cx, spanning[k], pts) end
     if #spanning > 0 then
@@ -312,7 +314,7 @@ moosub.command {
       -- at the playhead, before the first line starting after it, ending
       -- by that line's start
       pts = cx:position()
-      if not pts then return end
+      if not pts then moosub.fail("No playhead: open a video with :video PATH") end
       local at = cx:first_starting_after(pts) or cx:count() + 1
       local stop = pts + duration
       local following = cx:line(at)

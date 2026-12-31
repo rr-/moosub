@@ -360,6 +360,12 @@ fn playhead_usage(commands: &[(&str, usize)]) {
 /// [`playhead_usage`], with a budget in bytes for what each keeps (an
 /// undo step, for a command that edits).
 fn playhead_usage_keeping(commands: &[(&str, usize, usize)]) {
+    playhead_usage_at(None, commands);
+}
+
+/// [`playhead_usage_keeping`] with the playhead at `playhead` ms, for
+/// the commands that do nothing (and say so) without one.
+fn playhead_usage_at(playhead: Option<i64>, commands: &[(&str, usize, usize)]) {
     let mut machine = Machine::new(10_000);
     let plugins = Plugins::load(None, None, &mut machine.registry);
     assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
@@ -367,6 +373,9 @@ fn playhead_usage_keeping(commands: &[(&str, usize, usize)]) {
     subs.set_current(Some(5000));
     let cuts: Vec<i64> = (0..1000).map(|i| i * 1000).collect();
     machine.core.editor.services.media.set_scene_cuts(&cuts);
+    if let Some(playhead) = playhead {
+        assert!(machine.core.editor.services.media.seek(playhead, true));
+    }
     for &(line, budget, kept) in commands {
         run_collected(&mut machine.core, &machine.registry, &plugins, line);
         let ((), usage) = common::measure(|| {
@@ -390,7 +399,7 @@ fn the_play_commands_allocate_only_the_call() {
 #[test]
 fn setting_a_time_from_the_playhead_allocates_only_the_call() {
     // was 0 in Rust
-    playhead_usage(&[("sub_set_time --end", 30)]); // measured 26
+    playhead_usage_at(Some(4000), &[("sub_set_time --end", 50, 380)]); // measured 40, keeps 380
 }
 
 #[test]
