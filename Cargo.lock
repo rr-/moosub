@@ -1858,9 +1858,11 @@ name = "moosub-base"
 version = "0.1.0"
 dependencies = [
  "directories",
+ "libc",
  "log",
  "moosub-hack",
  "notify",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

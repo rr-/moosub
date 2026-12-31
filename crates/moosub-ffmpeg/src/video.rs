@@ -31,6 +31,50 @@ const RETRIES: usize = 3;
 /// frame threads pick the setting up late.
 const SKIP_MARGIN_MS: i64 = 1000;
 
+/// How a [`VideoDecoder`] decodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decode {
+    /// Exact pictures on the calling thread, one frame at a time: frames
+    /// asked for out of order (screenshots, the analysis source).
+    Exact,
+    /// Exact pictures on as many frame threads as the codec likes:
+    /// playback.
+    Playback,
+    /// Rough pictures for something drawn a few pixels small (the video
+    /// band): the loop filter (deblocking, and SAO in HEVC) is skipped,
+    /// which saves a tenth of an HEVC decode and changes a thumbnail by
+    /// well under one level, and two frame threads decode ahead.
+    Preview,
+}
+
+impl Decode {
+    /// Frame threads to decode on (0 for as many as the codec likes),
+    /// or `None` to decode on the calling thread.
+    const fn frame_threads(self) -> Option<usize> {
+        match self {
+            Self::Exact => None,
+            Self::Playback => Some(0),
+            Self::Preview => Some(PREVIEW_THREADS),
+        }
+    }
+
+    /// The scaler [`RgbConverter`] resizes with.
+    pub(crate) const fn scaling(self) -> scaling::Flags {
+        match self {
+            // bicubic, as ffms2 is asked to
+            Self::Exact | Self::Playback => scaling::Flags::BICUBIC,
+            // averaging whole areas: at a band's size as smooth as
+            // bicubic (a level or two from it) and cheaper
+            Self::Preview => scaling::Flags::AREA,
+        }
+    }
+}
+
+/// Frame threads of a [`Decode::Preview`] decoder: about 1.6 times the
+/// frames a second of one thread for the same CPU time a frame; more
+/// threads cost more CPU time than they save in waiting.
+const PREVIEW_THREADS: usize = 2;
+
 /// A decoder of one file's video stream, positioned by frame timestamps.
 pub(crate) struct VideoDecoder {
     input: Input,
@@ -47,25 +91,26 @@ pub(crate) struct VideoDecoder {
 }
 
 impl VideoDecoder {
-    /// Open `path`'s video stream for `index`. `threads` lets the codec
-    /// decode on several frames at once (playback); analysis decodes on
-    /// the calling thread, one frame at a time.
+    /// Open `path`'s video stream for `index`, decoding as `decode` says.
     pub(crate) fn open(
         path: &Path,
         index: Arc<VideoIndex>,
-        threads: bool,
+        decode: Decode,
     ) -> Result<Self, ff::Error> {
         let input = ff::format::input(path)?;
         let stream = input
             .stream(index.stream)
             .ok_or(ff::Error::StreamNotFound)?;
         let mut context = codec::context::Context::from_parameters(stream.parameters())?;
-        if threads {
+        if let Some(count) = decode.frame_threads() {
             let mut threading = codec::threading::Config::kind(codec::threading::Type::Frame);
-            threading.count = 0;
+            threading.count = count;
             context.set_threading(threading);
         }
-        let decoder = context.decoder().video()?;
+        let mut decoder = context.decoder().video()?;
+        if decode == Decode::Preview {
+            decoder.skip_loop_filter(ff::Discard::All);
+        }
         Ok(Self {
             input,
             decoder,
@@ -235,21 +280,23 @@ impl VideoDecoder {
 /// Turns decoded frames into packed RGB24 for analysis, keeping its
 /// scaler and picture between frames.
 pub(crate) struct RgbConverter {
+    flags: scaling::Flags,
     /// The scaler and the source format and size it was made for.
     scaler: Option<(Pixel, u32, u32, scaling::Context)>,
     out: frame::Video,
 }
 
 impl RgbConverter {
-    pub(crate) fn new() -> Self {
+    /// A converter that resizes with `flags`.
+    pub(crate) fn new(flags: scaling::Flags) -> Self {
         Self {
+            flags,
             scaler: None,
             out: frame::Video::empty(),
         }
     }
 
-    /// `src` as RGB24 at `size` (its own size for `None`), resized
-    /// bicubically as ffms2 is asked to.
+    /// `src` as RGB24 at `size` (its own size for `None`).
     pub(crate) fn convert(
         &mut self,
         src: &frame::Video,
@@ -271,7 +318,7 @@ impl RgbConverter {
                     Pixel::RGB24,
                     width,
                     height,
-                    scaling::Flags::BICUBIC,
+                    self.flags,
                 )?;
                 self.out = frame::Video::empty();
                 slot.insert((src.format(), src.width(), src.height(), context))

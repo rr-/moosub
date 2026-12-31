@@ -170,7 +170,7 @@ fn video_band(cache_dir: Option<PathBuf>) -> BinManager<VideoBand> {
             .as_deref()
             .and_then(|dir| cache_path(dir, path, CACHE_SUFFIX).ok());
         let path = path.to_path_buf();
-        VideoBandBins::spawn(move || FfmpegSource::open(&path), file)
+        VideoBandBins::spawn(move || FfmpegSource::open_preview(&path), file)
             .map(VideoBand::new)
             .map_err(|error| error.to_string())
     })

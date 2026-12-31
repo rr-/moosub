@@ -11,4 +11,5 @@ pub mod event_hook;
 pub mod file_watch;
 #[doc(hidden)]
 pub mod temp_dir;
+pub mod thread_priority;
 pub mod worker;

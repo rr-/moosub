@@ -23,7 +23,7 @@ use moosub_core::media::video_frame::{FramePool, VideoFrame};
 
 use crate::audio::{AudioDecoder, sample_count};
 use crate::index::{self, AudioSpan, pts_to_ms};
-use crate::video::{PlaybackConverter, RgbConverter, VideoDecoder};
+use crate::video::{Decode, PlaybackConverter, RgbConverter, VideoDecoder};
 
 /// ffmpeg's error as the core's.
 pub(crate) fn decode_error(error: ff::Error) -> MediaError {
@@ -85,6 +85,7 @@ pub struct OpenedSource {
     spans: Vec<AudioSpan>,
     formats: Vec<AudioFormat>,
     video: Option<VideoDecoder>,
+    decode: Decode,
     audio: Vec<Option<AudioDecoder>>,
 }
 
@@ -106,7 +107,7 @@ impl OpenedSource {
             spans: self.spans,
             formats: self.formats,
             video: self.video,
-            rgb: RgbConverter::new(),
+            rgb: RgbConverter::new(self.decode.scaling()),
             playback: PlaybackConverter::new(),
             audio: self.audio,
         }
@@ -118,8 +119,22 @@ impl FfmpegSource {
         Self::open_parts(path).map(OpenedSource::finish)
     }
 
+    /// Opens `path` for pictures drawn a few pixels small (the video
+    /// band), which [`frame`](MediaSource::frame) decodes and scales
+    /// faster but not exactly: within a level or two of [`Self::open`]'s
+    /// at that size. [`video_frame`](Self::video_frame) comes from the
+    /// rougher decode too: anything shown at full size wants
+    /// [`Self::open`].
+    pub fn open_preview(path: &Path) -> Result<Self, MediaError> {
+        Self::open_with(path, Decode::Preview).map(OpenedSource::finish)
+    }
+
     /// Opens `path` as far as a thread can carry it: see [`OpenedSource`].
     pub fn open_parts(path: &Path) -> Result<OpenedSource, MediaError> {
+        Self::open_with(path, Decode::Exact)
+    }
+
+    fn open_with(path: &Path, decode: Decode) -> Result<OpenedSource, MediaError> {
         if !path.exists() {
             return Err(MediaError::NotFound(path.display().to_string()));
         }
@@ -154,7 +169,7 @@ impl FfmpegSource {
         let mut video_info = None;
         if let Some(video_index) = &video_index {
             let mut decoder =
-                VideoDecoder::open(path, Arc::clone(video_index), false).map_err(decode_error)?;
+                VideoDecoder::open(path, Arc::clone(video_index), decode).map_err(decode_error)?;
             video_info = Some(video_info_of(&mut decoder, path)?);
             video = Some(decoder);
         }
@@ -176,6 +191,7 @@ impl FfmpegSource {
             spans: index.audio,
             formats,
             video,
+            decode,
             audio,
         })
     }

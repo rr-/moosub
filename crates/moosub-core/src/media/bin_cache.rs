@@ -19,6 +19,10 @@
 //!   scratch) takes the store exclusively. Readiness, progress and
 //!   failure reach the owner over a channel it drains with
 //!   [`BinCache::poll_progress`]; only the computer must be `Send`.
+//!   The worker runs at the lowest priority short of idle: it only fills
+//!   ahead, and a request for what is on screen is cheap next to the
+//!   sweep, so the decode never takes a core from playback or the
+//!   interface.
 //!
 //! The `BinManager` (one cache per document) is
 //! [`BinManager`](crate::media::managers::BinManager).
@@ -37,6 +41,7 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use moosub_base::thread_priority;
 use sha1::{Digest, Sha1};
 
 use crate::event_hook::Outbox;
@@ -471,6 +476,7 @@ impl Worker {
     }
 
     fn run<C: ComputeBin>(self, make: impl FnOnce() -> Result<(BinStore, C), MediaError>) {
+        thread_priority::lower_current();
         let Some((filled, mut compute)) = self.prepare(make) else {
             return;
         };

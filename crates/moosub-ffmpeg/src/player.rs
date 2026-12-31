@@ -40,7 +40,7 @@ use crate::demux;
 use crate::index::{self, AudioSpan, VideoIndex, pts_to_ms, pts_to_us};
 use crate::output::{AudioOut, AudioShared};
 use crate::source::{decode_error, init};
-use crate::video::{PlaybackConverter, VideoDecoder};
+use crate::video::{Decode, PlaybackConverter, VideoDecoder};
 use crate::warm::{self, DEFAULT_CACHE_MIB, Warm};
 
 /// Where a player plays its sound.
@@ -479,7 +479,7 @@ impl Engine {
         let video_index = index.video.clone();
         let video = video_index
             .as_ref()
-            .map(|index| VideoDecoder::open(path, Arc::clone(index), true))
+            .map(|index| VideoDecoder::open(path, Arc::clone(index), Decode::Playback))
             .transpose()
             .map_err(decode_error)?;
         let audio_end = index

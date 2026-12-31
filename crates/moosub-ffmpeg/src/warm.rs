@@ -33,7 +33,7 @@ use moosub_core::media::video_frame::{FramePool, VideoFrame};
 
 use crate::index::{VideoIndex, pts_to_ms};
 use crate::player::Waker;
-use crate::video::{PlaybackConverter, VideoDecoder};
+use crate::video::{Decode, PlaybackConverter, VideoDecoder};
 
 /// The most frames one chunk holds.
 const MAX_CHUNK_FRAMES: usize = 48;
@@ -478,7 +478,7 @@ pub(crate) fn spawn(
 }
 
 fn run(warm: &Warm, path: &std::path::Path, index: &Arc<VideoIndex>) {
-    let Ok(mut decoder) = VideoDecoder::open(path, Arc::clone(index), true) else {
+    let Ok(mut decoder) = VideoDecoder::open(path, Arc::clone(index), Decode::Playback) else {
         return;
     };
     let mut converter = PlaybackConverter::new();
