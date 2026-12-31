@@ -237,6 +237,25 @@ pub struct FieldEdit {
     /// The last visual selection's anchor and cursor, from when visual
     /// mode ended, for `gv` (`reselect_visual`).
     pub last_visual: Option<(usize, usize)>,
+    /// Visual mode selects a block of columns over rows (vim's `<c-v>`)
+    /// rather than the characters between its ends.
+    pub visual_block: bool,
+    /// A block's typing waiting for insert mode to end.
+    pub block_insert: Option<BlockInsert>,
+}
+
+/// What a block's `I`, `A` or `c` remembers to type the text in again on
+/// the block's other rows when insert mode ends ([`FieldEdit::finish_block_insert`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockInsert {
+    /// Where typing began, on the block's first row.
+    pub start: usize,
+    /// The buffer's length then.
+    pub length: usize,
+    /// The column the text goes in at, in characters.
+    pub column: usize,
+    /// The other rows it goes on.
+    pub rows: Vec<usize>,
 }
 
 /// What a counted insert remembers to repeat the text typed in it.
@@ -274,6 +293,8 @@ impl FieldEdit {
             insert_repeat: None,
             replaced: None,
             last_visual: None,
+            visual_block: false,
+            block_insert: None,
         };
         edit.set_cursor(cursor);
         edit
@@ -455,6 +476,78 @@ impl FieldEdit {
             self.last_visual = Some((old, self.cursor));
         }
         self.visual_anchor = anchor.map(|anchor| self.buffer.floor_char_boundary(anchor));
+        if anchor.is_none() {
+            self.visual_block = false;
+        }
+    }
+
+    /// What block visual mode selects as rows `first..=last` and columns
+    /// `left..=right` (characters), the cursor and the anchor its corners.
+    pub fn block_corners(&self) -> Option<(usize, usize, usize, usize)> {
+        let anchor = self.visual_anchor.filter(|_| self.visual_block)?;
+        let (row_a, col_a) = self.row_col(anchor);
+        let (row_b, col_b) = self.row_col(self.cursor);
+        Some((
+            row_a.min(row_b),
+            row_a.max(row_b),
+            col_a.min(col_b),
+            col_a.max(col_b),
+        ))
+    }
+
+    /// The byte range of each row's part of the block, rows it does not
+    /// reach left out.
+    pub fn block_ranges(&self) -> Vec<(usize, Range<usize>)> {
+        let Some((first, last, left, right)) = self.block_corners() else {
+            return Vec::new();
+        };
+        (first..=last)
+            .filter_map(|row| {
+                let start = self.offset_for_row_col(row, left);
+                let (_, end) = self.line_bounds(start);
+                let from = self.row_col(start).1;
+                (from == left && start < end).then(|| {
+                    let stop = self.offset_for_row_col(row, right + 1);
+                    (row, start..stop.min(end))
+                })
+            })
+            .collect()
+    }
+
+    /// What visual mode shows selected: the block's rows or the selection.
+    pub fn selections(&self) -> Vec<Range<usize>> {
+        if self.visual_block {
+            return self.block_ranges().into_iter().map(|(_, r)| r).collect();
+        }
+        self.selection().into_iter().collect()
+    }
+
+    /// Types the text of a block's `I`, `A` or `c` in again on its other
+    /// rows (padding short ones with spaces), the cursor back at its
+    /// start. Nothing when the typing was not one run of text from where
+    /// it began.
+    pub fn finish_block_insert(&mut self) {
+        let Some(block) = self.block_insert.take() else {
+            return;
+        };
+        let typed = self.cursor.checked_sub(block.start);
+        if typed.is_none_or(|typed| self.buffer.len() != block.length + typed) {
+            return;
+        }
+        let text = self.buffer[block.start..self.cursor].to_owned();
+        if text.is_empty() || text.contains('\n') {
+            return;
+        }
+        for &row in &block.rows {
+            let (start, end) = self.line_bounds(self.offset_for_row_col(row, 0));
+            let width = self.buffer[start..end].chars().count();
+            let padding = " ".repeat(block.column.saturating_sub(width));
+            let at = self.offset_for_row_col(row, block.column);
+            self.buffer
+                .insert_str(at.min(end), &format!("{padding}{text}"));
+        }
+        // the insert-mode exit steps back onto the block's first column
+        self.set_cursor(self.next_boundary(block.start));
     }
 
     /// What visual mode selects: the anchor to the cursor, both ends'

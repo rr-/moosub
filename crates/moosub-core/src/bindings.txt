@@ -300,6 +300,7 @@ text_normal  ap     around_paragraph
 text_normal  it     inner_tag
 text_normal  at     around_tag
 text_normal  v      enter_field_visual
+text_normal  <c-v>  visual_block
 text_normal  gv     reselect_visual
 text_normal  zg     spell_add_word
 text_normal  zG     spell_add_word_global
@@ -318,7 +319,9 @@ text_normal  gf     fix
 
 # text_visual inherits motions from text_normal; only overrides listed here
 text_visual  <esc>  exit_field_visual
-text_visual  v      exit_field_visual
+text_visual  v      field_visual_char
+text_visual  <c-v>  visual_block
+text_visual  O      field_visual_other_corner
 text_visual  d      field_visual_delete
 text_visual  x      field_visual_delete
 text_visual  y      field_visual_yank
@@ -345,7 +348,7 @@ text_visual  Y      exit_field_visual | sub_yank_line
 text_visual  C      exit_field_visual | sub_change_line
 text_visual  S      exit_field_visual | sub_change_line
 text_visual  R      exit_field_visual | sub_change_line
-text_visual  I      exit_field_visual | enter_insert --field-start
+text_visual  I      field_visual_insert
 text_visual  A      field_visual_append
 
 text_insert  <esc>       exit_to_text_normal

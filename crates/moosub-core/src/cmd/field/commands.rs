@@ -284,6 +284,7 @@ fn exit_to_text_normal(cx: &mut Cx<'_>, _: usize) -> CommandResult {
         return Ok(());
     };
     edit.repeat_insert();
+    edit.finish_block_insert();
     let (start, _) = edit.line_bounds(edit.cursor());
     edit.set_cursor(edit.prev_boundary(edit.cursor()).max(start));
     commit_to(cx, VimMode::TextNormal)

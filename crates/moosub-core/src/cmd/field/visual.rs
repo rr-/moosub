@@ -8,7 +8,7 @@ use crate::cmd::field_base::spec;
 use crate::cmd::{CommandError, CommandResult, Cx, Handler, Spec};
 use crate::document::Selection;
 use crate::editor::{Editor, Modal};
-use crate::field_edit::FieldEdit;
+use crate::field_edit::{BlockInsert, FieldEdit};
 use crate::registers::{RegisterName, Registers, WriteKind};
 use crate::state::VimMode;
 
@@ -73,6 +73,41 @@ fn exit_lines(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     editor.modal.input.clear();
     editor.set_mode(VimMode::Normal);
     Ok(())
+}
+
+pub(super) fn block() -> [(Spec, Handler); 4] {
+    let plain = |spec, run: Plain| (spec, Handler::edit(run));
+    [
+        plain(
+            visible_spec(
+                "visual_block",
+                "block visual mode (vim's <c-v>): select columns over the rows of the field; \
+                 d, y, c, I and A work on every row of it",
+            ),
+            Plain::Editor(enter_block),
+        ),
+        plain(
+            spec(
+                "field_visual_char",
+                "turn a block selection charwise, or leave visual mode (vim's v in visual mode)",
+            ),
+            Plain::Editor(char_or_exit),
+        ),
+        plain(
+            spec(
+                "field_visual_other_corner",
+                "in a block, go to the other corner on the same row (vim's O); else as o",
+            ),
+            Plain::Editor(other_corner),
+        ),
+        plain(
+            spec(
+                "field_visual_insert",
+                "type at the block's left on every row it spans; else at the field's start (vim's I)",
+            ),
+            Plain::Editor(insert),
+        ),
+    ]
 }
 
 pub(super) fn all() -> [(Spec, Handler); 11] {
@@ -195,7 +230,58 @@ fn selected(
     Some((edit, registers, name, range))
 }
 
+/// The block's text, row by row, and its rows' ranges, if visual mode
+/// selects a block; ends visual mode when it has no characters.
+type BlockRows = Vec<(usize, Range<usize>)>;
+
+fn block_taken(editor: &mut Editor) -> Option<(String, BlockRows)> {
+    let edit = editor
+        .modal
+        .field_edit
+        .as_ref()
+        .filter(|e| e.visual_block)?;
+    let ranges = edit.block_ranges();
+    let text = ranges
+        .iter()
+        .map(|(_, range)| &edit.buffer()[range.clone()])
+        .collect::<Vec<_>>()
+        .join("\n");
+    if ranges.is_empty() {
+        exit(editor);
+    }
+    Some((text, ranges))
+}
+
+/// Takes the block out into the register (the rows joined by newlines,
+/// so `p` puts them back as rows of one run) and leaves the cursor at its
+/// top left; its remaining rows' column for a typing to repeat on.
+fn block_cut(editor: &mut Editor, delete: bool) -> Option<(usize, Vec<usize>)> {
+    let name = editor.register();
+    let (text, ranges) = block_taken(editor)?;
+    let (first_row, first) = ranges.first().map(|(row, range)| (*row, range.start))?;
+    let kind = if delete {
+        WriteKind::Delete
+    } else {
+        WriteKind::Yank
+    };
+    editor.registers.set_text(name, kind, &text, false);
+    let edit = editor.modal.field_edit.as_mut()?;
+    let column = edit.row_col(first).1;
+    if delete {
+        for (_, range) in ranges.iter().rev() {
+            edit.replace_range(range.clone(), "");
+        }
+    }
+    edit.set_cursor(edit.offset_for_row_col(first_row, column));
+    let rows = ranges.iter().skip(1).map(|(row, _)| *row).collect();
+    Some((column, rows))
+}
+
 fn delete(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    if block_cut(cx.editor_mut(), true).is_some() {
+        exit(cx.editor_mut());
+        return commit_to(cx, VimMode::TextNormal);
+    }
     let Some((edit, registers, name, range)) = selected(cx.editor_mut()) else {
         return Ok(());
     };
@@ -205,6 +291,10 @@ fn delete(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 }
 
 fn yank(editor: &mut Editor, _: usize) {
+    if block_cut(editor, false).is_some() {
+        exit(editor);
+        return;
+    }
     if let Some((edit, registers, name, range)) = selected(editor) {
         let start = range.start;
         let text = text_in(edit, range).unwrap_or_default();
@@ -218,6 +308,10 @@ fn yank(editor: &mut Editor, _: usize) {
 }
 
 fn change(editor: &mut Editor, _: usize) {
+    if let Some((column, rows)) = block_cut(editor, true) {
+        type_on_rows(editor, column, rows);
+        return;
+    }
     let Some((edit, registers, name, range)) = selected(editor) else {
         return;
     };
@@ -228,9 +322,109 @@ fn change(editor: &mut Editor, _: usize) {
     editor.set_mode(VimMode::TextInsert);
 }
 
+/// Leaves visual mode for insert mode at the cursor, the typing to go in
+/// at `column` of `rows` as well when it ends.
+fn type_on_rows(editor: &mut Editor, column: usize, rows: Vec<usize>) {
+    if let Some(edit) = editor.modal.field_edit.as_mut() {
+        edit.set_visual_anchor(None);
+        edit.block_insert = Some(BlockInsert {
+            start: edit.cursor(),
+            length: edit.buffer().len(),
+            column,
+            rows,
+        });
+    }
+    editor.enter_text_insert_mode();
+}
+
+/// A block's `I` (`after` false) or `A`: typing starts at its first row's
+/// left, or past its right, and goes in on every row it spans.
+fn block_insert(editor: &mut Editor, after: bool) -> bool {
+    let Some(edit) = editor.modal.field_edit.as_mut().filter(|e| e.visual_block) else {
+        return false;
+    };
+    let Some((first, last, left, right)) = edit.block_corners() else {
+        return false;
+    };
+    let column = if after { right + 1 } else { left };
+    let width =
+        |edit: &FieldEdit, row: usize| edit.lines().nth(row).map_or(0, |l| l.chars().count());
+    // `I` skips the rows too short to reach the block
+    let rows: Vec<usize> = (first + 1..=last)
+        .filter(|&row| after || width(edit, row) >= column)
+        .collect();
+    let padding = " ".repeat(column.saturating_sub(width(edit, first)));
+    let at = edit.offset_for_row_col(first, column);
+    if padding.is_empty() {
+        edit.set_cursor(at);
+    } else {
+        edit.set_cursor(edit.offset_for_row_col(first, usize::MAX));
+        edit.insert_text(&padding);
+    }
+    type_on_rows(editor, column, rows);
+    true
+}
+
+/// `I`: typing goes in at the block's left on every row; in a plain
+/// selection, at the field's start.
+fn insert(editor: &mut Editor, _: usize) {
+    if block_insert(editor, false) {
+        return;
+    }
+    if let Some(edit) = editor.modal.field_edit.as_mut() {
+        edit.set_visual_anchor(None);
+        edit.set_cursor(0);
+    }
+    editor.enter_text_insert_mode();
+}
+
+/// `<c-v>`: block visual mode, from normal mode or charwise visual mode;
+/// again, it leaves visual mode.
+fn enter_block(editor: &mut Editor, _: usize) {
+    let Some(edit) = editor.modal.field_edit.as_mut() else {
+        return;
+    };
+    if edit.visual_block {
+        exit(editor);
+        return;
+    }
+    if edit.visual_anchor().is_none() {
+        edit.set_visual_anchor(Some(edit.cursor()));
+    }
+    edit.visual_block = true;
+    editor.set_mode(VimMode::TextVisual);
+}
+
+/// `v` in visual mode: a block turns charwise, a selection ends.
+fn char_or_exit(editor: &mut Editor, _: usize) {
+    match editor.modal.field_edit.as_mut() {
+        Some(edit) if edit.visual_block => edit.visual_block = false,
+        _ => exit(editor),
+    }
+}
+
+/// `O`: in a block, the cursor goes to the corner above or below it, on
+/// the other side; elsewhere the same as `o`.
+fn other_corner(editor: &mut Editor, _: usize) {
+    let Some(edit) = editor.modal.field_edit.as_mut() else {
+        return;
+    };
+    let Some(anchor) = edit.visual_anchor().filter(|_| edit.visual_block) else {
+        swap_ends(editor, 0);
+        return;
+    };
+    let (anchor_row, anchor_col) = edit.row_col(anchor);
+    let (row, col) = edit.row_col(edit.cursor());
+    edit.set_visual_anchor(Some(edit.offset_for_row_col(anchor_row, col)));
+    edit.set_cursor(edit.offset_for_row_col(row, anchor_col));
+}
+
 /// `A`: typing goes in after the selection's last character, whichever
-/// end the cursor is at, as in vim.
+/// end the cursor is at, as in vim; after a block's right on every row.
 fn append(editor: &mut Editor, _: usize) {
+    if block_insert(editor, true) {
+        return;
+    }
     let Some((edit, _, _, range)) = selected(editor) else {
         return;
     };
@@ -276,6 +470,18 @@ fn put_over(cx: &mut Cx<'_>, swap: bool) -> CommandResult {
 
 fn toggle_case(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     let editor = cx.editor_mut();
+    if let Some(edit) = editor.modal.field_edit.as_mut().filter(|e| e.visual_block) {
+        let ranges = edit.block_ranges();
+        for (_, range) in ranges.iter().rev() {
+            toggle_case_range(edit, range.clone());
+        }
+        if let Some((row, range)) = ranges.first() {
+            let column = edit.row_col(range.start).1;
+            edit.set_cursor(edit.offset_for_row_col(*row, column));
+        }
+        exit(editor);
+        return commit_to(cx, VimMode::TextNormal);
+    }
     let Some((edit, _, _, range)) = selected(editor) else {
         return Ok(());
     };

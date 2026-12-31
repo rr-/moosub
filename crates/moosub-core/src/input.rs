@@ -2695,6 +2695,44 @@ mod tests {
     }
 
     #[test]
+    fn block_visual_works_on_a_column_of_rows() {
+        let cases = [
+            // keys, the text after
+            ("l <c-v> j l d", "ad\neh\nijkl"),
+            ("l <c-v> j l x", "ad\neh\nijkl"),
+            ("l <c-v> j l y", "abcd\nefgh\nijkl"),
+            ("<c-v> j I X <esc>", "Xabcd\nXefgh\nijkl"),
+            ("l <c-v> j l A X <esc>", "abcXd\nefgXh\nijkl"),
+            ("l <c-v> j l c Z <esc>", "aZd\neZh\nijkl"),
+            ("l <c-v> j l ~", "aBCd\neFGh\nijkl"),
+            // O goes to the block's other corner, the same block
+            ("l <c-v> j l O d", "ad\neh\nijkl"),
+            // <c-v> again leaves, v turns it charwise
+            ("<c-v> j <c-v> l", "abcd\nefgh\nijkl"),
+        ];
+        for (keys, after) in cases {
+            let mut m = with_texts(&["abcd\nefgh\nijkl"]);
+            m.press(keys);
+            assert_eq!(m.texts()[0], after, "{keys}");
+        }
+        // short rows are skipped, but A pads them
+        let mut m = with_texts(&["ab\nc\nabcd"]);
+        m.press("l <c-v> j j l d");
+        assert_eq!(m.texts()[0], "a\nc\nad");
+        let mut m = with_texts(&["ab\nc\nabcd"]);
+        m.press("l <c-v> j j A X <esc>");
+        assert_eq!(m.texts()[0], "abX\nc X\nabXcd");
+        // the block yanks as rows
+        let mut m = with_texts(&["abcd\nefgh"]);
+        m.press("l <c-v> j l y");
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert_eq!(
+            m.core.editor.registers.get(RegisterName::Unnamed).text(),
+            "bc\nfg"
+        );
+    }
+
+    #[test]
     fn backtick_quotes_are_text_objects() {
         let mut m = with_texts(&["a `bc` d", "a `bc` d"]);
         m.press("f b d i `");

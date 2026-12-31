@@ -174,6 +174,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `it` | `inner_tag` | select the contents of the enclosing tag block |
 | `at` | `around_tag` | select the enclosing tag block with its tags |
 | `v` | `enter_field_visual` | enter visual mode, anchoring the selection at the cursor |
+| `<c-v>` | `visual_block` | block visual mode (vim's <c-v>): select columns over the rows of the field; d, y, c, I and A work on every row of it |
 | `gv` | `reselect_visual` | select the last visual selection again (vim's gv): from text normal mode the field's or the lines', whichever was left last; the lines' from timing mode |
 | `zg` | `spell_add_word` | always accept the word under the cursor in this project |
 | `zG` | `spell_add_word_global` | always accept the word under the cursor, in every project |
@@ -316,7 +317,9 @@ A selection inside a field (`v`).
 | Keys | Runs | Does |
 | --- | --- | --- |
 | `<esc>` | `exit_field_visual` | leave visual mode without changing the buffer |
-| `v` | `exit_field_visual` | leave visual mode without changing the buffer |
+| `v` | `field_visual_char` | turn a block selection charwise, or leave visual mode (vim's v in visual mode) |
+| `<c-v>` | `visual_block` | block visual mode (vim's <c-v>): select columns over the rows of the field; d, y, c, I and A work on every row of it |
+| `O` | `field_visual_other_corner` | in a block, go to the other corner on the same row (vim's O); else as o |
 | `d` | `field_visual_delete` | delete the visual selection |
 | `x` | `field_visual_delete` | delete the visual selection |
 | `y` | `field_visual_yank` | yank the visual selection to the clipboard |
@@ -340,7 +343,7 @@ A selection inside a field (`v`).
 | `C` | `exit_field_visual \| sub_change_line` |  |
 | `S` | `exit_field_visual \| sub_change_line` |  |
 | `R` | `exit_field_visual \| sub_change_line` |  |
-| `I` | `exit_field_visual \| enter_insert --field-start` |  |
+| `I` | `field_visual_insert` | type at the block's left on every row it spans; else at the field's start (vim's I) |
 | `A` | `field_visual_append` | enter insert mode after the visual selection (vim's A in visual mode) |
 
 ## text_operator

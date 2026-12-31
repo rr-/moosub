@@ -69,7 +69,7 @@ struct FieldView {
     /// The cursor, a byte offset into `text`.
     cursor: usize,
     /// Visual mode's selection, in bytes.
-    selection: Option<Range<usize>>,
+    selection: Vec<Range<usize>>,
     /// Insert mode: a thin cursor and the preedit shown.
     insert: bool,
     /// Misspelt words' byte spans.
@@ -142,7 +142,7 @@ impl FieldView {
         let text_changed =
             !self.shown || self.field != Some(edit.field) || self.text != edit.buffer();
         let insert = mode == VimMode::TextInsert;
-        let selection = edit.selection();
+        let selection = edit.selections();
         let changed = text_changed
             || self.cursor != edit.cursor()
             || self.insert != insert
@@ -288,19 +288,19 @@ impl Layout {
         let mut job = LayoutJob::default();
         job.wrap.max_width = f32::INFINITY;
         let text = &shown.text;
-        if let Some(range) = &view.selection {
-            let start = shown.byte(range.start, true);
+        let selected = TextFormat {
+            background: colors.field_edit_selection_bg,
+            ..plain.clone()
+        };
+        let mut shown_to = 0;
+        for range in &view.selection {
+            let start = shown.byte(range.start, true).max(shown_to);
             let end = shown.byte(range.end, false).max(start);
-            let selected = TextFormat {
-                background: colors.field_edit_selection_bg,
-                ..plain.clone()
-            };
-            job.append(&text[..start], 0.0, plain.clone());
-            job.append(&text[start..end], 0.0, selected);
-            job.append(&text[end..], 0.0, plain);
-        } else {
-            job.append(text, 0.0, plain);
+            job.append(&text[shown_to..start], 0.0, plain.clone());
+            job.append(&text[start..end], 0.0, selected.clone());
+            shown_to = end;
         }
+        job.append(&text[shown_to..], 0.0, plain);
         let galley = ui.painter().layout_job(job);
         let pos = |offset: usize| galley.pos_from_cursor(CCursor::new(shown.char_index(offset)));
         let cursor = shown.byte(view.cursor, false);
@@ -809,7 +809,10 @@ mod tests {
     fn visual_mode_selects_both_ends_characters() {
         let mut fixture = Fixture::new("abcd");
         fixture.press(&["e", "<esc>", "0", "v", "l"]);
-        assert_eq!(fixture.editor.view.selection, Some(0..2));
+        assert_eq!(
+            fixture.editor.view.selection,
+            vec![Range { start: 0, end: 2 }]
+        );
         fixture.frame(300.0, Vec::new());
         let shown = Shown::new(&fixture.editor.view, "");
         assert_eq!(shown.text, "abcd");

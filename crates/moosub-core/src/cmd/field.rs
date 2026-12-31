@@ -35,7 +35,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         commands::all()
             .chain(operators::all())
             .chain(format::all())
-            .chain(visual::all()),
+            .chain(visual::all())
+            .chain(visual::block()),
     )?;
     commands::register(registry)?;
     format::register(registry)?;
