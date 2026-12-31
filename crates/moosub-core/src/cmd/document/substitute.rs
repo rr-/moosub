@@ -25,15 +25,12 @@ use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::subs_query::compile_pattern;
 
-/// The words ex runs for a `:s` line (`2,$s#a#b#g`): the range and
-/// `substitute`, then the pattern, the replacement and the flags, split
+/// The words ex runs for a `:s` line (`s#a#b#g`, its range already read
+/// off): `substitute`, then the pattern, the replacement and the flags, split
 /// off as typed (shlex would eat the regex's backslashes). `None` when
 /// `raw` is no `:s` line.
 pub(crate) fn substitute_words(raw: &str) -> Option<[String; 4]> {
-    let raw = raw.trim();
-    let range_len = range_prefix_len(raw);
-    let (range, rest) = raw.split_at(range_len);
-    let rest = rest.strip_prefix('s')?;
+    let rest = raw.trim().strip_prefix('s')?;
     let rest = rest.strip_prefix("ubstitute").unwrap_or(rest);
     let delimiter = rest.chars().next()?;
     if delimiter.is_alphanumeric() || delimiter == '_' || delimiter.is_whitespace() {
@@ -43,30 +40,7 @@ pub(crate) fn substitute_words(raw: &str) -> Option<[String; 4]> {
         return None;
     }
     let [pattern, replacement, flags] = split_substitute(delimiter, &rest[delimiter.len_utf8()..]);
-    Some([format!("{range}substitute"), pattern, replacement, flags])
-}
-
-/// How long the range at the front of `raw` is: `%`, or `A` or `A,B`
-/// with each a number, `.` or `$`; 0 for none.
-fn range_prefix_len(raw: &str) -> usize {
-    if raw.starts_with('%') {
-        return 1;
-    }
-    let address = |text: &str| {
-        if text.starts_with(['.', '$']) {
-            1
-        } else {
-            text.bytes().take_while(u8::is_ascii_digit).count()
-        }
-    };
-    let first = address(raw);
-    if first == 0 {
-        return 0;
-    }
-    match raw[first..].strip_prefix(',').map(address) {
-        Some(second) if second > 0 => first + 1 + second,
-        _ => first,
-    }
+    Some(["substitute".to_owned(), pattern, replacement, flags])
 }
 
 /// `pattern`, `replacement` and `flags` out of what follows `:s/`; a

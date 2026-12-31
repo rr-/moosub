@@ -1,8 +1,7 @@
 //! Running a `:` line.
 //!
 //! The line is split into words as `shlex.split` does (POSIX quoting), an
-//! optional range (`%`, `A`, `A,B` with numbers, `.` or `$`) is read off
-//! the first word, and the command it names runs at the top level
+//! optional range (see `range.rs`) is read off the front, and the command it names runs at the top level
 //! ([`super::run`]), so each line is one undo step.
 //!
 //! Differences from Python: errors (an unknown command, a range the
@@ -11,10 +10,13 @@
 //! moves the cursor itself instead of running `goto_subtitle_number`,
 //! which is not ported yet.
 
+mod range;
+
 use crate::cmd::document::substitute_words;
+use crate::cmd::ex::range::{Range, parse_range};
 use crate::cmd::{self, Argv, CommandError, CommandResult, Moves, Registry, Span};
+use crate::document::Selection;
 use crate::document::subs_query::parse_search;
-use crate::document::{Selection, SubsNamespace};
 use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
 use crate::marks;
@@ -63,90 +65,36 @@ pub fn split_words(raw: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
-/// A range end as typed: a 1-based number, `.` or `$`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Address {
-    Line(usize),
-    Current,
-    Last,
-}
-
-impl Address {
-    fn parse(token: &str) -> Option<Self> {
-        match token {
-            "." => Some(Self::Current),
-            "$" => Some(Self::Last),
-            digits if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) => {
-                Some(Self::Line(digits.parse().unwrap_or(usize::MAX)))
-            }
-            _ => None,
-        }
-    }
-
-    /// As a 0-based line index, clamped to the document.
-    fn index(self, subs: &SubsNamespace) -> usize {
-        match self {
-            Self::Last => subs.count().saturating_sub(1),
-            Self::Current => subs.current_sub().unwrap_or(0),
-            Self::Line(number) => subs.clamp_index(number.saturating_sub(1)),
-        }
-    }
-}
-
-/// Reads a range off the front of `word`: the range and the rest.
-fn split_range(word: &str) -> Option<((Address, Address), &str)> {
-    if let Some(rest) = word.strip_prefix('%') {
-        return Some(((Address::Line(1), Address::Last), rest));
-    }
-    let end_of = |text: &str| {
-        if text.starts_with(['.', '$']) {
-            1
-        } else {
-            text.bytes().take_while(u8::is_ascii_digit).count()
-        }
-    };
-    let first = end_of(word);
-    let start = Address::parse(&word[..first])?;
-    let rest = &word[first..];
-    if let Some(after) = rest.strip_prefix(',')
-        && let Some(end) = Address::parse(&after[..end_of(after)])
-    {
-        return Some(((start, end), &after[end_of(after)..]));
-    }
-    Some(((start, start), rest))
-}
-
 /// Runs the ex line `raw` (without its `:`).
 pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult {
     let unknown = || CommandError::Unknown(raw.to_owned());
+    let (range, text) = parse_range(raw);
     // `:s` takes its pattern as typed: shlex would eat the backslashes
-    let words = match substitute_words(raw) {
+    let words = match substitute_words(text) {
         Some(mut words) => {
             last_search_pattern(core, &mut words[1])?;
             words.into()
         }
-        None => split_words(raw).ok_or_else(unknown)?,
+        None => split_words(text).ok_or_else(unknown)?,
     };
-    let Some(first) = words.first() else {
-        return Ok(());
-    };
-    let (range, name, args) = match split_range(first) {
-        None => (None, first.as_str(), &words[1..]),
-        Some((range, rest)) if !rest.is_empty() => (Some(range), rest, &words[1..]),
-        Some((range, _)) if words.len() >= 2 => (Some(range), words[1].as_str(), &words[2..]),
+    let Some(name) = words.first().map(String::as_str) else {
+        let Some(range) = range else {
+            return Ok(());
+        };
         // like Python, only a single address moves the cursor (`:5`, `:$`)
-        Some(((address, _), _)) if !first.contains([',', '%']) => {
-            return goto_address(core, address, raw);
+        if range.pair || range.start.is_plain_current() {
+            return Err(unknown());
         }
-        Some(_) => return Err(unknown()),
+        return goto_address(core, &range);
     };
+    let args = &words[1..];
     let id = registry.resolve_ex(name).map_err(|error| match error {
         CommandError::Unknown(_) => unknown(),
         error => error,
     })?;
     let entry = registry.entry(id);
     let argv = Argv::Words(args);
-    let Some((start, end)) = range else {
+    let Some(range) = range else {
         return cmd::run(core, registry, id, None, argv);
     };
     let is_operator = entry.handler.kind() == CommandKind::Operator;
@@ -159,11 +107,11 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
     let Some(open) = core.documents.active_mut() else {
         return Ok(());
     };
-    let subs = &mut open.document.subs;
-    if subs.count() == 0 {
+    if open.document.subs.count() == 0 {
         return Ok(());
     }
-    let (start, end) = (start.index(subs), end.index(subs));
+    let (start, end) = range.lines(&core.editor, &open.document.subs)?;
+    let subs = &mut open.document.subs;
     if start > end {
         return Err(CommandError::Failed(format!(
             "Invalid range: {},{}",
@@ -207,13 +155,13 @@ fn last_search_pattern(core: &mut Core, pattern: &mut String) -> CommandResult {
     Ok(())
 }
 
-fn goto_address(core: &mut Core, address: Address, raw: &str) -> CommandResult {
-    if address == Address::Current {
-        return Err(CommandError::Unknown(raw.to_owned()));
-    }
+fn goto_address(core: &mut Core, range: &Range) -> CommandResult {
     if let Some(open) = core.documents.active_mut() {
         let subs = &mut open.document.subs;
-        let index = address.index(subs);
+        if subs.count() == 0 {
+            return Ok(());
+        }
+        let (index, _) = range.lines(&core.editor, subs)?;
         let from = marks::cursor_pos(subs, &core.editor);
         let left = jump_from(subs, index, Moves::Jump);
         subs.goto(index);
@@ -228,6 +176,7 @@ fn goto_address(core: &mut Core, address: Address, raw: &str) -> CommandResult {
 mod tests {
     use super::*;
     use crate::cmd::{ArgError, Cx, Edit, Handler, Operator, ParseArgs, Spec, no_args};
+    use crate::document::SubsNamespace;
     use crate::document::{Document, SubtitleLine};
 
     #[test]
@@ -241,20 +190,6 @@ mod tests {
         assert_eq!(split("   "), Vec::<String>::new());
         assert_eq!(split_words("a 'open"), None);
         assert_eq!(split_words("a\\"), None);
-    }
-
-    #[test]
-    fn ranges_read_off_the_first_word() {
-        let line = Address::Line;
-        assert_eq!(split_range("%d"), Some(((line(1), Address::Last), "d")));
-        assert_eq!(split_range("2,$d"), Some(((line(2), Address::Last), "d")));
-        assert_eq!(
-            split_range(".d"),
-            Some(((Address::Current, Address::Current), "d"))
-        );
-        assert_eq!(split_range("5"), Some(((line(5), line(5)), "")));
-        assert_eq!(split_range("3,x"), Some(((line(3), line(3)), ",x")));
-        assert_eq!(split_range("set"), None);
     }
 
     /// Records what it was given into the first line's text.
@@ -333,6 +268,25 @@ mod tests {
         execute(&mut core, &registry, "$d").unwrap();
         assert_eq!(texts(&core), ["0", "3"]);
         assert_eq!(core.documents.active().unwrap().history.undo_len(), 2);
+    }
+
+    #[test]
+    fn ranges_take_offsets_marks_and_searches() {
+        let (mut core, registry) = setup(8);
+        let mark = marks::pos_at(&core.documents.active().unwrap().document.subs, 2, 0);
+        core.editor.marks.set('a', mark);
+        let mark = marks::pos_at(&core.documents.active().unwrap().document.subs, 4, 0);
+        core.editor.marks.set('b', mark);
+        execute(&mut core, &registry, "'a,'bd").unwrap();
+        assert_eq!(texts(&core), ["0", "1", "5", "6", "7"]);
+        execute(&mut core, &registry, "1;+1d").unwrap();
+        assert_eq!(texts(&core), ["5", "6", "7"]);
+        execute(&mut core, &registry, "/6/d").unwrap();
+        assert_eq!(texts(&core), ["5", "7"]);
+        let error = execute(&mut core, &registry, "/nope/d").unwrap_err();
+        assert_eq!(error.to_string(), "Pattern not found: nope");
+        let error = execute(&mut core, &registry, "'zd").unwrap_err();
+        assert_eq!(error.to_string(), "Mark not set");
     }
 
     #[test]
