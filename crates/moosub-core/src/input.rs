@@ -2504,6 +2504,15 @@ mod tests {
     }
 
     #[test]
+    fn backtick_quotes_are_text_objects() {
+        let mut m = with_texts(&["a `bc` d", "a `bc` d"]);
+        m.press("f b d i `");
+        assert_eq!(m.texts()[0], "a `` d");
+        m.press("j 0 f b d a `");
+        assert_eq!(m.texts()[1], "a d");
+    }
+
+    #[test]
     fn g_semicolon_and_g_comma_walk_the_change_list() {
         let mut m = with_texts(&["a", "bcd", "e", "f"]);
         m.press("j l x G k x g g g ;");

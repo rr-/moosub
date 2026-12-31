@@ -276,6 +276,8 @@ text_normal  i"     inner_quote "
 text_normal  a"     around_quote "
 text_normal  i'     inner_quote '
 text_normal  a'     around_quote '
+text_normal  i`     inner_quote `
+text_normal  a`     around_quote `
 text_normal  v      enter_field_visual
 text_normal  gv     reselect_visual
 text_normal  zg     spell_add_word
