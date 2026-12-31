@@ -111,6 +111,29 @@ fn registers_lists_the_ones_that_hold_something() {
 }
 
 #[test]
+fn registers_lists_the_numbered_and_small_deletes_too() {
+    let (mut core, registry, _plugins) = setup(&["one", "two"]);
+    let lines: Vec<_> = core
+        .documents
+        .active()
+        .unwrap()
+        .document
+        .subs
+        .lines()
+        .to_vec();
+    let registers = &mut core.editor.registers;
+    registers.set_lines(RegisterName::Unnamed, WriteKind::Delete, &lines[..1]);
+    registers.set_lines(RegisterName::Unnamed, WriteKind::Delete, &lines[1..]);
+    registers.set_text(RegisterName::Unnamed, WriteKind::Delete, "w", false);
+    run(&mut core, &registry, "registers");
+    let overlay = core.editor.modal.overlay.as_ref().unwrap();
+    assert_eq!(
+        overlay.rows,
+        ["\"\"   w", "\"1   ^J two", "\"2   ^J one", "\"-   w"]
+    );
+}
+
+#[test]
 fn actors_are_listed_in_speaking_order_with_counts() {
     let (mut core, registry, _plugins) = setup(&["a", "b", "c", "d", "e"]);
     let actors = ["Mako", "Guy", "Mako", "", "Mako's Dad"];

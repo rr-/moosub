@@ -1,8 +1,16 @@
 -- :registers, listing what the registers hold, as vim's does.
 
+-- vim's order: the unnamed and yank registers, the numbered deletes,
+-- the named ones, then the small delete and the read-only ones.
 local NAMES = { '"', "0" }
+for digit = 1, 9 do
+  NAMES[#NAMES + 1] = tostring(digit)
+end
 for code = string.byte("a"), string.byte("z") do
   NAMES[#NAMES + 1] = string.char(code)
+end
+for _, name in ipairs({ "-", ".", ":", "/", "%" }) do
+  NAMES[#NAMES + 1] = name
 end
 
 -- What a row shows of a register's text: its first line, cut short, with
