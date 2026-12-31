@@ -1,4 +1,5 @@
-//! Tabs, and `open_include`.
+//! Tabs, `open_include`, and `:tutor`, which opens the bundled tutorial
+//! in a tab of its own.
 //!
 //! Differences from Python: a refusal (the last tab, unsaved changes, a
 //! file that cannot be read, a line that includes nothing) is an error
@@ -13,7 +14,7 @@ use crate::cmd::{Argv, CommandError, CommandResult, ParseArgs, Registry, Top, To
 use crate::document::Document;
 use crate::includes;
 use crate::session::Core;
-use crate::subtitle_files::load_subtitles;
+use crate::subtitle_files::{load_subtitles, parse_subtitles};
 use crate::view_memory;
 
 /// Reads the subtitle file at `path`, as it was last shown.
@@ -200,7 +201,38 @@ impl TopLevel for OpenInclude {
 }
 
 /// Adds this module's commands to `registry`.
+/// The tutorial `:tutor` opens: a line per step, its text what to try and
+/// its note why.
+const TUTOR: &str = include_str!("../../tutor.moo");
+
+/// `:tutor`: the tutorial in a new tab, as a document with no file, so
+/// trying things in it never touches the bundled copy and `:w` asks
+/// where to save.
+#[derive(Default)]
+struct Tutor;
+
+command!(
+    Tutor,
+    AsTopLevel,
+    "tutor",
+    "open a short hands-on tutorial in a new tab",
+    aliases(&["tutorial"])
+);
+
+no_args!(Tutor);
+
+impl TopLevel for Tutor {
+    fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let mut document = parse_subtitles(TUTOR.as_bytes(), Path::new("tutor.moo"))
+            .map_err(|error| CommandError::Failed(format!("tutor: {error}")))?;
+        document.source_path = None;
+        open_tab(top.core, document);
+        Ok(())
+    }
+}
+
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<Tutor>()?;
     registry.add::<NewTab>()?;
     registry.add::<CloseTab>()?;
     registry.add::<SwitchTab<false>>()?;
@@ -229,6 +261,25 @@ mod tests {
 
     fn active(core: &Core) -> Option<usize> {
         core.documents.active_index()
+    }
+
+    #[test]
+    fn tutor_opens_the_tutorial_in_a_new_tab_with_no_file() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "tutor");
+        assert_eq!((core.documents.len(), active(&core)), (2, Some(1)));
+        let open = core.documents.active().unwrap();
+        assert!(open.document.source_path.is_none());
+        assert!(!open.history.is_modified());
+        let subs = &open.document.subs;
+        assert!(subs.count() > 10);
+        let first = subs.get(0).unwrap();
+        assert!(
+            first.text.starts_with("Welcome to moosub"),
+            "{}",
+            first.text
+        );
+        assert!(!first.note.is_empty());
     }
 
     #[test]

@@ -14,8 +14,13 @@ pub const START_RECENT_FILES: usize = 9;
 
 /// The commands the start screen offers: the command, what to type for it
 /// when no key runs it, and what it does.
-const HINTS: [(&str, &str, &str); 5] = [
+const HINTS: [(&str, &str, &str); 6] = [
     ("e", ":e PATH", "open a subtitle file"),
+    (
+        "tutor",
+        ":tutor",
+        "a hands-on tour of the keys, a few minutes long",
+    ),
     (
         "oldfiles",
         ":oldfiles",
@@ -104,9 +109,10 @@ mod tests {
         let hints = start_hints(&editor());
         let keys: Vec<&str> = hints.iter().map(|hint| hint.keys.as_str()).collect();
         assert_eq!(keys[0], ":e PATH");
-        assert_eq!(keys[1], ":oldfiles");
-        assert_eq!(keys[2], "<c-x>");
-        assert_eq!(keys[3], "<f1>");
+        assert_eq!(keys[1], ":tutor");
+        assert_eq!(keys[2], ":oldfiles");
+        assert_eq!(keys[3], "<c-x>");
+        assert_eq!(keys[4], "<f1>");
     }
 
     #[test]
