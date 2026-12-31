@@ -104,7 +104,8 @@ visual  <c-n>      search_next --all
 visual  <c-p>      search_previous --all
 visual  <c-l>      unselect
 visual  T          enter_mode timing
-visual  gK         sub_move --above
+visual  <c-j>      sub_move --below
+visual  <c-k>      sub_move --above
 visual  ga         cycle_actor
 visual  gA         cycle_actor --reverse
 visual  gs         cycle_style
@@ -191,8 +192,8 @@ text_normal  i      enter_insert --before
 text_normal  a      enter_insert --after
 text_normal  I      enter_insert --field-start
 text_normal  A      enter_insert --field-end
-text_normal  <c-j>  relative 1
-text_normal  <c-k>  relative -1
+text_normal  <c-j>  sub_move --below
+text_normal  <c-k>  sub_move --above
 text_normal  h      char -1
 text_normal  l      char 1
 # a subtitle is vim's line, its rows the screen lines: 0 $ ^ go by the
@@ -363,7 +364,6 @@ text_normal  <c-d>      half_page_down
 text_normal  <c-u>      half_page_up
 text_normal  <pagedown> page_down
 text_normal  <pageup>   page_up
-text_normal  gK         sub_move --above
 text_normal  gJ         join_lines --no-space
 text_normal  ga         cycle_actor
 text_normal  gA         cycle_actor --reverse
@@ -411,8 +411,8 @@ timing       ?          enter_mode search_backward
 timing       <c-n>      search_next --all
 timing       <c-p>      search_previous --all
 timing       N          search_previous --all
-timing       gK         sub_move --above
-timing       gJ         sub_move --below
+timing       <c-j>      sub_move --below
+timing       <c-k>      sub_move --above
 timing       ga         cycle_actor
 timing       gA         cycle_actor --reverse
 timing       gs         cycle_style

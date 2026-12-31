@@ -86,8 +86,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `a` | `enter_insert --after` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
 | `I` | `enter_insert --field-start` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
 | `A` | `enter_insert --field-end` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
-| `<c-j>` | `relative 1` | move the cursor by N lines |
-| `<c-k>` | `relative -1` | move the cursor by N lines |
+| `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list |
+| `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list |
 | `h` | `char -1` | move the cursor left or right by a character |
 | `l` | `char 1` | move the cursor left or right by a character |
 | `0` | `field_home` | move the cursor to the start of the field (the subtitle's first row) |
@@ -198,7 +198,6 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<c-u>` | `half_page_up` | scroll up by half a viewport |
 | `<pagedown>` | `page_down` | scroll down by a full viewport |
 | `<pageup>` | `page_up` | scroll up by a full viewport |
-| `gK` | `sub_move --above` | reorder the selected subtitles up or down the list |
 | `gJ` | `join_lines --no-space` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
 | `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
@@ -378,8 +377,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<c-n>` | `search_next --all` | move to the next search match, in the search's direction |
 | `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
 | `N` | `search_previous --all` | move to the previous search match, against the search's direction |
-| `gK` | `sub_move --above` | reorder the selected subtitles up or down the list |
-| `gJ` | `sub_move --below` | reorder the selected subtitles up or down the list |
+| `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list |
+| `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list |
 | `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
@@ -507,7 +506,8 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
 | `<c-l>` | `unselect` | clear the subtitle selection |
 | `T` | `enter_mode timing` | switch to the given editor mode |
-| `gK` | `sub_move --above` | reorder the selected subtitles up or down the list |
+| `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list |
+| `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list |
 | `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
