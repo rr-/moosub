@@ -379,15 +379,16 @@ fn word_text_objects() {
 }
 
 #[test]
-fn a_word_object_on_blanks_takes_the_word_before_them() {
+fn a_word_object_on_blanks_takes_the_blanks() {
     let (core, registry) = setup("foo   bar", 4);
     let inner = range(&core, &registry, None, None, "inner_word", &[]);
-    assert_eq!(inner, Some(0..3));
+    assert_eq!(inner, Some(3..6));
     let (core, registry) = setup("   bar", 1);
     let inner = range(&core, &registry, None, None, "inner_word", &[]);
-    assert_eq!(inner, Some(3..6));
+    assert_eq!(inner, Some(0..3));
     let (core, registry) = setup("   ", 1);
-    assert_eq!(range(&core, &registry, None, None, "inner_word", &[]), None);
+    let inner = range(&core, &registry, None, None, "inner_word", &[]);
+    assert_eq!(inner, Some(0..3));
 }
 
 /// A text, the character `0 f` puts the cursor on, the motion and its

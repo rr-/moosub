@@ -90,6 +90,18 @@ pub(in crate::cmd) fn inner_word(edit: &FieldEdit, big: bool) -> Option<Range<us
     Some(scan::skip_back(text, index, same)..scan::skip_forward(text, index, same))
 }
 
+/// `iw` on a blank: as in vim, the run of blanks around the cursor on
+/// its row, not the word before them.
+fn blank_run(edit: &FieldEdit) -> Option<Range<usize>> {
+    let blank = |character: char| character.is_whitespace() && character != '\n';
+    if !blank(edit.char_at(edit.cursor())?) {
+        return None;
+    }
+    let text = edit.buffer();
+    let at = edit.cursor();
+    Some(scan::skip_back(text, at, blank)..scan::skip_forward(text, at, blank))
+}
+
 impl<const AROUND: bool, const BIG: bool> FieldMotion for WordObject<AROUND, BIG> {
     fn range(
         &self,
@@ -98,6 +110,9 @@ impl<const AROUND: bool, const BIG: bool> FieldMotion for WordObject<AROUND, BIG
         _: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
+        if !AROUND && let Some(blanks) = blank_run(edit) {
+            return Some(blanks);
+        }
         let word = inner_word(edit, BIG)?;
         if !AROUND {
             return Some(word);
