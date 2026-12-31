@@ -1,6 +1,6 @@
 //! `:s/pattern/replacement/flags`.
 //!
-//! Search and replace in the subtitles' text, with plain regexes (not
+//! Search and replace in the column being edited (the text, the note, the actor or the style), with plain regexes (not
 //! vim's dialect): `\.` is a dot, `(...)` a group, `\1` or `\g<name>` a
 //! group in the replacement, and `\n` a hand break. The pattern is read
 //! as a search query is: smartcase, `\c`, `\C`, `\V`, `\<`, `\>` and
@@ -25,6 +25,7 @@ use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::document::Selection;
 use crate::document::subs_query::compile_pattern;
+use crate::field_edit::FieldName;
 
 /// The words ex runs for a `:s` line (`s#a#b#g`, its range already read
 /// off): `substitute`, then the pattern, the replacement and the flags, split
@@ -253,6 +254,8 @@ impl ParseArgs for Substitute {
 
 impl Edit for Substitute {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: Substitution<'_>) -> CommandResult {
+        // the column being edited
+        let field = cx.editor_mut().modal.normal_field;
         let subs = &mut cx.document()?.subs;
         if subs.count() == 0 {
             return Ok(());
@@ -265,7 +268,13 @@ impl Edit for Substitute {
         };
         let (mut replacements, mut changed) = (0, Vec::new());
         for &index in indices {
-            let (text, found) = args.apply(&subs.line(index).text);
+            let line = subs.line(index);
+            let (text, found) = args.apply(match field {
+                FieldName::Text => &line.text,
+                FieldName::Note => &line.note,
+                FieldName::Actor => &line.actor,
+                FieldName::Style => &line.style,
+            });
             if found > 0 {
                 replacements += found;
                 changed.push((index, text.into_owned()));
@@ -291,7 +300,13 @@ impl Edit for Substitute {
             return Ok(());
         }
         for (index, text) in changed {
-            subs.line_mut(index).text = text;
+            let line = subs.line_mut(index);
+            match field {
+                FieldName::Text => line.text = text,
+                FieldName::Note => line.note = text,
+                FieldName::Actor => line.actor = text,
+                FieldName::Style => line.style = text.into(),
+            }
         }
         cx.run("enter_mode", None, Argv::Strs(&["normal"]))?;
         cx.editor_mut().flash(format!(
@@ -473,6 +488,23 @@ mod tests {
             ("a", "x")
         );
         assert_eq!(core.editor.search.query, "a");
+    }
+
+    #[test]
+    fn substitute_edits_the_column_being_edited() {
+        let (mut core, registry) = with_texts(&["abc", "abc"]);
+        let subs = &mut core.documents.active_mut().unwrap().document.subs;
+        subs.line_mut(0).note = "abc".to_owned();
+        subs.line_mut(0).actor = "abc".to_owned();
+        core.editor.modal.normal_field = FieldName::Note;
+        ex(&mut core, &registry, "s/b/X/");
+        core.editor.modal.normal_field = FieldName::Actor;
+        ex(&mut core, &registry, "s/c/Y/");
+        let line = core.documents.active().unwrap().document.subs.line(0);
+        assert_eq!(
+            (&*line.text, &*line.note, &*line.actor),
+            ("abc", "aXc", "abY")
+        );
     }
 
     #[test]
