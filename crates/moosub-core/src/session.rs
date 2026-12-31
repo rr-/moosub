@@ -390,6 +390,15 @@ impl Buses {
             follow_cursor(core);
         });
         self.session.subscribe(|core, event| {
+            if let SessionEvent::ActiveDocumentChanged(Some(index))
+            | SessionEvent::PathChanged(index) = *event
+                && let Some(path) = core
+                    .documents
+                    .get(index)
+                    .and_then(|open| open.document.source_path.as_deref())
+            {
+                core.editor.remember_file(path);
+            }
             core.editor.changes.notify(event.topics());
             let topics = core.editor.services.media.follow(*event, &core.documents);
             core.editor.changes.notify(topics);
@@ -658,6 +667,28 @@ mod tests {
         let topics = session.pump().unwrap();
         assert!(topics.contains(SessionEvent::ActiveDocumentChanged(None).topics()));
         assert_eq!(session.pump(), Ok(Topic::NONE));
+    }
+
+    #[test]
+    fn opening_switching_to_and_renaming_a_file_make_it_recent() {
+        let mut session = session();
+        let mut document = Document::new();
+        document.source_path = Some(PathBuf::from("/subs/a.moo"));
+        session.core.open(document);
+        session.core.open(Document::new());
+        session.pump().unwrap();
+        assert_eq!(session.core.editor.recent_files, ["/subs/a.moo"]);
+        session.core.documents.set_active(Some(1)).unwrap();
+        session.pump().unwrap();
+        assert_eq!(session.core.editor.recent_files, ["/subs/a.moo"]);
+        let path = Some(PathBuf::from("/subs/b.moo"));
+        session.core.documents.set_path(1, path).unwrap();
+        session.core.documents.set_active(Some(0)).unwrap();
+        session.pump().unwrap();
+        assert_eq!(
+            session.core.editor.recent_files,
+            ["/subs/b.moo", "/subs/a.moo"]
+        );
     }
 
     #[test]

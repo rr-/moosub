@@ -1,6 +1,7 @@
 //! Opening, writing and quitting: the file half of the ex commands (`:e`,
 //! `:w`, `:saveas`, `:q`, `:qa`, `:cquit`, `:wq`, `:wall`, `:xit`, `:xall`,
-//! `:recover`), plus its `:unselect`, `:nohighlight` and `:conflicts`.
+//! `:recover`, `:oldfiles`), plus its `:unselect`, `:nohighlight` and
+//! `:conflicts`.
 //!
 //! Every one is top level: they ask the documents' histories whether
 //! anything is unsaved, and replace or close documents.
@@ -21,6 +22,7 @@ use crate::cmd::{
 };
 use crate::disk_sync::{CHANGED_ON_DISK_MESSAGE, DiskSync};
 use crate::document::Document;
+use crate::editor::Overlay;
 use crate::includes::IncludeCache;
 use crate::overlay::conflicts_overlay;
 use crate::session::{Core, OpenDocument};
@@ -50,6 +52,8 @@ enum Action {
     Unselect,
     NoHighlight,
     Conflicts,
+    OldFiles,
+    OpenOld,
 }
 
 struct File(Action);
@@ -59,10 +63,13 @@ impl ParseArgs for File {
 
     fn parse<'a>(&self, argv: Argv<'a>) -> Result<Argv<'a>, ArgError> {
         match self.0 {
-            Action::SaveAs { .. } if argv.is_empty() => Err(ArgError::Invalid(
+            Action::SaveAs { .. } | Action::OpenOld if argv.is_empty() => Err(ArgError::Invalid(
                 "the following arguments are required: path".to_owned(),
             )),
-            Action::Open { .. } | Action::Write { .. } | Action::SaveAs { .. } => Ok(argv),
+            Action::Open { .. }
+            | Action::Write { .. }
+            | Action::SaveAs { .. }
+            | Action::OpenOld => Ok(argv),
             _ => no_args(argv).map(|()| argv),
         }
     }
@@ -144,8 +151,31 @@ impl TopLevel for File {
                 core.editor.enter_overlay_mode(overlay);
                 Ok(())
             }
+            Action::OldFiles => old_files(core),
+            Action::OpenOld => {
+                core.editor.exit_overlay_mode();
+                open(core, joined(words), false)
+            }
         }
     }
+}
+
+/// `:oldfiles`: the recent files, newest first; `<enter>` opens one as
+/// `:e` would.
+fn old_files(core: &mut Core) -> CommandResult {
+    let editor = &mut core.editor;
+    if editor.recent_files.is_empty() {
+        return Err(failed("No recent files"));
+    }
+    let rows = editor
+        .recent_files
+        .iter()
+        .rev()
+        .map(|path| format!("  {path}"))
+        .collect();
+    let overlay = Overlay::new("Recent files".to_owned(), rows).on_enter_row("oldfiles_open");
+    editor.enter_overlay_mode(overlay);
+    Ok(())
 }
 
 /// `:cquit [CODE]`: quits with an error exit code.
@@ -519,6 +549,19 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             ),
             file(Action::Conflicts),
         ),
+        (
+            Spec::new("oldfiles")
+                .alias("ol")
+                .alias("recent")
+                .describe("list the files opened lately, newest first; enter opens one"),
+            file(Action::OldFiles),
+        ),
+        (
+            Spec::new("oldfiles_open")
+                .hidden()
+                .describe("close the recent files and open the one picked, as :e"),
+            file(Action::OpenOld),
+        ),
     ];
     for (spec, handler) in commands {
         registry.register(spec, handler)?;
@@ -535,6 +578,7 @@ mod tests {
     use crate::changes::Topic;
     use crate::cmd::testing::{ex, setup};
     use crate::document::AssStyle;
+    use crate::input::dispatch_key;
     use crate::test_support::TempDir;
 
     fn flash(core: &Core) -> &str {
@@ -731,6 +775,25 @@ mod tests {
         assert_eq!(subs.get(2).unwrap().text, "changed on disk");
         assert_eq!(subs.current_sub(), Some(2));
         assert_eq!(flash(&core), format!("Reloaded {}", path.display()));
+    }
+
+    #[test]
+    fn oldfiles_lists_the_recent_files_and_opens_the_one_picked() {
+        let dir = TempDir::new();
+        let (mut core, registry, path) = saved(&dir);
+        ex(&mut core, &registry, "oldfiles");
+        assert_eq!(flash(&core), "No recent files");
+        let copy = dir.path().join("other file.ass");
+        fs::copy(&path, &copy).unwrap();
+        core.editor.recent_files = vec![copy.display().to_string(), path.display().to_string()];
+        ex(&mut core, &registry, "oldfiles");
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
+        assert_eq!(overlay.rows[0], format!("  {}", path.display()));
+        dispatch_key(&mut core, &registry, "j").unwrap();
+        dispatch_key(&mut core, &registry, "<enter>").unwrap();
+        assert!(core.editor.modal.overlay.is_none(), "{}", flash(&core));
+        let open = core.documents.active().unwrap();
+        assert_eq!(open.document.source_path.as_deref(), Some(copy.as_path()));
     }
 
     #[test]

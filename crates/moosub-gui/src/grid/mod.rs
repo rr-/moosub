@@ -17,6 +17,7 @@
 
 mod model;
 mod ruby;
+mod start;
 mod text;
 
 use std::ops::Range;
@@ -886,6 +887,9 @@ impl Pane for Grid {
 
         self.handle_pointer(ui, cx, body);
         self.paint(ui, colors, header);
+        if cx.core().documents.is_empty() {
+            start::paint_start_screen(ui.painter(), colors, &font, unit, body, cx.core());
+        }
         self.paint_furigana(ui, cx, &font, unit);
         if let Some(editor_rect) = self.editor_rect(rect, line_height) {
             self.field_editor.show(ui, cx, editor_rect);

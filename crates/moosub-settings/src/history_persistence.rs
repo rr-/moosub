@@ -1,8 +1,10 @@
-//! Persisting the command and search history, plus `EditorHistory` (the
-//! part that owns the entries).
+//! Persisting the command and search history and the recent files, plus
+//! `EntryHistory` (the part that owns the entries).
 //!
-//! `history.json` is `{"command_history": [...], "search_history": [...]}`,
-//! the last [`MAX_HISTORY_ENTRIES`] of each. A stale or hand-edited file
+//! `history.json` is `{"command_history": [...], "search_history": [...],
+//! "recent_files": [...]}`, the last [`MAX_HISTORY_ENTRIES`] of each. The
+//! recent files share the file because they are the same kind of state:
+//! what earlier runs did, saved as it happens, safe to lose. A stale or hand-edited file
 //! must not stop the app from starting: like settings, it loads as far as
 //! it can and says what it skipped.
 //!
@@ -65,11 +67,13 @@ impl EntryHistory {
     }
 }
 
-/// The two histories the editor persists.
+/// The histories the editor persists.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
     pub command: EntryHistory,
     pub search: EntryHistory,
+    /// The files opened, oldest first, for the start screen and `:oldfiles`.
+    pub recent_files: EntryHistory,
 }
 
 /// Writes `history` to `path`, creating its directory.
@@ -78,10 +82,12 @@ pub fn save_history(history: &History, path: &Path) -> io::Result<()> {
     struct Payload<'a> {
         command_history: &'a [String],
         search_history: &'a [String],
+        recent_files: &'a [String],
     }
     let payload = Payload {
         command_history: history.command.tail(),
         search_history: history.search.tail(),
+        recent_files: history.recent_files.tail(),
     };
     let bytes = serde_json::to_vec(&payload).map_err(io::Error::other)?;
     write_atomic(path, &bytes)
@@ -100,6 +106,7 @@ pub fn load_history(path: &Path) -> Loaded<History> {
             value: History {
                 command: EntryHistory::from_json(&payload, "command_history"),
                 search: EntryHistory::from_json(&payload, "search_history"),
+                recent_files: EntryHistory::from_json(&payload, "recent_files"),
             },
             warnings: Vec::new(),
         },
@@ -127,6 +134,7 @@ mod tests {
         History {
             command: owned(commands),
             search: owned(searches),
+            recent_files: EntryHistory::default(),
         }
     }
 
@@ -134,7 +142,8 @@ mod tests {
     fn save_then_load_round_trips() {
         let dir = TempDir::new();
         let path = dir.path().join("state").join("history.json");
-        let saved = history(&["w", "set scrolloff 2"], &["日本語", "dog"]);
+        let mut saved = history(&["w", "set scrolloff 2"], &["日本語", "dog"]);
+        saved.recent_files.append("/subs/ep 01.moo");
         save_history(&saved, &path).expect("saves");
         let loaded = load_history(&path);
         assert_eq!(loaded.value, saved);

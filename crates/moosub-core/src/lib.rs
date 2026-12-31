@@ -57,6 +57,7 @@ pub mod services;
 pub mod session;
 pub use moosub_settings::settings;
 pub mod spellcheck;
+pub mod start_screen;
 pub mod state;
 pub mod stderr_log;
 pub mod style_edit;

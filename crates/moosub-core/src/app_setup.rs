@@ -41,12 +41,17 @@ pub fn load_persisted_settings(paths: &Paths) -> Loaded<Settings> {
     load_settings(&paths.settings_path())
 }
 
-/// Puts the command and search history a previous run saved back into
-/// `editor`; what was skipped, for the log.
+/// Puts the command and search history and the recent files a previous
+/// run saved back into `editor`; what was skipped, for the log. Files
+/// this run has already opened stay the newest.
 pub fn load_persisted_history(editor: &mut Editor, paths: &Paths) -> Vec<String> {
     let loaded = load_history(&paths.history_path());
     editor.command_history = loaded.value.command.entries;
     editor.search_history = loaded.value.search.entries;
+    let opened = std::mem::replace(&mut editor.recent_files, loaded.value.recent_files.entries);
+    for path in opened {
+        editor.remember_file(Path::new(&path));
+    }
     loaded.warnings
 }
 
@@ -156,6 +161,7 @@ impl<C: Clock> SettingsAutosave<C> {
         let history = History {
             command: owned(&editor.command_history),
             search: owned(&editor.search_history),
+            recent_files: owned(&editor.recent_files),
         };
         save_history(&history, &self.history_path)
     }
@@ -217,6 +223,7 @@ mod tests {
         editor.remember_command("set furigana");
         editor.remember_command("w");
         editor.remember_search("ruby");
+        editor.remember_file(Path::new("/subs/ep.moo"));
         autosave.pump_history(&editor).unwrap();
         // the same line again changes nothing, so nothing is written
         fs::remove_file(paths.history_path()).unwrap();
@@ -227,11 +234,13 @@ mod tests {
         autosave.pump_history(&editor).unwrap();
 
         let mut fresh = Editor::default();
+        fresh.remember_file(Path::new("/subs/now.moo"));
         let warnings = load_persisted_history(&mut fresh, &paths);
 
         assert_eq!(warnings, Vec::<String>::new());
         assert_eq!(fresh.command_history, ["w", "set furigana"]);
         assert_eq!(fresh.search_history, ["ruby"]);
+        assert_eq!(fresh.recent_files, ["/subs/ep.moo", "/subs/now.moo"]);
     }
 
     #[test]

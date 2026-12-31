@@ -14,6 +14,7 @@
 //! [`Editor::flash`] queues [`Topic::FLASH`], as Python's `flash` emits.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::changes::{ChangeBus, Topic};
@@ -32,6 +33,9 @@ use crate::registers::{Register, RegisterName, Registers};
 use crate::services::Services;
 use crate::settings::SettingsStore;
 use crate::state::{SearchState, ViewportState, VimMode};
+
+/// How many files [`Editor::recent_files`] keeps.
+pub const MAX_RECENT_FILES: usize = 30;
 
 /// Keys typed so far, as tokens. Clearing keeps each slot's string, so
 /// pushing the same number of keys again reuses their storage.
@@ -357,8 +361,11 @@ pub struct Editor {
     pub command_history: Vec<String>,
     /// What was searched for with `/` and `?`, oldest first.
     pub search_history: Vec<String>,
-    /// Bumped whenever a line is added to either history, so the
-    /// frontend knows when to save them.
+    /// The files documents were opened from or saved as, oldest first,
+    /// at most [`MAX_RECENT_FILES`].
+    pub recent_files: Vec<String>,
+    /// Bumped whenever a line is added to any history (the recent files
+    /// too), so the frontend knows when to save them.
     pub history_generation: u64,
     pub flash: Option<String>,
     /// The installed font families, for the frontend to fill in: the
@@ -630,6 +637,22 @@ impl Editor {
         }
     }
 
+    /// Puts `path` last in the recent files, as an absolute path; one
+    /// that is not UTF-8 is left out (the history file is JSON text).
+    pub fn remember_file(&mut self, path: &Path) {
+        let Some(path) = std::path::absolute(path)
+            .ok()
+            .and_then(|path| path.to_str().map(str::to_owned))
+        else {
+            return;
+        };
+        if remember(&mut self.recent_files, &path) {
+            let excess = self.recent_files.len().saturating_sub(MAX_RECENT_FILES);
+            self.recent_files.drain(..excess);
+            self.history_generation += 1;
+        }
+    }
+
     /// Steps through the history entries that start with what was typed
     /// before stepping (`older` goes back).
     pub fn step_history(&mut self, older: bool) {
@@ -778,5 +801,30 @@ mod tests {
         editor.clear_flash();
         editor.clear_flash();
         assert_eq!(editor.changes.take(), Topic::FLASH);
+    }
+
+    #[test]
+    fn remember_file_moves_a_file_last_and_keeps_the_newest() {
+        let mut editor = Editor::default();
+        editor.remember_file(Path::new("/subs/a.moo"));
+        editor.remember_file(Path::new("/subs/b.moo"));
+        editor.remember_file(Path::new("/subs/a.moo"));
+        assert_eq!(editor.recent_files, ["/subs/b.moo", "/subs/a.moo"]);
+        let generation = editor.history_generation;
+        editor.remember_file(Path::new("/subs/a.moo"));
+        assert_eq!(editor.history_generation, generation);
+        for n in 0..MAX_RECENT_FILES {
+            editor.remember_file(Path::new(&format!("/subs/{n}.moo")));
+        }
+        assert_eq!(editor.recent_files.len(), MAX_RECENT_FILES);
+        assert_eq!(editor.recent_files[0], "/subs/0.moo");
+    }
+
+    #[test]
+    fn remember_file_makes_a_relative_path_absolute() {
+        let mut editor = Editor::default();
+        editor.remember_file(Path::new("ep.moo"));
+        assert!(Path::new(&editor.recent_files[0]).is_absolute());
+        assert!(editor.recent_files[0].ends_with("ep.moo"));
     }
 }
