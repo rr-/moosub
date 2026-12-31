@@ -13,6 +13,7 @@
 
 use crate::cmd::document::substitute_words;
 use crate::cmd::{self, Argv, CommandError, CommandResult, Moves, Registry, Span};
+use crate::document::subs_query::split_column;
 use crate::document::{Selection, SubsNamespace};
 use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
@@ -183,7 +184,8 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
 }
 
 /// As in vim, an empty `:s` pattern is the last search's, and a pattern
-/// typed becomes the last search, for `n` and for the next `:s//`.
+/// typed becomes the last search, for `n` and for the next `:s//`. A
+/// search's column prefix (`/actor:mako`) is left out: `:s` edits text.
 fn last_search_pattern(core: &mut Core, pattern: &mut String) -> CommandResult {
     let search = &mut core.editor.search;
     if pattern.is_empty() {
@@ -192,7 +194,7 @@ fn last_search_pattern(core: &mut Core, pattern: &mut String) -> CommandResult {
                 "No previous regular expression".to_owned(),
             ));
         }
-        search.query.clone_into(pattern);
+        split_column(&search.query).1.clone_into(pattern);
     } else {
         pattern.clone_into(&mut search.query);
     }

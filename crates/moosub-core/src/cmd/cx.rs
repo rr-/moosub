@@ -177,8 +177,13 @@ impl<'a> Cx<'a> {
                         let text_cursor = motion.text_cursor();
                         if let Some(target) = target {
                             document.subs.goto(target);
-                            if let Some(offset) = text_cursor {
-                                merged_edit::place_text_cursor(&document.subs, editor, offset);
+                            if let Some((field, offset)) = text_cursor {
+                                merged_edit::place_text_cursor(
+                                    &document.subs,
+                                    editor,
+                                    field,
+                                    offset,
+                                );
                             }
                         }
                         Ok(())
@@ -280,8 +285,13 @@ fn dispatch_unannounced(
                     .ok_or(CommandError::NoDocument)?;
                 let left = jump_from(&open.document.subs, target, entry.spec.moves);
                 open.document.subs.goto(target);
-                if let Some(offset) = text_cursor {
-                    merged_edit::place_text_cursor(&open.document.subs, &mut core.editor, offset);
+                if let Some((field, offset)) = text_cursor {
+                    merged_edit::place_text_cursor(
+                        &open.document.subs,
+                        &mut core.editor,
+                        field,
+                        offset,
+                    );
                 }
                 if let Some(line) = left {
                     core.editor.jumps.push(line);

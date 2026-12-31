@@ -11,7 +11,7 @@
 
 use crate::document::SubsNamespace;
 use crate::editor::{Editor, Modal};
-use crate::field_edit::FieldEdit;
+use crate::field_edit::{FieldEdit, FieldName};
 use crate::session::{Core, OpenDocument};
 use crate::state::VimMode;
 
@@ -54,21 +54,27 @@ fn move_edit(subs: &mut SubsNamespace, editor: &mut Editor, keep_cursor: bool) {
 }
 
 /// Lands normal mode's text cursor on byte `offset` of the current line's
-/// field, moving the edit onto that line first: a motion's
+/// `field`, which becomes the one normal mode edits, moving the edit onto
+/// that line first: a motion's
 /// [`MotionCx::place_text_cursor`](crate::cmd::MotionCx::place_text_cursor).
 /// Other modes are left alone, and so is an edit with typed text, which
 /// the sync writes back first.
-pub(crate) fn place_text_cursor(subs: &SubsNamespace, editor: &mut Editor, offset: usize) {
+pub(crate) fn place_text_cursor(
+    subs: &SubsNamespace,
+    editor: &mut Editor,
+    field: FieldName,
+    offset: usize,
+) {
     if editor.modal.mode != VimMode::TextNormal {
         return;
     }
-    let field = editor.modal.normal_field;
     let (Some(current), Some(edit)) = (subs.current_sub(), editor.modal.field_edit.as_mut()) else {
         return;
     };
     if edit.is_dirty() {
         return;
     }
+    editor.modal.normal_field = field;
     if edit.subtitle_index != current || edit.field != field {
         edit.reopen(subs, field, current);
     }

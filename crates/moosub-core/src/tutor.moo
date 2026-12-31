@@ -42,7 +42,7 @@ Style: Default,Arial,64.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
 
 0:00:35.000 0:00:40.000 Default | Tutor
   en: Search with /tim then <enter>; n finds the next match.
-  note: / searches the text and the notes. Smartcase applies: all lowercase ignores case, any capital makes it exact.
+  note: / searches every column, and a match in another column takes the cursor there; /actor:tutor looks in the actor column only. Smartcase applies: all lowercase ignores case, any capital makes it exact.
 
 0:00:40.000 0:00:45.000 Default | Tutor
   en: Press V, then j twice, to select three lines; <esc> leaves.

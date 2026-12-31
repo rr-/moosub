@@ -685,6 +685,11 @@ settings_group! {
     /// for each version of a file's scripts (for opening others' files).
     trust_all_scripts: bool = true;
     spellcheck_enabled: bool = true;
+    /// `/`, `?`, `n` and `N` look in every column (style, actor, text,
+    /// note), and a match in another column moves the focus there; off:
+    /// only in the column being edited. A prefix (`/actor:mako`) picks
+    /// one column either way.
+    search_all_columns: bool = true;
 }
 
 /// The name of the setting `theme` events are about.
@@ -1225,13 +1230,13 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 11 + 24);
+        assert_eq!(names.len(), 25 + 60 + 11 + 25);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), names.len());
         assert_eq!(&names[..2], ["palette.term.bg", "palette.term.fg"]);
-        assert_eq!(names[25 + 59], "ui.main_splitter_sizes");
+        assert_eq!(names[25 + 60], "ui.main_splitter_sizes");
     }
 
     #[test]

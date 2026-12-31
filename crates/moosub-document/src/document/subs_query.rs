@@ -111,6 +111,8 @@ impl Query {
                     text(&mut pattern, &mut escaped, side.encode_utf8(&mut [0; 4]));
                 }
                 Some(side @ ('<' | '>')) => boundary(&mut pattern, &mut escaped, side),
+                // `actor\:` is no column prefix (see [`split_column`])
+                Some(':') => text(&mut pattern, &mut escaped, ":"),
                 // an escape's letter (`\S`, `\W`) is no upper-case text
                 Some(other) => {
                     let mut typed = String::from('\\');
@@ -146,6 +148,18 @@ impl SearchField {
             Self::Note => "note",
             Self::Style => "style",
             Self::Actor => "actor",
+        }
+    }
+
+    /// Where the field's column is on screen, left to right: style,
+    /// actor, text, note. A search steps through a line's matches in
+    /// this order.
+    pub const fn column_rank(self) -> u8 {
+        match self {
+            Self::Style => 0,
+            Self::Actor => 1,
+            Self::Text => 2,
+            Self::Note => 3,
         }
     }
 
@@ -210,17 +224,74 @@ impl Default for SearchOptions {
 }
 
 impl SearchOptions {
-    fn fields(self) -> impl Iterator<Item = SearchField> {
-        SearchField::ALL.into_iter().filter(move |field| {
-            self.all_fields
-                || match field {
-                    SearchField::Text => self.text,
-                    SearchField::Note => self.note,
-                    SearchField::Style => self.style,
-                    SearchField::Actor => self.actor,
-                }
-        })
+    /// Only `field`.
+    pub const fn only(field: SearchField) -> Self {
+        Self {
+            text: matches!(field, SearchField::Text),
+            note: matches!(field, SearchField::Note),
+            style: matches!(field, SearchField::Style),
+            actor: matches!(field, SearchField::Actor),
+            all_fields: false,
+        }
     }
+
+    /// Every field.
+    pub const ALL: Self = Self {
+        text: true,
+        note: true,
+        style: true,
+        actor: true,
+        all_fields: true,
+    };
+
+    /// The fields a search for a query with the column prefix `prefix`
+    /// looks in: that column; else every one with `all_columns` (the
+    /// `search_all_columns` setting), else only `active`, the column
+    /// being edited.
+    pub const fn for_columns(
+        prefix: Option<SearchField>,
+        all_columns: bool,
+        active: SearchField,
+    ) -> Self {
+        match prefix {
+            Some(field) => Self::only(field),
+            None if all_columns => Self::ALL,
+            None => Self::only(active),
+        }
+    }
+
+    /// Whether the search looks in `field`.
+    pub const fn includes(self, field: SearchField) -> bool {
+        self.all_fields
+            || match field {
+                SearchField::Text => self.text,
+                SearchField::Note => self.note,
+                SearchField::Style => self.style,
+                SearchField::Actor => self.actor,
+            }
+    }
+
+    fn fields(self) -> impl Iterator<Item = SearchField> {
+        SearchField::ALL
+            .into_iter()
+            .filter(move |&field| self.includes(field))
+    }
+}
+
+/// A search query's column prefix and the query proper: `actor:mako`
+/// looks for `mako` in the actor column only. A prefix is a field's name
+/// (`text`, `note`, `actor`, `style`) and a colon, at the very start;
+/// `actor\:mako` is no prefix, and searches for `actor:mako`.
+pub fn split_column(query: &str) -> (Option<SearchField>, &str) {
+    query
+        .split_once(':')
+        .and_then(|(name, rest)| {
+            SearchField::ALL
+                .into_iter()
+                .find(|field| field.name() == name)
+                .map(|field| (Some(field), rest))
+        })
+        .unwrap_or((None, query))
 }
 
 /// The byte spans of the non-empty matches of `pattern` in `text`: what a
@@ -413,6 +484,22 @@ mod tests {
         assert_eq!(results.len(), 1);
         // `x*` matches the empty string everywhere: no span, no match
         assert!(find_matches(&lines, "x*", SearchOptions::default()).is_empty());
+    }
+
+    #[test]
+    fn a_column_prefix_is_a_field_name_and_a_colon() {
+        assert_eq!(
+            split_column("actor:mako"),
+            (Some(SearchField::Actor), "mako")
+        );
+        assert_eq!(split_column("note:"), (Some(SearchField::Note), ""));
+        assert_eq!(split_column("time: 3"), (None, "time: 3"));
+        assert_eq!(split_column(r"actor\:mako"), (None, r"actor\:mako"));
+        let lines = [SubtitleLine::with_text("actor:mako")];
+        let found = find_matches(&lines, r"actor\:mako", SearchOptions::default());
+        assert_eq!(found[0].spans_for(SearchField::Text), [(0, 10)]);
+        let literal = find_matches(&lines, r"\Vactor\:mako", SearchOptions::default());
+        assert_eq!(indices(&literal), [0]);
     }
 
     #[test]

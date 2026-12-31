@@ -58,6 +58,7 @@ palette.ui.grid_selected_bg = #c8f0d2cc
 palette.ui.grid_hover_bg = #ff8c0028
 palette.ui.grid_match_fg = #c05000
 palette.ui.grid_match_bg = #ffff0050
+palette.ui.grid_match_other_bg = #ffff0020
 palette.ui.grid_cps_fg_ok = #707070
 palette.ui.grid_cps_fg_medium = #cc7000
 palette.ui.grid_cps_fg_hot = #b00000

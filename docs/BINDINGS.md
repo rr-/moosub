@@ -219,8 +219,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
 | `*` | `search_word` | search for the word under the text cursor, as vim's * and # |
 | `#` | `search_word --backward` | search for the word under the text cursor, as vim's * and # |
-| `n` | `search_next --all` | move to the next search match, in the search's direction |
-| `N` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `n` | `search_next` | move to the next search match, in the search's direction |
+| `N` | `search_previous` | move to the previous search match, against the search's direction |
 | `'a` | `focus_field actor` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
 | `'A` | `start_field_edit actor --clear` | begin editing a subtitle field |
 | `'s` | `focus_field style` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
@@ -245,8 +245,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `L` | `seek_relative 5 --seconds` | seek the video by a relative amount of frames or time |
 | `<bar>` | `split_sub` | split the subtitle at the current or given pts |
 | `\` | `unglue_next` | move boundaries without autoglue in the next command |
-| `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
-| `<c-n>` | `search_next --all` | move to the next search match, in the search's direction |
+| `<c-p>` | `search_previous` | move to the previous search match, against the search's direction |
+| `<c-n>` | `search_next` | move to the next search match, in the search's direction |
 
 ## text_insert
 
@@ -377,9 +377,9 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<pageup>` | `page_up` | scroll up by a full viewport |
 | `/` | `enter_mode search` | switch to the given editor mode |
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
-| `<c-n>` | `search_next --all` | move to the next search match, in the search's direction |
-| `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
-| `N` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `<c-n>` | `search_next` | move to the next search match, in the search's direction |
+| `<c-p>` | `search_previous` | move to the previous search match, against the search's direction |
+| `N` | `search_previous` | move to the previous search match, against the search's direction |
 | `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list |
 | `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list |
 | `*` | `search_word` | search for the word under the text cursor, as vim's * and # |
@@ -507,10 +507,10 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `:` | `enter_mode command_line` | switch to the given editor mode |
 | `/` | `enter_mode search` | switch to the given editor mode |
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
-| `n` | `search_next --all` | move to the next search match, in the search's direction |
-| `N` | `search_previous --all` | move to the previous search match, against the search's direction |
-| `<c-n>` | `search_next --all` | move to the next search match, in the search's direction |
-| `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `n` | `search_next` | move to the next search match, in the search's direction |
+| `N` | `search_previous` | move to the previous search match, against the search's direction |
+| `<c-n>` | `search_next` | move to the next search match, in the search's direction |
+| `<c-p>` | `search_previous` | move to the previous search match, against the search's direction |
 | `<c-l>` | `unselect \| nohighlight` |  |
 | `T` | `enter_mode timing` | switch to the given editor mode |
 | `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list |

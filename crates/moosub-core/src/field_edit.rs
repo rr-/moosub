@@ -31,7 +31,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use crate::disk_merge::{EditField, LineField};
-use crate::document::{SubsNamespace, SubtitleLine};
+use crate::document::{SearchField, SubsNamespace, SubtitleLine};
 
 /// The field of a line an edit types into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -52,6 +52,26 @@ impl FieldName {
             Self::Note => "note",
             Self::Actor => "actor",
             Self::Style => "style",
+        }
+    }
+
+    /// The field a search looks in for it.
+    pub const fn search_field(self) -> SearchField {
+        match self {
+            Self::Text => SearchField::Text,
+            Self::Note => SearchField::Note,
+            Self::Actor => SearchField::Actor,
+            Self::Style => SearchField::Style,
+        }
+    }
+
+    /// The field a search looked in, as one to edit.
+    pub const fn of_search_field(field: SearchField) -> Self {
+        match field {
+            SearchField::Text => Self::Text,
+            SearchField::Note => Self::Note,
+            SearchField::Actor => Self::Actor,
+            SearchField::Style => Self::Style,
         }
     }
 

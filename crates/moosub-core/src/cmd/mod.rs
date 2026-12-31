@@ -165,7 +165,7 @@ use crate::changes::Topic;
 use crate::cmd::cx::Target;
 use crate::document::{Document, LineId, SubsNamespace};
 use crate::editor::Editor;
-use crate::field_edit::FieldEdit;
+use crate::field_edit::{FieldEdit, FieldName};
 use crate::keymap::{CommandCatalog, CommandKind};
 use crate::session::Core;
 use crate::state::VimMode;
@@ -387,8 +387,12 @@ pub trait Edit: ParseArgs {
 #[derive(Debug)]
 pub struct MotionCx<'a> {
     editor: &'a mut Editor,
-    text_cursor: Option<usize>,
+    text_cursor: Option<TextLanding>,
 }
+
+/// Where a motion lands the text cursor: a field of the target line and a
+/// byte offset in it ([`MotionCx::place_text_cursor`]).
+pub(crate) type TextLanding = (FieldName, usize);
 
 impl<'a> MotionCx<'a> {
     pub(crate) fn new(editor: &'a mut Editor) -> Self {
@@ -398,16 +402,17 @@ impl<'a> MotionCx<'a> {
         }
     }
 
-    /// Lands the text cursor on byte `offset` of the target line's field
-    /// once the cursor is there, for a motion that goes to a spot in the
-    /// text (a search match). Only text normal mode's edit follows it; an
-    /// operator's span or a visual selection ignores it.
-    pub fn place_text_cursor(&mut self, offset: usize) {
-        self.text_cursor = Some(offset);
+    /// Lands the text cursor on byte `offset` of the target line's
+    /// `field` once the cursor is there, for a motion that goes to a spot
+    /// in the text (a search match); `field` becomes the one normal mode
+    /// edits. Only text normal mode's edit follows it; an operator's span
+    /// or a visual selection ignores it.
+    pub fn place_text_cursor(&mut self, field: FieldName, offset: usize) {
+        self.text_cursor = Some((field, offset));
     }
 
     /// What [`place_text_cursor`](Self::place_text_cursor) asked for.
-    pub(crate) const fn text_cursor(&self) -> Option<usize> {
+    pub(crate) const fn text_cursor(&self) -> Option<TextLanding> {
         self.text_cursor
     }
 
@@ -1277,15 +1282,15 @@ pub fn motion_target(
     motion_landing(core, registry, id, count, argv).map(|(target, _)| target)
 }
 
-/// [`motion_target`], and the text cursor's offset in the target line
-/// when the motion places it ([`MotionCx::place_text_cursor`]).
+/// [`motion_target`], and the text cursor's field and offset in the
+/// target line when the motion places it ([`MotionCx::place_text_cursor`]).
 pub(crate) fn motion_landing(
     core: &mut Core,
     registry: &Registry,
     id: CommandId,
     count: Option<u32>,
     argv: Argv<'_>,
-) -> Result<(Option<usize>, Option<usize>), CommandError> {
+) -> Result<(Option<usize>, Option<TextLanding>), CommandError> {
     let entry = registry.entry(id);
     if entry.handler.kind() != CommandKind::Motion {
         return Ok((None, None));
@@ -1309,7 +1314,7 @@ mod tests {
     use super::*;
     use crate::cmd::testing;
     use crate::document::SubtitleLine;
-    use crate::field_edit::{CursorAt, FieldName, LastFind};
+    use crate::field_edit::{CursorAt, LastFind};
 
     struct Insert;
     impl ParseArgs for Insert {

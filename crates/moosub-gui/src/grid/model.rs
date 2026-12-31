@@ -15,10 +15,11 @@ use std::fmt::Write as _;
 use eframe::egui::{Align, Color32};
 use moosub_core::burned::is_burned_in;
 use moosub_core::document::Document;
+use moosub_core::document::SearchField;
 use moosub_core::document::languages::{NOTE, column_keys, shows_neutral, text_of};
-use moosub_core::document::subs_query::{compile_query, extend_spans};
+use moosub_core::document::subs_query::{SearchOptions, compile_query, extend_spans, split_column};
 use moosub_core::document::subtitle::{LineKind, SubtitleLine};
-use moosub_core::editor::Modal;
+use moosub_core::editor::{Editor, Modal};
 use moosub_core::field_edit::FieldName;
 use moosub_core::problems::{Environment, checking_language};
 use moosub_core::session::Core;
@@ -247,6 +248,9 @@ pub(crate) struct Row {
     pub(crate) actor_matches: Vec<(usize, usize)>,
     /// The search matches in each text column.
     pub(crate) text_matches: Vec<Vec<(usize, usize)>>,
+    /// The column whose matches are the search's own, in the column being
+    /// edited; the others' are painted fainter.
+    pub(crate) active_matches: usize,
     pub(crate) misspellings: Vec<(usize, usize)>,
     pub(crate) problems: Vec<(usize, usize)>,
     /// What the row shows changed since it was last painted.
@@ -410,8 +414,7 @@ pub(crate) struct GridModel {
     /// The columns' count or titles changed since the header was painted.
     pub(crate) header_dirty: bool,
     query: String,
-    /// The search query, compiled once per query.
-    pattern: Option<Regex>,
+    search: Search,
     document_key: Option<u64>,
     spell_version: Option<u64>,
     problems_key: Option<ProblemsKey>,
@@ -576,12 +579,20 @@ impl GridModel {
         }
     }
 
-    /// Compiles `query` if it changed; whether it did.
-    fn update_query(&mut self, query: &str) -> bool {
+    /// Compiles `query` (a column prefix taken off) if it changed, and
+    /// takes the columns it is looked for in; whether any of that did.
+    fn update_query(&mut self, editor: &Editor) -> bool {
+        let (prefix, query) = split_column(editor.search.highlighted());
+        let active = editor.modal.normal_field.search_field();
+        let all_columns = editor.settings.search_all_columns;
+        let searched = SearchOptions::for_columns(prefix, all_columns, active);
+        let columns = Some((searched, active));
+        let columns_changed = self.search.columns != columns;
+        self.search.columns = columns;
         if !put(&mut self.query, query) {
-            return false;
+            return columns_changed;
         }
-        self.pattern = (!self.query.is_empty()).then(|| compile_query(&self.query));
+        self.search.pattern = (!self.query.is_empty()).then(|| compile_query(&self.query));
         true
     }
 
@@ -619,7 +630,7 @@ impl GridModel {
         // one more row, partly clipped, below the viewport as a preview
         let shown_end = (end + 1).min(subs.count());
 
-        let query_changed = self.update_query(editor.search.highlighted());
+        let query_changed = self.update_query(editor);
         let document_changed = self.document_key != Some(open.key);
         self.document_key = Some(open.key);
 
@@ -693,7 +704,7 @@ impl GridModel {
             put(&mut row.marks, scratch);
 
             if text_dirty || query_changed || document_changed {
-                update_matches(row, line, &self.columns, self.pattern.as_ref());
+                update_matches(row, line, &self.columns, &self.search);
                 dirty = true;
             }
             texts_changed.push_at(at, text_dirty || document_changed);
@@ -898,29 +909,47 @@ fn column_text<'a>(
     }
 }
 
-/// Finds the search matches of `row` again.
-fn update_matches(
-    row: &mut Row,
-    line: &SubtitleLine,
-    columns: &[ColumnView],
-    pattern: Option<&Regex>,
-) {
-    let find = |text: &str, out: &mut Vec<(usize, usize)>| {
+/// The search the grid highlights.
+#[derive(Default)]
+struct Search {
+    /// The query, compiled once per query.
+    pattern: Option<Regex>,
+    /// The columns it looks in, and the one being edited, whose matches
+    /// stand out.
+    columns: Option<(SearchOptions, SearchField)>,
+}
+
+/// Finds the search matches of `row` again, in the columns searched.
+fn update_matches(row: &mut Row, line: &SubtitleLine, columns: &[ColumnView], search: &Search) {
+    let (searched, active) = search
+        .columns
+        .unwrap_or((SearchOptions::ALL, SearchField::Text));
+    let find = |field: SearchField, text: &str, out: &mut Vec<(usize, usize)>| {
         out.clear();
-        if let Some(pattern) = pattern {
+        if let Some(pattern) = search.pattern.as_ref().filter(|_| searched.includes(field)) {
             extend_spans(pattern, text, out);
         }
     };
-    find(&line.style, &mut row.style_matches);
-    find(&line.actor, &mut row.actor_matches);
+    find(SearchField::Style, &line.style, &mut row.style_matches);
+    find(SearchField::Actor, &line.actor, &mut row.actor_matches);
     row.text_matches.resize_with(columns.len(), Vec::new);
     for ((spans, column), text) in row.text_matches.iter_mut().zip(columns).zip(&row.texts) {
         match column.field {
             // the matches of the field the column edits, in what it shows
-            Some(FieldName::Text | FieldName::Note) => find(text, spans),
+            Some(field @ (FieldName::Text | FieldName::Note)) => {
+                find(field.search_field(), text, spans);
+            }
             _ => spans.clear(),
         }
     }
+    row.active_matches = match active {
+        SearchField::Style => COLUMN_STYLE,
+        SearchField::Actor => COLUMN_ACTOR,
+        active => columns
+            .iter()
+            .position(|column| column.field.map(FieldName::search_field) == Some(active))
+            .map_or(usize::MAX, |at| COLUMN_TEXT + at),
+    };
 }
 
 #[cfg(test)]
@@ -1060,6 +1089,36 @@ mod tests {
         assert_eq!(row.foreground(COLUMN_TEXT, &colors, THRESHOLDS), None);
         assert_eq!(row.matches(COLUMN_TEXT), [(0, 5)]);
         assert!(model.rows[1].matches(COLUMN_TEXT).is_empty());
+    }
+
+    #[test]
+    fn matches_follow_the_columns_searched_and_mark_the_edited_one() {
+        let mut line = SubtitleLine::with_text("mako");
+        "Mako".clone_into(&mut line.actor);
+        let mut core = core_with(vec![line], Document::default());
+        let mut model = GridModel::default();
+        "mako".clone_into(&mut core.editor.search.query);
+        model.update(&core);
+        let row = &model.rows[0];
+        assert_eq!(row.matches(COLUMN_ACTOR), [(0, 4)]);
+        assert_eq!(row.matches(COLUMN_TEXT), [(0, 4)]);
+        assert_eq!(row.active_matches, COLUMN_TEXT);
+        core.editor.modal.normal_field = FieldName::Actor;
+        assert!(model.update(&core));
+        assert_eq!(model.rows[0].active_matches, COLUMN_ACTOR);
+        "text:mako".clone_into(&mut core.editor.search.query);
+        assert!(model.update(&core));
+        let row = &model.rows[0];
+        assert!(row.matches(COLUMN_ACTOR).is_empty());
+        assert_eq!(row.matches(COLUMN_TEXT), [(0, 4)]);
+        core.editor.search.query = "mako".to_owned();
+        core.editor
+            .settings
+            .edit(|settings| settings.search_all_columns = false);
+        assert!(model.update(&core));
+        let row = &model.rows[0];
+        assert_eq!(row.matches(COLUMN_ACTOR), [(0, 4)]);
+        assert!(row.matches(COLUMN_TEXT).is_empty());
     }
 
     #[test]

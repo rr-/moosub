@@ -633,11 +633,35 @@ mod tests {
         m.subs_mut().line_mut(4).text = "the narrator".into();
         m.set_current(0);
         // (flags, expected)
-        for (flags, expected) in [(&[][..], 4), (&["--actor"][..], 3), (&["--all"][..], 3)] {
+        for (flags, expected) in [
+            (&[][..], 3),
+            (&["--text"][..], 4),
+            (&["--actor"][..], 3),
+            (&["--all"][..], 3),
+        ] {
             m.set_current(0);
             m.run("search_next", None, flags);
             assert_eq!(m.current(), Some(expected), "{flags:?}");
         }
+    }
+
+    #[test]
+    fn without_search_all_columns_only_the_active_column_is_searched() {
+        let mut m = searching("narrator");
+        m.subs_mut().line_mut(3).actor = "Narrator".into();
+        m.subs_mut().line_mut(4).text = "the narrator".into();
+        m.core
+            .editor
+            .settings
+            .edit(|settings| settings.search_all_columns = false);
+        m.set_current(0);
+        m.press("n");
+        assert_eq!(m.current(), Some(4));
+        // a prefix picks its column all the same
+        "actor:narrator".clone_into(&mut m.core.editor.search.query);
+        m.set_current(0);
+        m.press("n");
+        assert_eq!(m.current(), Some(3));
     }
 
     #[test]

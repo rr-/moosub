@@ -3185,6 +3185,64 @@ mod tests {
     }
 
     #[test]
+    fn a_match_in_another_column_takes_the_focus_there() {
+        let mut m = with_texts(&["a", "line one", "mako desu"]);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .line_mut(1)
+            .actor = "Mako".into();
+        m.core.sync_merged_edit();
+        let at = |m: &Machine| {
+            let edit = m.core.editor.modal.field_edit.as_ref().unwrap();
+            (
+                m.current(),
+                m.core.editor.modal.normal_field,
+                edit.field,
+                edit.cursor(),
+            )
+        };
+        m.press("/ m a k o <enter>");
+        assert_eq!(at(&m), (Some(1), FieldName::Actor, FieldName::Actor, 0));
+        m.press("n");
+        assert_eq!(at(&m), (Some(2), FieldName::Text, FieldName::Text, 0));
+        m.press("N");
+        assert_eq!(at(&m), (Some(1), FieldName::Actor, FieldName::Actor, 0));
+        // the actor column is left of the text: back from the line's
+        // text, its actor's match comes first
+        m.core.editor.modal.normal_field = FieldName::Text;
+        m.core.reopen_merged_edit(false);
+        m.press("N");
+        assert_eq!(at(&m), (Some(1), FieldName::Actor, FieldName::Actor, 0));
+    }
+
+    #[test]
+    fn a_column_prefix_searches_that_column_only() {
+        let mut m = with_texts(&["a", "mako", "b"]);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .line_mut(2)
+            .actor = "Mako".into();
+        m.core.sync_merged_edit();
+        m.press("/ a c t o r : m a k o <enter>");
+        assert_eq!(m.current(), Some(2));
+        assert_eq!(m.core.editor.modal.normal_field, FieldName::Actor);
+        m.press("n");
+        assert_eq!(m.current(), Some(2));
+        assert_eq!(
+            m.core.editor.flash.as_deref(),
+            Some("Search wrapped: only match")
+        );
+    }
+
+    #[test]
     fn a_lone_match_under_the_text_cursor_says_so() {
         let mut m = with_texts(&["Kaoru no baka", "line"]);
         m.press("/ b a k a <enter> n");

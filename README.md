@@ -23,7 +23,10 @@ release ([export](docs/EXPORT.md)).
   `:snap` fits a shared opening or ending onto each episode's cuts.
 - Editing is modal like vim, in the grid (`d3j`, `P`) and inside a line
   (`ci"`): a subtitle is vim's line and its `\N` rows the screen lines,
-  so `j` goes by subtitle and `gj` by row. Everything else is one of
+  so `j` goes by subtitle and `gj` by row. `/` searches every column
+  and takes the cursor to the match, `/actor:mako` only the actors
+  (`:set search_all_columns=false` keeps it in the column being edited).
+  Everything else is one of
   200-odd `:` commands, with counts, ranges and completion. New to
   modal editing? `:tutor` walks through it; coming from Aegisub,
   [AEGISUB.md](docs/AEGISUB.md) maps the habits over, and

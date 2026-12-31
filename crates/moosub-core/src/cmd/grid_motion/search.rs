@@ -14,7 +14,7 @@ use crate::cmd::{ArgError, CommandResult, Cx, Edit};
 use crate::cmd::{Argv, Motion, MotionCx, ParseArgs};
 use crate::document::Document;
 use crate::document::SearchField;
-use crate::document::subs_query::{SearchOptions, find_matches};
+use crate::document::subs_query::{SearchOptions, find_matches, split_column};
 use crate::field_edit::FieldName;
 use crate::state::VimMode;
 
@@ -39,11 +39,16 @@ command!(
 );
 
 impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
-    type Args<'a> = SearchOptions;
+    /// The fields the flags pick; `None` for none, where the query's
+    /// column prefix and the `search_all_columns` setting pick them.
+    type Args<'a> = Option<SearchOptions>;
 
     /// `--text`, `--note`, `--style`, `--actor` pick the fields, `--all`
-    /// every one; with none, the text.
-    fn parse(&self, argv: Argv<'_>) -> Result<SearchOptions, ArgError> {
+    /// every one.
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<SearchOptions>, ArgError> {
+        if argv.is_empty() {
+            return Ok(None);
+        }
         let mut options = SearchOptions {
             text: false,
             note: false,
@@ -62,19 +67,13 @@ impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
             };
             *flag = true;
         }
-        if !(options.note || options.style || options.actor) {
-            options.text = true;
-        }
-        Ok(options)
+        Ok(Some(options))
     }
 }
 
-/// Where a search stands: a line, and the offset of a match in its text;
-/// `None` (before every offset) for a match only in another field.
-type Position = (usize, Option<usize>);
-
-/// Past every offset in a line.
-const LINE_END: Option<usize> = Some(usize::MAX);
+/// Where a search stands: a line, a column (its
+/// [`SearchField::column_rank`]) and the offset of a match in it.
+type Position = (usize, u8, usize);
 
 /// The match after `origin` (before it, `backward`), and whether the
 /// search went round the end of the document to find it. `positions` is
@@ -95,14 +94,12 @@ fn step(positions: &[Position], origin: Position, backward: bool) -> (Position, 
     }
 }
 
-/// The field of a line a search looks in for a [`FieldName`].
-const fn search_field(field: FieldName) -> SearchField {
-    match field {
-        FieldName::Text => SearchField::Text,
-        FieldName::Note => SearchField::Note,
-        FieldName::Actor => SearchField::Actor,
-        FieldName::Style => SearchField::Style,
-    }
+/// The field of the column ranked `rank`.
+fn ranked(rank: u8) -> SearchField {
+    SearchField::ALL
+        .into_iter()
+        .find(|field| field.column_rank() == rank)
+        .unwrap_or(SearchField::Text)
 }
 
 impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
@@ -111,24 +108,28 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
         document: &Document,
         editor: &mut MotionCx<'_>,
         count: Option<u32>,
-        options: SearchOptions,
+        flags: Option<SearchOptions>,
     ) -> Option<usize> {
         let subs = &document.subs;
-        let query = editor.search.query.as_str();
-        if query.is_empty() {
+        if editor.search.query.is_empty() {
             return None;
         }
         editor.show_search();
-        let query = editor.search.query.as_str();
+        let (prefix, query) = split_column(&editor.search.query);
+        let active = editor.modal.normal_field.search_field();
+        let options = match (prefix, flags) {
+            (None, Some(flags)) => flags,
+            _ => SearchOptions::for_columns(prefix, editor.settings.search_all_columns, active),
+        };
         let results = find_matches(subs.iter(), query, options);
         if results.is_empty() {
-            let message = format!("No matches: {query}");
+            let message = format!("No matches: {}", editor.search.query);
             editor.flash(message);
             return None;
         }
         let current = subs.current_sub().unwrap_or(0);
-        // in text normal mode the search starts from the text cursor, and
-        // its stops are the matches in the field being edited
+        // in text normal mode the search starts from the text cursor and
+        // lands it on the match, in whichever column that is
         let in_field = editor
             .modal
             .field_edit
@@ -139,33 +140,28 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
                     && edit.field == editor.modal.normal_field
                     && !edit.is_dirty()
             })
-            .map(|edit| (search_field(edit.field), edit.cursor()));
-        let field = in_field.map_or(SearchField::Text, |(field, _)| field);
-        // every match in the field is a stop, so a count steps over them
-        // one by one, as Python does; a line matching elsewhere is one stop
+            .map(|edit| (edit.field.search_field(), edit.cursor()));
+        // every match is a stop, so a count steps over them one by one, as
+        // Python does, line by line and in a line column by column
         let mut positions: Vec<Position> = Vec::with_capacity(results.len());
         for result in &results {
-            let spans = result.spans_for(field);
-            if spans.is_empty() {
-                positions.push((result.index, None));
-            } else {
-                positions.extend(spans.iter().map(|&(start, _)| (result.index, Some(start))));
+            for found in &result.fields {
+                let rank = found.field.column_rank();
+                positions.extend(
+                    found
+                        .spans
+                        .iter()
+                        .map(|&(start, _)| (result.index, rank, start)),
+                );
             }
         }
+        positions.sort_unstable();
         let backward = editor.search.backward != REVERSE;
         let origin = match in_field {
-            // the current line's stop before its text is behind the
-            // cursor, where `N` would stay forever
-            Some((_, cursor)) => {
-                positions.retain(|&position| position != (current, None));
-                (current, Some(cursor))
-            }
-            None => (current, if backward { None } else { LINE_END }),
+            Some((field, cursor)) => (current, field.column_rank(), cursor),
+            None if backward => (current, 0, 0),
+            None => (current, u8::MAX, usize::MAX),
         };
-        if positions.is_empty() {
-            editor.flash("Search wrapped: only match");
-            return None;
-        }
         let (mut target, mut wrapped) = (origin, false);
         for _ in 0..count.unwrap_or(1).max(1) {
             let (next, step_wrapped) = step(&positions, target, backward);
@@ -187,7 +183,7 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
             editor.flash("search hit BOTTOM, continuing at TOP");
         }
         if in_field.is_some() {
-            editor.place_text_cursor(target.1.unwrap_or(0));
+            editor.place_text_cursor(FieldName::of_search_field(ranked(target.1)), target.2);
         }
         Some(target.0)
     }
@@ -324,7 +320,7 @@ impl Edit for SearchWord {
         };
         editor.search.query = query;
         editor.search.backward = backward;
-        cx.run("search_next", count, Argv::Strs(&["--all"]))
+        cx.run("search_next", count, Argv::NONE)
     }
 }
 
@@ -335,12 +331,11 @@ mod tests {
     #[test]
     fn flags_pick_the_fields_and_default_to_the_text() {
         let parse = |words: &[&str]| SearchStep::<false>.parse(Argv::Strs(words));
-        let text = parse(&[]).unwrap();
-        assert!(text.text && !text.actor && !text.all_fields);
-        let actor = parse(&["--actor"]).unwrap();
+        assert_eq!(parse(&[]).unwrap(), None);
+        let actor = parse(&["--actor"]).unwrap().unwrap();
         assert!(actor.actor && !actor.text);
-        let all = parse(&["--all"]).unwrap();
-        assert!(all.all_fields && all.text);
+        let all = parse(&["--all"]).unwrap().unwrap();
+        assert!(all.all_fields && !all.text);
         assert_eq!(
             parse(&["--x"]).unwrap_err().to_string(),
             "unrecognized argument: --x"
@@ -363,10 +358,13 @@ mod tests {
 
     #[test]
     fn a_step_goes_strictly_past_the_origin_and_wraps() {
-        let positions = [(0, None), (1, Some(0)), (1, Some(4))];
-        assert_eq!(step(&positions, (1, Some(0)), false), ((1, Some(4)), false));
-        assert_eq!(step(&positions, (1, LINE_END), false), ((0, None), true));
-        assert_eq!(step(&positions, (1, Some(0)), true), ((0, None), false));
-        assert_eq!(step(&positions, (0, None), true), ((1, Some(4)), true));
+        let positions = [(0, 1, 0), (1, 2, 0), (1, 2, 4)];
+        assert_eq!(step(&positions, (1, 2, 0), false), ((1, 2, 4), false));
+        assert_eq!(
+            step(&positions, (1, u8::MAX, usize::MAX), false),
+            ((0, 1, 0), true)
+        );
+        assert_eq!(step(&positions, (1, 2, 0), true), ((0, 1, 0), false));
+        assert_eq!(step(&positions, (0, 0, 0), true), ((1, 2, 4), true));
     }
 }

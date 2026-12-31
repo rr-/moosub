@@ -67,6 +67,8 @@ palette.ui.grid_selected_bg = #98e0b060
 palette.ui.grid_hover_bg = #ff8c0028
 palette.ui.grid_match_fg = #c05000
 palette.ui.grid_match_bg = #ffff0060
+# A search match in a column other than the one being edited.
+palette.ui.grid_match_other_bg = #ffff0024
 palette.ui.grid_cps_fg_ok = #969696
 palette.ui.grid_cps_fg_medium = #ff8c00
 palette.ui.grid_cps_fg_hot = #dc0000

@@ -99,10 +99,10 @@ visual  <pageup>   page_up
 visual  :          enter_mode command_line
 visual  /          enter_mode search
 visual  ?          enter_mode search_backward
-visual  n          search_next --all
-visual  N          search_previous --all
-visual  <c-n>      search_next --all
-visual  <c-p>      search_previous --all
+visual  n          search_next
+visual  N          search_previous
+visual  <c-n>      search_next
+visual  <c-p>      search_previous
 visual  <c-l>      unselect | nohighlight
 visual  T          enter_mode timing
 visual  <c-j>      sub_move --below
@@ -417,9 +417,9 @@ timing       <pageup>   page_up
 timing       /          enter_mode search
 timing       ?          enter_mode search_backward
 # n places the sub at the frame here, so search-next moves to <c-n>
-timing       <c-n>      search_next --all
-timing       <c-p>      search_previous --all
-timing       N          search_previous --all
+timing       <c-n>      search_next
+timing       <c-p>      search_previous
+timing       N          search_previous
 timing       <c-j>      sub_move --below
 timing       <c-k>      sub_move --above
 timing       *          search_word
@@ -450,8 +450,8 @@ text_normal  /          enter_mode search
 text_normal  ?          enter_mode search_backward
 text_normal  *          search_word
 text_normal  #          search_word --backward
-text_normal  n          search_next --all
-text_normal  N          search_previous --all
+text_normal  n          search_next
+text_normal  N          search_previous
 text_normal  'a         focus_field actor
 text_normal  'A         start_field_edit actor --clear
 text_normal  's         focus_field style
@@ -582,8 +582,8 @@ text_normal  H            seek_relative -5 --seconds
 text_normal  L            seek_relative 5 --seconds
 text_normal  <bar>        split_sub
 text_normal  \            unglue_next
-text_normal  <c-p>        search_previous --all
-text_normal  <c-n>        search_next --all
+text_normal  <c-p>        search_previous
+text_normal  <c-n>        search_next
 timing       T            enter_mode timing
 timing       gj           merge_next
 timing       <c-s-enter>  sub_insert --before

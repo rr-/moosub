@@ -45,8 +45,8 @@ undo`), which saves it there too:
 any <c-z>  undo
 any <c-y>  redo
 any <c-f>  enter_mode search
-any <f3>   search_next --all
-any <s-f3> search_previous --all
+any <f3>   search_next
+any <s-f3> search_previous
 any <c-1>  sub_seek_to_boundary --start
 any <c-2>  sub_seek_to_boundary --end
 any <c-3>  sub_set_time --start

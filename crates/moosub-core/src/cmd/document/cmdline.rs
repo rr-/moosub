@@ -364,7 +364,7 @@ impl TopLevel for CmdlineExecute {
         }
         editor.search.backward = prompt == Some("?");
         let id = top.registry.resolve_ex("search_next")?;
-        cmd::run(top.core, top.registry, id, count, Argv::Strs(&["--all"]))
+        cmd::run(top.core, top.registry, id, count, Argv::NONE)
     }
 }
 

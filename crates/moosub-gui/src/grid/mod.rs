@@ -708,7 +708,10 @@ impl CellLayout<'_> {
             let format = match run {
                 Run::Plain => format(foreground, Color32::TRANSPARENT),
                 Run::Glyph => format(colors.grid_tag_fg, Color32::TRANSPARENT),
-                Run::Match => format(colors.grid_match_fg, colors.grid_match_bg),
+                Run::Match if row.active_matches == column => {
+                    format(colors.grid_match_fg, colors.grid_match_bg)
+                }
+                Run::Match => format(colors.grid_match_fg, colors.grid_match_other_bg),
             };
             job.append(&shown[range.clone()], 0.0, format);
         }
