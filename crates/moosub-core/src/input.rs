@@ -1525,6 +1525,25 @@ mod tests {
     }
 
     #[test]
+    fn bound_ctrl_a_and_ctrl_x_add_to_the_number_under_or_after_the_cursor() {
+        let mut m = Machine::editing("x 9 y -2 007", 0);
+        m.bind("text_normal", "<c-a>", &["add_to_number", "1"]);
+        m.bind("text_normal", "<c-x>", &["add_to_number", "-1"]);
+        m.press("<c-a>");
+        assert_eq!(m.field(), ("x 10 y -2 007", 3));
+        m.press("w w 5 <c-a>");
+        assert_eq!(m.field(), ("x 10 y 3 007", 7));
+        m.press("4 <c-x>");
+        assert_eq!(m.field(), ("x 10 y -1 007", 8));
+        m.press("w w <c-x> <c-x> <c-x> <c-x> <c-x> <c-x> <c-x> <c-x>");
+        assert_eq!(m.field().0, "x 10 y -1 -001");
+        m.press("$ <c-a>");
+        assert_eq!(m.field().0, "x 10 y -1 000");
+        m.press("$ a <space> z <esc> <c-a>");
+        assert_eq!(m.field().0, "x 10 y -1 000 z");
+    }
+
+    #[test]
     fn a_mark_goes_back_to_its_line_where_it_moved() {
         let mut m = Machine::timing(5);
         m.press("j j m a g g ` a");

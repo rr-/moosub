@@ -573,6 +573,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | --- | --- |
 | `actor_rename` | rename an actor on every line that uses it (to an existing name, merging the two) |
 | `actors` | list the actors with their line counts |
+| `add_to_number` | add N (times the count) to the number under or after the cursor on its line: 1 is vim's <c-a>, -1 its <c-x> |
 | `align` | snap the selected subtitles' boundaries to the nearest frames |
 | `audio` | show, set, or clear the document's remembered audio file |
 | `audio_device` | show or change the audio output device |

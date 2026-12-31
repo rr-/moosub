@@ -114,6 +114,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<EnterInsert>()?;
     registry.add::<FieldPaste>()?;
     registry.add::<InsertRegister>()?;
+    registry.add::<AddToNumber>()?;
     Ok(())
 }
 
@@ -872,4 +873,95 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(core.editor.modal.mode, VimMode::TextNormal);
     }
+}
+
+/// vim's `<c-a>` and `<c-x>`: adds to the number under or after the
+/// cursor on its line.
+#[derive(Default)]
+struct AddToNumber;
+
+command!(
+    AddToNumber,
+    AsEdit,
+    "add_to_number",
+    "add N (times the count) to the number under or after the cursor on its line: 1 is vim's <c-a>, -1 its <c-x>"
+);
+
+impl ParseArgs for AddToNumber {
+    type Args<'a> = i64;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<i64, ArgError> {
+        match (argv.get(0).map(str::parse::<i64>), argv.len()) {
+            (Some(Ok(amount)), 1) => Ok(amount),
+            _ => Err(ArgError::Invalid(
+                "expected an amount, as 1 or -1".to_owned(),
+            )),
+        }
+    }
+}
+
+impl Edit for AddToNumber {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, amount: i64) -> CommandResult {
+        let amount = amount.saturating_mul(i64::from(count.unwrap_or(1).max(1)));
+        let added = cx
+            .editor_mut()
+            .modal
+            .field_edit
+            .as_mut()
+            .is_some_and(|edit| add_to_number(edit, amount));
+        if added {
+            commit_to(cx, VimMode::TextNormal)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Adds `amount` to the number under the cursor or the first one after
+/// it on the cursor's line, a `-` right before it its sign, and leaves
+/// the cursor on its last digit; `false` when the line has none from the
+/// cursor on, or it would not fit. Leading zeros keep the width, as vim
+/// does without octal in `nrformats`.
+fn add_to_number(edit: &mut FieldEdit, amount: i64) -> bool {
+    let cursor = edit.cursor();
+    let (start, end) = edit.line_bounds(cursor);
+    let line = &edit.buffer()[start..end];
+    let bytes = line.as_bytes();
+    let at = cursor - start;
+    let mut first = if bytes.get(at).is_some_and(u8::is_ascii_digit) {
+        bytes[..at]
+            .iter()
+            .rposition(|byte| !byte.is_ascii_digit())
+            .map_or(0, |before| before + 1)
+    } else {
+        let Some(found) = bytes[at..].iter().position(u8::is_ascii_digit) else {
+            return false;
+        };
+        at + found
+    };
+    let last = bytes[first..]
+        .iter()
+        .position(|byte| !byte.is_ascii_digit())
+        .map_or(bytes.len(), |after| first + after);
+    let digits = &line[first..last];
+    if first > 0 && bytes[first - 1] == b'-' {
+        first -= 1;
+    }
+    let Some(value) = line[first..last]
+        .parse::<i64>()
+        .ok()
+        .and_then(|value| value.checked_add(amount))
+    else {
+        return false;
+    };
+    let width = if digits.len() > 1 && digits.starts_with('0') {
+        digits.len()
+    } else {
+        0
+    };
+    let sign = if value < 0 { "-" } else { "" };
+    let number = format!("{sign}{:0width$}", value.unsigned_abs());
+    edit.replace_range(start + first..start + last, &number);
+    edit.set_cursor(start + first + number.len() - 1);
+    true
 }
