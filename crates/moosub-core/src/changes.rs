@@ -147,8 +147,8 @@ pub struct Snapshot {
     karaoke_boundary: Option<(LineId, usize)>,
     viewport: ViewportState,
     mode: VimMode,
-    /// The lengths of the half typed keys, the counts and the pending
-    /// operator, folded.
+    /// The lengths of the half typed keys, the counts, the pending
+    /// operator and the macro recording, folded.
     pending: u64,
     /// Whether the mode is not plain normal mode: then the line being
     /// typed, the field or the popup may have changed in ways the
@@ -207,6 +207,7 @@ impl Snapshot {
                 input.register_prompt,
                 input.operator.count,
                 input.operator.trigger.as_slice().len(),
+                editor.modal.macros.recording(),
             )),
             modal: editor.modal.mode != VimMode::Normal,
             search: hashed(&editor.search.query),

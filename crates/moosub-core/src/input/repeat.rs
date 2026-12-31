@@ -25,8 +25,8 @@ use crate::input::dispatch_key;
 use crate::session::Core;
 use crate::state::VimMode;
 
-const KEY: char = 'k';
-const TEXT: char = 't';
+pub(super) const KEY: char = 'k';
+pub(super) const TEXT: char = 't';
 const END: char = '\0';
 
 /// One recorded step of a change.
@@ -63,9 +63,7 @@ impl ChangeRecorder {
 
     fn push(&mut self, tag: char, step: &str) {
         if self.is_recording() {
-            self.current.push(tag);
-            self.current.push_str(step);
-            self.current.push(END);
+            push_step(&mut self.current, tag, step);
         }
     }
 
@@ -94,7 +92,15 @@ impl ChangeRecorder {
     }
 }
 
-fn steps(recorded: &str) -> impl Iterator<Item = Recorded<'_>> {
+/// Appends one step, `KEY` or `TEXT`, to `recorded`.
+pub(super) fn push_step(recorded: &mut String, tag: char, step: &str) {
+    recorded.push(tag);
+    recorded.push_str(step);
+    recorded.push(END);
+}
+
+/// The steps `push_step` put in `recorded`, in order.
+pub(super) fn steps(recorded: &str) -> impl Iterator<Item = Recorded<'_>> {
     recorded
         .split_terminator(END)
         .filter_map(|step| match step.chars().next()? {
@@ -106,7 +112,7 @@ fn steps(recorded: &str) -> impl Iterator<Item = Recorded<'_>> {
 
 /// Whether the keys typed so far leave nothing waiting, in a mode a
 /// change starts and ends in.
-fn idle(core: &Core) -> bool {
+pub(super) fn idle(core: &Core) -> bool {
     let modal = &core.editor.modal;
     matches!(
         modal.mode,
@@ -132,6 +138,18 @@ pub(super) fn after_key(core: &mut Core) {
     }
 }
 
+/// Feeds the steps in `recorded` to the editor once; the first failing
+/// key stops it.
+pub(super) fn play(core: &mut Core, registry: &Registry, recorded: &str) -> CommandResult {
+    steps(recorded).try_for_each(|step| match step {
+        Recorded::Key(key) => dispatch_key(core, registry, key),
+        Recorded::Text(text) => {
+            core.editor.type_text(text);
+            Ok(())
+        }
+    })
+}
+
 /// Plays the last change `count` times; the first failing key stops it.
 pub fn repeat(core: &mut Core, registry: &Registry, count: u32) -> CommandResult {
     let recorded = core.editor.modal.repeat.last.clone();
@@ -139,15 +157,7 @@ pub fn repeat(core: &mut Core, registry: &Registry, count: u32) -> CommandResult
         return Ok(());
     }
     core.editor.modal.repeat.replaying = true;
-    let result = (0..count).try_for_each(|_| {
-        steps(&recorded).try_for_each(|step| match step {
-            Recorded::Key(key) => dispatch_key(core, registry, key),
-            Recorded::Text(text) => {
-                core.editor.type_text(text);
-                Ok(())
-            }
-        })
-    });
+    let result = (0..count).try_for_each(|_| play(core, registry, &recorded));
     let state = &mut core.editor.modal.repeat;
     state.replaying = false;
     // the key that asked for the repeat is no change of its own

@@ -6,6 +6,7 @@
 
 mod cmdline;
 mod keys;
+mod macros;
 mod repeat;
 mod set;
 mod substitute;
@@ -23,6 +24,7 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     set::register(registry)?;
     keys::register(registry)?;
     undo::register(registry)?;
+    macros::register(registry)?;
     repeat::register(registry)?;
     cmdline::register(registry)
 }

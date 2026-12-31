@@ -142,6 +142,10 @@ impl FooterText {
             #[expect(clippy::cast_possible_truncation, reason = "a fraction in 0-1")]
             self.progress.push(item.fraction.map(|f| f as f32));
         }
+        if let Some(name) = editor.modal.macros.recording() {
+            self.separate();
+            let _ = write!(self.status, "recording @{name}");
+        }
         let playback = &editor.services.media.playback;
         self.separate();
         let _ = write!(self.status, "vol:{:3}", playback.volume());
@@ -441,6 +445,19 @@ mod tests {
         let (mut core, registry) = editor();
         let text = feed(&mut core, &registry, &[]);
         assert_eq!(text.status, "vol:100 │ 1.00× │ 1/3 (33%)");
+    }
+
+    #[test]
+    fn a_macro_recording_shows_its_register() {
+        let (mut core, registry) = editor();
+        let text = feed(&mut core, &registry, &["q", "a"]);
+        assert!(
+            text.status.starts_with("recording @a │ vol:"),
+            "{}",
+            text.status
+        );
+        let text = feed(&mut core, &registry, &["q"]);
+        assert!(text.status.starts_with("vol:"), "{}", text.status);
     }
 
     #[test]

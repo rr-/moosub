@@ -21,6 +21,7 @@ use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::{FieldEdit, FieldName};
+use crate::input::macros::MacroRecorder;
 use crate::input::repeat::ChangeRecorder;
 use crate::jumps::JumpList;
 use crate::key_observer::Chord;
@@ -285,6 +286,8 @@ pub struct Modal {
     pub unglued: Unglued,
     /// The keys of the last change, for `repeat_change`.
     pub repeat: ChangeRecorder,
+    /// The macros recorded and the one recording, for `record_macro`.
+    pub macros: MacroRecorder,
 }
 
 impl Modal {
@@ -553,6 +556,7 @@ impl Editor {
             return;
         }
         self.modal.repeat.push_text(text);
+        self.modal.macros.push_text(text);
         if self.modal.mode == VimMode::CommandLine {
             if let Some(line) = self.modal.command_line.as_mut() {
                 line.insert_text(text);

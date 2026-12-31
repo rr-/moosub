@@ -156,6 +156,9 @@ text_normal  <c-.>  repeat_change
 # m{a-z} marks the line, `{a-z} goes back to it
 text_normal  m      await_char mark
 text_normal  `      await_char goto_mark
+# q{a-z} records keys into a register, q stops; @{a-z} plays them, @@ again
+text_normal  q      record_macro
+text_normal  @      await_char play_macro
 # <c-o> <c-i> go back and forth through the lines jumps left
 text_normal  <c-o>  jump_older
 text_normal  <c-i>  jump_newer
@@ -359,6 +362,8 @@ timing       <c-r>      redo
 timing       <c-.>      repeat_change
 timing       m          await_char mark
 timing       `          await_char goto_mark
+timing       q          record_macro
+timing       @          await_char play_macro
 timing       <c-o>      jump_older
 timing       <c-i>      jump_newer
 timing       <c-l>      unselect

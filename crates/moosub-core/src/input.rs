@@ -59,6 +59,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     // the key goes to the edit on the line that is current
     core.sync_merged_edit();
     repeat::before_key(core, key);
+    core.editor.modal.macros.push_key(key);
     let before = Snapshot::take(core);
     let mode = core.editor.modal.mode.keymap_mode();
     let ran = core.editor.modal.chord.ran_count();
@@ -82,6 +83,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     };
     input.core.sync_merged_edit();
     repeat::after_key(input.core);
+    macros::after_key(input.core);
     before.announce(input.core);
     // only gathered while someone listens: a key allocates nothing
     if let Some(observer) = input.core.editor.services.key_observer.clone() {
@@ -122,6 +124,7 @@ fn waiting(core: &Core) -> bool {
             .is_some_and(|edit| edit.has_pending_find() || edit.has_pending_replace())
 }
 
+pub mod macros;
 mod once;
 mod popup;
 pub mod repeat;
@@ -1479,6 +1482,54 @@ mod tests {
         let mut m = Machine::timing(4);
         m.press("d d <c-.>");
         assert_eq!(m.texts(), ["line 2", "line 3"]);
+    }
+
+    #[test]
+    fn macros_record_with_q_and_play_with_at() {
+        let cases = [
+            ("q a x l q @ a", ("bdef gh", 2)),
+            ("q a x q 2 @ a", ("def gh", 0)),
+            ("q a x q @ a @ @", ("def gh", 0)),
+            ("q a c w X <esc> q w @ a", ("X X", 2)),
+            ("q a x q q A l q @ a", ("bdef gh", 2)),
+        ];
+        for (keys, expected) in cases {
+            let mut m = Machine::editing("abcdef gh", 0);
+            m.press(keys);
+            assert_eq!(m.field(), expected, "{keys}");
+        }
+    }
+
+    #[test]
+    fn a_macro_records_another_macros_key_not_its_keys() {
+        let mut m = Machine::editing("abcdef", 0);
+        m.press("q b x q q a @ b q");
+        m.press("q b l q @ a");
+        assert_eq!(m.field(), ("cdef", 2));
+        assert_eq!(m.core.editor.modal.macros.recording(), None);
+    }
+
+    #[test]
+    fn a_macro_that_plays_itself_stops() {
+        let mut m = Machine::timing(3);
+        m.press("q a j q q A @ a q");
+        m.press("g g @");
+        let result = dispatch_key(&mut m.core, &m.registry, "a");
+        assert!(matches!(result, Err(CommandError::TooDeep)), "{result:?}");
+        assert_eq!(m.current(), Some(2));
+        assert_eq!(m.core.editor.modal.macros.recording(), None);
+    }
+
+    #[test]
+    fn playing_an_empty_register_says_so() {
+        let mut m = Machine::timing(3);
+        m.press("@ @");
+        assert_eq!(m.core.editor.flash.as_deref(), Some("no macro played yet"));
+        m.press("@ z");
+        assert_eq!(
+            m.core.editor.flash.as_deref(),
+            Some("macro not recorded: z")
+        );
     }
 
     #[test]
