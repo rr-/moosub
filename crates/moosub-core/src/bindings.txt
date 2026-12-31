@@ -157,7 +157,9 @@ text_normal  <c-c>  abort_edit
 text_normal  :      enter_mode command_line
 text_normal  u      undo
 text_normal  <c-r>  redo
-# <c-.> repeats the last change: . itself seeks a frame
+# . repeats the last change, as vim's (<c-.> too, as in timing mode, where
+# . steps a frame); <a-.> and <a-,> step frames in every mode
+text_normal  .      repeat_change
 text_normal  <c-.>  repeat_change
 # m{a-z} marks the line, `{a-z} goes back to it
 text_normal  m      await_char mark
@@ -562,8 +564,7 @@ text_normal  <lt>       seek_relative -0.5 --seconds
 text_normal  <gt>       seek_relative 0.5 --seconds
 timing       J          merge_next
 
-# the same key does the same in timing and text_normal mode where it can: the grid and video commands, which don't need the text field open
-text_normal  .            seek_relative 1 --frames
+# the same key does the same in timing and text_normal mode where it can: the grid and video commands, which don't need the text field open (. and , are vim's here)
 text_normal  -            zoom_waveform 1 --seconds
 text_normal  =            zoom_waveform -1 --seconds
 text_normal  H            seek_relative -5 --seconds

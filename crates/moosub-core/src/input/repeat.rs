@@ -151,9 +151,15 @@ pub(super) fn play(core: &mut Core, registry: &Registry, recorded: &str) -> Comm
 }
 
 /// Plays the last change `count` times; the first failing key stops it.
+/// A selection is no place to repeat a change from (vim's `.` does
+/// nothing in visual mode), so there it does nothing.
 pub fn repeat(core: &mut Core, registry: &Registry, count: u32) -> CommandResult {
     let recorded = core.editor.modal.repeat.last.clone();
-    if recorded.is_empty() {
+    let visual = matches!(
+        core.editor.modal.mode,
+        VimMode::Visual | VimMode::TextVisual
+    );
+    if recorded.is_empty() || visual {
         return Ok(());
     }
     core.editor.modal.repeat.replaying = true;

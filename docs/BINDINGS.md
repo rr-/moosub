@@ -54,6 +54,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `:` | `enter_mode command_line` | switch to the given editor mode |
 | `u` | `undo` | undo the last change (count times) |
 | `<c-r>` | `redo` | redo the last undone change (count times) |
+| `.` | `repeat_change` | repeat the last change (count times) |
 | `<c-.>` | `repeat_change` | repeat the last change (count times) |
 | `m` | `await_char mark` | run a command with the next key typed as its argument |
 | `` ` `` | `await_char goto_mark` | run a command with the next key typed as its argument |
@@ -238,7 +239,6 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `{` | `goto_silence -1` | move to the next or previous gap between subtitle lines |
 | `<lt>` | `seek_relative -0.5 --seconds` | seek the video by a relative amount of frames or time |
 | `<gt>` | `seek_relative 0.5 --seconds` | seek the video by a relative amount of frames or time |
-| `.` | `seek_relative 1 --frames` | seek the video by a relative amount of frames or time |
 | `-` | `zoom_waveform 1 --seconds` | zoom the waveform view by a relative time span |
 | `=` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
 | `H` | `seek_relative -5 --seconds` | seek the video by a relative amount of frames or time |

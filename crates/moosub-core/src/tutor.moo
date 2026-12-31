@@ -26,7 +26,7 @@ Style: Default,Arial,64.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
 
 0:00:15.000 0:00:20.000 Default | Tutor
   en: Made a mistake? Press u to undo it, <c-r> to redo.
-  note: Every change is one undo step, typing included. <c-.> repeats the last change on another line, as vim's dot.
+  note: Every change is one undo step, typing included. . repeats the last change on another line, as in vim (<c-.> in timing mode, where . and , step a frame; <a-.> and <a-,> step one anywhere).
 
 0:00:20.000 0:00:25.000 Default | Tutor
   en: Press <tab> to move to this line's note, and <tab> again to come back.

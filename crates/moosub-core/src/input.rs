@@ -2230,13 +2230,13 @@ mod tests {
     #[test]
     fn repeat_change_plays_the_last_edit_again() {
         let cases = [
-            ("x <c-.>", ("cdef gh", 0)),
-            ("x 2 <c-.>", ("def gh", 0)),
-            ("d w <c-.>", ("", 0)),
-            ("x l l <c-.>", ("bcef gh", 2)),
-            ("x u <c-.>", ("bcdef gh", 0)),
-            ("c w X Y <esc> w <c-.>", ("XY XY", 4)),
-            ("x <c-.> u <c-.>", ("cdef gh", 0)),
+            ("x .", ("cdef gh", 0)),
+            ("x 2 .", ("def gh", 0)),
+            ("d w .", ("", 0)),
+            ("x l l .", ("bcef gh", 2)),
+            ("x u .", ("bcdef gh", 0)),
+            ("c w X Y <esc> w .", ("XY XY", 4)),
+            ("x . u .", ("cdef gh", 0)),
         ];
         for (keys, expected) in cases {
             let mut m = Machine::editing("abcdef gh", 0);
@@ -2246,11 +2246,19 @@ mod tests {
     }
 
     #[test]
+    fn repeat_change_does_nothing_in_visual_mode() {
+        let mut m = Machine::editing("abcdef gh", 0);
+        m.press("x l v .");
+        assert_eq!(m.field(), ("bcdef gh", 1));
+        assert_eq!(m.mode(), VimMode::TextVisual);
+    }
+
+    #[test]
     fn repeat_change_types_an_input_methods_text_again() {
         let mut m = Machine::editing("ab", 0);
         m.press("i");
         m.core.editor.type_text("日本");
-        m.press("<esc> <c-.>");
+        m.press("<esc> .");
         assert_eq!(m.texts(), ["日日本本ab"]);
     }
 
