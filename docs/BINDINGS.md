@@ -82,10 +82,10 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `s` | `substitute_character` | delete the character under the cursor and enter insert mode |
 | `S` | `sub_change_line` | empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
 | `~` | `toggle_case` | toggle the case of the character under the cursor |
-| `i` | `enter_insert --before` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
-| `a` | `enter_insert --after` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
-| `I` | `enter_insert --line-start` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
-| `A` | `enter_insert --line-end` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
+| `i` | `enter_insert --before` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
+| `a` | `enter_insert --after` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
+| `I` | `enter_insert --field-start` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
+| `A` | `enter_insert --field-end` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
 | `<c-j>` | `relative 1` | move the cursor by N lines |
 | `<c-k>` | `relative -1` | move the cursor by N lines |
 | `h` | `char -1` | move the cursor left or right by a character |
@@ -173,9 +173,9 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `Y` | `field_yank_line` | yank the current line to the clipboard |
 | `p` | `smart_paste --after` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
 | `P` | `smart_paste --before` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
-| `R` | `enter_insert --replace` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
-| `o` | `enter_insert --open-below` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
-| `O` | `enter_insert --open-above` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
+| `R` | `enter_insert --replace` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
+| `o` | `open_sub --after` | insert a blank subtitle below or above and start typing it |
+| `O` | `open_sub --before` | insert a blank subtitle below or above and start typing it |
 | `V` | `enter_mode visual` | switch to the given editor mode |
 | `<space>` | `toggle_pause` | toggle video playback pause |
 | `T` | `enter_mode timing` | switch to the given editor mode |
@@ -622,7 +622,6 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `oldfiles` | list the files opened lately, newest first; enter opens one |
 | `oldfiles_open` | close the recent files and open the one picked, as :e (key only) |
 | `open_include` | open the file the current line includes, in a tab |
-| `open_sub` | insert a blank subtitle below or above and start typing it |
 | `palette_pick` | close the palette and type a command's name on the command line (key only) |
 | `postprocess` | show or set the script call that makes the lines' events (- clears it) |
 | `problem_next` | move to the next subtitle line with a problem |

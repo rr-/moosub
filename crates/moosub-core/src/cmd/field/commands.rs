@@ -143,6 +143,11 @@ enum InsertAt {
     After,
     LineStart,
     LineEnd,
+    /// The subtitle's first non-blank, on its first row (normal mode's
+    /// `I`: a subtitle is vim's line).
+    FieldStart,
+    /// The end of the subtitle's last row (normal mode's `A`).
+    FieldEnd,
     OpenBelow,
     OpenAbove,
     /// Replace mode, vim's `R`: typing overwrites.
@@ -156,7 +161,7 @@ command!(
     EnterInsert,
     AsEdit,
     "enter_insert",
-    "enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R)",
+    "enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R)",
     hidden,
     requires_count
 );
@@ -172,6 +177,8 @@ impl ParseArgs for EnterInsert {
                 ("--after", InsertAt::After),
                 ("--line-start", InsertAt::LineStart),
                 ("--line-end", InsertAt::LineEnd),
+                ("--field-start", InsertAt::FieldStart),
+                ("--field-end", InsertAt::FieldEnd),
                 ("--open-below", InsertAt::OpenBelow),
                 ("--open-above", InsertAt::OpenAbove),
                 ("--replace", InsertAt::Replace),
@@ -194,6 +201,12 @@ impl Edit for EnterInsert {
             InsertAt::After => edit.set_cursor(edit.next_boundary(edit.cursor())),
             InsertAt::LineStart => edit.set_cursor(start),
             InsertAt::LineEnd => edit.set_cursor(end),
+            InsertAt::FieldStart => {
+                let blanks =
+                    edit.buffer().len() - edit.buffer().trim_start_matches([' ', '\t']).len();
+                edit.set_cursor(blanks);
+            }
+            InsertAt::FieldEnd => edit.set_cursor(edit.buffer().len()),
             InsertAt::OpenBelow => open_below(edit),
             InsertAt::OpenAbove => open_above(edit),
         }

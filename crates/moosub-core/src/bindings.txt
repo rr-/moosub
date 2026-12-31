@@ -189,8 +189,8 @@ text_normal  S      sub_change_line
 text_normal  ~      toggle_case
 text_normal  i      enter_insert --before
 text_normal  a      enter_insert --after
-text_normal  I      enter_insert --line-start
-text_normal  A      enter_insert --line-end
+text_normal  I      enter_insert --field-start
+text_normal  A      enter_insert --field-end
 text_normal  <c-j>  relative 1
 text_normal  <c-k>  relative -1
 text_normal  h      char -1
@@ -335,8 +335,8 @@ text_normal  p          smart_paste --after
 text_normal  P          smart_paste --before
 # R types over the text, as vim's; playback is <a-p> and <a-r>
 text_normal  R          enter_insert --replace
-text_normal  o          enter_insert --open-below
-text_normal  O          enter_insert --open-above
+text_normal  o          open_sub --after
+text_normal  O          open_sub --before
 text_normal  V          enter_mode visual
 text_normal  <space>    toggle_pause
 text_normal  T          enter_mode timing

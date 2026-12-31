@@ -1593,6 +1593,24 @@ mod tests {
     }
 
     #[test]
+    fn a_i_o_and_shift_o_work_on_the_whole_subtitle() {
+        let text = "  one two\nthree four";
+        let mut m = Machine::editing(text, 3);
+        m.press("A x <esc>");
+        assert_eq!(m.field().0, "  one two\nthree fourx");
+        let mut m = Machine::editing(text, 14);
+        m.press("I x <esc>");
+        assert_eq!(m.field().0, "  xone two\nthree four");
+        let mut m = Machine::new(3);
+        m.press("j o x <esc>");
+        assert_eq!(m.texts(), ["line 0", "line 1", "x", "line 2"]);
+        assert_eq!(m.current(), Some(2));
+        m.press("O y <esc>");
+        assert_eq!(m.texts(), ["line 0", "line 1", "y", "x", "line 2"]);
+        assert_eq!(m.current(), Some(2));
+    }
+
+    #[test]
     fn line_visual_j_joins_the_selected_subtitles() {
         let mut m = Machine::new(4);
         m.core
@@ -1872,9 +1890,7 @@ mod tests {
         for (keys, text) in [
             ("3 i x y <esc>", "xyxyxyab\ncd"),
             ("2 a x <esc>", "axxb\ncd"),
-            ("3 A x <esc>", "abxxx\ncd"),
-            ("2 o x <esc>", "ab\nx\nx\ncd"),
-            ("2 O x <esc>", "x\nx\nab\ncd"),
+            ("3 A x <esc>", "ab\ncdxxx"),
             ("3 i x <backspace> <backspace> <esc>", "ab\ncd"),
             ("2 i x <esc> i y <esc>", "xyxab\ncd"),
         ] {
