@@ -8,7 +8,8 @@
 //! of a subtitle included. In timing mode and the grid's visual mode a
 //! step goes from subtitle to subtitle, as in Python.
 
-use crate::cmd::field_motion::objects::inner_word;
+use std::ops::Range;
+
 use crate::cmd::{ArgError, CommandResult, Cx, Edit};
 use crate::cmd::{Argv, Motion, MotionCx, ParseArgs};
 use crate::document::Document;
@@ -223,8 +224,53 @@ impl ParseArgs for SearchWord {
     }
 }
 
-/// `word` as a search query: literal, and between word boundaries
-/// (vim's `\<word\>`) when it is all word characters.
+/// Whether `character` is a keyword character, as `*` reads them.
+fn is_keyword(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+/// The word `*` searches for, as vim picks it: the keyword under the
+/// cursor at byte `cursor` of `text`, else the first one after it on its
+/// row, else the run of non-blanks under or after it on the row.
+fn star_word(text: &str, cursor: usize) -> Option<Range<usize>> {
+    let row_end = text[cursor..]
+        .find('\n')
+        .map_or(text.len(), |at| cursor + at);
+    let row_start = text[..cursor].rfind('\n').map_or(0, |at| at + 1);
+    let around = |is_part: fn(char) -> bool, at: usize| {
+        let start = text[row_start..at]
+            .char_indices()
+            .rev()
+            .take_while(|&(_, character)| is_part(character))
+            .last()
+            .map_or(at, |(offset, _)| row_start + offset);
+        let end = text[at..row_end]
+            .char_indices()
+            .find(|&(_, character)| !is_part(character))
+            .map_or(row_end, |(offset, _)| at + offset);
+        start..end
+    };
+    let first = |is_part: fn(char) -> bool| {
+        text[cursor..row_end]
+            .char_indices()
+            .find(|&(_, character)| is_part(character))
+            .map(|(offset, _)| around(is_part, cursor + offset))
+    };
+    first(is_keyword).or_else(|| first(|character| !character.is_whitespace()))
+}
+
+/// `word` as a search query: literal, between word boundaries (vim's
+/// `\<word\>`) when it is all word characters, and ignoring case, as
+/// `*` takes no notice of an upper-case letter (vim's `smartcase`).
+fn word_query(word: &str) -> String {
+    let escaped = regex::escape(word);
+    if word.chars().all(is_keyword) {
+        format!(r"\<{escaped}\>\c")
+    } else {
+        format!(r"{escaped}\c")
+    }
+}
+
 /// A subtitle text's first word: its first run of letters, digits and
 /// underscores, override tags (`{\i1}`) and escapes (`\N`) skipped.
 fn first_word(text: &str) -> Option<&str> {
@@ -249,18 +295,6 @@ fn first_word(text: &str) -> Option<&str> {
     None
 }
 
-fn word_query(word: &str) -> String {
-    let escaped = regex::escape(word);
-    if word
-        .chars()
-        .all(|character| character.is_alphanumeric() || character == '_')
-    {
-        format!(r"\b{escaped}\b")
-    } else {
-        escaped
-    }
-}
-
 impl Edit for SearchWord {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, backward: bool) -> CommandResult {
         let in_field = matches!(
@@ -269,7 +303,7 @@ impl Edit for SearchWord {
         );
         let found = if in_field {
             cx.editor_mut().modal.field_edit.as_mut().and_then(|edit| {
-                let range = inner_word(edit, false)?;
+                let range = star_word(edit.buffer(), edit.cursor())?;
                 let query = word_query(&edit.buffer()[range.clone()]);
                 // from the word's start, so `#` doesn't land on the word
                 edit.set_cursor(range.start);
@@ -311,6 +345,20 @@ mod tests {
             parse(&["--x"]).unwrap_err().to_string(),
             "unrecognized argument: --x"
         );
+    }
+
+    #[test]
+    fn star_takes_the_keyword_under_or_after_the_cursor_on_its_row() {
+        fn word(text: &str, cursor: usize) -> Option<&str> {
+            star_word(text, cursor).map(|range| &text[range])
+        }
+        assert_eq!(word("a cat", 3), Some("cat"));
+        assert_eq!(word("a cat", 1), Some("cat"));
+        assert_eq!(word("a, cat", 1), Some("cat"));
+        assert_eq!(word("cat ...", 3), Some("..."));
+        assert_eq!(word("cat\n...", 1), Some("cat"));
+        assert_eq!(word("cat ...\ndog", 4), Some("..."));
+        assert_eq!(word("cat  ", 3), None);
     }
 
     #[test]

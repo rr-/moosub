@@ -3108,11 +3108,21 @@ mod tests {
             subs.line_mut(index).text = text.to_owned();
         }
         m.press("0 w *");
-        assert_eq!(m.core.editor.search.query, r"\bcat\b");
+        assert_eq!(m.core.editor.search.query, r"\<cat\>\c");
         assert_eq!(m.current(), Some(2));
         m.press("<esc> 0 w #");
         assert!(m.core.editor.search.backward);
         assert_eq!(m.current(), Some(0));
+    }
+
+    #[test]
+    fn star_ignores_case_and_takes_the_word_after_a_blank() {
+        let mut m = with_texts(&["The cat", "x", "the end"]);
+        m.press("*");
+        assert_eq!(m.current(), Some(2));
+        let mut m = with_texts(&["a  cat", "cat"]);
+        m.press("l *");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 0));
     }
 
     #[test]
