@@ -2,8 +2,8 @@
 //!
 //! `spellcheck_next` and
 //! `spellcheck_previous` are in `problems`, with the other spelling
-//! commands. `search_next` and
-//! `search_previous` step through the grid only (see [`search`]).
+//! commands. `search_next` and `search_previous` also land the text
+//! cursor on the match in text normal mode (see [`search`]).
 
 mod jumps;
 mod marks;

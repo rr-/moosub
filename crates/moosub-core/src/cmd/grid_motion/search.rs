@@ -2,9 +2,11 @@
 //! `_SearchMotion` and `_SearchStepMotion`, and `search_word`
 //! (`SearchWordCommand`), vim's `*` and `#`.
 //!
-//! Differences from Python: they step through the grid only. Stepping
-//! through the matches inside the text being edited, from the text
-//! cursor, waits for the field editor.
+//! In text normal mode, where a subtitle is vim's line, a step starts
+//! from the text cursor and lands it on the match, in the current
+//! subtitle or another one, so `n` goes match by match as in vim, rows
+//! of a subtitle included. In timing mode and the grid's visual mode a
+//! step goes from subtitle to subtitle, as in Python.
 
 use crate::cmd::field_motion::objects::inner_word;
 use crate::cmd::{ArgError, CommandResult, Cx, Edit};
@@ -12,6 +14,7 @@ use crate::cmd::{Argv, Motion, MotionCx, ParseArgs};
 use crate::document::Document;
 use crate::document::SearchField;
 use crate::document::subs_query::{SearchOptions, find_matches};
+use crate::field_edit::FieldName;
 use crate::state::VimMode;
 
 /// `search_next` (`REVERSE` false) or `search_previous`: the next match in
@@ -91,6 +94,16 @@ fn step(positions: &[Position], origin: Position, backward: bool) -> (Position, 
     }
 }
 
+/// The field of a line a search looks in for a [`FieldName`].
+const fn search_field(field: FieldName) -> SearchField {
+    match field {
+        FieldName::Text => SearchField::Text,
+        FieldName::Note => SearchField::Note,
+        FieldName::Actor => SearchField::Actor,
+        FieldName::Style => SearchField::Style,
+    }
+}
+
 impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
     fn target(
         &self,
@@ -110,11 +123,26 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
             editor.flash(message);
             return None;
         }
-        // every text match is a stop, so a count steps over them one by
-        // one, as Python does; a line matching elsewhere is one stop
+        let current = subs.current_sub().unwrap_or(0);
+        // in text normal mode the search starts from the text cursor, and
+        // its stops are the matches in the field being edited
+        let in_field = editor
+            .modal
+            .field_edit
+            .as_ref()
+            .filter(|edit| {
+                editor.modal.mode == VimMode::TextNormal
+                    && edit.subtitle_index == current
+                    && edit.field == editor.modal.normal_field
+                    && !edit.is_dirty()
+            })
+            .map(|edit| (search_field(edit.field), edit.cursor()));
+        let field = in_field.map_or(SearchField::Text, |(field, _)| field);
+        // every match in the field is a stop, so a count steps over them
+        // one by one, as Python does; a line matching elsewhere is one stop
         let mut positions: Vec<Position> = Vec::with_capacity(results.len());
         for result in &results {
-            let spans = result.spans_for(SearchField::Text);
+            let spans = result.spans_for(field);
             if spans.is_empty() {
                 positions.push((result.index, None));
             } else {
@@ -122,22 +150,41 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
             }
         }
         let backward = editor.search.backward != REVERSE;
-        let current = subs.current_sub().unwrap_or(0);
-        let origin = (current, if backward { None } else { LINE_END });
+        let origin = match in_field {
+            // the current line's stop before its text is behind the
+            // cursor, where `N` would stay forever
+            Some((_, cursor)) => {
+                positions.retain(|&position| position != (current, None));
+                (current, Some(cursor))
+            }
+            None => (current, if backward { None } else { LINE_END }),
+        };
+        if positions.is_empty() {
+            editor.flash("Search wrapped: only match");
+            return None;
+        }
         let (mut target, mut wrapped) = (origin, false);
         for _ in 0..count.unwrap_or(1).max(1) {
             let (next, step_wrapped) = step(&positions, target, backward);
             target = next;
             wrapped |= step_wrapped;
         }
+        let only_match = if in_field.is_some() {
+            target == origin
+        } else {
+            target.0 == current
+        };
         if !wrapped {
             editor.clear_flash();
-        } else if target.0 == current {
+        } else if only_match {
             editor.flash("Search wrapped: only match");
         } else if backward {
             editor.flash("search hit TOP, continuing at BOTTOM");
         } else {
             editor.flash("search hit BOTTOM, continuing at TOP");
+        }
+        if in_field.is_some() {
+            editor.place_text_cursor(target.1.unwrap_or(0));
         }
         Some(target.0)
     }

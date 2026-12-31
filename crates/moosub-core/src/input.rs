@@ -2812,6 +2812,94 @@ mod tests {
         assert_eq!((m.current(), m.mode()), (Some(1), VimMode::TextNormal));
     }
 
+    /// `Machine::new` with the lines' texts set to `texts`.
+    fn with_texts(texts: &[&str]) -> Machine {
+        let mut m = Machine::new(texts.len());
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        for (index, &text) in texts.iter().enumerate() {
+            subs.line_mut(index).text = text.to_owned();
+        }
+        m.core.sync_merged_edit();
+        m
+    }
+
+    #[test]
+    fn slash_finds_a_match_after_the_text_cursor_in_the_same_subtitle() {
+        let mut m = with_texts(&["Kaoru no baka", "baka"]);
+        m.press("/ b a k a <enter>");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 9));
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert_eq!(m.core.editor.flash, None);
+    }
+
+    #[test]
+    fn n_steps_match_by_match_into_the_next_subtitles_rows() {
+        let mut m = with_texts(&["a baka", "no\nbaka baka", "Kaoru no baka"]);
+        m.press("/ b a k a <enter>");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 2));
+        let mut stops = Vec::new();
+        for _ in 0..4 {
+            m.press("n");
+            stops.push((m.current(), edit(&m).1, edit(&m).2));
+        }
+        // the second subtitle's matches are on its second row, after "no\n"
+        assert_eq!(
+            stops,
+            [
+                (Some(1), 3, 1),
+                (Some(1), 8, 1),
+                (Some(2), 9, 2),
+                (Some(0), 2, 0)
+            ]
+        );
+        assert_eq!(
+            m.core.editor.flash.as_deref(),
+            Some("search hit BOTTOM, continuing at TOP")
+        );
+    }
+
+    #[test]
+    fn shift_n_and_question_mark_search_back_from_the_text_cursor() {
+        let mut m = with_texts(&["baka", "baka no baka no baka"]);
+        m.press("j 1 0 l");
+        assert_eq!(edit(&m).1, 10);
+        m.press("/ b a k a <enter>");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 16));
+        m.press("N");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 8));
+        m.press("N N");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 0));
+        m.press("j 1 0 l ? b a k a <enter>");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 8));
+        m.press("n");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 0));
+        m.press("N");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 8));
+    }
+
+    #[test]
+    fn a_lone_match_under_the_text_cursor_says_so() {
+        let mut m = with_texts(&["Kaoru no baka", "line"]);
+        m.press("/ b a k a <enter> n");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 9));
+        assert_eq!(
+            m.core.editor.flash.as_deref(),
+            Some("Search wrapped: only match")
+        );
+    }
+
+    #[test]
+    fn timing_mode_searches_whole_subtitles() {
+        let mut m = with_texts(&["Kaoru no baka", "baka"]);
+        m.core.editor.modal.mode = VimMode::Timing;
+        "baka".clone_into(&mut m.core.editor.search.query);
+        m.press("<c-n>");
+        assert_eq!((m.current(), m.mode()), (Some(1), VimMode::Timing));
+        m.press("<c-n>");
+        assert_eq!(m.current(), Some(0));
+        assert_eq!(edit(&m).1, 0);
+    }
+
     // search_word
     #[test]
     fn star_and_hash_search_the_word_under_the_text_cursor() {

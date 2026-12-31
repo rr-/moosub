@@ -619,9 +619,15 @@ impl Editor {
     /// Opens the `/` (or, `backward`, `?`) prompt to search for what is
     /// typed. Python's `enter_search_mode`: the field edit closes (the
     /// caller writes it back first) and the search returns to normal mode.
+    /// From text normal mode the edit stays open, so the search starts
+    /// from the text cursor and comes back to it.
     pub fn enter_search(&mut self, backward: bool) {
-        self.modal.command_line_return = VimMode::Normal;
-        self.modal.field_edit = None;
+        if self.modal.mode == VimMode::TextNormal {
+            self.modal.command_line_return = VimMode::TextNormal;
+        } else {
+            self.modal.command_line_return = VimMode::Normal;
+            self.modal.field_edit = None;
+        }
         self.modal.overlay = None;
         self.modal.input.clear();
         self.modal.command_line = Some(CommandLineState::new(if backward { "?" } else { "/" }));

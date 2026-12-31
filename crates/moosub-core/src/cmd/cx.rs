@@ -17,13 +17,14 @@ use crate::changes::Snapshot;
 use crate::cmd::ArgError;
 use crate::cmd::{
     Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, LineSpan,
-    MAX_DEPTH, Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_target, parsed,
+    MAX_DEPTH, Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_landing, parsed,
 };
 use crate::document::{Document, SubsNamespace};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
+use crate::merged_edit;
 use crate::session::{Core, OpenDocument};
 use crate::state::VimMode;
 use crate::undo::InCommand;
@@ -170,14 +171,15 @@ impl<'a> Cx<'a> {
                 let (document, editor, _) = self.parts();
                 match document {
                     Some(document) => {
-                        if let Some(target) = command.target_dyn(
-                            name,
-                            document,
-                            &mut MotionCx::new(editor),
-                            count,
-                            argv,
-                        )? {
+                        let mut motion = MotionCx::new(editor);
+                        let target =
+                            command.target_dyn(name, document, &mut motion, count, argv)?;
+                        let text_cursor = motion.text_cursor();
+                        if let Some(target) = target {
                             document.subs.goto(target);
+                            if let Some(offset) = text_cursor {
+                                merged_edit::place_text_cursor(&document.subs, editor, offset);
+                            }
                         }
                         Ok(())
                     }
@@ -271,13 +273,16 @@ fn dispatch_unannounced(
         (Erased::FieldOperator(_), Target::Span(_))
         | (Erased::Operator(_), Target::Chars(_) | Target::Lines(..)) => Ok(()),
         (Erased::Motion(_), _) => {
-            if let Some(target) = motion_target(core, registry, id, count, argv)? {
+            if let (Some(target), text_cursor) = motion_landing(core, registry, id, count, argv)? {
                 let open = core
                     .documents
                     .active_mut()
                     .ok_or(CommandError::NoDocument)?;
                 let left = jump_from(&open.document.subs, target, entry.spec.moves);
                 open.document.subs.goto(target);
+                if let Some(offset) = text_cursor {
+                    merged_edit::place_text_cursor(&open.document.subs, &mut core.editor, offset);
+                }
                 if let Some(line) = left {
                     core.editor.jumps.push(line);
                 }

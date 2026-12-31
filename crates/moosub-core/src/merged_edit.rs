@@ -53,6 +53,29 @@ fn move_edit(subs: &mut SubsNamespace, editor: &mut Editor, keep_cursor: bool) {
     }
 }
 
+/// Lands normal mode's text cursor on byte `offset` of the current line's
+/// field, moving the edit onto that line first: a motion's
+/// [`MotionCx::place_text_cursor`](crate::cmd::MotionCx::place_text_cursor).
+/// Other modes are left alone, and so is an edit with typed text, which
+/// the sync writes back first.
+pub(crate) fn place_text_cursor(subs: &SubsNamespace, editor: &mut Editor, offset: usize) {
+    if editor.modal.mode != VimMode::TextNormal {
+        return;
+    }
+    let field = editor.modal.normal_field;
+    let (Some(current), Some(edit)) = (subs.current_sub(), editor.modal.field_edit.as_mut()) else {
+        return;
+    };
+    if edit.is_dirty() {
+        return;
+    }
+    if edit.subtitle_index != current || edit.field != field {
+        edit.reopen(subs, field, current);
+    }
+    edit.set_cursor(offset);
+    edit.clamp_cursor_for_normal_mode();
+}
+
 impl Core {
     /// Makes normal mode a text edit of the current line's normal field,
     /// or one with no edit when there are no lines to edit.

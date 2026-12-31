@@ -381,16 +381,34 @@ pub trait Edit: ParseArgs {
 }
 
 /// What a motion gets of the editor: all of it to read, and only the
-/// viewport and the flash to change. A motion can run in the middle of an
-/// operator, so it must not start or finish one, or change the mode.
+/// viewport, the flash and where the text cursor lands to change. A
+/// motion can run in the middle of an operator, so it must not start or
+/// finish one, or change the mode.
 #[derive(Debug)]
 pub struct MotionCx<'a> {
     editor: &'a mut Editor,
+    text_cursor: Option<usize>,
 }
 
 impl<'a> MotionCx<'a> {
     pub(crate) fn new(editor: &'a mut Editor) -> Self {
-        Self { editor }
+        Self {
+            editor,
+            text_cursor: None,
+        }
+    }
+
+    /// Lands the text cursor on byte `offset` of the target line's field
+    /// once the cursor is there, for a motion that goes to a spot in the
+    /// text (a search match). Only text normal mode's edit follows it; an
+    /// operator's span or a visual selection ignores it.
+    pub fn place_text_cursor(&mut self, offset: usize) {
+        self.text_cursor = Some(offset);
+    }
+
+    /// What [`place_text_cursor`](Self::place_text_cursor) asked for.
+    pub(crate) const fn text_cursor(&self) -> Option<usize> {
+        self.text_cursor
     }
 
     pub fn set_viewport_top(&mut self, top: usize) {
@@ -1251,20 +1269,31 @@ pub fn motion_target(
     count: Option<u32>,
     argv: Argv<'_>,
 ) -> Result<Option<usize>, CommandError> {
+    motion_landing(core, registry, id, count, argv).map(|(target, _)| target)
+}
+
+/// [`motion_target`], and the text cursor's offset in the target line
+/// when the motion places it ([`MotionCx::place_text_cursor`]).
+pub(crate) fn motion_landing(
+    core: &mut Core,
+    registry: &Registry,
+    id: CommandId,
+    count: Option<u32>,
+    argv: Argv<'_>,
+) -> Result<(Option<usize>, Option<usize>), CommandError> {
     let entry = registry.entry(id);
     if entry.handler.kind() != CommandKind::Motion {
-        return Ok(None);
+        return Ok((None, None));
     }
     core.sync_content_version();
     let open = core.documents.active().ok_or(CommandError::NoDocument)?;
     let count = entry.spec.count(count);
-    entry.handler.target(
-        &entry.spec.name,
-        &open.document,
-        &mut MotionCx::new(&mut core.editor),
-        count,
-        argv,
-    )
+    let mut editor = MotionCx::new(&mut core.editor);
+    let target =
+        entry
+            .handler
+            .target(&entry.spec.name, &open.document, &mut editor, count, argv)?;
+    Ok((target, editor.text_cursor()))
 }
 
 #[cfg(test)]
