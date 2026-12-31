@@ -41,7 +41,8 @@ fn an_idle_pump_allocates_nothing() {
 fn commands() -> (Registry, Keymap) {
     let mut registry = Registry::new();
     builtin::register(&mut registry).unwrap();
-    let bindings = "text_normal j flow 1\ntext_normal k flow -1\ntext_normal d sub_delete_line\n";
+    let bindings =
+        "text_normal j line_down\ntext_normal k line_up\ntext_normal d sub_delete_line\n";
     let keymap = load_keymap(bindings, "bindings.txt", &registry).unwrap();
     (registry, keymap)
 }

@@ -6,7 +6,8 @@ use std::ops::Range;
 use crate::cmd::ArgError;
 use crate::cmd::field::helpers::{lines_down, swap_case};
 use crate::cmd::field::{commit_to, cut, store, text_in, yanked_message};
-use crate::cmd::field_base::spec;
+use crate::cmd::field_base::{enter_normal, spec};
+use crate::cmd::timing::merged::{change_lines, delete_lines, yank_lines};
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, FieldOperator, Handler, ParseArgs, Registry, Spec,
 };
@@ -96,6 +97,16 @@ impl FieldOperator for Cut {
             commit_to(cx, self.0)
         }
     }
+
+    /// `dj` deletes the subtitles; `cj` empties the first and deletes
+    /// the rest, then types into it.
+    fn run_lines(&self, cx: &mut Cx<'_>, first: usize, last: usize, (): ()) -> CommandResult {
+        if self.0 == VimMode::TextInsert {
+            change_lines(cx, first, last)
+        } else {
+            delete_lines(cx, first, last)
+        }
+    }
 }
 
 #[derive(Default)]
@@ -138,6 +149,10 @@ impl FieldOperator for Yank {
         edit.set_cursor(start);
         editor.flash(message);
         Ok(())
+    }
+
+    fn run_lines(&self, cx: &mut Cx<'_>, first: usize, last: usize, (): ()) -> CommandResult {
+        yank_lines(cx, first, last)
     }
 }
 
@@ -188,6 +203,24 @@ struct CaseOperator(Case);
 impl FieldOperator for CaseOperator {
     fn run(&self, cx: &mut Cx<'_>, range: Range<usize>, _: Option<u32>, (): ()) -> CommandResult {
         change_case(cx, range, self.0)
+    }
+
+    /// `guj`: the case of the edited field of each subtitle, the cursor
+    /// going to the first, as vim's.
+    fn run_lines(&self, cx: &mut Cx<'_>, first: usize, last: usize, (): ()) -> CommandResult {
+        commit_to(cx, VimMode::TextNormal)?;
+        let (document, editor, _) = cx.parts();
+        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+        let field = editor.modal.normal_field;
+        for index in first..=last {
+            let changed = self.0.apply(field.get(subs.line(index)));
+            if field.get(subs.line(index)) != changed {
+                field.set(subs.line_mut(index), &changed);
+            }
+        }
+        subs.set_current(Some(first));
+        enter_normal(cx, true);
+        Ok(())
     }
 }
 

@@ -479,6 +479,28 @@ pub trait FieldMotion: ParseArgs {
         false
     }
 
+    /// Whether, spanning nothing under an operator, it failed and the
+    /// cursor stays rather than moving by it: the linewise motions, and
+    /// `gj` on a subtitle's last row, which never spans into the next.
+    fn fails_when_empty(&self) -> bool {
+        self.linewise()
+    }
+
+    /// Under an operator, the whole subtitles it spans from the current
+    /// one, `current` of `count_lines` (`dj`, `d3k`), which the operator
+    /// takes through [`FieldOperator::run_lines`] instead of characters.
+    /// The default spans characters.
+    fn lines(
+        &self,
+        current: usize,
+        count_lines: usize,
+        count: Option<u32>,
+        args: Self::Args<'_>,
+    ) -> LineSpan {
+        let _ = (current, count_lines, count, args);
+        LineSpan::Chars
+    }
+
     /// Moves the cursor; `false` when it did not. The default does not
     /// move, as in Python: a motion that only spans (`line`) keeps it.
     fn navigate(
@@ -493,7 +515,7 @@ pub trait FieldMotion: ParseArgs {
     }
 
     /// [`navigate`](Self::navigate) with the document's lines at hand,
-    /// for a motion that goes on into another subtitle (`flow`). The
+    /// for a motion that goes on into another subtitle (`row_down`). The
     /// default leaves them alone.
     fn navigate_lines(
         &self,
@@ -508,6 +530,18 @@ pub trait FieldMotion: ParseArgs {
     }
 }
 
+/// What a [`FieldMotion`] spans under an operator, by
+/// [`FieldMotion::lines`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineSpan {
+    /// Characters of the field, its [`FieldMotion::range`].
+    Chars,
+    /// Whole subtitles, but none: `dj` on the last one fails.
+    Nothing,
+    /// Whole subtitles, `first..=last`.
+    Lines(usize, usize),
+}
+
 /// An operator on characters of the field being edited, the range a
 /// [`FieldMotion`] spans ([`apply_field_operator`]).
 pub trait FieldOperator: ParseArgs {
@@ -518,6 +552,22 @@ pub trait FieldOperator: ParseArgs {
         count: Option<u32>,
         args: Self::Args<'_>,
     ) -> CommandResult;
+
+    /// The operator on whole subtitles `first..=last`, when a motion
+    /// spans them ([`FieldMotion::lines`]): `dj`, `yk`, `c2j`. The
+    /// default refuses.
+    fn run_lines(
+        &self,
+        cx: &mut Cx<'_>,
+        first: usize,
+        last: usize,
+        args: Self::Args<'_>,
+    ) -> CommandResult {
+        let _ = (cx, first, last, args);
+        Err(CommandError::Failed(
+            "this operator takes no whole subtitles".to_owned(),
+        ))
+    }
 }
 
 /// What a top-level command gets: the whole session but its buses.
@@ -1121,6 +1171,27 @@ pub fn apply_field_operator(
             "{} is no field operator",
             entry.spec.name
         )));
+    }
+    let lines = match core.documents.active() {
+        Some(open) => {
+            let subs = &open.document.subs;
+            let entry = registry.entry(motion);
+            let current = subs.current_sub().unwrap_or(0);
+            let count = entry.spec.count(count);
+            entry
+                .handler
+                .field_lines(&entry.spec.name, current, subs.count(), count, argv)?
+        }
+        None => LineSpan::Chars,
+    };
+    match lines {
+        LineSpan::Chars => {}
+        LineSpan::Nothing => return Ok(false),
+        LineSpan::Lines(first, last) => {
+            let target = Target::Lines(first, last);
+            cx::dispatch(core, registry, operator, &target, count, Argv::NONE)?;
+            return Ok(true);
+        }
     }
     let Some(range) = motion_range(core, registry, motion, Some(operator), count, argv)? else {
         return Ok(false);

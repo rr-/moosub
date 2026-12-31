@@ -73,14 +73,14 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `gUgU` | `field_case_line upper` | change the case of the current line (and count-1 below it) |
 | `g~~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
 | `g~g~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
-| `cc` | `change_line` | delete the current line and enter insert mode |
+| `cc` | `sub_change_line` | empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
 | `C` | `change_to_end` | delete from the cursor to the end of the line and enter insert mode |
 | `D` | `delete_to_end` | delete from the cursor to the end of the line |
 | `x` | `delete_character` | delete the character under the cursor |
 | `X` | `delete_previous_character` | delete the character before the cursor and commit |
 | `r` | `start_replace_character` | await a character to replace the one under the cursor |
 | `s` | `substitute_character` | delete the character under the cursor and enter insert mode |
-| `S` | `change_line` | delete the current line and enter insert mode |
+| `S` | `sub_change_line` | empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
 | `~` | `toggle_case` | toggle the case of the character under the cursor |
 | `i` | `enter_insert --before` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `a` | `enter_insert --after` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
@@ -162,13 +162,13 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `]p` | `problem_next_in_text` | move the cursor to the next problem, on to the next lines |
 | `[p` | `problem_previous_in_text` | move the cursor to the previous problem, back to earlier lines |
 | `gf` | `fix` | apply the problem checkers' safe fixes to the current line or selection (:%fix for all) |
-| `j` | `flow 1` | move down/up a text line, on into the next/previous subtitle at the first/last line of the current one |
-| `k` | `flow -1` | move down/up a text line, on into the next/previous subtitle at the first/last line of the current one |
+| `j` | `line_down` | move down a subtitle, keeping the column; under an operator, whole subtitles (vim's j) |
+| `k` | `line_up` | move up a subtitle, keeping the column; under an operator, whole subtitles (vim's k) |
 | `J` | `relative 1` | move the cursor by N lines |
 | `K` | `relative -1` | move the cursor by N lines |
 | `gj` | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
-| `dd` | `delete_line_or_sub` | delete the current text line; on a subtitle with no text, delete the subtitle itself |
-| `yy` | `field_yank_line` | yank the current line to the clipboard |
+| `dd` | `sub_delete_line` | delete the current subtitle (and count-1 below it) |
+| `yy` | `sub_yank_line` | yank the current subtitle (and count-1 below it) |
 | `Y` | `field_yank_line` | yank the current line to the clipboard |
 | `p` | `smart_paste --after` | paste subtitles if they were yanked whole, else text |
 | `P` | `smart_paste --before` | paste subtitles if they were yanked whole, else text |
@@ -302,6 +302,8 @@ A selection inside a field (`v`).
 | `gU` | `field_visual_case upper` | change the case of the visual selection (lower, upper or swap) |
 | `g~` | `field_visual_case swap` | change the case of the visual selection (lower, upper or swap) |
 | `o` | `swap_visual_ends` | swap the active end of the visual selection |
+| `j` | `row_down` | move down a text row, on into the next subtitle at the last row of the current one (vim's gj) |
+| `k` | `row_up` | move up a text row, on into the previous subtitle at the first row of the current one (vim's gk) |
 | `r` | `start_visual_replace` | await a character to replace the visual selection with |
 
 ## text_operator
@@ -583,11 +585,13 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `bind` | add or replace a keybinding at runtime (same syntax as bindings.txt), saved to the user's bindings.txt |
 | `bindings` | list every current keybinding |
 | `burned` | show or set the languages the lines' text is on screen in (ja, ja en); - for none, auto for the document's Burned In |
+| `change_line` | delete the current line and enter insert mode (key only) |
 | `close_overlay` | close the active popup and return to normal mode |
 | `close_tab` | close the current tab, refusing on the last tab or unsaved changes |
 | `conflicts` | list what the last merge of the file's changes on disk kept your side of; enter goes to its line, t takes the disk's |
 | `cquit` | quit the app with an error exit code (1 unless given), discarding unsaved changes |
 | `delete_line` | delete the current line (key only) |
+| `delete_line_or_sub` | delete the current text line; on a subtitle with no text, delete the subtitle itself |
 | `dur` | set the lines' duration, moving the end (:dur 2.5s) |
 | `e` | open a subtitle file in place of the active document, or without one reload it from disk; refuses if it has unsaved changes |
 | `e!` | open a subtitle file in place of the active document, or without one reload it from disk; discards unsaved changes |
@@ -660,10 +664,8 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `style_set_fields` | replace a style by a Style: line, or by the edit popup's working copy |
 | `style_yank` | yank a style's definition (as an ASS Style: line) |
 | `styles` | open the style list popup |
-| `sub_delete_line` | delete the current subtitle (and count-1 below it) |
 | `sub_merge_karaoke` | merge the selected subtitles, adding karaoke tags between them |
 | `sub_split_karaoke` | split the selected subtitles on their karaoke (\k) tags |
-| `sub_yank_line` | yank the current subtitle (and count-1 below it) |
 | `substitute` | replace a regex in the subtitles' text (:s/pattern/replacement/gi) |
 | `theme` | show or change the active theme |
 | `themes` | list themes, applying the selected one on enter |

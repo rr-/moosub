@@ -5,7 +5,7 @@
 //! `commands/fade.lua` and `commands/timing.lua`; `:merge_next` is too, in
 //! `commands/lines.lua`, and `:seek`, in `commands/playhead.lua`.
 
-mod merged;
+pub(super) mod merged;
 
 use crate::cmd::{CommandError, Registry};
 

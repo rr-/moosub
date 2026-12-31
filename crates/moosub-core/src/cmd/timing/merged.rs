@@ -1,10 +1,11 @@
 //! The commands that treat the field editor as a text editor over the
 //! current subtitle, a subtitle being a "line": `switch_field` (`<tab>`)
 //! and `focus_field` move the edit between a subtitle's fields;
-//! `sub_yank_line`, `sub_delete_line`, `smart_paste`, `sub_paste_text`,
-//! `open_sub`, `join_lines` and `delete_line_or_sub` act on whole subtitles
-//! from it; `visual_apply` runs a grid operator on the selection. `flow` is
-//! a field motion ([`field_motion`](crate::cmd::field_motion)).
+//! `sub_yank_line`, `sub_delete_line`, `sub_change_line`, `smart_paste`,
+//! `sub_paste_text`, `open_sub`, `join_lines` and `delete_line_or_sub`
+//! act on whole subtitles from it; `visual_apply` runs a grid operator on
+//! the selection. The row and line motions are field motions
+//! ([`field_motion`](crate::cmd::field_motion)).
 //!
 //! Differences from Python: normal mode is the grid, not a text edit of
 //! the current line (Python's merged normal mode), so Python's
@@ -26,7 +27,7 @@ use crate::document::languages::{
     apply_view, arrange_keeping_text, column_keys, merged_contents, trim_breaks,
 };
 use crate::document::{Document, SubsNamespace, SubtitleLine};
-use crate::field_edit::{FieldEdit, FieldName};
+use crate::field_edit::{CursorAt, FieldEdit, FieldName};
 use crate::registers::{Register, WriteKind};
 use crate::state::VimMode;
 
@@ -35,6 +36,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<FocusField>()?;
     registry.add::<SubDeleteLine>()?;
     registry.add::<SubYankLine>()?;
+    registry.add::<SubChangeLine>()?;
     registry.add::<SmartPaste>()?;
     registry.add::<SubPasteText>()?;
     registry.add::<OpenSub>()?;
@@ -225,17 +227,87 @@ no_args!(SubDeleteLine);
 
 impl Edit for SubDeleteLine {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+        let subs = &cx.document()?.subs;
         let Some((start, end)) = counted_lines(subs, count) else {
             return Ok(());
         };
-        let name = editor.register();
-        let lines = &subs.lines()[start..=end];
-        editor.registers.set_lines(name, WriteKind::Delete, lines);
-        subs.delete_range(start, end);
+        delete_lines(cx, start, end)
+    }
+}
+
+/// Deletes subtitles `first..=last` into the register, linewise, and goes
+/// on in normal mode on the one now at `first` (`dd`, `dj`).
+pub(crate) fn delete_lines(cx: &mut Cx<'_>, first: usize, last: usize) -> CommandResult {
+    let (document, editor, _) = cx.parts();
+    let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+    let name = editor.register();
+    let lines = &subs.lines()[first..=last];
+    editor.registers.set_lines(name, WriteKind::Delete, lines);
+    subs.delete_range(first, last);
+    back_to_normal(cx);
+    Ok(())
+}
+
+/// Yanks subtitles `first..=last` into the register, linewise; the cursor
+/// goes to the first of them, as vim's `yk` (`yy`, `yj`).
+pub(crate) fn yank_lines(cx: &mut Cx<'_>, first: usize, last: usize) -> CommandResult {
+    let (document, editor, _) = cx.parts();
+    let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+    let name = editor.register();
+    let lines = &subs.lines()[first..=last];
+    editor.registers.set_lines(name, WriteKind::Yank, lines);
+    let count = last - first + 1;
+    editor.flash(format!(
+        "yanked {count} sub{}",
+        if count == 1 { "" } else { "s" }
+    ));
+    if subs.current_sub() != Some(first) {
+        subs.set_current(Some(first));
         back_to_normal(cx);
-        Ok(())
+    }
+    Ok(())
+}
+
+/// Changes subtitles `first..=last`, as vim's `cc` and `cj` change lines:
+/// they go into the register linewise, the ones after `first` are
+/// deleted, and insert mode starts on `first`'s field, emptied, its
+/// timing kept.
+pub(crate) fn change_lines(cx: &mut Cx<'_>, first: usize, last: usize) -> CommandResult {
+    commit(cx)?;
+    let (document, editor, _) = cx.parts();
+    let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+    let name = editor.register();
+    let lines = &subs.lines()[first..=last];
+    editor.registers.set_lines(name, WriteKind::Delete, lines);
+    if last > first {
+        subs.delete_range(first + 1, last);
+    }
+    subs.set_current(Some(first));
+    let field = editor.modal.normal_field;
+    editor.modal.field_edit = FieldEdit::start(subs, field, true, CursorAt::End);
+    editor.enter_text_insert_mode();
+    Ok(())
+}
+
+#[derive(Default)]
+struct SubChangeLine;
+
+command!(
+    SubChangeLine,
+    AsEdit,
+    "sub_change_line",
+    "empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc)"
+);
+
+no_args!(SubChangeLine);
+
+impl Edit for SubChangeLine {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, (): ()) -> CommandResult {
+        let subs = &cx.document()?.subs;
+        let Some((start, end)) = counted_lines(subs, count) else {
+            return Ok(());
+        };
+        change_lines(cx, start, end)
     }
 }
 
@@ -253,20 +325,11 @@ no_args!(SubYankLine);
 
 impl Edit for SubYankLine {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, (): ()) -> CommandResult {
-        let (document, editor, _) = cx.parts();
-        let subs = &document.ok_or(CommandError::NoDocument)?.subs;
+        let subs = &cx.document()?.subs;
         let Some((start, end)) = counted_lines(subs, count) else {
             return Ok(());
         };
-        let name = editor.register();
-        let lines = &subs.lines()[start..=end];
-        editor.registers.set_lines(name, WriteKind::Yank, lines);
-        let count = end - start + 1;
-        editor.flash(format!(
-            "yanked {count} sub{}",
-            if count == 1 { "" } else { "s" }
-        ));
-        Ok(())
+        yank_lines(cx, start, end)
     }
 }
 

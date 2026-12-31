@@ -9,7 +9,8 @@
 //! - `moves`: `char`, `home`, `end`, `word`, `big_word`, `word_end`,
 //!   `big_word_end`, `up`, `down` and `line`
 //! - `objects`: the word, delimiter and quote text objects
-//! - `flow`: `flow`, from `merged_commands.py`
+//! - `flow`: `row_down`, `row_up` (`FlowCommand`, from `merged_commands.py`),
+//!   and `line_down`, `line_up`
 //! - `find`: `find`, `till`, `repeat_find`, `repeat_find_opposite` and
 //!   `matching_delimiter`
 //!

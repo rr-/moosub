@@ -16,8 +16,8 @@ use std::ops::Range;
 use crate::changes::Snapshot;
 use crate::cmd::ArgError;
 use crate::cmd::{
-    Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, MAX_DEPTH,
-    Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_target, parsed,
+    Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, LineSpan,
+    MAX_DEPTH, Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_target, parsed,
 };
 use crate::document::{Document, SubsNamespace};
 use crate::editor::Editor;
@@ -204,6 +204,8 @@ impl<'a> Cx<'a> {
 pub(super) enum Target {
     Span(Span),
     Chars(Range<usize>),
+    /// Whole subtitles `first..=last`, for a field operator.
+    Lines(usize, usize),
 }
 
 /// Moves the cursor of the field being edited, if one is, by `command`.
@@ -266,9 +268,8 @@ fn dispatch_unannounced(
                 .map(|open| &mut open.document.subs);
             navigate(&**command, name, &mut core.editor, subs, count, argv).map(drop)
         }
-        (Erased::FieldOperator(_), Target::Span(_)) | (Erased::Operator(_), Target::Chars(_)) => {
-            Ok(())
-        }
+        (Erased::FieldOperator(_), Target::Span(_))
+        | (Erased::Operator(_), Target::Chars(_) | Target::Lines(..)) => Ok(()),
         (Erased::Motion(_), _) => {
             if let Some(target) = motion_target(core, registry, id, count, argv)? {
                 let open = core
@@ -294,6 +295,9 @@ fn dispatch_unannounced(
                         }
                         (Erased::FieldOperator(command), Target::Chars(range)) => {
                             command.run_dyn(name, &mut cx, range.clone(), count, argv)
+                        }
+                        (Erased::FieldOperator(command), &Target::Lines(first, last)) => {
+                            command.run_lines_dyn(name, &mut cx, first, last, argv)
                         }
                         (Erased::Edit(command), _) => command.run_dyn(name, &mut cx, count, argv),
                         _ => Ok(()),
@@ -462,7 +466,15 @@ trait DynFieldMotion {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<(), CommandError>;
-    fn linewise_dyn(&self) -> bool;
+    fn fails_when_empty_dyn(&self) -> bool;
+    fn lines_dyn(
+        &self,
+        name: &str,
+        current: usize,
+        count_lines: usize,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<LineSpan, CommandError>;
     fn navigate_dyn(
         &self,
         name: &str,
@@ -500,8 +512,19 @@ impl<T: FieldMotion> DynFieldMotion for T {
         self.spanned(edit, count, args);
         Ok(())
     }
-    fn linewise_dyn(&self) -> bool {
-        self.linewise()
+    fn fails_when_empty_dyn(&self) -> bool {
+        self.fails_when_empty()
+    }
+    fn lines_dyn(
+        &self,
+        name: &str,
+        current: usize,
+        count_lines: usize,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<LineSpan, CommandError> {
+        let args = parsed(self, name, argv)?;
+        Ok(self.lines(current, count_lines, count, args))
     }
     fn navigate_dyn(
         &self,
@@ -530,6 +553,14 @@ trait DynFieldOperator {
         count: Option<u32>,
         argv: Argv<'_>,
     ) -> CommandResult;
+    fn run_lines_dyn(
+        &self,
+        name: &str,
+        cx: &mut Cx<'_>,
+        first: usize,
+        last: usize,
+        argv: Argv<'_>,
+    ) -> CommandResult;
 }
 
 impl<T: FieldOperator> DynFieldOperator for T {
@@ -546,6 +577,17 @@ impl<T: FieldOperator> DynFieldOperator for T {
     ) -> CommandResult {
         let args = parsed(self, name, argv)?;
         self.run(cx, range, count, args)
+    }
+    fn run_lines_dyn(
+        &self,
+        name: &str,
+        cx: &mut Cx<'_>,
+        first: usize,
+        last: usize,
+        argv: Argv<'_>,
+    ) -> CommandResult {
+        let args = parsed(self, name, argv)?;
+        self.run_lines(cx, first, last, args)
     }
 }
 
@@ -782,12 +824,32 @@ impl Handler {
         matches!(self.erased, Erased::FieldOperator(_))
     }
 
-    /// Whether the command is a field motion that spans whole rows
-    /// ([`FieldMotion::linewise`]).
-    pub fn is_linewise_field_motion(&self) -> bool {
+    /// Whether the command is a field motion that, spanning nothing
+    /// under an operator, failed and leaves the cursor
+    /// ([`FieldMotion::fails_when_empty`]).
+    pub fn field_motion_fails_when_empty(&self) -> bool {
         match &self.erased {
-            Erased::FieldMotion(command) => command.linewise_dyn(),
+            Erased::FieldMotion(command) => command.fails_when_empty_dyn(),
             _ => false,
+        }
+    }
+
+    /// The whole subtitles the command, a field motion, spans under an
+    /// operator from line `current` of `count_lines`
+    /// ([`FieldMotion::lines`]); characters when it is none.
+    pub(super) fn field_lines(
+        &self,
+        name: &str,
+        current: usize,
+        count_lines: usize,
+        count: Option<u32>,
+        argv: Argv<'_>,
+    ) -> Result<LineSpan, CommandError> {
+        match &self.erased {
+            Erased::FieldMotion(command) => {
+                command.lines_dyn(name, current, count_lines, count, argv)
+            }
+            _ => Ok(LineSpan::Chars),
         }
     }
 }

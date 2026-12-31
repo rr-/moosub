@@ -18,7 +18,7 @@ by kind, from the registry (`relative`, `sub_delete`, `sub_yank` and
 | kind | commands |
 |---|---|
 | `Motion` (5) | `goto_silence`, `search_next`, `search_previous`, `spellcheck_next`, `spellcheck_previous` |
-| `FieldMotion` (20) | `char`, `word`, `word_end`, `big_word`, `big_word_end`, `home`, `end`, `line`, `up`, `down`, `flow`, `find`, `till`, `repeat_find`, `repeat_find_opposite`, `matching_delimiter`, `inner_quote`, `around_quote`, `inner_delimited`, `around_delimited` |
+| `FieldMotion` (23) | `char`, `word`, `word_end`, `big_word`, `big_word_end`, `home`, `end`, `line`, `up`, `down`, `row_down`, `row_up`, `line_down`, `line_up`, `find`, `till`, `repeat_find`, `repeat_find_opposite`, `matching_delimiter`, `inner_quote`, `around_quote`, `inner_delimited`, `around_delimited` |
 | `FieldOperator` (6) | `field_yank`, the two cuts (`d`, `c`) and the three case operators (lower, upper, swap) |
 | register users among the `Edit`s | `sub_paste`, `sub_paste_text`, `smart_paste`, `field_paste`, `cmdline_paste`, `style_yank`, `style_paste`, `sub_yank_line`, `sub_delete_line`, `delete_line_or_sub`, `join_lines` |
 | regex users among the `Edit`s | `substitute`, plus `search_word` and the `search_*` motions |

@@ -529,12 +529,12 @@ impl Input<'_> {
             return Ok(());
         }
         // a linewise motion that spans nothing failed (`dj` on the last
-        // row) and stays put
+        // line) and stays put
         if self
             .registry
             .entry(motion)
             .handler
-            .is_linewise_field_motion()
+            .field_motion_fails_when_empty()
         {
             self.core.editor.modal.input.operator.trigger.clear();
             return Ok(());
@@ -1057,7 +1057,7 @@ mod tests {
     #[test]
     fn a_register_prefixes_the_field_editors_commands() {
         let cases = [
-            ("\" a y y", "abc def\n"),
+            ("\" a y y", "abc def"),
             ("\" a 2 x", "ab"),
             ("2 \" a x", "ab"),
             ("\" a d w", "abc "),
@@ -1116,12 +1116,10 @@ mod tests {
     #[test]
     fn a_doubled_operator_takes_both_counts() {
         for (keys, deleted) in [("3 d d", 3), ("d 3 d", 3), ("2 d 2 d", 4)] {
-            let mut m = Machine::new(1);
-            let open = m.core.documents.active_mut().unwrap();
-            open.document.subs.line_mut(0).text = "a\nb\nc\nd\ne\nf".to_owned();
-            m.core.sync_merged_edit();
+            let mut m = Machine::new(6);
             m.press(keys);
-            assert_eq!(m.texts()[0], &"a\nb\nc\nd\ne\nf"[deleted * 2..], "{keys}");
+            assert_eq!(m.texts().len(), 6 - deleted, "{keys}");
+            assert_eq!(m.texts()[0], format!("line {deleted}"), "{keys}");
         }
     }
 
@@ -1275,7 +1273,7 @@ mod tests {
     }
 
     #[test]
-    fn j_flows_through_text_lines_into_the_next_sub() {
+    fn j_goes_to_the_next_sub_from_any_of_its_rows() {
         let mut m = Machine::new(3);
         m.core
             .documents
@@ -1287,9 +1285,9 @@ mod tests {
             .text = "abc\ndef".to_owned();
         m.core.sync_merged_edit();
         m.press("j");
-        assert_eq!((m.current(), edit(&m).1), (Some(0), 4));
-        m.press("j");
-        assert_eq!((m.current(), edit(&m).2), (Some(1), 1));
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 0));
+        m.press("k");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 0));
     }
 
     #[test]
@@ -1754,36 +1752,77 @@ mod tests {
     }
 
     #[test]
-    fn j_and_k_under_an_operator_take_whole_rows_and_stop_at_the_edge() {
-        let two_rows = |cursor| {
-            let mut m = Machine::editing("one two\nthree four", cursor);
+    fn j_and_k_under_an_operator_take_whole_subtitles_and_stop_at_the_edge() {
+        let rows = |current| {
+            let mut m = Machine::new(5);
             let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
-            subs.insert(1, SubtitleLine::with_text("next"));
+            subs.line_mut(1).text = "one two\nthree four".to_owned();
+            subs.set_current(Some(current));
+            m.core.sync_merged_edit();
             m
         };
-        for keys in ["y j", "d j", "c j"] {
-            let mut m = two_rows(10);
+        let mut m = rows(1);
+        m.press("d d");
+        assert_eq!(m.texts(), ["line 0", "line 2", "line 3", "line 4"]);
+        assert_eq!(register(&m, '"'), ("one two\nthree four".to_owned(), 1));
+        assert_eq!((m.current(), m.mode()), (Some(1), VimMode::TextNormal));
+        let mut m = rows(1);
+        m.press("y y");
+        assert_eq!(register(&m, '"'), ("one two\nthree four".to_owned(), 1));
+        assert_eq!(m.texts().len(), 5);
+        let mut m = rows(0);
+        m.press("d 3 j");
+        assert_eq!(m.texts(), ["line 4"]);
+        assert_eq!(register(&m, '"').1, 4);
+        let mut m = rows(1);
+        m.press("y j");
+        assert_eq!(
+            register(&m, '"'),
+            ("one two\nthree four\nline 2".to_owned(), 2)
+        );
+        assert_eq!(m.current(), Some(1));
+        let mut m = rows(2);
+        m.press("y k");
+        assert_eq!((register(&m, '"').1, m.current()), (2, Some(1)));
+        let mut m = rows(2);
+        m.press("d k");
+        assert_eq!(m.texts(), ["line 0", "line 3", "line 4"]);
+        let mut m = rows(1);
+        m.press("c c x <esc>");
+        assert_eq!(m.texts(), ["line 0", "x", "line 2", "line 3", "line 4"]);
+        assert_eq!(register(&m, '"'), ("one two\nthree four".to_owned(), 1));
+        let mut m = rows(1);
+        m.press("c j x <esc>");
+        assert_eq!(m.texts(), ["line 0", "x", "line 3", "line 4"]);
+        assert_eq!(
+            m.subs().line(1).start_time_ms,
+            rows(1).subs().line(1).start_time_ms
+        );
+        let mut m = rows(1);
+        m.press("g U j");
+        assert_eq!(m.texts()[1..3], ["ONE TWO\nTHREE FOUR", "LINE 2"]);
+        // nothing from the first down or the last up
+        for (current, keys) in [(0, "d k"), (4, "d j"), (4, "y j"), (0, "c k")] {
+            let mut m = rows(current);
             m.press(keys);
-            assert_eq!(m.field(), ("one two\nthree four", 10), "{keys}");
-            assert_eq!(m.current(), Some(0), "{keys}");
+            assert_eq!(m.texts().len(), 5, "{keys}");
+            assert_eq!(m.current(), Some(current), "{keys}");
             assert_eq!(m.mode(), VimMode::TextNormal, "{keys}");
             assert_eq!(register(&m, '"'), (String::new(), 0), "{keys}");
         }
-        let mut m = two_rows(2);
-        m.press("y k");
-        assert_eq!(register(&m, '"').0, "");
-        let mut m = two_rows(10);
-        m.press("y k");
-        assert_eq!(m.field().1, 2);
-        m.press("P");
-        assert_eq!(m.field().0, "one two\nthree four\none two\nthree four");
-        let mut m = two_rows(2);
-        m.press("y j j p");
-        assert_eq!(m.field().0, "one two\nthree four\none two\nthree four");
-        let mut m = two_rows(10);
-        m.press("d k");
-        assert_eq!(m.field().0, "");
-        assert_eq!(register(&m, '"').0, "one two\nthree four\n");
+    }
+
+    #[test]
+    fn charwise_motions_stay_in_the_subtitle() {
+        let mut m = Machine::new(3);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        subs.line_mut(0).text = "one two\nthree four".to_owned();
+        m.core.sync_merged_edit();
+        m.press("w d $");
+        assert_eq!(m.texts()[..2], ["one \nthree four", "line 1"]);
+        assert_eq!(register(&m, '"'), ("two".to_owned(), 0));
+        m.press("j 0 d i w");
+        assert_eq!(m.texts()[1], " 1");
     }
 
     #[test]
