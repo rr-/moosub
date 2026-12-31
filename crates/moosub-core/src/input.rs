@@ -2111,6 +2111,48 @@ mod tests {
     }
 
     #[test]
+    fn parens_move_by_sentence() {
+        let text = "One two. Three four! Five";
+        for (cursor, keys, at) in [
+            (0, ")", 9),
+            (0, "2 )", 21),
+            (0, "5 )", 24),
+            (15, "(", 9),
+            (9, "(", 0),
+            (23, "2 (", 9),
+        ] {
+            let mut m = Machine::editing(text, cursor);
+            m.press(keys);
+            assert_eq!(m.field().1, at, "{keys}");
+        }
+        let mut m = Machine::editing(text, 0);
+        m.press("d )");
+        assert_eq!(m.field().0, "Three four! Five");
+        let mut m = Machine::editing(text, 12);
+        m.press("d )");
+        assert_eq!(m.field().0, format!("One two. {}Five", &text[9..12]));
+    }
+
+    #[test]
+    fn sentence_objects_take_the_sentence_with_its_blanks() {
+        let text = "One two. Three four! Five";
+        for (cursor, keys, left) in [
+            (0, "d i s", " Three four! Five"),
+            (0, "d a s", "Three four! Five"),
+            (12, "d a s", "One two. Five"),
+            (22, "d a s", "One two. Three four!"),
+            (22, "d i s", "One two. Three four! "),
+            (8, "d i s", "One two.Three four! Five"),
+            (8, "d a s", "One two. Five"),
+            (0, "d 2 a s", "Five"),
+        ] {
+            let mut m = Machine::editing(text, cursor);
+            m.press(keys);
+            assert_eq!(m.field().0, left, "{cursor} {keys}");
+        }
+    }
+
+    #[test]
     fn a_count_takes_dollar_d_and_c_down_that_many_rows() {
         let text = "ab\ncd\nef";
         for (keys, left, at) in [("2 $", "ab\ncd\nef", 4), ("9 $", "ab\ncd\nef", 7)] {

@@ -110,6 +110,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `ge` | `word_end -1` | move the cursor to the end of the previous or next word |
 | `gE` | `big_word_end -1` | move the cursor to the end of the previous or next WORD |
 | `w` | `word 1` | move the cursor to the previous or next word |
+| `(` | `sentence -1` | move the cursor to the start of the previous or next sentence |
+| `)` | `sentence 1` | move the cursor to the start of the previous or next sentence |
 | `W` | `big_word 1` | move the cursor to the previous or next WORD |
 | `e` | `word_end 1` | move the cursor to the end of the previous or next word |
 | `E` | `big_word_end 1` | move the cursor to the end of the previous or next WORD |
@@ -159,6 +161,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `a'` | `around_quote '` | select the enclosing quote pair and their contents |
 | `` i` `` | `` inner_quote ` `` | select the contents of the enclosing quote pair |
 | `` a` `` | `` around_quote ` `` | select the enclosing quote pair and their contents |
+| `is` | `inner_sentence` | select the sentence under the cursor |
+| `as` | `around_sentence` | select the sentence under the cursor and the blanks after it |
 | `ip` | `inner_paragraph` | select the rows of the paragraph under the cursor |
 | `ap` | `around_paragraph` | select the paragraph under the cursor and the blank rows after it |
 | `it` | `inner_tag` | select the contents of the enclosing tag block |

@@ -24,6 +24,7 @@ mod flow;
 mod moves;
 pub(super) mod objects;
 mod scan;
+mod sentence;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +36,7 @@ use crate::cmd::{Argv, CommandError, Registry};
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     moves::register(registry)?;
     objects::register(registry)?;
+    sentence::register(registry)?;
     find::register(registry)?;
     flow::register(registry)
 }

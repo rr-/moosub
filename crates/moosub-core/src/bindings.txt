@@ -235,6 +235,8 @@ text_normal  B      big_word -1
 text_normal  ge     word_end -1
 text_normal  gE     big_word_end -1
 text_normal  w      word 1
+text_normal  (      sentence -1
+text_normal  )      sentence 1
 text_normal  W      big_word 1
 text_normal  e      word_end 1
 text_normal  E      big_word_end 1
@@ -285,6 +287,8 @@ text_normal  i'     inner_quote '
 text_normal  a'     around_quote '
 text_normal  i`     inner_quote `
 text_normal  a`     around_quote `
+text_normal  is     inner_sentence
+text_normal  as     around_sentence
 text_normal  ip     inner_paragraph
 text_normal  ap     around_paragraph
 text_normal  it     inner_tag
