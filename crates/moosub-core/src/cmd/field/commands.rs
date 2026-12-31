@@ -13,7 +13,7 @@ use crate::cmd::field_base::{commit, enter_normal, spec};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::editor::{Editor, Modal};
 use crate::field_edit::{FieldEdit, InsertRepeat};
-use crate::registers::WriteKind;
+use crate::registers::{RegisterName, WriteKind};
 use crate::state::VimMode;
 
 /// The commands that take no words of their own.
@@ -113,6 +113,7 @@ const PLAIN: [(&str, &str, Plain); 18] = [
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<EnterInsert>()?;
     registry.add::<FieldPaste>()?;
+    registry.add::<InsertRegister>()?;
     Ok(())
 }
 
@@ -508,6 +509,50 @@ impl Edit for FieldPaste {
             edit.set_cursor(edit.prev_boundary(at + text.len()));
         }
         commit(cx)
+    }
+}
+
+/// Insert mode's `<c-r>{reg}` (after `await_char`): the register's text
+/// typed in at the cursor, still in insert mode, as vim's. A linewise
+/// register keeps its newline.
+#[derive(Default)]
+struct InsertRegister;
+
+command!(
+    InsertRegister,
+    AsEdit,
+    "insert_register",
+    "type a register's text into the field at the cursor",
+    hidden
+);
+
+impl ParseArgs for InsertRegister {
+    type Args<'a> = RegisterName;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<RegisterName, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (Some(word), 1) => RegisterName::parse(word)
+                .ok_or_else(|| ArgError::Invalid(format!("no register {word}"))),
+            _ => Err(ArgError::Invalid("expected a register's name".to_owned())),
+        }
+    }
+}
+
+impl Edit for InsertRegister {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, name: RegisterName) -> CommandResult {
+        let Editor {
+            modal: Modal {
+                field_edit: Some(edit),
+                ..
+            },
+            registers,
+            ..
+        } = cx.editor_mut()
+        else {
+            return Ok(());
+        };
+        edit.insert_text(registers.get(name).text());
+        Ok(())
     }
 }
 

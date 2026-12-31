@@ -298,6 +298,7 @@ text_insert  <delete>    delete_forward
 text_insert  <c-d>       delete_forward
 text_insert  <c-w>       delete_previous_word
 text_insert  <c-u>       delete_to_start
+text_insert  <c-r>       await_char insert_register
 text_insert  <c-j>       exit_to_grid | move relative 1 | start_field_edit text --normal
 text_insert  <c-k>       exit_to_grid | move relative -1 | start_field_edit text --normal
 text_insert  <left>      char -1

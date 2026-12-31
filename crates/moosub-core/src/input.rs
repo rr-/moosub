@@ -335,9 +335,12 @@ impl Input<'_> {
         Ok(())
     }
 
-    /// Text insert mode: its own bindings, else the key is typed into the
-    /// field.
+    /// Text insert mode: a pending `<c-r>` takes the key first, then its
+    /// own bindings, else the key is typed into the field.
     fn text_insert(&mut self, key: &str) -> CommandResult {
+        if let Some(result) = self.char_prompt_key(key) {
+            return result;
+        }
         let keymap = self.keymap;
         if let Some(binding) = keymap.get_exact(Mode::TextInsert, &[key]) {
             return self.binding(binding);
@@ -1647,6 +1650,14 @@ mod tests {
             m.texts(),
             ["line 5", "line 6", "line 7", "line 8", "line 9"]
         );
+    }
+
+    #[test]
+    fn ctrl_r_in_insert_types_a_register_s_text() {
+        let mut m = Machine::editing("foo bar", 0);
+        m.press("\" a y e w y w A <space> <c-r> \" - <c-r> a <c-r> z !");
+        assert_eq!(m.field(), ("foo bar bar-foo!", 16));
+        assert_eq!(m.mode(), VimMode::TextInsert);
     }
 
     #[test]
