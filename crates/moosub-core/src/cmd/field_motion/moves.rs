@@ -172,7 +172,7 @@ command!(
     End<false>,
     AsFieldMotion,
     "field_end",
-    "move the cursor to the end of the field (the subtitle's last row)",
+    "move the cursor to the end of the field (the subtitle's last row), or with a count to the end of the row that many rows down less one",
     hidden,
     requires_count
 );
@@ -217,6 +217,15 @@ fn bounds<const ROW: bool>(edit: &FieldEdit) -> (usize, usize) {
     } else {
         (0, edit.buffer().len())
     }
+}
+
+/// Where `$` (`ROW`: `g$`) goes: [`bounds`]' end, or with a count of
+/// 2 or more (`$` only) the end of the row below that many rows less one.
+fn end_of<const ROW: bool>(edit: &FieldEdit, count: Option<u32>) -> usize {
+    if ROW {
+        return bounds::<ROW>(edit).1;
+    }
+    edit.end_for_count(count.unwrap_or(1) as usize)
 }
 
 /// Where `^` (`ROW`: `g^`) goes: past the blanks of the field's first
@@ -352,16 +361,16 @@ impl<const ROW: bool> FieldMotion for End<ROW> {
         &self,
         edit: &FieldEdit,
         _: Option<&str>,
-        _: Option<u32>,
+        count: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        to_target(edit, bounds::<ROW>(edit).1)
+        to_target(edit, end_of::<ROW>(edit, count))
     }
 
     /// In normal mode onto the last character.
-    fn navigate(&self, edit: &mut FieldEdit, mode: VimMode, _: Option<u32>, (): ()) -> bool {
+    fn navigate(&self, edit: &mut FieldEdit, mode: VimMode, count: Option<u32>, (): ()) -> bool {
         let cursor = edit.cursor();
-        let end = bounds::<ROW>(edit).1;
+        let end = end_of::<ROW>(edit, count);
         let target = if mode == VimMode::TextInsert {
             end
         } else {

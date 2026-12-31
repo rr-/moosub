@@ -2099,6 +2099,28 @@ mod tests {
     }
 
     #[test]
+    fn a_count_takes_dollar_d_and_c_down_that_many_rows() {
+        let text = "ab\ncd\nef";
+        for (keys, left, at) in [("2 $", "ab\ncd\nef", 4), ("9 $", "ab\ncd\nef", 7)] {
+            let mut m = Machine::editing(text, 0);
+            m.press(keys);
+            assert_eq!(m.field().0, left, "{keys}");
+            assert_eq!(m.field().1, at, "{keys}");
+        }
+        for (keys, left, yanked) in [
+            ("2 D", "\nef", "ab\ncd"),
+            ("2 d $", "\nef", "ab\ncd"),
+            ("2 C x <esc>", "x\nef", "ab\ncd"),
+            ("D", "", "ab\ncd\nef"),
+        ] {
+            let mut m = Machine::editing(text, 0);
+            m.press(keys);
+            assert_eq!(m.field().0, left, "{keys}");
+            assert_eq!(register(&m, '"'), (yanked.to_owned(), 0), "{keys}");
+        }
+    }
+
+    #[test]
     fn zero_dollar_and_caret_go_by_subtitle_and_their_g_forms_by_row() {
         let text = "  ab\n  cd ef";
         for (cursor, keys, at) in [

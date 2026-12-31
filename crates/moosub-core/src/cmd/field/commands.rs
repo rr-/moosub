@@ -452,11 +452,11 @@ fn field_yank_line(editor: &mut Editor, count: usize) {
 
 /// neovim's `Y`, `y$`: the text from the cursor to the end of the
 /// subtitle, charwise.
-fn yank_to_end(editor: &mut Editor, _: usize) {
+fn yank_to_end(editor: &mut Editor, count: usize) {
     let Some(edit) = editor.modal.field_edit.as_ref() else {
         return;
     };
-    let text = edit.buffer()[to_field_end(edit)].to_owned();
+    let text = edit.buffer()[to_field_end(edit, count)].to_owned();
     yank_text(editor, &text, false);
 }
 
@@ -466,7 +466,7 @@ fn yank_to_end(editor: &mut Editor, _: usize) {
 /// as in vim.
 fn cut_then(
     cx: &mut Cx<'_>,
-    range_of: fn(&FieldEdit) -> std::ops::Range<usize>,
+    range_of: impl FnOnce(&FieldEdit) -> std::ops::Range<usize>,
     mode: VimMode,
 ) -> CommandResult {
     let name = cx.editor().register();
@@ -491,16 +491,16 @@ fn cut_then(
     }
 }
 
-fn delete_to_end(cx: &mut Cx<'_>, _: usize) -> CommandResult {
-    cut_then(cx, to_field_end, VimMode::TextNormal)
+fn delete_to_end(cx: &mut Cx<'_>, count: usize) -> CommandResult {
+    cut_then(cx, |edit| to_field_end(edit, count), VimMode::TextNormal)
 }
 
 fn change_line(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     cut_then(cx, line_contents, VimMode::TextInsert)
 }
 
-fn change_to_end(cx: &mut Cx<'_>, _: usize) -> CommandResult {
-    cut_then(cx, to_field_end, VimMode::TextInsert)
+fn change_to_end(cx: &mut Cx<'_>, count: usize) -> CommandResult {
+    cut_then(cx, |edit| to_field_end(edit, count), VimMode::TextInsert)
 }
 
 fn substitute_character(editor: &mut Editor, count: usize) {

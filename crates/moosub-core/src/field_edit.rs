@@ -568,6 +568,18 @@ impl FieldEdit {
         self.buffer.bytes().filter(|&byte| byte == b'\n').count() + 1
     }
 
+    /// Where `$`, `D`, `C` and `Y` reach: the end of the field, its last
+    /// row's end, or with a count above 1 the end of the row `count - 1`
+    /// below the cursor's, as vim's `2$` goes a line down.
+    pub fn end_for_count(&self, count: usize) -> usize {
+        if count <= 1 {
+            return self.buffer.len();
+        }
+        let (row, _) = self.row_col(self.cursor);
+        let last = row.saturating_add(count - 1).min(self.line_count() - 1);
+        self.line_bounds(self.offset_for_row_col(last, 0)).1
+    }
+
     /// The bytes of the line `offset` is on, its newline left out.
     pub fn line_bounds(&self, offset: usize) -> (usize, usize) {
         let offset = self.buffer.floor_char_boundary(offset);

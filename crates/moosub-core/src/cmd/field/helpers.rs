@@ -53,8 +53,9 @@ pub(super) fn line_contents(edit: &FieldEdit) -> Range<usize> {
 
 /// From the cursor to the end of the field, its last row's end: a
 /// subtitle is vim's line, so `D`, `C` and `Y` take its rows below.
-pub(super) fn to_field_end(edit: &FieldEdit) -> Range<usize> {
-    edit.cursor()..edit.buffer().len()
+/// A count of 2 or more ends on the row below, as [`FieldEdit::end_for_count`].
+pub(super) fn to_field_end(edit: &FieldEdit, count: usize) -> Range<usize> {
+    edit.cursor()..edit.end_for_count(count)
 }
 
 /// The cursor's line and `below` more under it, with one newline along

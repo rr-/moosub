@@ -97,14 +97,14 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `h` | `char -1` | move the cursor left or right by a character |
 | `l` | `char 1` | move the cursor left or right by a character |
 | `0` | `field_home` | move the cursor to the start of the field (the subtitle's first row) |
-| `$` | `field_end` | move the cursor to the end of the field (the subtitle's last row) |
+| `$` | `field_end` | move the cursor to the end of the field (the subtitle's last row), or with a count to the end of the row that many rows down less one |
 | `^` | `field_first_non_blank` | move the cursor to the first non-blank character of the field (on the subtitle's first row) |
 | `g0` | `home` | move the cursor to the start of the row |
 | `g$` | `end` | move the cursor to the end of the row |
 | `g^` | `first_non_blank` | move the cursor to the first non-blank character of the row |
 | `g_` | `field_last_non_blank` | move the cursor to the last non-blank character of the field (on the subtitle's last row) |
 | `<home>` | `field_home` | move the cursor to the start of the field (the subtitle's first row) |
-| `<end>` | `field_end` | move the cursor to the end of the field (the subtitle's last row) |
+| `<end>` | `field_end` | move the cursor to the end of the field (the subtitle's last row), or with a count to the end of the row that many rows down less one |
 | `b` | `word -1` | move the cursor to the previous or next word |
 | `B` | `big_word -1` | move the cursor to the previous or next WORD |
 | `ge` | `word_end -1` | move the cursor to the end of the previous or next word |
