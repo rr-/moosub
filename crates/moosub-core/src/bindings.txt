@@ -419,6 +419,11 @@ text_normal  ]c         seek_to_scene_change --next
 text_normal  [c         seek_to_scene_change --prev
 text_normal  ]g         goto_silence 1
 text_normal  [g         goto_silence -1
+# ]l [l cycle the language edited, ]r [r the side column
+text_normal  ]l         language --next
+text_normal  [l         language --prev
+text_normal  ]r         ref --next
+text_normal  [r         ref --prev
 text_normal  }          goto_silence 1
 text_normal  {          goto_silence -1
 
@@ -431,6 +436,10 @@ timing       ]c         seek_to_scene_change --next
 timing       [c         seek_to_scene_change --prev
 timing       ]g         goto_silence 1
 timing       [g         goto_silence -1
+timing       ]l         language --next
+timing       [l         language --prev
+timing       ]r         ref --next
+timing       [r         ref --prev
 timing       }          goto_silence 1
 timing       {          goto_silence -1
 timing       <lt>       seek_relative -0.5 --seconds

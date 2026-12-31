@@ -27,8 +27,8 @@ use crate::includes::IncludeCache;
 use crate::media::preview::{PreviewContext, PreviewScripts};
 
 const NOT_MULTILINGUAL: &str = "Only one language here: save it as .bsub to add more";
-const LANGUAGE_USAGE: &str = "Usage: language [-l | <code> | -d <code>]";
-const REF_USAGE: &str = "Usage: ref <language|notes|all|en,pl,ja>";
+const LANGUAGE_USAGE: &str = "Usage: language [-l | <code> | -d <code> | --next | --prev]";
+const REF_USAGE: &str = "Usage: ref <language|notes|all|en,pl,ja|--next|--prev>";
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Language>()?;
@@ -143,12 +143,47 @@ fn remove(document: &mut Document, language: &str, force: bool) -> Result<String
     ))
 }
 
+/// The item `step` places after (or, negative, before) `current` in
+/// `items`, wrapping around; the first one when `current` isn't there.
+fn cycle<'a>(items: &[&'a str], current: &str, step: isize) -> Option<&'a str> {
+    let count = isize::try_from(items.len())
+        .ok()
+        .filter(|&count| count > 0)?;
+    let index = items.iter().position(|item| *item == current);
+    let next = match index.and_then(|index| isize::try_from(index).ok()) {
+        Some(index) => (index + step).rem_euclid(count),
+        None => 0,
+    };
+    usize::try_from(next).ok().map(|next| items[next])
+}
+
+/// Reads `--next` or `--prev` as a step through a list.
+fn step_flag(word: &str) -> Option<isize> {
+    match word {
+        "--next" => Some(1),
+        "--prev" => Some(-1),
+        _ => None,
+    }
+}
+
+/// Edits `language`, adding it if new; the side column takes what was
+/// edited when it showed `language`.
+fn edit_language(document: &mut Document, language: &str) {
+    let view = view_of(document);
+    if !document.languages.iter().any(|code| code == language) {
+        document.languages.push(language.to_owned());
+    }
+    let side = if view.1 == language { &view.0 } else { &view.1 };
+    switch(document, language.to_owned(), side.clone());
+}
+
 /// `:language`'s words, as its argparse parser takes them: `-l` and `-d
-/// CODE` (not both), `-f`, and the rest.
+/// CODE` (not both), `-f`, `--next`/`--prev`, and the rest.
 #[derive(Debug, Default)]
 struct LanguageArgs<'a> {
     delete: Option<&'a str>,
     force: bool,
+    step: Option<isize>,
     parts: Vec<&'a str>,
 }
 
@@ -160,7 +195,8 @@ command!(
     AsEdit,
     "language",
     "show the languages (-l), edit another one (a new code adds it; the video and \
-     CPS follow), or remove one without text (-d CODE)"
+     CPS follow; --next and --prev cycle through them), or remove one without text \
+     (-d CODE)"
 );
 
 impl ParseArgs for Language {
@@ -174,6 +210,7 @@ impl ParseArgs for Language {
             match word {
                 "-l" | "--list" => list = true,
                 "-f" | "--force" => args.force = true,
+                "--next" | "--prev" => args.step = step_flag(word),
                 "-d" | "--delete" => {
                     args.delete = Some(
                         words
@@ -187,11 +224,14 @@ impl ParseArgs for Language {
         if list && args.delete.is_some() {
             return Err(ArgError::Invalid("-l and -d don't go together".to_owned()));
         }
+        if args.step.is_some() && (list || args.delete.is_some() || !args.parts.is_empty()) {
+            return Err(ArgError::Invalid(LANGUAGE_USAGE.to_owned()));
+        }
         Ok(args)
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        candidates(&["ja", "pl", "en", "-l", "-d"])
+        candidates(&["ja", "pl", "en", "-l", "-d", "--next", "--prev"])
     }
 }
 
@@ -200,19 +240,19 @@ impl Edit for Language {
         let document = multilingual(cx)?;
         let message = match (args.delete, args.parts.as_slice()) {
             (Some(language), []) => remove(document, language, args.force)?,
+            (None, []) if args.step.is_some() => {
+                let languages: Vec<String> = document.languages.clone();
+                let languages: Vec<&str> = languages.iter().map(String::as_str).collect();
+                let editing = view_of(document).0.clone();
+                let step = args.step.unwrap_or(1);
+                if let Some(language) = cycle(&languages, &editing, step) {
+                    edit_language(document, language);
+                }
+                describe(document)
+            }
             (None, []) => describe(document),
             (_, [language]) if valid_language(language) => {
-                let view = view_of(document);
-                if !document.languages.iter().any(|code| code == language) {
-                    document.languages.push((*language).to_owned());
-                }
-                // editing what the side column showed: it shows what was edited
-                let side = if view.1 == *language {
-                    &view.0
-                } else {
-                    &view.1
-                };
-                switch(document, (*language).to_owned(), side.clone());
+                edit_language(document, language);
                 describe(document)
             }
             _ => return Err(failed(LANGUAGE_USAGE)),
@@ -258,8 +298,8 @@ command!(
     Ref,
     AsEdit,
     "ref",
-    "show another language or the notes in the side column; or all the languages \
-     (all), or those listed (en,pl,ja), side by side"
+    "show another language or the notes in the side column (--next and --prev cycle \
+     through them); or all the languages (all), or those listed (en,pl,ja), side by side"
 );
 
 impl ParseArgs for Ref {
@@ -270,7 +310,7 @@ impl ParseArgs for Ref {
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        candidates(&["ja", "pl", "en", "notes", "all"])
+        candidates(&["ja", "pl", "en", "notes", "all", "--next", "--prev"])
     }
 }
 
@@ -278,7 +318,19 @@ impl Edit for Ref {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, argv: Argv<'_>) -> CommandResult {
         let document = multilingual(cx)?;
         let asked = argv.iter().collect::<Vec<_>>().join(",");
-        if asked == ALL_COLUMNS || asked.contains(',') {
+        if let Some(step) = step_flag(&asked) {
+            let view = view_of(document);
+            let sides: Vec<&str> = document
+                .languages
+                .iter()
+                .map(String::as_str)
+                .filter(|code| *code != view.0)
+                .chain([NOTE])
+                .collect();
+            let side = cycle(&sides, &view.1, step).unwrap_or(NOTE).to_owned();
+            document.columns = None;
+            switch(document, view.0.clone(), side);
+        } else if asked == ALL_COLUMNS || asked.contains(',') {
             show_columns(document, &asked)?;
         } else {
             let (Some(word), None) = (argv.get(0), argv.get(1)) else {
@@ -449,6 +501,52 @@ mod tests {
             ex(&mut core, &registry, line);
             assert_eq!(flash(&core), NOT_MULTILINGUAL, "{line}");
         }
+    }
+
+    #[test]
+    fn next_and_prev_cycle_the_language_edited() {
+        let (mut core, registry) = multilingual(&["ja", "pl", "en"], ("en", "pl"));
+        ex(&mut core, &registry, "language --next");
+        assert_eq!(view(&mut core), pair("ja", "pl"));
+        ex(&mut core, &registry, "language --next");
+        // the side column showed pl: it takes what was edited
+        assert_eq!(view(&mut core), pair("pl", "ja"));
+        ex(&mut core, &registry, "language --prev");
+        assert_eq!(view(&mut core), pair("ja", "pl"));
+        ex(&mut core, &registry, "language --prev");
+        assert_eq!(view(&mut core), pair("en", "pl"));
+        assert_eq!(languages(&mut core), ["ja", "pl", "en"]);
+        ex(&mut core, &registry, "language --next pl");
+        assert!(
+            flash(&core).starts_with("language: Usage"),
+            "{}",
+            flash(&core)
+        );
+    }
+
+    #[test]
+    fn ref_next_and_prev_cycle_the_side_column_past_the_notes() {
+        let (mut core, registry) = multilingual(&["ja", "pl", "en"], ("en", "ja"));
+        let mut sides = Vec::new();
+        for _ in 0..3 {
+            ex(&mut core, &registry, "ref --next");
+            sides.push(view(&mut core).1);
+        }
+        assert_eq!(sides, ["pl", NOTE, "ja"]);
+        ex(&mut core, &registry, "ref --prev");
+        assert_eq!(view(&mut core), pair("en", NOTE));
+        ex(&mut core, &registry, "ref all");
+        ex(&mut core, &registry, "ref --next");
+        assert_eq!(document(&mut core).columns, None);
+    }
+
+    #[test]
+    fn cycle_wraps_and_starts_over_when_lost() {
+        let items = ["a", "b", "c"];
+        assert_eq!(cycle(&items, "c", 1), Some("a"));
+        assert_eq!(cycle(&items, "a", -1), Some("c"));
+        assert_eq!(cycle(&items, "x", 1), Some("a"));
+        assert_eq!(cycle(&[], "x", 1), None);
     }
 
     #[test]
