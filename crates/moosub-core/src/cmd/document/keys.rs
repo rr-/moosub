@@ -10,6 +10,7 @@
 //!
 //! [`Spec::usage`]: crate::cmd::Spec::usage
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -218,6 +219,93 @@ fn binding_row(binding: &Binding) -> String {
     binding.write_steps(&mut row);
     row.truncate(row.trim_end().len());
     row
+}
+
+/// How wide the cheat sheet's column of what a key runs may grow.
+const CHEAT_SHEET_STEPS_WIDTH: usize = 32;
+
+/// `:cheat_sheet [mode]`: the keys that work in a mode (the current one
+/// by default), each with what it runs and that command's description,
+/// grouped by command. A mode's own binding hides its parents' and
+/// `any`'s at the same keys, as the keymap looks them up.
+#[derive(Default)]
+pub(super) struct CheatSheet;
+
+command!(
+    CheatSheet,
+    AsEdit,
+    "cheat_sheet",
+    "list the keys that work in a mode (the current one by default), \
+     grouped by command, with descriptions",
+    usage("cheat_sheet [mode]")
+);
+
+impl ParseArgs for CheatSheet {
+    type Args<'a> = Option<Mode>;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<Mode>, ArgError> {
+        match (argv.get(0), argv.get(1)) {
+            (None, _) => Ok(None),
+            (Some(name), None) => Mode::from_name(name)
+                .map(Some)
+                .ok_or_else(|| ArgError::Invalid(format!("unknown mode: {name}"))),
+            (Some(_), Some(extra)) => Err(ArgError::Unexpected(extra.to_owned())),
+        }
+    }
+
+    fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
+        Mode::ALL
+            .iter()
+            .map(|mode| Cow::Borrowed(mode.name()))
+            .collect()
+    }
+}
+
+impl Edit for CheatSheet {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, mode: Option<Mode>) -> CommandResult {
+        let (_, editor, registry) = cx.parts();
+        let mode = mode.unwrap_or_else(|| editor.modal.mode.keymap_mode());
+        let chain: Vec<Mode> = std::iter::successors(Some(mode), |mode| mode.parent())
+            .chain((mode != Mode::Any).then_some(Mode::Any))
+            .collect();
+        let mut seen: Vec<&Binding> = Vec::new();
+        for &link in &chain {
+            for binding in sorted_bindings(editor) {
+                if binding.mode() == link && !seen.iter().any(|kept| kept.keys() == binding.keys())
+                {
+                    seen.push(binding);
+                }
+            }
+        }
+        let mut rows: Vec<(&str, String, String)> = seen
+            .into_iter()
+            .map(|binding| {
+                let mut what = String::new();
+                binding.write_steps(&mut what);
+                let target = steps(binding).first().map_or("", |(target, _)| *target);
+                (target, binding.keys().concat(), what.trim().to_owned())
+            })
+            .collect();
+        rows.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        let width = rows
+            .iter()
+            .map(|(_, _, what)| what.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(CHEAT_SHEET_STEPS_WIDTH);
+        let rows = rows
+            .into_iter()
+            .map(|(target, keys, what)| {
+                let description = registry
+                    .get(target)
+                    .map_or("", |entry| &*entry.spec.description);
+                let row = format!("{keys:<KEYS_COLUMN_WIDTH$}{what:<width$}  {description}");
+                row.trim_end().to_owned()
+            })
+            .collect();
+        show(editor, format!("Cheat sheet: {}", mode.name()), rows);
+        Ok(())
+    }
 }
 
 /// `:keys KEYS|COMMAND`: the bindings of a chord in every mode (and the
@@ -541,6 +629,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Bindings>()?;
     registry.add::<Help>()?;
     registry.add::<Keys>()?;
+    registry.add::<CheatSheet>()?;
     registry.add::<Palette>()?;
     registry.add::<PalettePick>()?;
     Ok(())
@@ -706,6 +795,28 @@ mod tests {
         let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.rows[0], "usage: help [command]");
         assert_eq!(overlay.rows.last().unwrap(), "keys: (none)");
+    }
+
+    #[test]
+    fn the_cheat_sheet_lists_what_works_in_a_mode_by_command() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "bind text_normal Q redo");
+        ex(&mut core, &registry, "bind text_normal W undo");
+        ex(&mut core, &registry, "bind normal W redo");
+        ex(&mut core, &registry, "bind any <f9> undo");
+        ex(&mut core, &registry, "bind timing <f8> undo");
+        ex(&mut core, &registry, "cheat_sheet");
+        let overlay = core.editor.modal.overlay.take().unwrap();
+        assert_eq!(overlay.title, "Cheat sheet: normal");
+        let keys: Vec<_> = overlay
+            .rows
+            .iter()
+            .map(|row| row.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+            .collect();
+        // normal's W hides text_normal's; timing's keys are not normal's
+        assert_eq!(keys, ["Q redo", "W redo", "<f9> undo"]);
+        let undo = &registry.get("undo").unwrap().spec.description;
+        assert!(overlay.rows[2].ends_with(&**undo), "{}", overlay.rows[2]);
     }
 
     #[test]

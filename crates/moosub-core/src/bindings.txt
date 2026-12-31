@@ -22,6 +22,8 @@ any <c-w><lt> resize_pane video -1
 any <c-t> timing_once
 # every command with its keys, to find one by name, key or description
 any <c-x> palette
+# the keys that work in the current mode, by command
+any <f1> cheat_sheet
 # ctrl is for text and the app, alt for time and media: the alt keys
 # work in every mode, text insert and the command line included
 any <a-r> play_current_subtitle
