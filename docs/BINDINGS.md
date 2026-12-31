@@ -187,9 +187,6 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<c-l>` | `unselect` | clear the subtitle selection |
 | `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
 | `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
-| `gn` | `new_tab` | open a subtitle file, or a new empty document, in a new tab |
-| `gt` | `next_tab` | switch to the next tab, or to tab count (from 1) |
-| `gT` | `prev_tab` | switch to the previous tab (count tabs back) |
 | `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
 | `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
@@ -362,9 +359,6 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<c-l>` | `unselect` | clear the subtitle selection |
 | `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `%` | `goto_percent` | move to the subtitle line the given count percent through the document |
-| `gn` | `new_tab` | open a subtitle file, or a new empty document, in a new tab |
-| `gt` | `next_tab` | switch to the next tab, or to tab count (from 1) |
-| `gT` | `prev_tab` | switch to the previous tab (count tabs back) |
 | `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `z.` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
@@ -625,6 +619,8 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `metadata` | open the script metadata (Script Info) editor popup |
 | `metadata_set_fields` | commit the metadata edit popup's working copy to the document (key only) |
 | `mute` | show, set, or toggle whether playback audio is muted |
+| `new_tab` | open a subtitle file, or a new empty document, in a new tab |
+| `next_tab` | switch to the next tab, or to tab count (from 1) |
 | `nohighlight` | hide the search highlight until the next search |
 | `normal_once` | run one normal-mode command, then go back to insert mode (vim's insert-mode <c-o>) (key only) |
 | `oldfiles` | list the files opened lately, newest first; enter opens one |
@@ -632,6 +628,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `open_include` | open the file the current line includes, in a tab |
 | `palette_pick` | close the palette and type a command's name on the command line (key only) |
 | `postprocess` | show or set the script call that makes the lines' events (- clears it) |
+| `prev_tab` | switch to the previous tab (count tabs back) |
 | `problem_next` | move to the next subtitle line with a problem |
 | `problem_previous` | move to the previous subtitle line with a problem |
 | `q!` | close the active document, discarding unsaved changes |

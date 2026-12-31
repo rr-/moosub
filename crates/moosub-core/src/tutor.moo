@@ -66,7 +66,7 @@ Style: Default,Arial,64.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
 
 0:01:05.000 0:01:10.000 Default | Tutor
   en: Save your own work with :w PATH, and quit with :q.
-  note: :e PATH opens a file, :oldfiles lists recent ones, :new_tab opens one in a new tab. :q refuses to drop unsaved changes; :q! does not.
+  note: :e PATH opens a file, :oldfiles lists recent ones, :tabnew opens one in a new tab, :tabn and :tabp switch tabs. :q refuses to drop unsaved changes; :q! does not.
 
 0:01:10.000 0:01:15.000 Default | Tutor
   en: That is the tour. Close it with :q! and open your own file.

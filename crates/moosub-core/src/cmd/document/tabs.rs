@@ -10,7 +10,7 @@ use std::path::Path;
 
 use crate::cmd::ArgError;
 use crate::cmd::util::expand_home;
-use crate::cmd::{Argv, CommandError, CommandResult, ParseArgs, Registry, Top, TopLevel, no_args};
+use crate::cmd::{Argv, CommandError, CommandResult, ParseArgs, Registry, Top, TopLevel};
 use crate::document::Document;
 use crate::includes;
 use crate::session::Core;
@@ -114,25 +114,38 @@ command!(
     SwitchTab<false>,
     AsTopLevel,
     "next_tab",
-    "switch to the next tab, or to tab count (from 1)"
+    "switch to the next tab, or to tab count (from 1)",
+    aliases(&["tabnext", "tabn"])
 );
 command!(
     SwitchTab<true>,
     AsTopLevel,
     "prev_tab",
-    "switch to the previous tab (count tabs back)"
+    "switch to the previous tab (count tabs back)",
+    aliases(&["tabprevious", "tabp", "tabNext", "tabN"])
 );
 
 impl<const BACK: bool> ParseArgs for SwitchTab<BACK> {
-    type Args<'a> = ();
+    /// A count as a word, as vim's `:tabnext 2`, which wins over the
+    /// count typed before the command.
+    type Args<'a> = Option<u32>;
 
-    fn parse(&self, argv: Argv<'_>) -> Result<(), ArgError> {
-        no_args(argv)
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<u32>, ArgError> {
+        if let Some(word) = argv.get(1) {
+            return Err(ArgError::Unexpected(word.to_owned()));
+        }
+        argv.get(0)
+            .map(|word| {
+                word.parse()
+                    .map_err(|_| ArgError::Invalid(format!("not a count: {word}")))
+            })
+            .transpose()
     }
 }
 
 impl<const BACK: bool> TopLevel for SwitchTab<BACK> {
-    fn run(&self, top: Top<'_>, count: Option<u32>, (): ()) -> CommandResult {
+    fn run(&self, top: Top<'_>, count: Option<u32>, word: Option<u32>) -> CommandResult {
+        let count = word.or(count);
         let documents = &mut top.core.documents;
         let len = documents.len();
         if len == 0 {
@@ -243,12 +256,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use crate::cmd::Registry;
     use crate::cmd::testing::{ex, setup, texts};
-    use crate::input::dispatch_key;
-    use crate::keymap::{BUNDLED_BINDINGS, Keymap, parse_binding_fields};
     use crate::session::Core;
     use crate::test_support::TempDir;
 
@@ -338,40 +346,24 @@ mod tests {
         assert!(flash.to_lowercase().contains("unsaved"), "{flash}");
     }
 
-    fn bundled_keymap(registry: &Registry) -> Keymap {
-        let mut keymap = Keymap::new();
-        for line in BUNDLED_BINDINGS.lines() {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            if let [mode, keys, rest @ ..] = words.as_slice()
-                && !mode.starts_with('#')
-                && let Ok(binding) = parse_binding_fields(registry, mode, keys, rest)
-            {
-                keymap.add(binding);
-            }
-        }
-        keymap
-    }
-
     #[test]
-    fn tab_keys_take_a_count() {
-        let cases: [(&[&str], usize); 7] = [
-            (&["g", "t"], 0),
-            (&["2", "g", "t"], 1),
-            (&["1", "g", "t"], 0),
-            (&["9", "g", "t"], 2),
-            (&["g", "T"], 1),
-            (&["2", "g", "T"], 0),
-            (&["4", "g", "T"], 1),
+    fn tabnext_and_tabprevious_take_a_count() {
+        let cases: [(&str, usize); 8] = [
+            ("tabn", 0),
+            ("tabnext 2", 1),
+            ("tabn 1", 0),
+            ("tabn 9", 2),
+            ("tabp", 1),
+            ("tabprevious 2", 0),
+            ("tabN 4", 1),
+            ("next_tab", 0),
         ];
-        for (keys, expected) in cases {
+        for (command, expected) in cases {
             let (mut core, registry) = setup(1);
-            core.editor.keymap = Arc::new(bundled_keymap(&registry));
             ex(&mut core, &registry, "tabnew");
             ex(&mut core, &registry, "tabnew");
-            for key in keys {
-                dispatch_key(&mut core, &registry, key).unwrap();
-            }
-            assert_eq!(active(&core), Some(expected), "{keys:?}");
+            ex(&mut core, &registry, command);
+            assert_eq!(active(&core), Some(expected), "{command}");
         }
     }
 

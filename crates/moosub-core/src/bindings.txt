@@ -354,9 +354,6 @@ text_insert  <s-tab>    switch_field --back
 text_normal  <c-l>      unselect
 text_normal  <enter>    goto_counted_subtitle
 text_normal  gg         goto_first
-text_normal  gn         new_tab
-text_normal  gt         next_tab
-text_normal  gT         prev_tab
 text_normal  G          goto_absolute
 text_normal  zt         scroll_cursor --top
 text_normal  zb         scroll_cursor --bottom
@@ -396,9 +393,6 @@ timing       <c-i>      jump_newer
 timing       <c-l>      unselect
 timing       gg         goto_first
 timing       %          goto_percent
-timing       gn         new_tab
-timing       gt         next_tab
-timing       gT         prev_tab
 timing       zt         scroll_cursor --top
 timing       zb         scroll_cursor --bottom
 timing       z.         scroll_cursor --middle
