@@ -322,7 +322,8 @@ impl<const BIG: bool> ParseArgs for Word<BIG> {
 }
 
 impl<const BIG: bool> FieldMotion for Word<BIG> {
-    /// `cw` stops at the end of the word rather than the next one.
+    /// `cw` stops at the end of the word rather than the next one. On a
+    /// blank it is vim's `dw`, taking just the blanks.
     fn range(
         &self,
         edit: &FieldEdit,
@@ -333,7 +334,11 @@ impl<const BIG: bool> FieldMotion for Word<BIG> {
         let (text, big) = (edit.buffer(), BIG);
         let target = if backward {
             repeat(edit.cursor(), count, |at| scan::word_left(text, at, big))
-        } else if operator == Some(CHANGE) {
+        } else if operator == Some(CHANGE)
+            && !edit
+                .char_at(edit.cursor())
+                .is_some_and(|character| character.is_whitespace() && character != '\n')
+        {
             repeat(edit.cursor(), count, |at| {
                 scan::change_word_right(text, at, big)
             })

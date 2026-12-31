@@ -1482,6 +1482,16 @@ mod tests {
     }
 
     #[test]
+    fn w_and_cw_on_a_blank_take_just_the_blanks() {
+        let mut m = Machine::editing("foo bar baz qux", 3);
+        m.press("c w Z <esc>");
+        assert_eq!(m.field().0, "fooZbar baz qux");
+        let mut m = Machine::editing("foo  bar baz", 3);
+        m.press("w");
+        assert_eq!(m.field().1, 5);
+    }
+
+    #[test]
     fn the_field_cursor_never_ends_past_the_last_character() {
         let mut m = Machine::editing("foo bar baz", 0);
         m.press("$ d a w");

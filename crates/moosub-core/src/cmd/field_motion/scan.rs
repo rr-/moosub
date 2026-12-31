@@ -68,14 +68,17 @@ pub(super) fn word_left(text: &str, from: usize, big: bool) -> usize {
     }
 }
 
-/// `w`: past the word at `from`, then past the blanks after it. Stays at
-/// the end of the text.
+/// `w`: past the word at `from`, then past the blanks after it; from a
+/// blank, just past the blanks. Stays at the end of the text.
 pub(super) fn word_right(text: &str, from: usize, big: bool) -> usize {
-    let at = skip_forward(text, from, char::is_whitespace);
-    let Some(word) = class_at(text, at, big) else {
+    let Some(word) = class_at(text, from, big) else {
         return text.len();
     };
-    let after = skip_forward(text, at, |next| class(next, big) == word);
+    let after = if word == Class::Blank {
+        from
+    } else {
+        skip_forward(text, from, |next| class(next, big) == word)
+    };
     skip_forward(text, after, char::is_whitespace)
 }
 
