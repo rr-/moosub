@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::mem;
 
+use crate::cmd::ex;
 use crate::cmd::{CommandError, CommandResult, Registry};
 use crate::input::repeat::{KEY, TEXT, idle, play, push_step};
 use crate::session::Core;
@@ -105,7 +106,20 @@ pub(super) fn after_key(core: &mut Core) {
     }
 }
 
-/// Plays the macro in `register` `count` times, `@` the one played last.
+/// `@:`: runs the last ex line again `count` times, as vim's; `@@` then
+/// repeats it too.
+fn repeat_ex_line(core: &mut Core, registry: &Registry, count: u32) -> CommandResult {
+    let editor = &mut core.editor;
+    let Some(line) = editor.command_history.last().cloned() else {
+        editor.flash("no previous command line".to_owned());
+        return Ok(());
+    };
+    editor.modal.macros.last_played = Some(':');
+    (0..count).try_for_each(|_| ex::execute(core, registry, line.trim()))
+}
+
+/// Plays the macro in `register` `count` times, `@` the one played last
+/// and `:` the last ex line.
 pub fn play_macro(
     core: &mut Core,
     registry: &Registry,
@@ -118,6 +132,9 @@ pub fn play_macro(
         '@' => state.last_played,
         _ => Some(register.to_ascii_lowercase()),
     };
+    if name == Some(':') {
+        return repeat_ex_line(core, registry, count);
+    }
     let Some((name, recorded)) =
         name.and_then(|name| Some((name, state.macros.get(&name)?.clone())))
     else {

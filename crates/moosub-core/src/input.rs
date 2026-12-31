@@ -2355,6 +2355,21 @@ mod tests {
     }
 
     #[test]
+    fn repeat_change_skips_ex_lines_and_at_colon_repeats_them() {
+        let mut m = Machine::editing("abcabc", 0);
+        m.press("x : s / c / X / g <enter>");
+        assert_eq!(m.field().0, "bXabX");
+        // the . is the x's, not the :s's
+        m.press(".");
+        assert_eq!(m.field().0, "XabX");
+        let mut m = Machine::new(3);
+        m.press(": s / l / L / <enter> j @ : j @ @");
+        assert_eq!(m.texts(), ["Line 0", "Line 1", "Line 2"]);
+        m.press("u @ :");
+        assert_eq!(m.texts(), ["Line 0", "Line 1", "Line 2"]);
+    }
+
+    #[test]
     fn repeat_change_does_nothing_in_visual_mode() {
         let mut m = Machine::editing("abcdef gh", 0);
         m.press("x l v .");

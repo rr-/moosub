@@ -3,9 +3,11 @@
 //! The key loop records the keys typed from an idle state (normal, text
 //! normal or timing mode with nothing pending) until it is idle again.
 //! When the document took a new edit on the way, that run of keys is the
-//! last change: `x`, `dw`, `cwfoo<esc>`, `Vjd`, `bf` or a whole `:s`
-//! line. Undo and redo are no change (they record no edit), so `u` does
-//! not replace what repeats. Text an input method commits arrives through
+//! last change: `x`, `dw`, `cwfoo<esc>`, `Vjd` or `bf`. As in vim, an ex
+//! line is no change for it, `:s` included (`@:` repeats one), so a `.`
+//! after `:s` still repeats the normal-mode change before it. Undo and
+//! redo are no change (they record no edit), so `u` does not replace
+//! what repeats. Text an input method commits arrives through
 //! [`Editor::type_text`](crate::editor::Editor::type_text), not as keys,
 //! and is recorded as text.
 //!
@@ -51,6 +53,9 @@ pub struct ChangeRecorder {
     last: String,
     /// Set while the last change plays: its keys are not recorded again.
     replaying: bool,
+    /// Whether the recording went through the ex command line, which
+    /// makes it no change for `.`.
+    ex: bool,
 }
 
 impl ChangeRecorder {
@@ -63,6 +68,7 @@ impl ChangeRecorder {
         if !self.replaying {
             self.current.clear();
             self.start = Some(edits);
+            self.ex = false;
         }
     }
 
@@ -100,7 +106,7 @@ impl ChangeRecorder {
         if self.replaying {
             return;
         }
-        if self.start.take().is_some_and(|start| start != edits) {
+        if self.start.take().is_some_and(|start| start != edits) && !self.ex {
             mem::swap(&mut self.current, &mut self.last);
         }
     }
@@ -147,7 +153,15 @@ pub(super) fn before_key(core: &mut Core, key: &str) {
         let edits = core.edit_count();
         core.editor.modal.repeat.begin(edits);
     }
-    core.editor.modal.repeat.push_key(key);
+    let modal = &mut core.editor.modal;
+    if modal
+        .command_line
+        .as_ref()
+        .is_some_and(|line| !line.is_search())
+    {
+        modal.repeat.ex = true;
+    }
+    modal.repeat.push_key(key);
 }
 
 /// After a key ran: back at idle, the recording ends.

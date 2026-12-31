@@ -58,7 +58,7 @@ impl TopLevel for RecordMacro {
 }
 
 /// `play_macro REGISTER`: plays the keys recorded in `REGISTER`, `@` the
-/// one played last.
+/// one played last; `:` runs the last ex line again.
 #[derive(Default)]
 pub(super) struct PlayMacro;
 
@@ -66,7 +66,7 @@ command!(
     PlayMacro,
     AsTopLevel,
     "play_macro",
-    "play the keys recorded in a register (@ for the last one played, count times)",
+    "play the keys recorded in a register (@ for the last one played, : to run the last ex line again; count times)",
     requires_count
 );
 
@@ -74,8 +74,10 @@ impl ParseArgs for PlayMacro {
     type Args<'a> = char;
 
     fn parse(&self, argv: Argv<'_>) -> Result<char, ArgError> {
-        register_word(argv, |name| name == '@' || is_macro_register(name))?
-            .ok_or_else(|| ArgError::Invalid("expected a register".to_owned()))
+        register_word(argv, |name| {
+            matches!(name, '@' | ':') || is_macro_register(name)
+        })?
+        .ok_or_else(|| ArgError::Invalid("expected a register".to_owned()))
     }
 }
 
