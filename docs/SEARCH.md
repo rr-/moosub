@@ -1,0 +1,55 @@
+# Search syntax
+
+`/` searches down, `?` up; `n` and `N` repeat it. The pattern is a regex
+(smartcase: all lowercase ignores case, any capital makes it exact; `\c`
+and `\C` force either). Typed in the prompt, a search is
+
+    /pattern/@column/offset
+
+Everything after the pattern's closing slash is optional. Going up, `?`
+is the delimiter: `?pattern?@column?offset`. A slash inside the pattern
+is written `\/` (and `\?` going up, which is a literal `?`).
+
+## Column
+
+By default a search looks in every column of every line, languages that
+are not on screen included (`:set search_all_columns=false` keeps it in
+the column being edited). `@` after the pattern picks one:
+
+| Suffix | Looks in |
+| --- | --- |
+| `@s` | style |
+| `@a` | actor |
+| `@t` | text, the language being edited |
+| `@n` | note |
+| `@ja`, `@en`, `@pl` | that language, wherever the line has it: shown or not |
+
+A name of two or more letters is a language key; the single letters are
+the fields above. Anything else (`@x`) flashes an error naming the valid
+ones. A match in a language that is neither the text nor the note moves
+to its subtitle, but there is no cursor to put on it.
+
+    /mako/@a        the actor column only
+    /hello/@ja      Japanese text
+    ?hello?@en      upwards, in English
+
+## Offset
+
+As in vim, an offset says where the cursor lands from a match, and `n`
+and `N` keep it:
+
+| Offset | Lands |
+| --- | --- |
+| `e`, `e+1`, `e-2` | on the match's last character, moved by that many characters |
+| `s`, `s-1`, `b+2` | on its first character, moved likewise |
+| `+1`, `-2` | that many subtitles after or before the match's subtitle |
+
+The column comes before the offset: `/foo/@a/e`. Without a column the
+offset follows the slash directly: `/foo/e`.
+
+Not done: chained searches (`/foo/;/bar`).
+
+## `:s`
+
+`:s` takes no `@`: it edits the column being edited. `:s//x/` reuses the
+last search's pattern without its column and offset.

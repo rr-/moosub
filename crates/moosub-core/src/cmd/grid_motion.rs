@@ -671,11 +671,50 @@ mod tests {
         m.set_current(0);
         m.press("n");
         assert_eq!(m.current(), Some(4));
-        // a prefix picks its column all the same
-        "actor:narrator".clone_into(&mut m.core.editor.search.query);
+        // a suffix picks its column all the same
+        "narrator/@a".clone_into(&mut m.core.editor.search.query);
         m.set_current(0);
         m.press("n");
         assert_eq!(m.current(), Some(3));
+    }
+
+    #[test]
+    fn a_bad_column_suffix_flashes_what_is_valid() {
+        let mut m = searching("narrator/@x");
+        m.set_current(1);
+        m.press("n");
+        assert_eq!(m.current(), Some(1));
+        assert!(m.flash().is_some_and(|flash| flash.contains("@a actor")));
+    }
+
+    #[test]
+    fn a_line_offset_lands_on_the_subtitle_beyond_the_match_and_n_keeps_it() {
+        let mut m = Machine::with_texts(&["a", "foo", "b", "c", "foo", "d"]);
+        "foo/+1".clone_into(&mut m.core.editor.search.query);
+        m.set_current(0);
+        m.press("n");
+        assert_eq!(m.current(), Some(2));
+        m.press("n");
+        assert_eq!(m.current(), Some(5));
+        m.press("N");
+        assert_eq!(m.current(), Some(2));
+    }
+
+    #[test]
+    fn an_end_offset_lands_the_text_cursor_on_the_last_character() {
+        let mut m = Machine::with_texts(&["x foo bar foo"]);
+        "foo/e".clone_into(&mut m.core.editor.search.query);
+        m.press("<enter>");
+        m.press("0 n");
+        assert_eq!(m.core.editor.modal.field_edit.as_ref().unwrap().cursor(), 4);
+        m.press("n");
+        assert_eq!(
+            m.core.editor.modal.field_edit.as_ref().unwrap().cursor(),
+            12
+        );
+        "foo/s-1".clone_into(&mut m.core.editor.search.query);
+        m.press("0 n");
+        assert_eq!(m.core.editor.modal.field_edit.as_ref().unwrap().cursor(), 1);
     }
 
     #[test]

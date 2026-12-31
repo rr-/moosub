@@ -14,7 +14,7 @@ use crate::cmd::{ArgError, CommandResult, Cx, Edit};
 use crate::cmd::{Argv, Motion, MotionCx, ParseArgs};
 use crate::document::Document;
 use crate::document::SearchField;
-use crate::document::subs_query::{SearchOptions, find_matches, split_column};
+use crate::document::subs_query::{Languages, Offset, SearchOptions, find_matches, parse_search};
 use crate::field_edit::FieldName;
 use crate::state::VimMode;
 
@@ -27,20 +27,20 @@ command!(
     SearchStep<false>,
     AsMotion,
     "search_next",
-    "move to the next search match, in the search's direction",
+    "move to the next search match, in the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md)",
     jumps()
 );
 command!(
     SearchStep<true>,
     AsMotion,
     "search_previous",
-    "move to the previous search match, against the search's direction",
+    "move to the previous search match, against the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md)",
     jumps()
 );
 
 impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
     /// The fields the flags pick; `None` for none, where the query's
-    /// column prefix and the `search_all_columns` setting pick them.
+    /// column suffix and the `search_all_columns` setting pick them.
     type Args<'a> = Option<SearchOptions>;
 
     /// `--text`, `--note`, `--style`, `--actor` pick the fields, `--all`
@@ -55,6 +55,7 @@ impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
             style: false,
             actor: false,
             all_fields: false,
+            languages: Languages::None,
         };
         for word in argv.iter() {
             let flag = match word {
@@ -72,7 +73,8 @@ impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {
 }
 
 /// Where a search stands: a line, a column (its
-/// [`SearchField::column_rank`]) and the offset of a match in it.
+/// [`SearchField::column_rank`], the languages shown in neither after
+/// them) and the offset of a match in it.
 type Position = (usize, u8, usize);
 
 /// The match after `origin` (before it, `backward`), and whether the
@@ -91,6 +93,39 @@ fn step(positions: &[Position], origin: Position, backward: bool) -> (Position, 
             Some(&position) => (position, false),
             None => (positions[0], true),
         }
+    }
+}
+
+/// `byte` of `text` moved `by` characters, kept inside the text (on its
+/// last character at most, where a cursor can be).
+fn shift_chars(text: &str, byte: usize, by: i64) -> usize {
+    let last = text.char_indices().next_back().map_or(0, |(at, _)| at);
+    let mut at = byte.min(last);
+    for _ in 0..by.unsigned_abs() {
+        at = if by < 0 {
+            text[..at].char_indices().next_back().map_or(0, |(i, _)| i)
+        } else {
+            text[at..]
+                .chars()
+                .next()
+                .map_or(at, |c| (at + c.len_utf8()).min(last))
+        };
+    }
+    at
+}
+
+/// Where the cursor stops for the match `span` of `text` with `offset`.
+fn offset_position(text: &str, span: (usize, usize), offset: Option<Offset>) -> usize {
+    match offset {
+        Some(Offset::Start(by)) => shift_chars(text, span.0, by),
+        Some(Offset::End(by)) => {
+            let end = text[..span.1]
+                .char_indices()
+                .next_back()
+                .map_or(span.0, |(at, _)| at);
+            shift_chars(text, end, by)
+        }
+        _ => span.0,
     }
 }
 
@@ -115,18 +150,32 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
             return None;
         }
         editor.show_search();
-        let (prefix, query) = split_column(&editor.search.query);
-        let active = editor.modal.normal_field.search_field();
-        let options = match (prefix, flags) {
-            (None, Some(flags)) => flags,
-            _ => SearchOptions::for_columns(prefix, editor.settings.search_all_columns, active),
+        let spec = match parse_search(&editor.search.query, editor.search.backward) {
+            Ok(spec) => spec,
+            Err(message) => {
+                editor.flash(message);
+                return None;
+            }
         };
-        let results = find_matches(subs.iter(), query, options);
+        let active = editor.modal.normal_field.search_field();
+        let options = match (&spec.column, flags) {
+            (None, Some(flags)) => flags,
+            (column, _) => SearchOptions::for_columns(
+                column.as_ref(),
+                editor.settings.search_all_columns,
+                active,
+            ),
+        };
+        let results = find_matches(subs.iter(), &spec.pattern, &options);
         if results.is_empty() {
             let message = format!("No matches: {}", editor.search.query);
             editor.flash(message);
             return None;
         }
+        let line_offset = match spec.offset {
+            Some(Offset::Lines(by)) => by,
+            _ => 0,
+        };
         let current = subs.current_sub().unwrap_or(0);
         // in text normal mode the search starts from the text cursor and
         // lands it on the match, in whichever column that is
@@ -145,22 +194,29 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
         // Python does, line by line and in a line column by column
         let mut positions: Vec<Position> = Vec::with_capacity(results.len());
         for result in &results {
+            let line = subs.line(result.index);
             for found in &result.fields {
                 let rank = found.field.column_rank();
+                let text = found.field.of(line);
                 positions.extend(
-                    found
-                        .spans
-                        .iter()
-                        .map(|&(start, _)| (result.index, rank, start)),
+                    found.spans.iter().map(|&span| {
+                        (result.index, rank, offset_position(text, span, spec.offset))
+                    }),
                 );
+            }
+            for (at, (_, spans)) in (4u8..).zip(&result.languages) {
+                positions.extend(spans.iter().map(|&(start, _)| (result.index, at, start)));
             }
         }
         positions.sort_unstable();
         let backward = editor.search.backward != REVERSE;
+        // a line offset moved the cursor off the match's line: step
+        // from the line the match would be on
+        let from = usize::try_from(i64::try_from(current).unwrap_or(0) - line_offset).unwrap_or(0);
         let origin = match in_field {
-            Some((field, cursor)) => (current, field.column_rank(), cursor),
-            None if backward => (current, 0, 0),
-            None => (current, u8::MAX, usize::MAX),
+            Some((field, cursor)) => (from, field.column_rank(), cursor),
+            None if backward => (from, 0, 0),
+            None => (from, u8::MAX, usize::MAX),
         };
         let (mut target, mut wrapped) = (origin, false);
         for _ in 0..count.unwrap_or(1).max(1) {
@@ -171,7 +227,7 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
         let only_match = if in_field.is_some() {
             target == origin
         } else {
-            target.0 == current
+            target.0 == from
         };
         if !wrapped {
             editor.clear_flash();
@@ -182,10 +238,15 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
         } else {
             editor.flash("search hit BOTTOM, continuing at TOP");
         }
-        if in_field.is_some() {
+        if in_field.is_some() && line_offset == 0 && target.1 < 4 {
             editor.place_text_cursor(FieldName::of_search_field(ranked(target.1)), target.2);
         }
-        Some(target.0)
+        let line = i64::try_from(target.0).unwrap_or(0) + line_offset;
+        Some(
+            usize::try_from(line)
+                .unwrap_or(0)
+                .min(subs.count().saturating_sub(1)),
+        )
     }
 }
 
@@ -259,7 +320,7 @@ fn star_word(text: &str, cursor: usize) -> Option<Range<usize>> {
 /// `\<word\>`) when it is all word characters, and ignoring case, as
 /// `*` takes no notice of an upper-case letter (vim's `smartcase`).
 fn word_query(word: &str) -> String {
-    let escaped = regex::escape(word);
+    let escaped = regex::escape(word).replace('/', r"\/");
     if word.chars().all(is_keyword) {
         format!(r"\<{escaped}\>\c")
     } else {

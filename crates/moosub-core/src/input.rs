@@ -3480,7 +3480,7 @@ mod tests {
     }
 
     #[test]
-    fn a_column_prefix_searches_that_column_only() {
+    fn a_column_suffix_searches_that_column_only() {
         let mut m = with_texts(&["a", "mako", "b"]);
         m.core
             .documents
@@ -3491,7 +3491,7 @@ mod tests {
             .line_mut(2)
             .actor = "Mako".into();
         m.core.sync_merged_edit();
-        m.press("/ a c t o r : m a k o <enter>");
+        m.press("/ m a k o / @ a <enter>");
         assert_eq!(m.current(), Some(2));
         assert_eq!(m.core.editor.modal.normal_field, FieldName::Actor);
         m.press("n");

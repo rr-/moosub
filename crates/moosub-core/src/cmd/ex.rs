@@ -13,7 +13,7 @@
 
 use crate::cmd::document::substitute_words;
 use crate::cmd::{self, Argv, CommandError, CommandResult, Moves, Registry, Span};
-use crate::document::subs_query::split_column;
+use crate::document::subs_query::parse_search;
 use crate::document::{Selection, SubsNamespace};
 use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
@@ -186,7 +186,7 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
 
 /// As in vim, an empty `:s` pattern is the last search's, and a pattern
 /// typed becomes the last search, for `n` and for the next `:s//`. A
-/// search's column prefix (`/actor:mako`) is left out: `:s` edits text.
+/// search's column and offset (`/mako/@a/e`) are left out: `:s` edits text.
 fn last_search_pattern(core: &mut Core, pattern: &mut String) -> CommandResult {
     let search = &mut core.editor.search;
     if pattern.is_empty() {
@@ -195,9 +195,13 @@ fn last_search_pattern(core: &mut Core, pattern: &mut String) -> CommandResult {
                 "No previous regular expression".to_owned(),
             ));
         }
-        split_column(&search.query).1.clone_into(pattern);
+        // the column and offset a search typed are left out: `:s` edits
+        // the focused column's text
+        *pattern = parse_search(&search.query, search.backward)
+            .map_or_else(|_| search.query.clone(), |spec| spec.pattern);
     } else {
-        pattern.clone_into(&mut search.query);
+        // a slash in it would end the pattern of the search it becomes
+        search.query = pattern.replace('/', r"\/");
     }
     search.hidden = false;
     Ok(())

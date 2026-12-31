@@ -24,8 +24,9 @@ release ([export](docs/EXPORT.md)).
 - Editing is modal like vim, in the grid (`d3j`, `P`) and inside a line
   (`ci"`): a subtitle is vim's line and its `\N` rows the screen lines,
   so `j` goes by subtitle and `gj` by row. `/` searches every column
-  and takes the cursor to the match, `/actor:mako` only the actors
-  (`:set search_all_columns=false` keeps it in the column being edited).
+  and takes the cursor to the match, `/mako/@a` only the actors, `/foo/e`
+  lands on the match's end as vim (`:set search_all_columns=false` keeps
+  it in the column being edited; see docs/SEARCH.md).
   Everything else is one of
   200-odd `:` commands, with counts, ranges and completion. New to
   modal editing? `:tutor` walks through it; coming from Aegisub,

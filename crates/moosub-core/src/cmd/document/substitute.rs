@@ -390,6 +390,14 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_pattern_is_the_last_search_without_its_column_and_offset() {
+        let (mut core, registry) = with_texts(&["one two one"]);
+        "one/@a/e".clone_into(&mut core.editor.search.query);
+        ex(&mut core, &registry, "s//1/g");
+        assert_eq!(texts(&core), ["1 two 1"]);
+    }
+
+    #[test]
     fn an_empty_pattern_is_the_last_search() {
         let (mut core, registry) = with_texts(&["one two one"]);
         "one".clone_into(&mut core.editor.search.query);

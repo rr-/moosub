@@ -686,8 +686,8 @@ settings_group! {
     trust_all_scripts: bool = true;
     spellcheck_enabled: bool = true;
     /// `/`, `?`, `n` and `N` look in every column (style, actor, text,
-    /// note), and a match in another column moves the focus there; off:
-    /// only in the column being edited. A prefix (`/actor:mako`) picks
+    /// note, every language), and a match in another column moves the focus there; off:
+    /// only in the column being edited. A suffix (`/mako/@a`) picks
     /// one column either way.
     search_all_columns: bool = true;
 }

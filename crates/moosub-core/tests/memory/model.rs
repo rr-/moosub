@@ -123,20 +123,21 @@ fn searching_allocates_per_query_not_per_line() {
         ..SearchOptions::default()
     };
     // no line matches: all that is allocated is compiling the query
-    let (none, small_usage) = common::measure(|| find_matches(&small, "zebra", options));
+    let (none, small_usage) = common::measure(|| find_matches(&small, "zebra", &options));
     assert!(none.is_empty());
-    let (none, large_usage) = common::measure(|| find_matches(&large, "zebra", options));
+    let (none, large_usage) = common::measure(|| find_matches(&large, "zebra", &options));
     assert!(none.is_empty());
     eprintln!("miss: small {small_usage:?}, large {large_usage:?}");
     assert_eq!(large_usage.allocations, small_usage.allocations);
     assert_eq!(large_usage.peak, small_usage.peak);
 
     // every line matches: a result per line and little else
-    let (hits, usage) = common::measure(|| find_matches(&large, "fox", SearchOptions::default()));
+    let (hits, usage) = common::measure(|| find_matches(&large, "fox", &SearchOptions::default()));
     assert_eq!(hits.len(), LINES);
     let per_hit = usage.retained / LINES;
     eprintln!("hit: {per_hit} B/hit, {usage:?}");
-    assert!(per_hit <= 270, "{per_hit} B/hit");
+    // a hit's `languages` list is 24 bytes of the 283
+    assert!(per_hit <= 290, "{per_hit} B/hit");
 }
 
 #[derive(Default)]

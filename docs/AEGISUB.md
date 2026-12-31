@@ -25,7 +25,7 @@ shows the keys of the mode you are in, `<c-x>` finds any command.
 | --- | --- |
 | File > Open / Save / Save As | `:e PATH`, `:w`, `:saveas PATH`; `:oldfiles` for recent files |
 | Video > Open Video, Audio > Open Audio | `:video PATH`, `:audio PATH` |
-| Edit > Find / Replace | `/pattern` then `n`/`N`; `:s/pattern/replacement/g` |
+| Edit > Find / Replace | `/pattern` then `n`/`N` (`/pattern/@a` for one column, see SEARCH.md); `:s/pattern/replacement/g` |
 | Subtitle > Styles Manager | `:styles` |
 | File > Properties | `:metadata` |
 | Timing > Shift Times | `:shift +300ms` |

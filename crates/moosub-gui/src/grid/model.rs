@@ -17,7 +17,9 @@ use moosub_core::burned::is_burned_in;
 use moosub_core::document::Document;
 use moosub_core::document::SearchField;
 use moosub_core::document::languages::{NOTE, column_keys, shows_neutral, text_of};
-use moosub_core::document::subs_query::{SearchOptions, compile_query, extend_spans, split_column};
+use moosub_core::document::subs_query::{
+    Column, SearchOptions, compile_query, extend_spans, parse_search,
+};
 use moosub_core::document::subtitle::{LineKind, SubtitleLine};
 use moosub_core::editor::{Editor, Modal};
 use moosub_core::field_edit::FieldName;
@@ -579,21 +581,32 @@ impl GridModel {
         }
     }
 
-    /// Compiles `query` (a column prefix taken off) if it changed, and
+    /// Compiles `query` (a column and offset taken off) if it changed, and
     /// takes the columns it is looked for in; whether any of that did.
     fn update_query(&mut self, editor: &Editor) -> bool {
-        let (prefix, query) = split_column(editor.search.highlighted());
+        let typed = editor.search.highlighted();
+        let backward = editor.search.backward;
+        let mut changed = false;
+        if self.search.backward != backward || self.search.typed != typed {
+            self.search.typed.clear();
+            self.search.typed.push_str(typed);
+            self.search.backward = backward;
+            // a bad suffix is the search command's to report: highlight as is
+            let (column, query) = parse_search(typed, backward)
+                .map_or((None, typed.to_owned()), |spec| (spec.column, spec.pattern));
+            self.search.column = column;
+            if put(&mut self.query, &query) {
+                self.search.pattern = (!self.query.is_empty()).then(|| compile_query(&self.query));
+                changed = true;
+            }
+        }
         let active = editor.modal.normal_field.search_field();
         let all_columns = editor.settings.search_all_columns;
-        let searched = SearchOptions::for_columns(prefix, all_columns, active);
+        let searched = SearchOptions::for_columns(self.search.column.as_ref(), all_columns, active);
         let columns = Some((searched, active));
-        let columns_changed = self.search.columns != columns;
+        changed |= self.search.columns != columns;
         self.search.columns = columns;
-        if !put(&mut self.query, query) {
-            return columns_changed;
-        }
-        self.search.pattern = (!self.query.is_empty()).then(|| compile_query(&self.query));
-        true
+        changed
     }
 
     /// Updates the rows from `core`; whether any changed.
@@ -917,13 +930,18 @@ struct Search {
     /// The columns it looks in, and the one being edited, whose matches
     /// stand out.
     columns: Option<(SearchOptions, SearchField)>,
+    /// The query as typed, its direction, and the column it names: what
+    /// `pattern` was made from.
+    typed: String,
+    backward: bool,
+    column: Option<Column>,
 }
 
 /// Finds the search matches of `row` again, in the columns searched.
 fn update_matches(row: &mut Row, line: &SubtitleLine, columns: &[ColumnView], search: &Search) {
-    let (searched, active) = search
-        .columns
-        .unwrap_or((SearchOptions::ALL, SearchField::Text));
+    let everywhere = (SearchOptions::ALL, SearchField::Text);
+    let (searched, active) = search.columns.as_ref().unwrap_or(&everywhere);
+    let active = *active;
     let find = |field: SearchField, text: &str, out: &mut Vec<(usize, usize)>| {
         out.clear();
         if let Some(pattern) = search.pattern.as_ref().filter(|_| searched.includes(field)) {
@@ -1106,7 +1124,7 @@ mod tests {
         core.editor.modal.normal_field = FieldName::Actor;
         assert!(model.update(&core));
         assert_eq!(model.rows[0].active_matches, COLUMN_ACTOR);
-        "text:mako".clone_into(&mut core.editor.search.query);
+        "mako/@t".clone_into(&mut core.editor.search.query);
         assert!(model.update(&core));
         let row = &model.rows[0];
         assert!(row.matches(COLUMN_ACTOR).is_empty());
