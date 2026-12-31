@@ -1641,6 +1641,23 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_star_in_the_grid_searches_the_current_subtitle_s_first_word() {
+        let mut m = Machine::new(4);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        for (index, text) in [r"{\i1}- \Nfoo bar", "foobar", "foo, a", "a foo"]
+            .into_iter()
+            .enumerate()
+        {
+            subs.line_mut(index).text = text.to_owned();
+        }
+        m.bind("timing", "*", &["search_word"]);
+        m.press("T g g *");
+        assert_eq!(m.current(), Some(2));
+        m.press("*");
+        assert_eq!(m.current(), Some(3));
+    }
+
+    #[test]
     fn a_bound_ctrl_v_types_the_next_key_as_it_is() {
         let mut m = Machine::editing("ab", 0);
         m.bind("text_insert", "<c-v>", &["await_char", "insert_literal"]);

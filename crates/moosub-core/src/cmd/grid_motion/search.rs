@@ -12,6 +12,7 @@ use crate::cmd::{Argv, Motion, MotionCx, ParseArgs};
 use crate::document::Document;
 use crate::document::SearchField;
 use crate::document::subs_query::{SearchOptions, find_matches};
+use crate::state::VimMode;
 
 /// `search_next` (`REVERSE` false) or `search_previous`: the next match in
 /// the search's direction, or against it.
@@ -175,6 +176,30 @@ impl ParseArgs for SearchWord {
 
 /// `word` as a search query: literal, and between word boundaries
 /// (vim's `\<word\>`) when it is all word characters.
+/// A subtitle text's first word: its first run of letters, digits and
+/// underscores, override tags (`{\i1}`) and escapes (`\N`) skipped.
+fn first_word(text: &str) -> Option<&str> {
+    let mut chars = text.char_indices();
+    while let Some((start, character)) = chars.next() {
+        match character {
+            '{' => {
+                chars.find(|&(_, character)| character == '}');
+            }
+            '\\' => {
+                chars.next();
+            }
+            _ if character.is_alphanumeric() || character == '_' => {
+                let end = text[start..]
+                    .find(|character: char| !(character.is_alphanumeric() || character == '_'))
+                    .map_or(text.len(), |length| start + length);
+                return Some(&text[start..end]);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn word_query(word: &str) -> String {
     let escaped = regex::escape(word);
     if word
@@ -189,14 +214,27 @@ fn word_query(word: &str) -> String {
 
 impl Edit for SearchWord {
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, backward: bool) -> CommandResult {
+        let in_field = matches!(
+            cx.editor().modal.mode,
+            VimMode::TextNormal | VimMode::TextVisual | VimMode::TextInsert
+        );
+        let found = if in_field {
+            cx.editor_mut().modal.field_edit.as_mut().and_then(|edit| {
+                let range = inner_word(edit, false)?;
+                let query = word_query(&edit.buffer()[range.clone()]);
+                // from the word's start, so `#` doesn't land on the word
+                edit.set_cursor(range.start);
+                Some(query)
+            })
+        } else {
+            // in the grid, the current subtitle's first word, as vim's `*`
+            // at a line's start takes the word after the cursor
+            cx.document().ok().and_then(|document| {
+                let subs = &document.subs;
+                first_word(&subs.line(subs.current_sub()?).text).map(word_query)
+            })
+        };
         let editor = cx.editor_mut();
-        let found = editor.modal.field_edit.as_mut().and_then(|edit| {
-            let range = inner_word(edit, false)?;
-            let query = word_query(&edit.buffer()[range.clone()]);
-            // from the word's start, so `#` doesn't land on the word itself
-            edit.set_cursor(range.start);
-            Some(query)
-        });
         let Some(query) = found else {
             editor.flash("No word under the cursor");
             return Ok(());
