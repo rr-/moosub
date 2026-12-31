@@ -119,7 +119,10 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
     let unknown = || CommandError::Unknown(raw.to_owned());
     // `:s` takes its pattern as typed: shlex would eat the backslashes
     let words = match substitute_words(raw) {
-        Some(words) => words.into(),
+        Some(mut words) => {
+            last_search_pattern(core, &mut words[1])?;
+            words.into()
+        }
         None => split_words(raw).ok_or_else(unknown)?,
     };
     let Some(first) = words.first() else {
@@ -177,6 +180,24 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
         open.document.subs.selection = None;
     }
     result
+}
+
+/// As in vim, an empty `:s` pattern is the last search's, and a pattern
+/// typed becomes the last search, for `n` and for the next `:s//`.
+fn last_search_pattern(core: &mut Core, pattern: &mut String) -> CommandResult {
+    let search = &mut core.editor.search;
+    if pattern.is_empty() {
+        if search.query.is_empty() {
+            return Err(CommandError::Failed(
+                "No previous regular expression".to_owned(),
+            ));
+        }
+        search.query.clone_into(pattern);
+    } else {
+        pattern.clone_into(&mut search.query);
+    }
+    search.hidden = false;
+    Ok(())
 }
 
 fn goto_address(core: &mut Core, address: Address, raw: &str) -> CommandResult {

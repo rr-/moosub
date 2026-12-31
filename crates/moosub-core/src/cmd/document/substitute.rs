@@ -5,7 +5,8 @@
 //! group in the replacement, and `\n` a hand break. Flags: `g` replaces
 //! every match in a line, not just the first; `i` ignores case. Without a
 //! range it works on the current line (or the selection); `:%s` on every
-//! line.
+//! line. As in vim, an empty pattern (`:s//x/`) is the last search's, and
+//! a pattern typed becomes the last search.
 //!
 //! Differences from Python: patterns are the `regex` crate's, which has
 //! Python's syntax for what both have but no backreferences or
@@ -321,7 +322,7 @@ mod tests {
 
     #[test]
     fn substitutes() {
-        let cases: [(&[&str], &[&str], &[&str]); 11] = [
+        let cases: [(&[&str], &[&str], &[&str]); 12] = [
             (
                 &["Wait... what...", "No.", "Hmm..."],
                 &[r"%s/\.\.\./…/g"],
@@ -341,6 +342,8 @@ mod tests {
             (&["a/b"], &[r"s#/#\##"], &["a#b"]),
             (&["ab"], &[r"s/(?P<x>a)/[\g<x>\g<0>]/"], &["[aa]b"]),
             (&["a.b"], &[r"s/\./\\/"], &[r"a\b"]),
+            // an empty pattern is the last one, a typed one's included
+            (&["a b a"], &["s/a/x/", "s//y/"], &["x b y"]),
         ];
         for (lines, commands, expected) in cases {
             let (mut core, registry) = with_texts(lines);
@@ -361,6 +364,7 @@ mod tests {
                 "substitute: bad replacement: invalid group reference 2",
             ),
             ("s/z/x/", "pattern not found: z"),
+            ("s//x/", "No previous regular expression"),
         ];
         for (command, message) in cases {
             let (mut core, registry) = with_texts(&["abc"]);
@@ -369,6 +373,16 @@ mod tests {
             let flash = core.editor.flash.clone().unwrap_or_default();
             assert!(flash.starts_with(message), "{command}: {flash}");
         }
+    }
+
+    #[test]
+    fn an_empty_pattern_is_the_last_search() {
+        let (mut core, registry) = with_texts(&["one two one"]);
+        "one".clone_into(&mut core.editor.search.query);
+        ex(&mut core, &registry, "s//1/g");
+        assert_eq!(texts(&core), ["1 two 1"]);
+        ex(&mut core, &registry, "s/two/2/");
+        assert_eq!(core.editor.search.query, "two");
     }
 
     #[test]
