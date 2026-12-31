@@ -625,6 +625,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `registers` | list what the registers hold |
 | `reload_bindings` | apply the user's bindings.txt again, after editing it |
 | `request_quit` | quit the app, refusing if there are unsaved changes |
+| `reselect_visual` | select the last visual selection again (vim's gv): the field's from text normal mode, the lines' from timing mode |
 | `reset_playback_speed` | reset the playback speed to 1.0 |
 | `resize_sub` | set the selected subtitles' start or end time to a given pts |
 | `saveas` | save the active document to another file and carry on in that one, refusing to replace an existing file |

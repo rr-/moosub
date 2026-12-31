@@ -214,6 +214,9 @@ pub struct FieldEdit {
     /// what each character typed so far took the place of (`None` where
     /// it went past the line's end), so backspace can put it back.
     pub replaced: Option<Vec<Option<char>>>,
+    /// The last visual selection's anchor and cursor, from when visual
+    /// mode ended, for `gv` (`reselect_visual`).
+    pub last_visual: Option<(usize, usize)>,
 }
 
 /// What a counted insert remembers to repeat the text typed in it.
@@ -250,6 +253,7 @@ impl FieldEdit {
             linewise_rows: None,
             insert_repeat: None,
             replaced: None,
+            last_visual: None,
         };
         edit.set_cursor(cursor);
         edit
@@ -423,7 +427,13 @@ impl FieldEdit {
     }
 
     /// Sets visual mode's other end, floored to a character boundary.
+    /// Clearing it remembers the selection in [`Self::last_visual`].
     pub fn set_visual_anchor(&mut self, anchor: Option<usize>) {
+        if anchor.is_none()
+            && let Some(old) = self.visual_anchor
+        {
+            self.last_visual = Some((old, self.cursor));
+        }
         self.visual_anchor = anchor.map(|anchor| self.buffer.floor_char_boundary(anchor));
     }
 

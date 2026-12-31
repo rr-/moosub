@@ -5,15 +5,51 @@ use std::ops::Range;
 use crate::cmd::field::helpers::toggle_case_range;
 use crate::cmd::field::{Plain, commit_to, cut, text_in, visible_spec, yanked_message};
 use crate::cmd::field_base::spec;
-use crate::cmd::{CommandResult, Cx, Handler, Spec};
+use crate::cmd::{CommandError, CommandResult, Cx, Handler, Spec};
 use crate::editor::{Editor, Modal};
 use crate::field_edit::FieldEdit;
 use crate::registers::{RegisterName, Registers, WriteKind};
 use crate::state::VimMode;
 
-pub(super) fn all() -> [(Spec, Handler); 7] {
+/// `gv`: back into visual mode over the last selection. In a field it is
+/// the field's last one; elsewhere the lines' selection, which leaving
+/// visual mode keeps.
+fn reselect(cx: &mut Cx<'_>, _: usize) -> CommandResult {
+    let (document, editor, _) = cx.parts();
+    if matches!(editor.modal.mode, VimMode::TextNormal | VimMode::TextVisual)
+        && let Some(edit) = editor.modal.field_edit.as_mut()
+    {
+        let Some((anchor, cursor)) = edit.last_visual else {
+            editor.flash("no previous visual selection".to_owned());
+            return Ok(());
+        };
+        edit.set_cursor(cursor);
+        edit.set_visual_anchor(Some(anchor));
+        editor.set_mode(VimMode::TextVisual);
+        return Ok(());
+    }
+    let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
+    let Some(active) = subs.selection.as_ref().map(|selection| selection.active) else {
+        editor.flash("no previous visual selection".to_owned());
+        return Ok(());
+    };
+    subs.goto(active);
+    editor.modal.input.clear();
+    editor.set_mode(VimMode::Visual);
+    Ok(())
+}
+
+pub(super) fn all() -> [(Spec, Handler); 8] {
     let plain = |spec, run: Plain| (spec, Handler::edit(run));
     [
+        plain(
+            visible_spec(
+                "reselect_visual",
+                "select the last visual selection again (vim's gv): the field's from text \
+                 normal mode, the lines' from timing mode",
+            ),
+            Plain::Cx(reselect),
+        ),
         plain(
             spec("field_visual_delete", "delete the visual selection"),
             Plain::Cx(delete),

@@ -1487,6 +1487,32 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_gv_selects_the_field_s_last_visual_area_again() {
+        let mut m = Machine::editing("foo bar baz", 0);
+        m.bind("text_normal", "gv", &["reselect_visual"]);
+        m.press("g v");
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        m.press("v e <esc> $ g v");
+        assert_eq!(m.mode(), VimMode::TextVisual);
+        assert_eq!(m.field().1, 2);
+        m.press("d");
+        assert_eq!(m.field().0, " bar baz");
+    }
+
+    #[test]
+    fn a_bound_gv_selects_the_last_lines_again() {
+        let mut m = Machine::timing(5);
+        m.bind("timing", "gv", &["reselect_visual"]);
+        m.press("j v j j <esc> T g g");
+        assert_eq!(m.mode(), VimMode::Timing);
+        m.press("g v");
+        assert_eq!(m.mode(), VimMode::Visual);
+        assert_eq!(m.current(), Some(3));
+        let selection = m.subs().selection.as_ref().unwrap();
+        assert_eq!((selection.anchor, selection.active), (1, 3));
+    }
+
+    #[test]
     fn a_mark_goes_back_to_its_line_where_it_moved() {
         let mut m = Machine::timing(5);
         m.press("j j m a g g ` a");
