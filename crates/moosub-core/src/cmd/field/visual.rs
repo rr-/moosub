@@ -112,9 +112,12 @@ fn delete(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 
 fn yank(editor: &mut Editor, _: usize) {
     if let Some((edit, registers, name, range)) = selected(editor) {
+        let start = range.start;
         let text = text_in(edit, range).unwrap_or_default();
         registers.set_text(name, WriteKind::Yank, text, false);
         let message = yanked_message(text);
+        // as in vim, the cursor goes to the start of the yanked text
+        edit.set_cursor(start);
         editor.flash(message);
     }
     exit(editor);
@@ -222,7 +225,8 @@ mod tests {
         run(&mut core, &registry, "field_visual_yank", &[]);
         assert_eq!(clipboard(&core), ("foo", false));
         assert_eq!(core.editor.flash.as_deref(), Some("yanked: foo"));
-        assert_eq!(state(&core), ("foo bar", 2));
+        // the cursor goes to the start of the selection, as in vim
+        assert_eq!(state(&core), ("foo bar", 0));
         assert_normal(&core);
     }
 

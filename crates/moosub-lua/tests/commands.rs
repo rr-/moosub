@@ -3538,8 +3538,8 @@ fn yank_copies_the_lines_flashes_and_leaves_visual_mode() {
     keys.press("j v j y");
     assert_eq!(keys.core.editor.flash.as_deref(), Some("yanked 2 subs"));
     assert_eq!(keys.core.editor.modal.mode, VimMode::TextNormal);
-    // yanking never moves the cursor
-    assert_eq!(keys.current(), Some(2));
+    // the cursor goes to the first yanked line, as in vim
+    assert_eq!(keys.current(), Some(1));
     let lines = keys.core.editor.registers.unnamed().lines().unwrap();
     let yanked: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
     assert_eq!(yanked, ["line 1", "line 2"]);

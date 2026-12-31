@@ -188,7 +188,7 @@ impl ParseArgs for SubYankStandIn {
 impl Operator for SubYankStandIn {
     fn run(&self, cx: &mut Cx<'_>, span: Span, count: Option<u32>, (): ()) -> CommandResult {
         let (document, editor, _) = cx.parts();
-        let subs = &document.ok_or(CommandError::NoDocument)?.subs;
+        let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
         let wanted = span_lines(subs, span, count);
         let all = subs.lines();
         editor.registers.set_lines(
@@ -200,6 +200,11 @@ impl Operator for SubYankStandIn {
         editor.flash(format!("yanked {n} sub{}", if n == 1 { "" } else { "s" }));
         if editor.modal.mode == VimMode::Visual {
             editor.set_mode(VimMode::Normal);
+        }
+        if let Some(&first) = wanted.first()
+            && subs.current_sub() != Some(first)
+        {
+            subs.set_current(Some(first));
         }
         Ok(())
     }

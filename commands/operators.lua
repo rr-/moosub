@@ -28,6 +28,10 @@ moosub.operator {
     if cx:mode() == "visual" then
       cx:normal_mode()
     end
+    -- as in vim, the cursor goes to the first yanked line (`yk`, `ygg`)
+    if span.first and span.first ~= cx:current() then
+      cx:set_current(span.first)
+    end
   end,
 }
 

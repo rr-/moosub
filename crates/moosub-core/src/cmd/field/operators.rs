@@ -123,11 +123,15 @@ impl FieldOperator for Yank {
         else {
             return Ok(());
         };
+        let start = range.start;
         let Some(text) = text_in(edit, range) else {
             return Ok(());
         };
         registers.set_text(name, WriteKind::Yank, text, false);
         let message = yanked_message(text);
+        // as in vim, the cursor goes to the start of the yanked text
+        // (`y0`, `yb`); `yw` leaves it where it is
+        edit.set_cursor(start);
         editor.flash(message);
         Ok(())
     }
@@ -271,7 +275,8 @@ mod tests {
         operate(&mut core, &registry, "field_yank", 0..3);
         assert_eq!(clipboard(&core), ("foo", false));
         assert_eq!(core.editor.flash.as_deref(), Some("yanked: foo"));
-        assert_eq!(state(&core), ("foo bar", 4));
+        // the cursor goes to the start of the yank, as in vim
+        assert_eq!(state(&core), ("foo bar", 0));
     }
 
     #[test]

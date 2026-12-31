@@ -1482,6 +1482,21 @@ mod tests {
     }
 
     #[test]
+    fn a_yank_leaves_the_cursor_on_the_start_of_what_it_took() {
+        for (keys, current) in [("v j j y", 0), ("j y g g", 0), ("j j y k", 1), ("y j", 0)] {
+            let mut m = Machine::timing(5);
+            m.press(keys);
+            assert_eq!(m.current(), Some(current), "{keys}");
+        }
+        let mut m = Machine::editing("foo bar", 0);
+        m.press("w v e y P");
+        assert_eq!(m.field().0, "foo barbar");
+        let mut m = Machine::editing("foo bar", 0);
+        m.press("$ y 0");
+        assert_eq!(m.field().1, 0);
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");
