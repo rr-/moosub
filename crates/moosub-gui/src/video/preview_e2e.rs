@@ -119,6 +119,13 @@ fn a_postprocess_line_reaches_the_panes_libass_track() {
     };
     let mut app = App::open(&[bsub], options).unwrap();
     let (session, registry) = app.session_and_registry();
+    // the default asks before running a document's scripts
+    session
+        .core
+        .editor
+        .settings
+        .set_by_name("trust_all_scripts", "on")
+        .unwrap();
     let command = format!("video {}", clip.display());
     ex::execute(&mut session.core, registry, &command).unwrap();
     // the raw line first, then the script's event once the background

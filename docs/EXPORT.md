@@ -35,7 +35,7 @@ Exit codes:
 
 Unlike the editor, it never writes a scripted line as it is: a release
 cannot silently lose its effects. Scripts run if `trust_all_scripts` is on
-(the default) or were trusted before (`:trust_scripts` in the editor).
+(off by default) or were trusted before (`:trust_scripts` in the editor).
 
 Scripts that read video frames or autobreak with a video's shape need
 ffmpeg and ffprobe; build without the default `video` feature to leave

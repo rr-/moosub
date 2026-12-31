@@ -683,7 +683,7 @@ settings_group! {
     fonts_dir: String = String::new();
     /// Run the documents' `[scripts]` without asking first; off: ask once
     /// for each version of a file's scripts (for opening others' files).
-    trust_all_scripts: bool = true;
+    trust_all_scripts: bool = false;
     spellcheck_enabled: bool = true;
     /// `/`, `?`, `n` and `N` look in every column (style, actor, text,
     /// note, every language), and a match in another column moves the focus there; off:

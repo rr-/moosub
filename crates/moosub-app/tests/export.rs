@@ -56,6 +56,13 @@ fn same_bytes(file: &str, text: &str, scripted: bool) {
     let paths = Paths::under(&dir.path().join("config"));
     let source = dir.path().join(file);
     fs::write(&source, text).unwrap();
+    // the default asks before running a document's scripts
+    fs::create_dir_all(paths.config_dir()).unwrap();
+    fs::write(
+        paths.config_dir().join("settings.txt"),
+        "trust_all_scripts = on\n",
+    )
+    .unwrap();
     let mut app = App::open(
         std::slice::from_ref(&source),
         Options {

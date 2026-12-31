@@ -448,6 +448,7 @@ def twice(): pass
     fn settings() -> Settings {
         Settings {
             autobreak: false,
+            trust_all_scripts: true,
             ..Settings::default()
         }
     }

@@ -73,7 +73,9 @@ impl Fixture {
         let dir = TempDir::new().unwrap();
         let paths = Paths::under(&dir.path().join("config"));
         fs::write(dir.path().join(file), text).unwrap();
-        Self { dir, paths }
+        let fixture = Self { dir, paths };
+        fixture.trust(true);
+        fixture
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -86,8 +88,14 @@ impl Fixture {
 
     /// Turns `trust_all_scripts` off in the user's settings file.
     fn distrust(&self) {
+        self.trust(false);
+    }
+
+    /// Sets `trust_all_scripts` in the user's settings file (a document
+    /// starts out trusted here: the setting's default is to ask).
+    fn trust(&self, all: bool) {
         let settings = Settings {
-            trust_all_scripts: false,
+            trust_all_scripts: all,
             ..Settings::default()
         };
         fs::create_dir_all(self.paths.config_dir()).unwrap();
@@ -322,6 +330,12 @@ fn binary(config: &Path, args: &[&str]) -> std::process::Output {
 fn the_binary_exits_with_the_codes() {
     let fixture = Fixture::new("01.moo", &document(SCRIPTS, "twice"));
     let config = fixture.dir.path().join("xdg");
+    fs::create_dir_all(config.join("moosub")).unwrap();
+    let settings = Settings {
+        trust_all_scripts: true,
+        ..Settings::default()
+    };
+    save_settings(&settings, &config.join("moosub/settings.txt")).unwrap();
     let file = fixture.file("01.moo");
     let out = fixture.out();
     let run = binary(

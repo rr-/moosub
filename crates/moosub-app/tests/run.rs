@@ -52,6 +52,14 @@ impl Fixture {
         self.0.join("subs.ass")
     }
 
+    /// Settings that run a document's scripts without asking (the default
+    /// asks once for each version).
+    fn trust_all_scripts(&self) {
+        let config = self.0.join("config/moosub");
+        fs::create_dir_all(&config).unwrap();
+        fs::write(config.join("settings.txt"), "trust_all_scripts = on\n").unwrap();
+    }
+
     fn run(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_moosub"))
             .arg("run")
@@ -494,6 +502,7 @@ fn scripted_screenshot(fixture: &Fixture, path: &Path, postprocess: &str) -> Vec
 #[test]
 fn a_screenshot_with_subs_draws_the_scripts_events() {
     let fixture = Fixture::new();
+    fixture.trust_all_scripts();
     let Some(path) = with_video(&fixture) else {
         return;
     };
@@ -524,7 +533,6 @@ fn a_document_s_own_lint_runs_once_its_scripts_are_trusted() {
     let mut registry = Registry::new();
     builtin::register(&mut registry).unwrap();
     ex::execute(&mut core, &registry, "w").unwrap();
-    // (trust_all_scripts is on unless the user turned it off)
     let off = "set trust_all_scripts=off";
     let args = [
         path.to_str().unwrap(),
@@ -550,6 +558,7 @@ fn a_document_s_own_lint_runs_once_its_scripts_are_trusted() {
 #[test]
 fn a_failing_document_lint_is_reported_once() {
     let fixture = Fixture::new();
+    fixture.trust_all_scripts();
     let path = fixture.subtitles();
     let mut document = load_subtitles(&path).unwrap();
     set_scripts_source(
