@@ -1126,7 +1126,10 @@ mod tests {
         let registry = catalog();
         let mut keymap = Keymap::new();
         let mut bound = 0;
-        for line in BUNDLED_BINDINGS.lines() {
+        for line in BUNDLED_BINDINGS
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+        {
             let words: Vec<&str> = line.split_whitespace().collect();
             // search mode isn't ported, so `enter_mode` refuses it
             // a sequence binds only once every step's command is ported

@@ -4,7 +4,7 @@
 //! or the one typed before the key).
 //!
 //! `cmdline_complete` (`<tab>`) completes a command whose words are a
-//! path ([`PathArgs`]) from the disk, as vim's `:e` does: the entries of
+//! path ([`ArgCompletion`]) from the disk, as vim's `:e` does: the entries of
 //! the typed directory, a directory ending in `/`, `~` standing for the
 //! home directory, dotfiles only once a `.` is typed, and a space
 //! escaped with a backslash so the path stays one word.
@@ -16,7 +16,7 @@ use std::path::Path;
 use crate::cmd::ArgError;
 use crate::cmd::util::expand_home;
 use crate::cmd::{
-    self, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, PathArgs, Registry,
+    self, ArgCompletion, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry,
     Spec, Top, TopLevel, ex, no_args,
 };
 use crate::command_line::{CommandLineState, SEARCH_PROMPTS};
@@ -194,25 +194,29 @@ impl Edit for CmdlineComplete {
         let Some(mut line) = editor.modal.command_line.take_if(|line| !line.is_search()) else {
             return Ok(());
         };
+        let command_names = || {
+            registry
+                .ex_names()
+                .into_iter()
+                .map(|name| Cow::Owned(name.to_owned()))
+                .collect()
+        };
         line.complete(|command, prefix| {
             let Some(name) = command else {
-                return registry
-                    .ex_names()
-                    .into_iter()
-                    .map(|name| Cow::Owned(name.to_owned()))
-                    .collect();
+                return command_names();
             };
             let Ok(id) = registry.resolve_ex(name) else {
                 return Vec::new();
             };
             let entry = registry.entry(id);
             let cwd = || std::env::current_dir().unwrap_or_default();
-            match entry.spec.path_args {
-                PathArgs::None => entry.handler.arg_candidates(editor),
-                PathArgs::FromCwd => path_candidates(prefix, &cwd()),
-                PathArgs::FromDocument => {
+            match entry.spec.completion {
+                ArgCompletion::None => entry.handler.arg_candidates(editor),
+                ArgCompletion::FromCwd => path_candidates(prefix, &cwd()),
+                ArgCompletion::FromDocument => {
                     path_candidates(prefix, &document_dir.clone().unwrap_or_else(cwd))
                 }
+                ArgCompletion::CommandName => command_names(),
             }
         });
         editor.modal.command_line = Some(line);
@@ -403,6 +407,9 @@ mod tests {
             ("ent", &complete[..], "enter_mode"),
             ("set scrollo", &complete, "set scrolloff"),
             ("enter_mode vis", &complete, "enter_mode visual"),
+            // :help and :keys take a command's name
+            ("help enter_m", &complete, "help enter_mode"),
+            ("keys enter_m", &complete, "keys enter_mode"),
             ("red", &complete, "red"),
             ("red", &[complete[0]; 2], "redo"),
             ("red", &[complete[0]; 3], "red"),

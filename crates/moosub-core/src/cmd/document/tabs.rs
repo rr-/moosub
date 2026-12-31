@@ -45,7 +45,7 @@ command!(
     "new_tab",
     "open a subtitle file, or a new empty document, in a new tab",
     aliases(&["tabnew"]),
-    paths(crate::cmd::PathArgs::FromCwd)
+    completes(crate::cmd::ArgCompletion::FromCwd)
 );
 
 impl ParseArgs for NewTab {

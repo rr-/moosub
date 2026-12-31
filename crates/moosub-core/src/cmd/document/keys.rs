@@ -2,16 +2,18 @@
 //! help.
 //!
 //! Differences from Python: the popups are plain [`Overlay`] rows, so
-//! `<enter>` does not open a command's help from them. There is no
-//! argparse, so a command's help is its name, description, aliases and
-//! keys, with no usage line of its arguments. `:help` completes no
-//! command names (argument completion sees the editor, not the registry).
-//! Refusals are errors for the caller to flash.
+//! `<enter>` does not open a command's help from them. The built-in
+//! commands parse their words by hand, not with argparse, so a usage
+//! line shows only where one was written down ([`Spec::usage`]: every
+//! Lua command with declared `args`, and some built-ins); elsewhere it
+//! is the bare name. Refusals are errors for the caller to flash.
+//!
+//! [`Spec::usage`]: crate::cmd::Spec::usage
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::cmd::ArgError;
+use crate::cmd::{ArgCompletion, ArgError};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{CharPrompt, Editor, Overlay};
 use crate::keymap::{Binding, Mode, parse_binding_fields, spell_key, tokenize_keys};
@@ -58,7 +60,8 @@ command!(
     AsEdit,
     "bind",
     "add or replace a keybinding at runtime (same syntax as \
-     bindings.txt), saved to the user's bindings.txt"
+     bindings.txt), saved to the user's bindings.txt",
+    usage("bind mode keys target [args ...]")
 );
 
 impl ParseArgs for Bind {
@@ -110,7 +113,8 @@ command!(
     Unbind,
     AsEdit,
     "unbind",
-    "remove a keybinding (mode + keys only), saved to the user's bindings.txt"
+    "remove a keybinding (mode + keys only), saved to the user's bindings.txt",
+    usage("unbind mode keys")
 );
 
 impl ParseArgs for Unbind {
@@ -196,18 +200,74 @@ impl Edit for Bindings {
         let editor = cx.editor_mut();
         let rows = sorted_bindings(editor)
             .into_iter()
-            .map(|binding| {
-                let mut row = format!(
-                    "{:<MODE_COLUMN_WIDTH$}{:<KEYS_COLUMN_WIDTH$}",
-                    binding.mode().name(),
-                    binding.keys().concat()
-                );
-                binding.write_steps(&mut row);
-                row.truncate(row.trim_end().len());
-                row
-            })
+            .map(binding_row)
             .collect();
         show(editor, "Bindings".to_owned(), rows);
+        Ok(())
+    }
+}
+
+/// A binding as `:bindings` and `:keys` list it: mode, keys, then what
+/// it runs.
+fn binding_row(binding: &Binding) -> String {
+    let mut row = format!(
+        "{:<MODE_COLUMN_WIDTH$}{:<KEYS_COLUMN_WIDTH$}",
+        binding.mode().name(),
+        binding.keys().concat()
+    );
+    binding.write_steps(&mut row);
+    row.truncate(row.trim_end().len());
+    row
+}
+
+/// `:keys KEYS|COMMAND`: the bindings of a chord in every mode (and the
+/// longer chords it begins), and those that run a command, so "what
+/// does `bf` do" and "what runs `shift`" are one lookup.
+#[derive(Default)]
+pub(super) struct Keys;
+
+command!(
+    Keys,
+    AsEdit,
+    "keys",
+    "list the bindings of a chord in every mode, or those that run a command",
+    usage("keys keys|command"),
+    completes(ArgCompletion::CommandName)
+);
+
+impl ParseArgs for Keys {
+    type Args<'a> = &'a str;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, ArgError> {
+        match (argv.get(0), argv.get(1)) {
+            (Some(word), None) => Ok(word),
+            (None, _) => Err(ArgError::Missing("keys or command".to_owned())),
+            (Some(_), Some(extra)) => Err(ArgError::Unexpected(extra.to_owned())),
+        }
+    }
+}
+
+impl Edit for Keys {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, word: &str) -> CommandResult {
+        let (_, editor, registry) = cx.parts();
+        let chord = tokenize_keys(word).unwrap_or_default();
+        let command = registry.get(word).map(|entry| entry.spec.name.clone());
+        let rows: Vec<String> = sorted_bindings(editor)
+            .into_iter()
+            .filter(|binding| {
+                (!chord.is_empty() && binding.keys().starts_with(&chord))
+                    || command.as_deref().is_some_and(|name| {
+                        steps(binding).iter().any(|(target, _)| *target == name)
+                    })
+            })
+            .map(binding_row)
+            .collect();
+        if rows.is_empty() {
+            return Err(CommandError::Failed(format!(
+                "no binding is or runs {word}"
+            )));
+        }
+        show(editor, format!("Keys: {word}"), rows);
         Ok(())
     }
 }
@@ -235,7 +295,9 @@ command!(
     Help,
     AsEdit,
     "help",
-    "list all commands, or show one's full help and the keys bound to it"
+    "list all commands, or show one's full help and the keys bound to it",
+    usage("help [command]"),
+    completes(ArgCompletion::CommandName)
 );
 
 impl ParseArgs for Help {
@@ -287,8 +349,13 @@ impl Edit for Help {
         } else {
             spec.aliases.join(", ")
         };
+        let usage = if spec.usage.is_empty() {
+            &spec.name
+        } else {
+            &spec.usage
+        };
         let mut rows = vec![
-            format!("usage: {}", spec.name),
+            format!("usage: {usage}"),
             String::new(),
             spec.description.to_string(),
             String::new(),
@@ -473,6 +540,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<ReloadBindings>()?;
     registry.add::<Bindings>()?;
     registry.add::<Help>()?;
+    registry.add::<Keys>()?;
     registry.add::<Palette>()?;
     registry.add::<PalettePick>()?;
     Ok(())
@@ -636,7 +704,33 @@ mod tests {
         );
         ex(&mut core, &registry, "help help");
         let overlay = core.editor.modal.overlay.clone().unwrap();
+        assert_eq!(overlay.rows[0], "usage: help [command]");
         assert_eq!(overlay.rows.last().unwrap(), "keys: (none)");
+    }
+
+    #[test]
+    fn keys_lists_a_chords_bindings_and_a_commands() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "bind normal Zu undo");
+        ex(&mut core, &registry, "bind timing Z redo");
+        ex(&mut core, &registry, "bind normal Y undo | redo");
+        let rows = |core: &mut Core, line: &str| {
+            ex(core, &registry, line);
+            let overlay = core.editor.modal.overlay.take().unwrap();
+            core.editor.exit_overlay_mode();
+            overlay
+                .rows
+                .iter()
+                .map(|row| row.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&mut core, "keys Z"), ["normal Zu", "timing Z"]);
+        assert_eq!(rows(&mut core, "keys redo"), ["normal Y", "timing Z"]);
+        ex(&mut core, &registry, "keys <f12>");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("no binding is or runs <f12>")
+        );
     }
 
     #[test]

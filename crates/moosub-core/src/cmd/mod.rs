@@ -569,10 +569,13 @@ pub struct Spec {
     pub requires_count: bool,
     /// `:A,Bname` runs it on lines A to B, selected for the run.
     pub takes_range: bool,
-    /// Its words are a path, which the command line completes.
-    pub path_args: PathArgs,
+    /// What the command line completes its words from.
+    pub completion: ArgCompletion,
     /// Whether a motion jumps.
     pub moves: Moves,
+    /// Its usage line, name first (`help [command]`); empty where it
+    /// was never written down.
+    pub usage: Box<str>,
 }
 
 /// How a motion moves.
@@ -585,16 +588,20 @@ pub enum Moves {
     Jump,
 }
 
-/// Whether a command's words are a path, and what a relative one is
-/// relative to: the command line completes it from that directory.
+/// What the command line completes a command's words from, past its own
+/// candidates: a path, from the directory a relative one is relative
+/// to, or a command's name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PathArgs {
+pub enum ArgCompletion {
+    /// The handler's own [`ParseArgs::arg_candidates`].
     #[default]
     None,
     /// The working directory, as `:e` and `:w` read it.
     FromCwd,
     /// The active document's directory, as its `Video File` is resolved.
     FromDocument,
+    /// The ex commands' names (`:help`, `:keys`).
+    CommandName,
 }
 
 impl Spec {
@@ -606,8 +613,9 @@ impl Spec {
             ex_visible: true,
             requires_count: false,
             takes_range: false,
-            path_args: PathArgs::None,
+            completion: ArgCompletion::None,
             moves: Moves::Step,
+            usage: "".into(),
         }
     }
 
@@ -620,6 +628,12 @@ impl Spec {
     #[must_use]
     pub fn describe(mut self, description: &str) -> Self {
         self.description = description.into();
+        self
+    }
+
+    #[must_use]
+    pub fn usage(mut self, usage: &str) -> Self {
+        self.usage = usage.into();
         self
     }
 
@@ -642,8 +656,8 @@ impl Spec {
     }
 
     #[must_use]
-    pub const fn paths(mut self, base: PathArgs) -> Self {
-        self.path_args = base;
+    pub const fn completes(mut self, base: ArgCompletion) -> Self {
+        self.completion = base;
         self
     }
 
@@ -674,8 +688,9 @@ pub struct StaticSpec {
     ex_visible: bool,
     requires_count: bool,
     takes_range: bool,
-    path_args: PathArgs,
+    completion: ArgCompletion,
     moves: Moves,
+    usage: &'static str,
 }
 
 impl StaticSpec {
@@ -687,8 +702,9 @@ impl StaticSpec {
             ex_visible: true,
             requires_count: false,
             takes_range: false,
-            path_args: PathArgs::None,
+            completion: ArgCompletion::None,
             moves: Moves::Step,
+            usage: "",
         }
     }
 
@@ -727,14 +743,20 @@ impl StaticSpec {
     }
 
     #[must_use]
-    pub const fn paths(mut self, base: PathArgs) -> Self {
-        self.path_args = base;
+    pub const fn completes(mut self, base: ArgCompletion) -> Self {
+        self.completion = base;
         self
     }
 
     #[must_use]
     pub const fn jumps(mut self) -> Self {
         self.moves = Moves::Jump;
+        self
+    }
+
+    #[must_use]
+    pub const fn usage(mut self, usage: &'static str) -> Self {
+        self.usage = usage;
         self
     }
 }
@@ -748,8 +770,9 @@ impl From<StaticSpec> for Spec {
             ex_visible: spec.ex_visible,
             requires_count: spec.requires_count,
             takes_range: spec.takes_range,
-            path_args: spec.path_args,
+            completion: spec.completion,
             moves: spec.moves,
+            usage: spec.usage.into(),
         }
     }
 }

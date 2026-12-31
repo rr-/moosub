@@ -9,7 +9,7 @@ use crate::cmd::ArgError;
 use crate::cmd::media::optional_word;
 use crate::cmd::util::expand_home;
 use crate::cmd::{
-    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, PathArgs, Registry, Spec,
+    ArgCompletion, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec,
 };
 use crate::document::Document;
 use crate::editor::Editor;
@@ -23,13 +23,13 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([
         (
             Spec::new("video")
-                .paths(PathArgs::FromDocument)
+                .completes(ArgCompletion::FromDocument)
                 .describe("show, set, or clear the document's remembered video file"),
             Handler::edit(Source::Video),
         ),
         (
             Spec::new("audio")
-                .paths(PathArgs::FromDocument)
+                .completes(ArgCompletion::FromDocument)
                 .describe("show, set, or clear the document's remembered audio file"),
             Handler::edit(Source::Audio),
         ),

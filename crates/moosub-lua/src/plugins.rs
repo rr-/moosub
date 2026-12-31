@@ -1888,6 +1888,9 @@ fn gather(lua: &Lua, spec: &Table, kind: Kind) -> mlua::Result<()> {
         }
         None => None,
     };
+    if let Some(parser) = &parser {
+        command = command.usage(&parser.usage());
+    }
     let mut gathered = lua.app_data_mut::<Gathered>().expect("installed");
     gathered.commands.push(Gathering {
         spec: command,
