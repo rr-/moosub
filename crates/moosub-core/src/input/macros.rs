@@ -46,12 +46,23 @@ pub struct MacroRecorder {
     last_played: Option<char>,
     /// How many macros are playing: their keys are not recorded.
     depth: u32,
+    /// A key of the macros playing failed (a motion went nowhere): they
+    /// stop, all the way out, as in vim.
+    failed: bool,
 }
 
 impl MacroRecorder {
     /// The register being recorded into, for the status line.
     pub const fn recording(&self) -> Option<char> {
         self.recording
+    }
+
+    /// Tells the macros playing that a key failed, so they stop; no
+    /// effect when none plays.
+    pub const fn note_failure(&mut self) {
+        if self.depth > 0 {
+            self.failed = true;
+        }
     }
 
     const fn records(&self) -> bool {
@@ -190,21 +201,48 @@ pub fn play_macro(
         return Err(CommandError::TooDeep);
     }
     editor.modal.macros.last_played = Some(name);
-    (0..count).try_for_each(|_| play_keys(core, registry, &keys))
+    let outermost = core.editor.modal.macros.depth == 0;
+    let mut result = Ok(());
+    for _ in 0..count {
+        result = play_level(core, registry, &keys);
+        if result.is_err() || core.editor.modal.macros.failed {
+            break;
+        }
+    }
+    if outermost {
+        core.editor.modal.macros.failed = false;
+    }
+    result
 }
 
 /// Runs `keys` as if typed, one level deeper than the key that asked
 /// for them: a macro, or `:normal`. Such keys are not recorded into a
 /// macro being recorded; nesting is capped at 20 deep.
 pub fn play_keys(core: &mut Core, registry: &Registry, keys: &[String]) -> CommandResult {
+    let result = play_level(core, registry, keys);
+    let state = &mut core.editor.modal.macros;
+    if state.depth == 0 {
+        state.failed = false;
+    }
+    result
+}
+
+/// [`play_keys`] without ending a failure: a key that fails (a motion
+/// that goes nowhere) stops the keys left, here and in the macros that
+/// played these.
+fn play_level(core: &mut Core, registry: &Registry, keys: &[String]) -> CommandResult {
     let state = &mut core.editor.modal.macros;
     if state.depth >= MAX_DEPTH {
         return Err(CommandError::TooDeep);
     }
     state.depth += 1;
-    let result = keys
-        .iter()
-        .try_for_each(|key| dispatch_key(core, registry, key));
+    let mut result = Ok(());
+    for key in keys {
+        result = dispatch_key(core, registry, key);
+        if result.is_err() || core.editor.modal.macros.failed {
+            break;
+        }
+    }
     core.editor.modal.macros.depth -= 1;
     result
 }

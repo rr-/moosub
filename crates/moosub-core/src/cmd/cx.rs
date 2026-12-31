@@ -275,7 +275,11 @@ fn dispatch_unannounced(
                 .documents
                 .active_mut()
                 .map(|open| &mut open.document.subs);
-            navigate(&**command, name, &mut core.editor, subs, count, argv).map(drop)
+            let moved = navigate(&**command, name, &mut core.editor, subs, count, argv)?;
+            if !moved {
+                core.editor.modal.macros.note_failure();
+            }
+            Ok(())
         }
         (Erased::FieldOperator(_), Target::Span(_))
         | (Erased::Operator(_), Target::Chars(_) | Target::Lines(..)) => Ok(()),
@@ -304,6 +308,9 @@ fn dispatch_unannounced(
                 {
                     marks::note_jump(&mut core.editor, from, left.is_some());
                 }
+            } else {
+                // a motion that goes nowhere stops a macro, as in vim
+                core.editor.modal.macros.note_failure();
             }
             Ok(())
         }

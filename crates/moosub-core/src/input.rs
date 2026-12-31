@@ -229,7 +229,17 @@ fn clear_partial(input: &mut InputState) {
     input.mid_count = None;
 }
 
+/// The field motions that fail (beep, in vim) when they leave the cursor
+/// where it was: they stop a macro.
+const FAILS_STANDING_STILL: [&str; 5] = ["char", "word", "big_word", "word_end", "big_word_end"];
+
 impl Input<'_> {
+    /// The subtitle and the offset of the text cursor.
+    fn text_place(&self) -> Option<(usize, usize)> {
+        let edit = self.core.editor.modal.field_edit.as_ref()?;
+        Some((edit.subtitle_index, edit.cursor()))
+    }
+
     fn key(&mut self, key: &str) -> CommandResult {
         let mode = self.core.editor.modal.mode;
         match mode {
@@ -796,7 +806,19 @@ impl Input<'_> {
                 }
                 let id = self.resolve(target)?;
                 if is_text(mode) && self.registry.entry(id).handler.is_field_motion() {
-                    cmd::navigate(self.core, self.registry, id, count, Argv::Words(args)).map(drop)
+                    let before = self.text_place();
+                    let moved =
+                        cmd::navigate(self.core, self.registry, id, count, Argv::Words(args))?;
+                    // `h` and `l`, `w`, `b` and `e` that stay put beep in vim, which
+                    // stops a macro
+                    let name = &*self.registry.entry(id).spec.name;
+                    let beeps = moved
+                        && before == self.text_place()
+                        && FAILS_STANDING_STILL.contains(&name);
+                    if !moved || beeps {
+                        self.core.editor.modal.macros.note_failure();
+                    }
+                    Ok(())
                 } else {
                     cmd::run(self.core, self.registry, id, count, Argv::Words(args))
                 }
@@ -2967,12 +2989,47 @@ mod tests {
     #[test]
     fn a_macro_that_plays_itself_stops() {
         let mut m = Machine::timing(3);
-        m.press("q a j q q A @ a q");
-        m.press("g g @");
-        let result = dispatch_key(&mut m.core, &m.registry, "a");
+        m.core.editor.registers.set_text(
+            RegisterName::Named(0),
+            crate::registers::WriteKind::Yank,
+            "@a",
+            false,
+        );
+        let result = dispatch_key(&mut m.core, &m.registry, "@")
+            .and_then(|()| dispatch_key(&mut m.core, &m.registry, "a"));
         assert!(matches!(result, Err(CommandError::TooDeep)), "{result:?}");
-        assert_eq!(m.current(), Some(2));
         assert_eq!(m.core.editor.modal.macros.recording(), None);
+    }
+
+    #[test]
+    fn a_failing_motion_stops_a_recursive_macro() {
+        let mut m = Machine::timing(3);
+        m.press("q a j q q A @ a q");
+        m.press("g g @ a");
+        // the last line's `j` fails: no TooDeep, no keys left to run
+        assert_eq!(m.current(), Some(2));
+        // and with a count, the rest of the plays are dropped, too
+        m.press("g g 5 @ a");
+        assert_eq!(m.current(), Some(2));
+        // the failure ends with the macro: the next one plays
+        m.press("g g @ a");
+        assert_eq!(m.current(), Some(2));
+    }
+
+    #[test]
+    fn a_failing_motion_in_text_mode_stops_a_macro() {
+        let mut m = Machine::editing("a", 0);
+        m.core.editor.registers.set_text(
+            RegisterName::Named(0),
+            crate::registers::WriteKind::Yank,
+            "lx",
+            false,
+        );
+        // `l` at the end of the text fails, so `x` never runs
+        m.press("@ a");
+        assert_eq!(m.texts(), ["a"]);
+        m.press("x");
+        assert_eq!(m.texts(), [""]);
     }
 
     #[test]
