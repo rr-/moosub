@@ -1643,10 +1643,16 @@ mod tests {
         m.press("V j g J");
         assert_eq!(m.texts(), ["line 0", "line 1 line 2line 3"]);
         assert!(m.subs().selection.is_none());
+    }
+
+    #[test]
+    fn normal_j_joins_a_subtitles_rows_and_gj_without_a_space() {
+        let mut m = Machine::editing("Kaoru\nno baka!", 0);
         m.press("J");
-        assert_eq!(m.current(), Some(1));
-        m.press("k J");
-        assert_eq!(m.current(), Some(1));
+        assert_eq!(m.field().0, "Kaoru no baka!");
+        let mut m = Machine::editing("Kaoru\nno baka!", 0);
+        m.press("g J");
+        assert_eq!(m.field().0, "Kaoruno baka!");
     }
 
     #[test]

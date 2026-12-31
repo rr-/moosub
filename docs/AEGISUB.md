@@ -30,7 +30,7 @@ shows the keys of the mode you are in, `<c-x>` finds any command.
 | File > Properties | `:metadata` |
 | Timing > Shift Times | `:shift +300ms` |
 | Timing > post-processor (lead-in, keyframe snapping) | `:snap_to_keyframe`, `:snap`, `sub_glue_next` (`gl`) |
-| Subtitle > Split / Join lines | `:split_sub`, `:join_lines`; `J` joins the subtitles selected with `V`, `merge_next` (`gj` in visual mode) the next one |
+| Subtitle > Split / Join lines | `:split_sub`, `:join_lines`; `J` joins a subtitle's rows (on its last row, the next subtitle) or the subtitles selected with `V`, `merge_next` (`gj` in visual mode) the next one |
 | Tools > Spell Checker | misspellings are underlined; `]s` goes to the next, `z=` suggests, `zg` adds the word |
 | Automation scripts | Lua commands and plugins (`docs/lua-api.md`) |
 

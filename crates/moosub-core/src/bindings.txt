@@ -329,7 +329,7 @@ text_insert  <a-f>       word 1
 # merged normal mode: a subtitle is a line, the rest edits its text
 text_normal  j          line_down
 text_normal  k          line_up
-text_normal  J          relative 1
+text_normal  J          join_lines
 text_normal  K          relative -1
 text_normal  gj         row_down
 text_normal  gk         row_up
@@ -365,7 +365,7 @@ text_normal  <c-u>      half_page_up
 text_normal  <pagedown> page_down
 text_normal  <pageup>   page_up
 text_normal  gK         sub_move --above
-text_normal  gJ         sub_move --below
+text_normal  gJ         join_lines --no-space
 text_normal  ga         cycle_actor
 text_normal  gA         cycle_actor --reverse
 text_normal  gs         cycle_style
