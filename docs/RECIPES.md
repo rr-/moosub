@@ -41,6 +41,8 @@ lists the registry.
    (`mode key command args`, for example `any <f11> toggle_fullscreen`).
    Keys are spelled as `crates/moosub-gui/src/keys.rs` writes them.
    Add the key there too if it's missing.
+   Then regenerate the key reference, `docs/BINDINGS.md`:
+   `MOOSUB_BLESS=1 cargo test -p moosub-lua --test bindings_doc`.
 
 ## Add a Lua binding
 

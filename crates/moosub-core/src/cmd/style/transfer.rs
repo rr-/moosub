@@ -120,7 +120,14 @@ macro_rules! transfer_command {
         #[derive(Default)]
         struct $type;
 
-        command!($type, AsEdit, $name, $description, usage($usage), takes_range);
+        command!(
+            $type,
+            AsEdit,
+            $name,
+            $description,
+            usage($usage),
+            takes_range
+        );
 
         impl ParseArgs for $type {
             type Args<'a> = (&'a str, &'a str);

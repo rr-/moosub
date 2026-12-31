@@ -1,0 +1,112 @@
+//! `docs/BINDINGS.md`, the key reference, made from `bindings.txt` so it
+//! cannot drift from the keys the editor ships. A test in moosub-lua
+//! compares the committed page with [`markdown`]'s answer (the Lua
+//! commands' descriptions need the Lua plugins loaded).
+
+use std::fmt::Write as _;
+
+use crate::cmd::Registry;
+
+/// What each mode of bindings.txt is, in the order the page lists them.
+const MODES: &[(&str, &str)] = &[
+    (
+        "any",
+        "Every mode, where the mode doesn't bind the key itself (text insert and the \
+         command line only take the alt keys and the ones written as such).",
+    ),
+    (
+        "text_normal",
+        "Normal mode, the one the editor starts in: the current line's text is edited in \
+         place, vim's normal-mode keys move and change it, and the grid's keys move between \
+         lines.",
+    ),
+    ("text_insert", "Typing into a field (`i`, `a`, `o` ...)."),
+    ("text_visual", "A selection inside a field (`v`)."),
+    (
+        "text_operator",
+        "After an operator inside a field (`d`, `c`, `y`), before its motion.",
+    ),
+    (
+        "timing",
+        "Timing mode (`T`): the spectrogram and the video take the keys.",
+    ),
+    ("visual", "A selection of whole lines (`V`)."),
+    (
+        "command_line",
+        "The `:` command line, and the `/` search prompt.",
+    ),
+];
+
+/// `text` for a Markdown table cell: pipes escaped.
+fn cell(text: &str) -> String {
+    text.replace('|', "\\|")
+}
+
+/// `text` in a code span that a backtick inside can't end.
+fn code(text: &str) -> String {
+    if text.contains('`') {
+        format!("`` {} ``", cell(text))
+    } else {
+        format!("`{}`", cell(text))
+    }
+}
+
+/// The page for `bindings` (bindings.txt's text), each binding with the
+/// description of the command it runs from `registry`.
+pub fn markdown(bindings: &str, registry: &Registry) -> String {
+    let mut by_mode: Vec<(&str, Vec<(&str, String)>)> = Vec::new();
+    for line in bindings.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let [mode, keys, rest @ ..] = words.as_slice() else {
+            continue;
+        };
+        let runs = rest.join(" ");
+        match by_mode.iter_mut().find(|(have, _)| have == mode) {
+            Some((_, rows)) => rows.push((keys, runs)),
+            None => by_mode.push((mode, vec![(keys, runs)])),
+        }
+    }
+    by_mode.sort_by_key(|(mode, _)| {
+        MODES
+            .iter()
+            .position(|(have, _)| have == mode)
+            .unwrap_or(MODES.len())
+    });
+
+    let mut page = String::from(
+        "# Key bindings\n\n\
+         The keys moosub ships with, by mode. This page is generated from \
+         `crates/moosub-core/src/bindings.txt`: don't edit it, edit that file and run \
+         `MOOSUB_BLESS=1 cargo test -p moosub-lua --test bindings_doc`.\n\n\
+         In the editor, `<f1>` shows the keys of the mode you are in, `<c-x>` finds a \
+         command by name, key or description, and `:bindings` lists every binding, your own \
+         included. `:bind` and `:unbind` change them; `:keymap aegisub` adds Aegisub's \
+         chords.\n",
+    );
+    for (mode, rows) in &by_mode {
+        let about = MODES
+            .iter()
+            .find(|(have, _)| have == mode)
+            .map_or("", |(_, about)| about);
+        let _ = write!(
+            page,
+            "\n## {mode}\n\n{about}\n\n| Keys | Runs | Does |\n| --- | --- | --- |\n"
+        );
+        for (keys, runs) in rows {
+            let first = runs.split_whitespace().next().unwrap_or_default();
+            let does = if runs.contains(" | ") {
+                ""
+            } else {
+                registry
+                    .resolve(first)
+                    .map_or("", |id| &registry.entry(id).spec.description)
+            };
+            let _ = writeln!(page, "| {} | {} | {} |", code(keys), code(runs), cell(does));
+        }
+    }
+    page
+}

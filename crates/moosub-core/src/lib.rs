@@ -5,6 +5,7 @@
 use moosub_hack as _;
 
 pub mod app_setup;
+pub mod bindings_doc;
 pub use moosub_document::burned;
 pub use moosub_formats::ass;
 pub use moosub_formats::autobreak;

@@ -1,0 +1,553 @@
+# Key bindings
+
+The keys moosub ships with, by mode. This page is generated from `crates/moosub-core/src/bindings.txt`: don't edit it, edit that file and run `MOOSUB_BLESS=1 cargo test -p moosub-lua --test bindings_doc`.
+
+In the editor, `<f1>` shows the keys of the mode you are in, `<c-x>` finds a command by name, key or description, and `:bindings` lists every binding, your own included. `:bind` and `:unbind` change them; `:keymap aegisub` adds Aegisub's chords.
+
+## any
+
+Every mode, where the mode doesn't bind the key itself (text insert and the command line only take the alt keys and the ones written as such).
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `<esc>` | `enter_mode normal` | switch to the given editor mode |
+| `<c-q>` | `q` | close the active document, refusing if it has unsaved changes |
+| `<c-s>` | `w` | save the active document; to another file, only a copy (see :saveas) |
+| `<f11>` | `toggle_fullscreen` | switch the window in or out of fullscreen |
+| `<a-enter>` | `toggle_fullscreen` | switch the window in or out of fullscreen |
+| `<c-->` | `zoom_ui -1` | make everything in the window bigger (or smaller, when negative) by tenths |
+| `<c-=>` | `zoom_ui 1` | make everything in the window bigger (or smaller, when negative) by tenths |
+| `<c-+>` | `zoom_ui 1` | make everything in the window bigger (or smaller, when negative) by tenths |
+| `<c-0>` | `reset_ui_zoom` | put the window's zoom back to the default |
+| `<c-w>+` | `resize_pane media 1` | grow the video and spectrogram over the grid (media) or the video over the spectrogram (video); negative to shrink |
+| `<c-w>=` | `resize_pane media 1` | grow the video and spectrogram over the grid (media) or the video over the spectrogram (video); negative to shrink |
+| `<c-w>-` | `resize_pane media -1` | grow the video and spectrogram over the grid (media) or the video over the spectrogram (video); negative to shrink |
+| `<c-w><gt>` | `resize_pane video 1` | grow the video and spectrogram over the grid (media) or the video over the spectrogram (video); negative to shrink |
+| `<c-w><lt>` | `resize_pane video -1` | grow the video and spectrogram over the grid (media) or the video over the spectrogram (video); negative to shrink |
+| `<c-t>` | `timing_once` | run one timing-mode key, then go back to the mode before |
+| `<c-x>` | `palette` | find a command by its name, keys or description and put it on the command line |
+| `<f1>` | `cheat_sheet` | list the keys that work in a mode (the current one by default), grouped by command, with descriptions |
+| `<a-r>` | `play_current_subtitle` | play the video over the current subtitle's time range |
+| `<a-p>` | `toggle_pause` | toggle video playback pause |
+| `<a-w>` | `toggle_pause` | toggle video playback pause |
+| `<a-[>` | `sub_set_time --start` | set the selected subtitles' start or end time to the current pts |
+| `<a-]>` | `sub_set_time --end --chain` | set the selected subtitles' start or end time to the current pts |
+| `<a-,>` | `seek_relative -1 --frames` | seek the video by a relative amount of frames or time |
+| `<a-.>` | `seek_relative 1 --frames` | seek the video by a relative amount of frames or time |
+| `<a-h>` | `seek_relative -1 --seconds` | seek the video by a relative amount of frames or time |
+| `<a-l>` | `seek_relative 1 --seconds` | seek the video by a relative amount of frames or time |
+| `<a-s-h>` | `seek_relative -5 --seconds` | seek the video by a relative amount of frames or time |
+| `<a-s-l>` | `seek_relative 5 --seconds` | seek the video by a relative amount of frames or time |
+| `<a-1>` | `play_region_around --start --before` | play a short region around the current subtitle's boundary |
+| `<a-2>` | `play_region_around --start --after` | play a short region around the current subtitle's boundary |
+| `<a-3>` | `play_region_around --end --before` | play a short region around the current subtitle's boundary |
+| `<a-4>` | `play_region_around --end --after` | play a short region around the current subtitle's boundary |
+
+## text_normal
+
+Normal mode, the one the editor starts in: the current line's text is edited in place, vim's normal-mode keys move and change it, and the grid's keys move between lines.
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `<esc>` | `exit_to_grid` | commit the field edit and return to the subtitle grid |
+| `<c-c>` | `abort_edit` | discard the field edit and return to the subtitle grid |
+| `:` | `enter_mode command_line` | switch to the given editor mode |
+| `u` | `undo` | undo the last change (count times) |
+| `<c-r>` | `redo` | redo the last undone change (count times) |
+| `<c-.>` | `repeat_change` | repeat the last change (count times) |
+| `m` | `await_char mark` | run a command with the next key typed as its argument |
+| `` ` `` | `await_char goto_mark` | run a command with the next key typed as its argument |
+| `q` | `record_macro` | record keys into a register (upper case appends), or stop recording |
+| `@` | `await_char play_macro` | run a command with the next key typed as its argument |
+| `<c-o>` | `jump_older` | go back to the line an earlier jump left (count times) |
+| `<c-i>` | `jump_newer` | go forward again through the lines jumps left (count times) |
+| `c` | `field_change` | delete the text covered by a motion and enter insert mode |
+| `d` | `field_delete` | delete the text covered by a motion |
+| `y` | `field_yank` | yank the text covered by a motion to the clipboard |
+| `gu` | `field_lowercase` | lowercase the text covered by a motion |
+| `gU` | `field_uppercase` | uppercase the text covered by a motion |
+| `g~` | `field_swap_case` | swap the case of the text covered by a motion |
+| `guu` | `field_case_line lower` | change the case of the current line (and count-1 below it) |
+| `gugu` | `field_case_line lower` | change the case of the current line (and count-1 below it) |
+| `gUU` | `field_case_line upper` | change the case of the current line (and count-1 below it) |
+| `gUgU` | `field_case_line upper` | change the case of the current line (and count-1 below it) |
+| `g~~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
+| `g~g~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
+| `cc` | `change_line` | delete the current line and enter insert mode |
+| `C` | `change_to_end` | delete from the cursor to the end of the line and enter insert mode |
+| `D` | `delete_to_end` | delete from the cursor to the end of the line |
+| `x` | `delete_character` | delete the character under the cursor |
+| `X` | `delete_previous_character` | delete the character before the cursor and commit |
+| `r` | `start_replace_character` | await a character to replace the one under the cursor |
+| `s` | `substitute_character` | delete the character under the cursor and enter insert mode |
+| `S` | `change_line` | delete the current line and enter insert mode |
+| `~` | `toggle_case` | toggle the case of the character under the cursor |
+| `i` | `enter_insert --before` | enter insert mode, positioning the cursor per the given flag |
+| `a` | `enter_insert --after` | enter insert mode, positioning the cursor per the given flag |
+| `I` | `enter_insert --line-start` | enter insert mode, positioning the cursor per the given flag |
+| `A` | `enter_insert --line-end` | enter insert mode, positioning the cursor per the given flag |
+| `<c-j>` | `relative 1` | move the cursor by N lines |
+| `<c-k>` | `relative -1` | move the cursor by N lines |
+| `h` | `char -1` | move the cursor left or right by a character |
+| `l` | `char 1` | move the cursor left or right by a character |
+| `0` | `home` | move the cursor to the start of the line |
+| `$` | `end` | move the cursor to the end of the line |
+| `<home>` | `home` | move the cursor to the start of the line |
+| `<end>` | `end` | move the cursor to the end of the line |
+| `b` | `word -1` | move the cursor to the previous or next word |
+| `B` | `big_word -1` | move the cursor to the previous or next WORD |
+| `ge` | `word_end -1` | move the cursor to the end of the previous or next word |
+| `gE` | `big_word_end -1` | move the cursor to the end of the previous or next WORD |
+| `w` | `word 1` | move the cursor to the previous or next word |
+| `W` | `big_word 1` | move the cursor to the previous or next WORD |
+| `e` | `word_end 1` | move the cursor to the end of the previous or next word |
+| `E` | `big_word_end 1` | move the cursor to the end of the previous or next WORD |
+| `f` | `find 1` | move the cursor to the next occurrence of a character on the line |
+| `F` | `find -1` | move the cursor to the next occurrence of a character on the line |
+| `t` | `till 1` | move the cursor just before the next occurrence of a character |
+| `;` | `repeat_find` | repeat the last find/till motion |
+| `,` | `repeat_find_opposite` | repeat the last find/till motion in the opposite direction |
+| `%` | `matching_delimiter` | move the cursor to the matching bracket/quote |
+| `iw` | `inner_word` | select the word under the cursor |
+| `aw` | `around_word` | select the word under the cursor and its trailing whitespace |
+| `iW` | `inner_big_word` | select the WORD under the cursor |
+| `aW` | `around_big_word` | select the WORD under the cursor and its trailing whitespace |
+| `ib` | `inner_delimited ( )` | select the contents of the enclosing delimiter pair |
+| `i(` | `inner_delimited ( )` | select the contents of the enclosing delimiter pair |
+| `i)` | `inner_delimited ( )` | select the contents of the enclosing delimiter pair |
+| `ab` | `around_delimited ( )` | select the enclosing delimiter pair and their contents |
+| `a(` | `around_delimited ( )` | select the enclosing delimiter pair and their contents |
+| `a)` | `around_delimited ( )` | select the enclosing delimiter pair and their contents |
+| `i[` | `inner_delimited [ ]` | select the contents of the enclosing delimiter pair |
+| `i]` | `inner_delimited [ ]` | select the contents of the enclosing delimiter pair |
+| `a[` | `around_delimited [ ]` | select the enclosing delimiter pair and their contents |
+| `a]` | `around_delimited [ ]` | select the enclosing delimiter pair and their contents |
+| `iB` | `inner_delimited { }` | select the contents of the enclosing delimiter pair |
+| `i{` | `inner_delimited { }` | select the contents of the enclosing delimiter pair |
+| `i}` | `inner_delimited { }` | select the contents of the enclosing delimiter pair |
+| `aB` | `around_delimited { }` | select the enclosing delimiter pair and their contents |
+| `a{` | `around_delimited { }` | select the enclosing delimiter pair and their contents |
+| `a}` | `around_delimited { }` | select the enclosing delimiter pair and their contents |
+| `i<lt>` | `inner_delimited < >` | select the contents of the enclosing delimiter pair |
+| `i<gt>` | `inner_delimited < >` | select the contents of the enclosing delimiter pair |
+| `a<lt>` | `around_delimited < >` | select the enclosing delimiter pair and their contents |
+| `a<gt>` | `around_delimited < >` | select the enclosing delimiter pair and their contents |
+| `i„` | `inner_delimited „“ ”` | select the contents of the enclosing delimiter pair |
+| `i“` | `inner_delimited „“ ”` | select the contents of the enclosing delimiter pair |
+| `i”` | `inner_delimited „“ ”` | select the contents of the enclosing delimiter pair |
+| `a„` | `around_delimited „“ ”` | select the enclosing delimiter pair and their contents |
+| `a“` | `around_delimited „“ ”` | select the enclosing delimiter pair and their contents |
+| `a”` | `around_delimited „“ ”` | select the enclosing delimiter pair and their contents |
+| `i«` | `inner_delimited « »` | select the contents of the enclosing delimiter pair |
+| `i»` | `inner_delimited « »` | select the contents of the enclosing delimiter pair |
+| `a«` | `around_delimited « »` | select the enclosing delimiter pair and their contents |
+| `a»` | `around_delimited « »` | select the enclosing delimiter pair and their contents |
+| `i"` | `inner_quote "` | select the contents of the enclosing quote pair |
+| `a"` | `around_quote "` | select the enclosing quote pair and their contents |
+| `i'` | `inner_quote '` | select the contents of the enclosing quote pair |
+| `a'` | `around_quote '` | select the enclosing quote pair and their contents |
+| `v` | `enter_field_visual` | enter visual mode, anchoring the selection at the cursor |
+| `zg` | `spell_add_word` | always accept the word under the cursor in this project |
+| `zG` | `spell_add_word_global` | always accept the word under the cursor, in every project |
+| `zw` | `spell_mark_wrong` | always flag the word under the cursor in this project |
+| `zW` | `spell_mark_wrong_global` | always flag the word under the cursor, in every project |
+| `zu` | `spell_remove_word` | forget the word under the cursor in this project's lists |
+| `zU` | `spell_remove_word_global` | forget the word under the cursor in the global lists |
+| `z=` | `spell_suggest` | list spelling suggestions for the word under the cursor to replace it with |
+| `zi` | `spell_ignore_word` | accept the word under the cursor until moosub quits |
+| `]s` | `spell_next_misspelled` | move the cursor to the next misspelled word, on to the next lines |
+| `[s` | `spell_previous_misspelled` | move the cursor to the previous misspelled word, back to earlier lines |
+| `]p` | `problem_next_in_text` | move the cursor to the next problem, on to the next lines |
+| `[p` | `problem_previous_in_text` | move the cursor to the previous problem, back to earlier lines |
+| `gf` | `fix` | apply the problem checkers' safe fixes to the current line or selection (:%fix for all) |
+| `j` | `flow 1` | move down/up a text line, on into the next/previous subtitle at the first/last line of the current one |
+| `k` | `flow -1` | move down/up a text line, on into the next/previous subtitle at the first/last line of the current one |
+| `J` | `relative 1` | move the cursor by N lines |
+| `K` | `relative -1` | move the cursor by N lines |
+| `gj` | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one |
+| `dd` | `delete_line_or_sub` | delete the current text line; on a subtitle with no text, delete the subtitle itself |
+| `yy` | `field_yank_line` | yank the current line to the clipboard |
+| `p` | `smart_paste --after` | paste subtitles if they were yanked whole, else text |
+| `P` | `smart_paste --before` | paste subtitles if they were yanked whole, else text |
+| `o` | `enter_insert --open-below` | enter insert mode, positioning the cursor per the given flag |
+| `O` | `enter_insert --open-above` | enter insert mode, positioning the cursor per the given flag |
+| `V` | `enter_mode visual` | switch to the given editor mode |
+| `<space>` | `toggle_pause` | toggle video playback pause |
+| `T` | `enter_mode timing` | switch to the given editor mode |
+| `<tab>` | `switch_field` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text |
+| `<s-tab>` | `switch_field --back` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text |
+| `<c-l>` | `unselect` | clear the subtitle selection |
+| `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
+| `gg` | `goto_first` | move to the first subtitle line |
+| `gn` | `new_tab` | open a subtitle file, or a new empty document, in a new tab |
+| `gt` | `next_tab` | switch to the next tab, or to tab count (from 1) |
+| `gT` | `prev_tab` | switch to the previous tab (count tabs back) |
+| `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
+| `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `z.` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `zz` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `<c-d>` | `half_page_down` | scroll down by half a viewport |
+| `<c-u>` | `half_page_up` | scroll up by half a viewport |
+| `<pagedown>` | `page_down` | scroll down by a full viewport |
+| `<pageup>` | `page_up` | scroll up by a full viewport |
+| `gK` | `sub_move --above` | reorder the selected subtitles up or down the list |
+| `gJ` | `sub_move --below` | reorder the selected subtitles up or down the list |
+| `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
+| `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
+| `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
+| `gS` | `cycle_style --reverse` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
+| `z0` | `reset_waveform_zoom` | reset the waveform view's zoom and scroll to the defaults |
+| `gh` | `sub_glue_prev` | extend the current subtitle's start to meet the previous one |
+| `gl` | `sub_glue_next` | extend the current subtitle's end to meet the next one |
+| `<c-enter>` | `sub_insert --after` | insert a new blank subtitle before or after the selection |
+| `<c-s-enter>` | `sub_insert --before` | insert a new blank subtitle before or after the selection |
+| `g[` | `adjust_volume -5` | adjust the playback volume by a relative amount |
+| `g]` | `adjust_volume 5` | adjust the playback volume by a relative amount |
+| `g(` | `adjust_playback_speed -0.1` | adjust the playback speed by a relative amount |
+| `g)` | `adjust_playback_speed 0.1` | adjust the playback speed by a relative amount |
+| `gm` | `toggle_mute` | toggle whether playback audio is muted |
+| `gc` | `toggle_comment` | toggle the comment state of the selected subtitles |
+| `gp` | `save_screenshot` | save a screenshot of the current video frame |
+| `gw` | `save_audio_sample` | save the selected subtitles' audio to a WAV file |
+| `/` | `enter_mode search` | switch to the given editor mode |
+| `?` | `enter_mode search_backward` | switch to the given editor mode |
+| `*` | `search_word` | search for the word under the text cursor, as vim's * and # |
+| `#` | `search_word --backward` | search for the word under the text cursor, as vim's * and # |
+| `n` | `search_next --all` | move to the next search match, in the search's direction |
+| `N` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `'a` | `focus_field actor` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
+| `'A` | `start_field_edit actor --clear` | begin editing a subtitle field |
+| `'s` | `focus_field style` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
+| `'S` | `start_field_edit style --clear` | begin editing a subtitle field |
+| `R` | `play_current_subtitle` | play the video over the current subtitle's time range |
+| `]k` | `seek_to_keyframe --next` | seek the video to a nearby keyframe |
+| `[k` | `seek_to_keyframe --prev` | seek the video to a nearby keyframe |
+| `]c` | `seek_to_scene_change --next` | seek the video to a nearby scene change (found in the video band) |
+| `[c` | `seek_to_scene_change --prev` | seek the video to a nearby scene change (found in the video band) |
+| `]g` | `goto_silence 1` | move to the next or previous gap between subtitle lines |
+| `[g` | `goto_silence -1` | move to the next or previous gap between subtitle lines |
+| `]l` | `language --next` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE) |
+| `[l` | `language --prev` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE) |
+| `]r` | `ref --next` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side |
+| `[r` | `ref --prev` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side |
+| `}` | `goto_silence 1` | move to the next or previous gap between subtitle lines |
+| `{` | `goto_silence -1` | move to the next or previous gap between subtitle lines |
+| `<lt>` | `seek_relative -0.5 --seconds` | seek the video by a relative amount of frames or time |
+| `<gt>` | `seek_relative 0.5 --seconds` | seek the video by a relative amount of frames or time |
+| `.` | `seek_relative 1 --frames` | seek the video by a relative amount of frames or time |
+| `-` | `zoom_waveform 1 --seconds` | zoom the waveform view by a relative time span |
+| `=` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
+| `H` | `seek_relative -5 --seconds` | seek the video by a relative amount of frames or time |
+| `L` | `seek_relative 5 --seconds` | seek the video by a relative amount of frames or time |
+| `<bar>` | `split_sub` | split the subtitle at the current or given pts |
+| `\` | `unglue_next` | move boundaries without autoglue in the next command |
+| `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `<c-n>` | `search_next --all` | move to the next search match, in the search's direction |
+
+## text_insert
+
+Typing into a field (`i`, `a`, `o` ...).
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `<esc>` | `exit_to_text_normal` | exit insert mode back to text-normal mode |
+| `<c-c>` | `abort_edit` | discard the field edit and return to the subtitle grid |
+| `<backspace>` | `delete_backward` | delete the character before the cursor |
+| `<c-h>` | `delete_backward` | delete the character before the cursor |
+| `<delete>` | `delete_forward` | delete the character after the cursor |
+| `<c-d>` | `delete_forward` | delete the character after the cursor |
+| `<c-w>` | `delete_previous_word` | delete the word before the cursor |
+| `<c-u>` | `delete_to_start` | delete from the cursor to the start of the line |
+| `<c-j>` | `exit_to_grid \| move relative 1 \| start_field_edit text --normal` |  |
+| `<c-k>` | `exit_to_grid \| move relative -1 \| start_field_edit text --normal` |  |
+| `<left>` | `char -1` | move the cursor left or right by a character |
+| `<c-b>` | `char -1` | move the cursor left or right by a character |
+| `<right>` | `char 1` | move the cursor left or right by a character |
+| `<c-f>` | `char 1` | move the cursor left or right by a character |
+| `<up>` | `up` | move the cursor up a line |
+| `<down>` | `down` | move the cursor down a line |
+| `<home>` | `home` | move the cursor to the start of the line |
+| `<c-a>` | `home` | move the cursor to the start of the line |
+| `<end>` | `end` | move the cursor to the end of the line |
+| `<c-e>` | `end` | move the cursor to the end of the line |
+| `<a-b>` | `word -1` | move the cursor to the previous or next word |
+| `<a-f>` | `word 1` | move the cursor to the previous or next word |
+| `<tab>` | `switch_field` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text |
+| `<s-tab>` | `switch_field --back` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text |
+
+## text_visual
+
+A selection inside a field (`v`).
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `<esc>` | `exit_field_visual` | leave visual mode without changing the buffer |
+| `v` | `exit_field_visual` | leave visual mode without changing the buffer |
+| `d` | `field_visual_delete` | delete the visual selection |
+| `x` | `field_visual_delete` | delete the visual selection |
+| `y` | `field_visual_yank` | yank the visual selection to the clipboard |
+| `p` | `field_visual_paste` | replace the visual selection with the clipboard |
+| `P` | `field_visual_paste` | replace the visual selection with the clipboard |
+| `c` | `field_visual_change` | delete the visual selection and enter insert mode |
+| `s` | `field_visual_change` | delete the visual selection and enter insert mode |
+| `~` | `field_visual_toggle_case` | toggle the case of the visual selection |
+| `o` | `swap_visual_ends` | swap the active end of the visual selection |
+| `r` | `start_visual_replace` | await a character to replace the visual selection with |
+
+## text_operator
+
+After an operator inside a field (`d`, `c`, `y`), before its motion.
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `T` | `till -1` | move the cursor just before the next occurrence of a character |
+
+## timing
+
+Timing mode (`T`): the spectrogram and the video take the keys.
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `:` | `enter_mode command_line` | switch to the given editor mode |
+| `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
+| `d` | `sub_delete` | delete the subtitle lines covered by a motion or selection |
+| `I` | `sub_insert --before --timed` | insert a new blank subtitle before or after the selection |
+| `A` | `sub_insert --after --timed` | insert a new blank subtitle before or after the selection |
+| `<enter>` | `new_sub_at_pts` | insert a new subtitle at the current or given pts |
+| `<c-enter>` | `new_sub_at_pts` | insert a new subtitle at the current or given pts |
+| `j` | `relative 1` | move the cursor by N lines |
+| `k` | `relative -1` | move the cursor by N lines |
+| `.` | `seek_relative 1 --frames` | seek the video by a relative amount of frames or time |
+| `,` | `seek_relative -1 --frames` | seek the video by a relative amount of frames or time |
+| `h` | `seek_relative -1 --seconds` | seek the video by a relative amount of frames or time |
+| `l` | `seek_relative 1 --seconds` | seek the video by a relative amount of frames or time |
+| `H` | `seek_relative -5 --seconds` | seek the video by a relative amount of frames or time |
+| `L` | `seek_relative 5 --seconds` | seek the video by a relative amount of frames or time |
+| `;` | `sub_seek_to_boundary --start` | seek the video to the start or end of the current subtitle |
+| `'` | `sub_seek_to_boundary --end` | seek the video to the start or end of the current subtitle |
+| `o` | `sub_seek_to_other_boundary` | seek the video to the other end of the current subtitle |
+| `-` | `zoom_waveform 1 --seconds` | zoom the waveform view by a relative time span |
+| `=` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
+| `z0` | `reset_waveform_zoom` | reset the waveform view's zoom and scroll to the defaults |
+| `<c-->` | `zoom_waveform 1 --seconds` | zoom the waveform view by a relative time span |
+| `<c-=>` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
+| `<c-+>` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
+| `<c-0>` | `reset_waveform_zoom` | reset the waveform view's zoom and scroll to the defaults |
+| `u` | `undo` | undo the last change (count times) |
+| `<c-r>` | `redo` | redo the last undone change (count times) |
+| `<c-.>` | `repeat_change` | repeat the last change (count times) |
+| `m` | `await_char mark` | run a command with the next key typed as its argument |
+| `` ` `` | `await_char goto_mark` | run a command with the next key typed as its argument |
+| `q` | `record_macro` | record keys into a register (upper case appends), or stop recording |
+| `@` | `await_char play_macro` | run a command with the next key typed as its argument |
+| `<c-o>` | `jump_older` | go back to the line an earlier jump left (count times) |
+| `<c-i>` | `jump_newer` | go forward again through the lines jumps left (count times) |
+| `<c-l>` | `unselect` | clear the subtitle selection |
+| `gg` | `goto_first` | move to the first subtitle line |
+| `gn` | `new_tab` | open a subtitle file, or a new empty document, in a new tab |
+| `gt` | `next_tab` | switch to the next tab, or to tab count (from 1) |
+| `gT` | `prev_tab` | switch to the previous tab (count tabs back) |
+| `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `z.` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `zz` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `<c-d>` | `half_page_down` | scroll down by half a viewport |
+| `<c-u>` | `half_page_up` | scroll up by half a viewport |
+| `<pagedown>` | `page_down` | scroll down by a full viewport |
+| `<pageup>` | `page_up` | scroll up by a full viewport |
+| `/` | `enter_mode search` | switch to the given editor mode |
+| `?` | `enter_mode search_backward` | switch to the given editor mode |
+| `<c-n>` | `search_next --all` | move to the next search match, in the search's direction |
+| `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `N` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `gK` | `sub_move --above` | reorder the selected subtitles up or down the list |
+| `gJ` | `sub_move --below` | reorder the selected subtitles up or down the list |
+| `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
+| `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
+| `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
+| `gS` | `cycle_style --reverse` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
+| `<bar>` | `split_sub` | split the subtitle at the current or given pts |
+| `x` | `split_sub` | split the subtitle at the current or given pts |
+| `gh` | `sub_glue_prev` | extend the current subtitle's start to meet the previous one |
+| `gl` | `sub_glue_next` | extend the current subtitle's end to meet the next one |
+| `_` | `sub_merge` | merge the subtitle lines covered by a motion or selection |
+| `y` | `sub_yank` | yank the subtitle lines covered by a motion or selection |
+| `P` | `sub_paste --before` | paste clipboard subtitle lines after (or before) the selection |
+| `]p` | `sub_paste --after` | paste clipboard subtitle lines after (or before) the selection |
+| `v` | `enter_mode visual` | switch to the given editor mode |
+| `g[` | `adjust_volume -5` | adjust the playback volume by a relative amount |
+| `g]` | `adjust_volume 5` | adjust the playback volume by a relative amount |
+| `g(` | `adjust_playback_speed -0.1` | adjust the playback speed by a relative amount |
+| `g)` | `adjust_playback_speed 0.1` | adjust the playback speed by a relative amount |
+| `gm` | `toggle_mute` | toggle whether playback audio is muted |
+| `gc` | `toggle_comment` | toggle the comment state of the selected subtitles |
+| `gp` | `save_screenshot` | save a screenshot of the current video frame |
+| `gw` | `save_audio_sample` | save the selected subtitles' audio to a WAV file |
+| `n` | `sub_place_at_frame` | move the selected subtitles to start at the current pts |
+| `]k` | `seek_to_keyframe --next` | seek the video to a nearby keyframe |
+| `[k` | `seek_to_keyframe --prev` | seek the video to a nearby keyframe |
+| `]c` | `seek_to_scene_change --next` | seek the video to a nearby scene change (found in the video band) |
+| `[c` | `seek_to_scene_change --prev` | seek the video to a nearby scene change (found in the video band) |
+| `]g` | `goto_silence 1` | move to the next or previous gap between subtitle lines |
+| `[g` | `goto_silence -1` | move to the next or previous gap between subtitle lines |
+| `]l` | `language --next` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE) |
+| `[l` | `language --prev` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE) |
+| `]r` | `ref --next` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side |
+| `[r` | `ref --prev` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side |
+| `}` | `goto_silence 1` | move to the next or previous gap between subtitle lines |
+| `{` | `goto_silence -1` | move to the next or previous gap between subtitle lines |
+| `<lt>` | `seek_relative -0.5 --seconds` | seek the video by a relative amount of frames or time |
+| `<gt>` | `seek_relative 0.5 --seconds` | seek the video by a relative amount of frames or time |
+| `p` | `toggle_pause` | toggle video playback pause |
+| `w` | `toggle_pause` | toggle video playback pause |
+| `<space>` | `toggle_pause` | toggle video playback pause |
+| `a` | `scroll_waveform -0.1` | scroll the waveform by a fraction of its visible span |
+| `f` | `scroll_waveform 0.1` | scroll the waveform by a fraction of its visible span |
+| `F` | `scroll_waveform -0.1` | scroll the waveform by a fraction of its visible span |
+| `b,` | `sub_shift_time -1 --frames --start` | shift the selected subtitles' start or end time |
+| `b.` | `sub_shift_time 1 --frames --start` | shift the selected subtitles' start or end time |
+| `bf` | `sub_shift_time 1 --frames --start` | shift the selected subtitles' start or end time |
+| `bF` | `sub_shift_time -1 --frames --start` | shift the selected subtitles' start or end time |
+| `bh` | `sub_shift_time -500 --ms --start` | shift the selected subtitles' start or end time |
+| `bl` | `sub_shift_time 500 --ms --start` | shift the selected subtitles' start or end time |
+| `bk` | `snap_to_keyframe --start --next` | snap the selected subtitles' boundary to a nearby keyframe |
+| `bK` | `snap_to_keyframe --start --prev` | snap the selected subtitles' boundary to a nearby keyframe |
+| `b(` | `snap_to_keyframe --start --prev` | snap the selected subtitles' boundary to a nearby keyframe |
+| `b)` | `snap_to_keyframe --start --next` | snap the selected subtitles' boundary to a nearby keyframe |
+| `bc` | `snap_to_scene_change --start --next` | snap the selected subtitles' boundary to a nearby scene change (found in the video band) |
+| `bC` | `snap_to_scene_change --start --prev` | snap the selected subtitles' boundary to a nearby scene change (found in the video band) |
+| `b{` | `snap_sub_boundary --start --prev` | snap the current subtitle's boundary to a neighboring one |
+| `bg` | `sub_glue_prev` | extend the current subtitle's start to meet the previous one |
+| `bp` | `play_region_around --start` | play a short region around the current subtitle's boundary |
+| `bb` | `sub_set_time --start` | set the selected subtitles' start or end time to the current pts |
+| `e,` | `sub_shift_time -1 --frames --end` | shift the selected subtitles' start or end time |
+| `e.` | `sub_shift_time 1 --frames --end` | shift the selected subtitles' start or end time |
+| `ef` | `sub_shift_time 1 --frames --end` | shift the selected subtitles' start or end time |
+| `eF` | `sub_shift_time -1 --frames --end` | shift the selected subtitles' start or end time |
+| `eh` | `sub_shift_time -500 --ms --end` | shift the selected subtitles' start or end time |
+| `el` | `sub_shift_time 500 --ms --end` | shift the selected subtitles' start or end time |
+| `ek` | `snap_to_keyframe --end --next` | snap the selected subtitles' boundary to a nearby keyframe |
+| `eK` | `snap_to_keyframe --end --prev` | snap the selected subtitles' boundary to a nearby keyframe |
+| `e(` | `snap_to_keyframe --end --prev` | snap the selected subtitles' boundary to a nearby keyframe |
+| `e)` | `snap_to_keyframe --end --next` | snap the selected subtitles' boundary to a nearby keyframe |
+| `ec` | `snap_to_scene_change --end --next` | snap the selected subtitles' boundary to a nearby scene change (found in the video band) |
+| `eC` | `snap_to_scene_change --end --prev` | snap the selected subtitles' boundary to a nearby scene change (found in the video band) |
+| `e}` | `snap_sub_boundary --end --next` | snap the current subtitle's boundary to a neighboring one |
+| `eg` | `sub_glue_next` | extend the current subtitle's end to meet the next one |
+| `ep` | `play_region_around --end` | play a short region around the current subtitle's boundary |
+| `ee` | `sub_set_time --end` | set the selected subtitles' start or end time to the current pts |
+| `sh` | `karaoke_previous_boundary` | pick the current subtitle's previous karaoke syllable boundary |
+| `sl` | `karaoke_next_boundary` | pick the current subtitle's next karaoke syllable boundary |
+| `s,` | `karaoke_shift_boundary -1 --frames` | move the picked karaoke syllable boundary, or the one nearest the playhead, by frames or time |
+| `s.` | `karaoke_shift_boundary 1 --frames` | move the picked karaoke syllable boundary, or the one nearest the playhead, by frames or time |
+| `sF` | `karaoke_shift_boundary -1 --frames` | move the picked karaoke syllable boundary, or the one nearest the playhead, by frames or time |
+| `sf` | `karaoke_shift_boundary 1 --frames` | move the picked karaoke syllable boundary, or the one nearest the playhead, by frames or time |
+| `sH` | `karaoke_shift_boundary -10 --ms` | move the picked karaoke syllable boundary, or the one nearest the playhead, by frames or time |
+| `sL` | `karaoke_shift_boundary 10 --ms` | move the picked karaoke syllable boundary, or the one nearest the playhead, by frames or time |
+| `ss` | `karaoke_set_boundary` | move a karaoke syllable boundary of the current subtitle to the current pts |
+| `sp` | `karaoke_play_boundary` | play half a second either side of the picked karaoke boundary, or the one nearest the playhead |
+| `sr` | `karaoke_play_syllable` | play one karaoke syllable of the current subtitle: the one after the picked boundary, or the first |
+| `sx` | `karaoke_split_syllable` | split the current subtitle's karaoke syllable under the playhead at the playhead |
+| `sj` | `karaoke_join_syllable` | join a karaoke syllable of the current subtitle with the next one: the one after the picked boundary, or the one under the playhead |
+| `\` | `unglue_next` | move boundaries without autoglue in the next command |
+| `B` | `sub_set_time --start` | set the selected subtitles' start or end time to the current pts |
+| `E` | `sub_set_time --end --chain` | set the selected subtitles' start or end time to the current pts |
+| `r` | `play_current_subtitle` | play the video over the current subtitle's time range |
+| `J` | `merge_next` | merge the next subtitle into the current one (texts on separate lines), staying in the current mode |
+| `T` | `enter_mode timing` | switch to the given editor mode |
+| `gj` | `merge_next` | merge the next subtitle into the current one (texts on separate lines), staying in the current mode |
+| `<c-s-enter>` | `sub_insert --before` | insert a new blank subtitle before or after the selection |
+
+## visual
+
+A selection of whole lines (`V`).
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `v` | `enter_mode normal` | switch to the given editor mode |
+| `o` | `swap_selection_ends` | swap the active end of the current selection |
+| `j` | `relative 1` | move the cursor by N lines |
+| `k` | `relative -1` | move the cursor by N lines |
+| `gg` | `goto_first` | move to the first subtitle line |
+| `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
+| `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
+| `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `z.` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `zz` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `<c-d>` | `half_page_down` | scroll down by half a viewport |
+| `<c-u>` | `half_page_up` | scroll up by half a viewport |
+| `<pagedown>` | `page_down` | scroll down by a full viewport |
+| `<pageup>` | `page_up` | scroll up by a full viewport |
+| `:` | `enter_mode command_line` | switch to the given editor mode |
+| `/` | `enter_mode search` | switch to the given editor mode |
+| `?` | `enter_mode search_backward` | switch to the given editor mode |
+| `n` | `search_next --all` | move to the next search match, in the search's direction |
+| `N` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `<c-n>` | `search_next --all` | move to the next search match, in the search's direction |
+| `<c-p>` | `search_previous --all` | move to the previous search match, against the search's direction |
+| `<c-l>` | `unselect` | clear the subtitle selection |
+| `T` | `enter_mode timing` | switch to the given editor mode |
+| `gK` | `sub_move --above` | reorder the selected subtitles up or down the list |
+| `gJ` | `sub_move --below` | reorder the selected subtitles up or down the list |
+| `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
+| `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
+| `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
+| `gS` | `cycle_style --reverse` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
+| `gc` | `toggle_comment` | toggle the comment state of the selected subtitles |
+| `gh` | `sub_glue_prev` | extend the current subtitle's start to meet the previous one |
+| `gl` | `sub_glue_next` | extend the current subtitle's end to meet the next one |
+| `gj` | `merge_next` | merge the next subtitle into the current one (texts on separate lines), staying in the current mode |
+| `\` | `unglue_next` | move boundaries without autoglue in the next command |
+| `!` | `sub_shift_time -1 --frames --start` | shift the selected subtitles' start or end time |
+| `@` | `sub_shift_time 1 --frames --start` | shift the selected subtitles' start or end time |
+| `#` | `sub_shift_time -1 --frames --end` | shift the selected subtitles' start or end time |
+| `$` | `sub_shift_time 1 --frames --end` | shift the selected subtitles' start or end time |
+| `ct` | `start_field_edit text` | begin editing a subtitle field |
+| `cc` | `start_field_edit text --clear` | begin editing a subtitle field |
+| `ca` | `start_field_edit actor` | begin editing a subtitle field |
+| `cA` | `start_field_edit actor --clear` | begin editing a subtitle field |
+| `cs` | `start_field_edit style` | begin editing a subtitle field |
+| `cS` | `start_field_edit style --clear` | begin editing a subtitle field |
+| `cn` | `start_field_edit note` | begin editing a subtitle field |
+| `cN` | `start_field_edit note --clear` | begin editing a subtitle field |
+| `d` | `visual_apply sub_delete` | apply a subtitle operator (delete, yank, merge) to the selection |
+| `x` | `visual_apply sub_delete` | apply a subtitle operator (delete, yank, merge) to the selection |
+| `y` | `visual_apply sub_yank` | apply a subtitle operator (delete, yank, merge) to the selection |
+| `p` | `sub_paste_text` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing |
+| `P` | `sub_paste_text` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing |
+| `_` | `visual_apply sub_merge` | apply a subtitle operator (delete, yank, merge) to the selection |
+| `J` | `relative 1` | move the cursor by N lines |
+| `K` | `relative -1` | move the cursor by N lines |
+| `V` | `enter_mode normal` | switch to the given editor mode |
+| `t` | `toggle_current_selection` | toggle whether the current subtitle line is selected |
+
+## command_line
+
+The `:` command line, and the `/` search prompt.
+
+| Keys | Runs | Does |
+| --- | --- | --- |
+| `<esc>` | `cmdline_cancel` | cancel the command line and return to the previous mode |
+| `<enter>` | `cmdline_execute` | run the command line |
+| `<left>` | `cmdline_move_left` | move the command line cursor left |
+| `<c-b>` | `cmdline_move_left` | move the command line cursor left |
+| `<right>` | `cmdline_move_right` | move the command line cursor right |
+| `<c-f>` | `cmdline_move_right` | move the command line cursor right |
+| `<home>` | `cmdline_move_home` | move the command line cursor to the start |
+| `<c-a>` | `cmdline_move_home` | move the command line cursor to the start |
+| `<end>` | `cmdline_move_end` | move the command line cursor to the end |
+| `<c-e>` | `cmdline_move_end` | move the command line cursor to the end |
+| `<backspace>` | `cmdline_delete_backward` | delete the character before the cursor |
+| `<c-h>` | `cmdline_delete_backward` | delete the character before the cursor |
+| `<delete>` | `cmdline_delete_forward` | delete the character under the cursor |
+| `<c-d>` | `cmdline_delete_forward` | delete the character under the cursor |
+| `<a-b>` | `cmdline_move_word_left` | move the cursor one word left |
+| `<a-f>` | `cmdline_move_word_right` | move the cursor one word right |
+| `<c-w>` | `cmdline_delete_previous_word` | delete the word before the cursor |
+| `<c-u>` | `cmdline_delete_to_start` | delete from the cursor to the start of the line |
+| `<up>` | `cmdline_history_previous` | recall the previous command line history entry |
+| `<down>` | `cmdline_history_next` | recall the next command line history entry |
+| `<tab>` | `cmdline_complete` | complete the command line's current word |
+| `<c-v>` | `cmdline_paste` | paste the clipboard into the command line |

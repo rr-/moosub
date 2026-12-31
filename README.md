@@ -25,7 +25,7 @@ release ([export](docs/EXPORT.md)).
   (`ci"`). Everything else is one of 170-odd `:` commands, with counts,
   ranges and completion. New to modal editing? `:tutor` walks
   through it; coming from Aegisub, [AEGISUB.md](docs/AEGISUB.md) maps
-  the habits over.
+  the habits over, and [BINDINGS.md](docs/BINDINGS.md) lists every key.
 - The grid colours reading speed as you type, and the problems list
   collects spelling mistakes in every language, unclosed quotes and a
   show's own checks.
