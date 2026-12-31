@@ -3236,6 +3236,15 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_l_also_hides_the_search_highlight() {
+        let mut m = with_texts(&["baka", "no", "baka"]);
+        m.press("/ b a k a <enter> <c-l>");
+        assert_eq!(m.core.editor.search.highlighted(), "");
+        m.press("n");
+        assert_eq!(m.core.editor.search.highlighted(), "baka");
+    }
+
+    #[test]
     fn nohlsearch_hides_the_matches_and_n_shows_them_again() {
         let mut m = with_texts(&["baka", "no", "baka"]);
         m.press("/ b a k a <enter> : n o h <enter>");

@@ -103,7 +103,7 @@ visual  n          search_next --all
 visual  N          search_previous --all
 visual  <c-n>      search_next --all
 visual  <c-p>      search_previous --all
-visual  <c-l>      unselect
+visual  <c-l>      unselect | nohighlight
 visual  T          enter_mode timing
 visual  <c-j>      sub_move --below
 visual  <c-k>      sub_move --above
@@ -364,7 +364,7 @@ text_normal  <tab>      switch_field
 text_normal  <s-tab>    switch_field --back
 text_insert  <tab>      switch_field
 text_insert  <s-tab>    switch_field --back
-text_normal  <c-l>      unselect
+text_normal  <c-l>      unselect | nohighlight
 text_normal  <enter>    goto_counted_subtitle
 text_normal  gg         goto_first
 text_normal  G          goto_absolute
@@ -403,7 +403,7 @@ timing       q          record_macro
 timing       @          await_char play_macro
 timing       <c-o>      jump_older
 timing       <c-i>      jump_newer
-timing       <c-l>      unselect
+timing       <c-l>      unselect | nohighlight
 timing       gg         goto_first
 timing       %          goto_percent
 timing       zt         scroll_cursor --top
