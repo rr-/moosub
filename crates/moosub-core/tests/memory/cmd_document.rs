@@ -114,8 +114,9 @@ fn substitute_and_its_undo_allocate_for_the_lines_it_changes() {
     // about 250 B and 7.5 allocations a changed line (memory/undo.rs's
     // bulk edit, plus the new text and the regex's matching); the lines
     // read and left alone allocate nothing
-    assert!(usage.retained <= 26_000, "{usage:?}"); // measured 25060 B
-    assert!(usage.allocations <= 800, "{usage:?}"); // measured 751
+    assert!(usage.retained <= 26_000, "{usage:?}"); // measured 25068 B
+    // the pattern is a search query's: smartcase makes it ignore case
+    assert!(usage.allocations <= 850, "{usage:?}"); // measured 802
     session.pump().unwrap();
     let ((), undo) = common::measure(|| run(&mut session, &registry, "undo"));
     assert_eq!(
@@ -138,8 +139,9 @@ fn substitute_over_every_line_reads_them_without_allocating() {
     assert!(result.is_err());
     // only the refusal's message, which the result holds
     assert!(usage.retained <= 64, "{usage:?}"); // measured 38 B
-    // with the workspace's regex features, as the app builds it
-    assert!(usage.allocations <= 230, "{usage:?}"); // measured 212
+    // with the workspace's regex features, as the app builds it; the
+    // pattern ignores case (smartcase), which costs its compile some
+    assert!(usage.allocations <= 300, "{usage:?}"); // measured 283
     // the peak is ex's: the range's 10k-line selection (80 KB) and the
     // undo step's copy of it
     assert!(usage.peak <= 175_000, "{usage:?}"); // measured 167895 B

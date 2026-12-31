@@ -2,8 +2,10 @@
 //!
 //! Search and replace in the subtitles' text, with plain regexes (not
 //! vim's dialect): `\.` is a dot, `(...)` a group, `\1` or `\g<name>` a
-//! group in the replacement, and `\n` a hand break. Flags: `g` replaces
-//! every match in a line, not just the first; `i` ignores case. Without a
+//! group in the replacement, and `\n` a hand break. The pattern is read
+//! as a search query is: smartcase, `\c`, `\C`, `\V`, `\<`, `\>` and
+//! `\v`. Flags: `g` replaces every match in a line, not just the first;
+//! `i` ignores case and `I` matches it, whatever the pattern says. Without a
 //! range it works on the current line (or the selection); `:%s` on every
 //! line. As in vim, an empty pattern (`:s//x/`) is the last search's, and
 //! a pattern typed becomes the last search.
@@ -17,10 +19,11 @@
 
 use std::borrow::Cow;
 
-use regex::{Captures, Regex, RegexBuilder};
+use regex::{Captures, Regex};
 
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
+use crate::document::subs_query::compile_pattern;
 
 /// The words ex runs for a `:s` line (`2,$s#a#b#g`): the range and
 /// `substitute`, then the pattern, the replacement and the flags, split
@@ -233,7 +236,7 @@ impl ParseArgs for Substitute {
         if let Some(word) = argv.get(3) {
             return Err(ArgError::Unexpected(word.to_owned()));
         }
-        let mut unknown: Vec<char> = flags.chars().filter(|c| !"gi".contains(*c)).collect();
+        let mut unknown: Vec<char> = flags.chars().filter(|c| !"giI".contains(*c)).collect();
         if !unknown.is_empty() {
             unknown.sort_unstable();
             unknown.dedup();
@@ -242,9 +245,13 @@ impl ParseArgs for Substitute {
                 String::from_iter(unknown)
             )));
         }
-        let regex = RegexBuilder::new(pattern)
-            .case_insensitive(flags.contains('i'))
-            .build()
+        // the last of `i` and `I` wins
+        let ignore_case = flags.chars().rev().find_map(|flag| match flag {
+            'i' => Some(true),
+            'I' => Some(false),
+            _ => None,
+        });
+        let regex = compile_pattern(pattern, ignore_case)
             .map_err(|error| ArgError::Invalid(format!("bad regex: {error}")))?;
         let template = parse_template(&regex, replacement)
             .map_err(|error| ArgError::Invalid(format!("bad replacement: {error}")))?;
@@ -322,7 +329,7 @@ mod tests {
 
     #[test]
     fn substitutes() {
-        let cases: [(&[&str], &[&str], &[&str]); 12] = [
+        let cases: [(&[&str], &[&str], &[&str]); 18] = [
             (
                 &["Wait... what...", "No.", "Hmm..."],
                 &[r"%s/\.\.\./…/g"],
@@ -344,6 +351,13 @@ mod tests {
             (&["a.b"], &[r"s/\./\\/"], &[r"a\b"]),
             // an empty pattern is the last one, a typed one's included
             (&["a b a"], &["s/a/x/", "s//y/"], &["x b y"]),
+            // case as in a search, unless a flag says otherwise
+            (&["Foo foo"], &["s/foo/x/"], &["x foo"]),
+            (&["Foo foo"], &["s/Foo/x/g"], &["x foo"]),
+            (&["Foo foo"], &[r"s/\Cfoo/x/"], &["Foo x"]),
+            (&["Foo foo"], &["s/foo/x/I"], &["Foo x"]),
+            (&["Foo foo"], &["s/FOO/x/gi"], &["x x"]),
+            (&["cat category"], &[r"s/\<cat\>\c/x/g"], &["x category"]),
         ];
         for (lines, commands, expected) in cases {
             let (mut core, registry) = with_texts(lines);

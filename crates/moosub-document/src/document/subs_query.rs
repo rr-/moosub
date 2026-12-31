@@ -42,6 +42,21 @@ pub fn compile_query(query: &str) -> Regex {
     .expect("an escaped literal is always a valid pattern")
 }
 
+/// A `:s` pattern as a regex: read as a search query is, smartcase and
+/// all, but an error rather than a literal when it isn't valid, and
+/// `ignore_case`, when given (the `i` and `I` flags), wins over the case
+/// the pattern asks for.
+pub fn compile_pattern(pattern: &str, ignore_case: Option<bool>) -> Result<Regex, regex::Error> {
+    let parsed = Query::parse(pattern);
+    RegexBuilder::new(if parsed.literal {
+        &parsed.escaped
+    } else {
+        &parsed.pattern
+    })
+    .case_insensitive(ignore_case.unwrap_or(parsed.ignore_case))
+    .build()
+}
+
 /// A search query with its `\c`, `\C`, `\V` and `\v` taken out and its
 /// `\<` and `\>` made the regex crate's: as a regex, and with all but
 /// the word boundaries escaped, for `\V` and the fallback.
