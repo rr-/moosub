@@ -13,6 +13,7 @@
 mod language;
 mod list;
 mod metadata;
+mod transfer;
 
 use crate::cmd::{CommandError, Registry};
 
@@ -20,5 +21,6 @@ use crate::cmd::{CommandError, Registry};
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     list::register(registry)?;
     metadata::register(registry)?;
+    transfer::register(registry)?;
     language::register(registry)
 }
