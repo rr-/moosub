@@ -1098,6 +1098,15 @@ mod tests {
     }
 
     #[test]
+    fn an_operator_whose_motion_fails_does_nothing() {
+        let mut m = Machine::timing(4);
+        m.press("d k");
+        assert_eq!((m.mode(), m.texts().len()), (VimMode::Timing, 4));
+        m.press("G d j");
+        assert_eq!(m.texts().len(), 4);
+    }
+
+    #[test]
     fn escape_drops_a_pending_operator_then_leaves_visual_mode() {
         let mut m = Machine::timing(4);
         m.press("d");

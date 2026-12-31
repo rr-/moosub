@@ -104,7 +104,8 @@ impl Motion for RelativeStandIn {
         }
         let count = isize::try_from(count.unwrap_or(1)).unwrap_or(isize::MAX);
         let current = subs.current_sub().unwrap_or(0);
-        Some(subs.clamp_index(current.saturating_add_signed(delta.saturating_mul(count))))
+        let to = subs.clamp_index(current.saturating_add_signed(delta.saturating_mul(count)));
+        (to != current || delta == 0).then_some(to)
     }
 }
 

@@ -12,7 +12,12 @@ moosub.motion {
     if n == 0 then
       return nil
     end
-    local to = (cx:current() or 1) + args.delta * (args.count or 1)
-    return math.max(1, math.min(n, to))
+    local from = cx:current() or 1
+    local to = math.max(1, math.min(n, from + args.delta * (args.count or 1)))
+    -- k on the first line fails, as in vim, so d k there deletes nothing
+    if to == from and args.delta ~= 0 then
+      return nil
+    end
+    return to
   end,
 }
