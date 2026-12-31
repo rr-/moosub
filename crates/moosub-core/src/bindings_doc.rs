@@ -103,20 +103,91 @@ pub fn markdown(bindings: &str, registry: &Registry) -> String {
             page,
             "\n## {mode}\n\n{about}\n\n| Keys | Runs | Does |\n| --- | --- | --- |\n"
         );
-        for (keys, runs) in rows {
-            let first = runs.split_whitespace().next().unwrap_or_default();
-            let does = if runs.contains(" | ") {
-                ""
-            } else {
-                registry
-                    .resolve(first)
-                    .map_or("", |id| &registry.entry(id).spec.description)
+        let described: Vec<&str> = rows
+            .iter()
+            .map(|(_, runs)| description(runs, registry))
+            .collect();
+        for ((keys, runs), does) in rows.iter().zip(&described) {
+            // rows of one command that read the same say what differs
+            let shared = described.iter().filter(|other| *other == does).count() > 1;
+            let does = match explained(runs).filter(|_| shared || !does.is_empty()) {
+                Some(explained) if shared => format!("{does}: {explained}"),
+                _ => (*does).to_owned(),
             };
-            let _ = writeln!(page, "| {} | {} | {} |", code(keys), code(runs), cell(does));
+            let _ = writeln!(
+                page,
+                "| {} | {} | {} |",
+                code(keys),
+                code(runs),
+                cell(&does)
+            );
         }
     }
     unbound(&mut page, &by_mode, registry);
     page
+}
+
+/// What the command `runs` starts with does, as its own description says
+/// (empty for a chain of commands).
+fn description<'a>(runs: &str, registry: &'a Registry) -> &'a str {
+    let first = runs.split_whitespace().next().unwrap_or_default();
+    if runs.contains(" | ") {
+        ""
+    } else {
+        registry
+            .resolve(first)
+            .map_or("", |id| &registry.entry(id).spec.description)
+    }
+}
+
+/// The arguments of `runs` in words, for a row whose description is
+/// the same as another's: `sub_shift_time -1 --frames --end` moves the
+/// end by one frame, which the description of the command can't say.
+fn explained(runs: &str) -> Option<String> {
+    if runs.contains(" | ") {
+        return None;
+    }
+    let words: Vec<&str> = runs.split_whitespace().skip(1).collect();
+    if words.is_empty() {
+        return None;
+    }
+    if let Some(sentence) = shift_sentence(runs) {
+        return Some(sentence);
+    }
+    let plain: Vec<&str> = words
+        .iter()
+        .map(|word| word.strip_prefix("--").unwrap_or(word))
+        .collect();
+    Some(plain.join(" "))
+}
+
+/// `sub_shift_time AMOUNT (--frames | --ms) (--start | --end)` as
+/// "moves the start 1 frame later".
+fn shift_sentence(runs: &str) -> Option<String> {
+    let words: Vec<&str> = runs.split_whitespace().collect();
+    let ["sub_shift_time", amount, rest @ ..] = words.as_slice() else {
+        return None;
+    };
+    let amount: i64 = amount.parse().ok()?;
+    let edge = if rest.contains(&"--start") {
+        "start"
+    } else if rest.contains(&"--end") {
+        "end"
+    } else {
+        return None;
+    };
+    let unit = if rest.contains(&"--frames") {
+        if amount.abs() == 1 { "frame" } else { "frames" }
+    } else if rest.contains(&"--ms") {
+        "ms"
+    } else {
+        return None;
+    };
+    let way = if amount < 0 { "earlier" } else { "later" };
+    Some(format!(
+        "moves the {edge} time {} {unit} {way}",
+        amount.abs()
+    ))
 }
 
 /// The section of commands no bundled key runs, so a `:bind` or a line
