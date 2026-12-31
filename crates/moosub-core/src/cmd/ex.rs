@@ -134,7 +134,10 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
         }
         Some(_) => return Err(unknown()),
     };
-    let id = registry.resolve_ex(name).map_err(|_| unknown())?;
+    let id = registry.resolve_ex(name).map_err(|error| match error {
+        CommandError::Unknown(_) => unknown(),
+        error => error,
+    })?;
     let entry = registry.entry(id);
     let argv = Argv::Words(args);
     let Some((start, end)) = range else {
@@ -339,6 +342,10 @@ mod tests {
         assert_eq!(
             error(&mut core, "frobnicate x"),
             "Unknown command: frobnicate x"
+        );
+        assert_eq!(
+            error(&mut core, "Plaim x"),
+            "Unknown command: Plaim (did you mean :plain?)"
         );
         assert_eq!(
             error(&mut core, "plain 'open"),

@@ -415,7 +415,10 @@ fn plugins_can_be_left_out() {
     plugin(&fixture, "hello", HELLO);
     let path = fixture.subtitles();
     let output = fixture.run(&[path.to_str().unwrap(), "-c", "hello", "--no-plugins"]);
-    assert_eq!(text(&output.stdout), "Unknown command: hello\n");
+    assert_eq!(
+        text(&output.stdout),
+        "Unknown command: hello (did you mean :help?)\n"
+    );
 }
 
 #[test]

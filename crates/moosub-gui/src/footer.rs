@@ -431,8 +431,8 @@ mod tests {
     #[test]
     fn a_flash_shows_until_the_command_line_opens() {
         let (mut core, registry) = editor();
-        let text = feed(&mut core, &registry, &[":", "w", "a", "t", "<enter>"]);
-        assert_eq!(text.message, "Unknown command: wat");
+        let text = feed(&mut core, &registry, &[":", "f", "r", "o", "b", "<enter>"]);
+        assert_eq!(text.message, "Unknown command: frob");
         assert_eq!(feed(&mut core, &registry, &[":"]).message, ":▏");
     }
 

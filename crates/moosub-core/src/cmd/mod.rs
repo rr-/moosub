@@ -229,6 +229,17 @@ impl<'a> Argv<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandError {
     Unknown(String),
+    /// A name that is a prefix of several commands, or of one but too
+    /// short to pick it.
+    Ambiguous {
+        name: String,
+        candidates: Vec<String>,
+    },
+    /// An unknown name close to known ones.
+    DidYouMean {
+        name: String,
+        suggestions: Vec<String>,
+    },
     Args {
         command: String,
         message: String,
@@ -246,6 +257,27 @@ impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unknown(name) => write!(f, "Unknown command: {name}"),
+            Self::Ambiguous { name, candidates } => {
+                const SHOWN: usize = 8;
+                write!(f, "Ambiguous command: {name} (could be ")?;
+                for (index, candidate) in candidates.iter().take(SHOWN).enumerate() {
+                    let separator = if index == 0 { "" } else { ", " };
+                    write!(f, "{separator}:{candidate}")?;
+                }
+                if candidates.len() > SHOWN {
+                    write!(f, " and {} more", candidates.len() - SHOWN)?;
+                }
+                f.write_str(")")
+            }
+            Self::DidYouMean { name, suggestions } => {
+                let suggestions: Vec<String> =
+                    suggestions.iter().map(|name| format!(":{name}")).collect();
+                write!(
+                    f,
+                    "Unknown command: {name} (did you mean {}?)",
+                    suggestions.join(" or ")
+                )
+            }
             Self::Args { command, message } => write!(f, "{command}: {message}"),
             Self::Failed(message) => f.write_str(message),
             Self::NotAtTopLevel(name) => {
@@ -260,6 +292,26 @@ impl fmt::Display for CommandError {
 }
 
 impl std::error::Error for CommandError {}
+
+/// The Levenshtein distance between `a` and `b`, in chars.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, a) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, b) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = if a == *b {
+                diagonal
+            } else {
+                1 + diagonal.min(above).min(row[j])
+            };
+            diagonal = above;
+        }
+    }
+    row[b.len()]
+}
 
 pub type CommandResult = Result<(), CommandError>;
 
@@ -752,24 +804,102 @@ impl Registry {
 
     /// The command `:word` names: an ex-visible name or alias, else the one
     /// ex-visible command whose name starts with `word` (3 chars or more).
+    /// A word with no exact-case match is tried again in lowercase, so
+    /// `:W` and `:Lang en` work. When nothing matches, the error says
+    /// which commands the word could have meant: an [`Ambiguous`] prefix
+    /// lists its commands, a near miss suggests the closest names.
+    ///
+    /// [`Ambiguous`]: CommandError::Ambiguous
     pub fn resolve_ex(&self, word: &str) -> Result<CommandId, CommandError> {
+        let lower = word.to_lowercase();
+        let mut candidates = match self.resolve_ex_exactly(word) {
+            Ok(id) => return Ok(id),
+            Err(candidates) => candidates,
+        };
+        if lower != word {
+            match self.resolve_ex_exactly(&lower) {
+                Ok(id) => return Ok(id),
+                Err(more) => candidates.extend(more),
+            }
+            candidates.sort_unstable_by_key(|id| id.0);
+            candidates.dedup();
+        }
+        let names = |ids: &[CommandId]| {
+            let mut names: Vec<String> = ids
+                .iter()
+                .map(|id| self.entry(*id).spec.name.to_string())
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            names
+        };
+        match candidates.len() {
+            0 => {}
+            1 => {
+                return Err(CommandError::DidYouMean {
+                    name: word.to_owned(),
+                    suggestions: names(&candidates),
+                });
+            }
+            _ => {
+                return Err(CommandError::Ambiguous {
+                    name: word.to_owned(),
+                    candidates: names(&candidates),
+                });
+            }
+        }
+        let suggestions = self.near_misses(&lower);
+        if suggestions.is_empty() {
+            return Err(CommandError::Unknown(word.to_owned()));
+        }
+        Err(CommandError::DidYouMean {
+            name: word.to_owned(),
+            suggestions,
+        })
+    }
+
+    /// [`resolve_ex`](Self::resolve_ex) without the case fallback and
+    /// the suggestions: the command, else the distinct ex-visible
+    /// commands `word` is a prefix of (too short or ambiguous to pick).
+    fn resolve_ex_exactly(&self, word: &str) -> Result<CommandId, Vec<CommandId>> {
         let visible = |id: &CommandId| self.entry(*id).spec.ex_visible;
         if let Some(id) = self.resolve(word).filter(visible) {
             return Ok(id);
         }
-        if word.chars().count() >= 3 {
-            let mut found = self
-                .by_name
-                .iter()
-                .filter(|(name, id)| name.starts_with(word) && visible(id))
-                .map(|(_, id)| *id);
-            if let Some(first) = found.next()
-                && found.all(|id| id == first)
-            {
-                return Ok(first);
-            }
+        let mut found: Vec<CommandId> = self
+            .by_name
+            .iter()
+            .filter(|(name, id)| name.starts_with(word) && visible(id))
+            .map(|(_, id)| *id)
+            .collect();
+        found.sort_unstable_by_key(|id| id.0);
+        found.dedup();
+        if let [id] = found[..]
+            && word.chars().count() >= 3
+        {
+            return Ok(id);
         }
-        Err(CommandError::Unknown(word.to_owned()))
+        Err(found)
+    }
+
+    /// The ex-visible names closest to `word` by edit distance, when
+    /// close enough to be a typo (one edit for short words, two
+    /// otherwise), nearest first and at most three.
+    fn near_misses(&self, word: &str) -> Vec<String> {
+        let limit = if word.chars().count() <= 4 { 1 } else { 2 };
+        let mut close: Vec<(usize, &str)> = self
+            .by_name
+            .iter()
+            .filter(|(_, id)| self.entry(**id).spec.ex_visible)
+            .map(|(name, _)| (edit_distance(word, name), &**name))
+            .filter(|(distance, _)| *distance <= limit)
+            .collect();
+        close.sort_unstable();
+        close
+            .into_iter()
+            .take(3)
+            .map(|(_, name)| name.to_owned())
+            .collect()
     }
 
     /// Ex-visible names and aliases, sorted (for completion).
@@ -1076,13 +1206,57 @@ mod tests {
         let id = |name| registry.resolve(name).unwrap();
         assert_eq!(registry.resolve_ex("u"), Ok(id("undo")));
         assert_eq!(registry.resolve_ex("ins"), Ok(id("insert")));
-        assert!(registry.resolve_ex("in").is_err());
-        assert!(registry.resolve_ex("scr").is_err());
+        assert_eq!(registry.resolve_ex("U"), Ok(id("undo")));
+        assert_eq!(registry.resolve_ex("Ins"), Ok(id("insert")));
         assert_eq!(
             registry.resolve_ex("hidden_one"),
             Err(CommandError::Unknown("hidden_one".to_owned()))
         );
         assert_eq!(registry.ex_names().first(), Some(&"insert"));
+    }
+
+    #[test]
+    fn unresolved_ex_names_say_what_they_could_be() {
+        let (_, registry, _) = setup();
+        let error = |word| registry.resolve_ex(word).unwrap_err().to_string();
+        assert_eq!(
+            error("scr"),
+            "Ambiguous command: scr (could be :script_self, :script_undo)"
+        );
+        assert_eq!(
+            error("SCR"),
+            "Ambiguous command: SCR (could be :script_self, :script_undo)"
+        );
+        assert_eq!(error("in"), "Unknown command: in (did you mean :insert?)");
+        assert_eq!(
+            error("insrt"),
+            "Unknown command: insrt (did you mean :insert?)"
+        );
+        assert_eq!(error("Undp"), "Unknown command: Undp (did you mean :undo?)");
+        assert_eq!(
+            registry.resolve_ex("frobnicate"),
+            Err(CommandError::Unknown("frobnicate".to_owned()))
+        );
+    }
+
+    #[test]
+    fn edit_distance_counts_single_char_edits() {
+        assert_eq!(edit_distance("", "abc"), 3);
+        assert_eq!(edit_distance("kitten", "sitting"), 3);
+        assert_eq!(edit_distance("undo", "undo"), 0);
+        assert_eq!(edit_distance("ś", "s"), 1);
+    }
+
+    #[test]
+    fn ambiguous_lists_are_cut_short() {
+        let error = CommandError::Ambiguous {
+            name: "s".to_owned(),
+            candidates: (0..10).map(|n| format!("s{n}")).collect(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "Ambiguous command: s (could be :s0, :s1, :s2, :s3, :s4, :s5, :s6, :s7 and 2 more)"
+        );
     }
 
     #[test]
