@@ -2504,6 +2504,25 @@ mod tests {
     }
 
     #[test]
+    fn g_semicolon_and_g_comma_walk_the_change_list() {
+        let mut m = with_texts(&["a", "bcd", "e", "f"]);
+        m.press("j l x G k x g g g ;");
+        assert_eq!(spot(&m), (Some(2), 0));
+        m.press("g ;");
+        assert_eq!(spot(&m), (Some(1), 1));
+        m.press("g ;");
+        assert_eq!(spot(&m), (Some(1), 1));
+        assert_eq!(m.core.editor.flash.as_deref(), Some("At the oldest change"));
+        m.press("g ,");
+        assert_eq!(spot(&m), (Some(2), 0));
+        // a count past the end goes as far as the list does
+        m.press("x g g 9 g ;");
+        assert_eq!(spot(&m), (Some(1), 1));
+        m.press("2 g ,");
+        assert_eq!(spot(&m), (Some(2), 0));
+    }
+
+    #[test]
     fn zq_quits_discarding_and_zz_refuses_without_a_file() {
         for start in [VimMode::TextNormal, VimMode::Timing] {
             let mut m = Machine::new(2);

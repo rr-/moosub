@@ -103,6 +103,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<marks::Mark>()?;
     registry.add::<marks::GotoMark<false>>()?;
     registry.add::<marks::GotoMark<true>>()?;
+    registry.add::<marks::Change<false>>()?;
+    registry.add::<marks::Change<true>>()?;
     registry.add::<jumps::Jump<false>>()?;
     registry.add::<jumps::Jump<true>>()?;
     Ok(())

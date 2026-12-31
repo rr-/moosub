@@ -180,6 +180,9 @@ text_normal  @      await_char play_macro
 # <c-o> <c-i> go back and forth through the lines jumps left
 text_normal  <c-o>  jump_older
 text_normal  <c-i>  jump_newer
+# g; and g, walk back and forth through where the changes were
+text_normal  g;     change_older
+text_normal  g,     change_newer
 text_normal  c      field_change
 text_normal  d      field_delete
 text_normal  y      field_yank
@@ -415,6 +418,8 @@ timing       q          record_macro
 timing       @          await_char play_macro
 timing       <c-o>      jump_older
 timing       <c-i>      jump_newer
+timing       g;         change_older
+timing       g,         change_newer
 timing       <c-l>      unselect | nohighlight
 timing       gg         goto_first
 timing       %          goto_percent

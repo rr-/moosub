@@ -65,6 +65,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `@` | `await_char play_macro` | run a command with the next key typed as its argument |
 | `<c-o>` | `jump_older` | go back to the line an earlier jump left (count times) |
 | `<c-i>` | `jump_newer` | go forward again through the lines jumps left (count times) |
+| `g;` | `change_older` | go back to where an earlier change was (count times; vim's g;) |
+| `g,` | `change_newer` | go forward again through where the changes were (count times; vim's g,) |
 | `c` | `field_change` | delete the text covered by a motion and enter insert mode |
 | `d` | `field_delete` | delete the text covered by a motion |
 | `y` | `field_yank` | yank the text covered by a motion to the clipboard |
@@ -373,6 +375,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `@` | `await_char play_macro` | run a command with the next key typed as its argument |
 | `<c-o>` | `jump_older` | go back to the line an earlier jump left (count times) |
 | `<c-i>` | `jump_newer` | go forward again through the lines jumps left (count times) |
+| `g;` | `change_older` | go back to where an earlier change was (count times; vim's g;) |
+| `g,` | `change_newer` | go forward again through where the changes were (count times; vim's g,) |
 | `<c-l>` | `unselect \| nohighlight` |  |
 | `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `%` | `goto_percent` | move to the subtitle line the given count percent through the document |

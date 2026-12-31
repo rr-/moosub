@@ -49,6 +49,75 @@ pub struct MarkPos {
     pub column: usize,
 }
 
+/// How many changes the change list keeps (vim keeps 100).
+const CHANGES_KEPT: usize = 100;
+
+/// The change list (vim's `g;` and `g,`): where the changes were, oldest
+/// first. A change on the line of the newest one takes its place, so a
+/// line typed in is one stop.
+#[derive(Debug, Default)]
+pub struct ChangeList {
+    entries: Vec<MarkPos>,
+    /// Where `step` stands: `entries.len()` until it walks the list.
+    index: usize,
+}
+
+impl ChangeList {
+    /// A change was made at `at`; the walk starts again from the newest.
+    pub fn push(&mut self, at: MarkPos) {
+        if self.entries.last().is_some_and(|last| last.line == at.line) {
+            self.entries.pop();
+        }
+        self.entries.push(at);
+        if self.entries.len() > CHANGES_KEPT {
+            self.entries.remove(0);
+        }
+        self.index = self.entries.len();
+    }
+
+    /// The change `count` older (newer without `older`) than the one
+    /// last gone to that is still in `subs`, as its row and column; as far
+    /// as the list goes when `count` runs past its end, as vim's, and
+    /// `None` when there is none at all that way.
+    pub fn step(
+        &mut self,
+        subs: &SubsNamespace,
+        older: bool,
+        count: usize,
+    ) -> Option<(usize, usize)> {
+        let mut found = None;
+        let mut index = self.index;
+        let mut left = count.max(1);
+        while left > 0 {
+            let next = if older {
+                index.checked_sub(1)
+            } else {
+                Some(index + 1).filter(|&next| next < self.entries.len())
+            };
+            let Some(next) = next else {
+                break;
+            };
+            index = next;
+            let entry = self.entries[index];
+            if let Some(row) = subs.iter().position(|line| line.id == entry.line) {
+                found = Some((index, row, entry.column));
+                left -= 1;
+            }
+        }
+        let (index, row, column) = found?;
+        self.index = index;
+        Some((row, column))
+    }
+}
+
+/// The byte offset of character `column` of `text`, its end past the
+/// last one.
+pub fn column_offset(text: &str, column: usize) -> usize {
+    text.char_indices()
+        .nth(column)
+        .map_or(text.len(), |(at, _)| at)
+}
+
 /// The marks by name.
 #[derive(Debug, Default)]
 pub struct Marks {
@@ -209,5 +278,6 @@ pub fn after_key(core: &mut Core, before: &BeforeKey) {
             .and_then(|open| cursor_pos(&open.document.subs, &core.editor))
     {
         core.editor.marks.set(CHANGE, at);
+        core.editor.change_list.push(at);
     }
 }

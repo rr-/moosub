@@ -27,7 +27,7 @@ use crate::jumps::JumpList;
 use crate::key_observer::Chord;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
-use crate::marks::Marks;
+use crate::marks::{ChangeList, Marks};
 use crate::overlay::PopupState;
 use crate::registers::{Register, RegisterName, Registers};
 use crate::services::Services;
@@ -363,6 +363,8 @@ pub struct Editor {
     pub registers: Registers,
     /// The spots marks name, see [`crate::marks`].
     pub marks: Marks,
+    /// Where the changes were, for `change_older` and `change_newer`.
+    pub change_list: ChangeList,
     /// The lines jumps left, for `jump_older` and `jump_newer`.
     pub jumps: JumpList,
     pub command_history: Vec<String>,
