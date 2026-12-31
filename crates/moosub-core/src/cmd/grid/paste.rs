@@ -67,7 +67,12 @@ impl Edit for SubPaste {
             .filter(|lines| !lines.is_empty())
         else {
             let name = editor.register().as_char();
-            editor.flash(format!("register \"{name} holds no subtitles to paste"));
+            let what = if editor.register_content().is_empty() {
+                "is empty"
+            } else {
+                "holds text (charwise), not subtitles"
+            };
+            editor.flash(format!("register \"{name} {what}"));
             return Ok(());
         };
         let first = match subs.effective_range() {
@@ -96,10 +101,14 @@ mod tests {
     fn yanked_lines_paste_after_or_before_as_new_lines() {
         let (mut core, registry) = setup(3);
         ex(&mut core, &registry, "sub_paste");
+        assert_eq!(core.editor.flash.as_deref(), Some("register \"\" is empty"));
+        core.editor.registers.set_unnamed("text", false);
+        ex(&mut core, &registry, "sub_paste");
         assert_eq!(
             core.editor.flash.as_deref(),
-            Some("register \"\" holds no subtitles to paste")
+            Some("register \"\" holds text (charwise), not subtitles")
         );
+        assert_eq!(texts(&core).len(), 3);
         ex(&mut core, &registry, "sub_yank");
         assert_eq!(core.editor.flash.as_deref(), Some("yanked 1 sub"));
         ex(&mut core, &registry, "sub_paste");

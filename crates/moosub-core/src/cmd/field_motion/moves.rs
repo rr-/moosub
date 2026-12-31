@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use crate::cmd::ArgError;
 use crate::cmd::field_motion::{direction, no_words, scan, times};
-use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry};
+use crate::cmd::{Argv, CommandError, FieldMotion, LineSpan, ParseArgs, Registry};
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
@@ -394,6 +394,13 @@ impl FieldMotion for Line {
         true
     }
 
+    /// Under an operator, the current subtitle and `count - 1` below, as
+    /// `dd` takes them (`d3_`).
+    fn lines(&self, current: usize, count_lines: usize, count: Option<u32>, (): ()) -> LineSpan {
+        let last = count_lines.saturating_sub(1);
+        LineSpan::Lines(current, current.saturating_add(times(count) - 1).min(last))
+    }
+
     fn navigate(&self, edit: &mut FieldEdit, _: VimMode, count: Option<u32>, (): ()) -> bool {
         let row = Self::rows(edit, count).1;
         edit.set_cursor(edit.offset_for_row_col(row, 0));
@@ -402,9 +409,10 @@ impl FieldMotion for Line {
     }
 }
 
-/// `gg` and `G` after an operator (`dgg`, `yG`): the rows from the
-/// cursor's to the field's first or last, or to row `count` (from 1) when
-/// one is typed, linewise. Plain `gg` and `G` go to a subtitle instead.
+/// `gg` and `G` after an operator (`dgg`, `yG`): the subtitles from the
+/// current one to the first or last, or to subtitle `count` (from 1)
+/// when one is typed ([`FieldMotion::lines`]); its rows only where a
+/// frontend asks for the range. Plain `gg` and `G` go to a subtitle.
 #[derive(Default)]
 struct RowTo<const LAST: bool>;
 
@@ -412,7 +420,7 @@ command!(
     RowTo<false>,
     AsFieldMotion,
     "first_row",
-    "the rows up to the field's first (or count-th) row, for an operator",
+    "the subtitles up to the first (or count-th), for an operator",
     hidden
 );
 
@@ -420,7 +428,7 @@ command!(
     RowTo<true>,
     AsFieldMotion,
     "last_row",
-    "the rows down to the field's last (or count-th) row, for an operator",
+    "the subtitles down to the last (or count-th), for an operator",
     hidden
 );
 
@@ -458,6 +466,19 @@ impl<const LAST: bool> FieldMotion for RowTo<LAST> {
 
     fn linewise(&self) -> bool {
         true
+    }
+
+    /// Under an operator, the subtitles from the current one to the
+    /// first or last, or to subtitle `count` (from 1), as vim's `dgg`
+    /// and `d3G` take lines.
+    fn lines(&self, current: usize, count_lines: usize, count: Option<u32>, (): ()) -> LineSpan {
+        let last = count_lines.saturating_sub(1);
+        let target = match count {
+            Some(count) => (count.max(1) as usize - 1).min(last),
+            None if LAST => last,
+            None => 0,
+        };
+        LineSpan::Lines(current.min(target), current.max(target))
     }
 
     /// Only an operator uses it; on its own it goes nowhere.

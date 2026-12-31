@@ -171,8 +171,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `dd` | `sub_delete_line` | delete the current subtitle (and count-1 below it) |
 | `yy` | `sub_yank_line` | yank the current subtitle (and count-1 below it) |
 | `Y` | `field_yank_line` | yank the current line to the clipboard |
-| `p` | `smart_paste --after` | paste subtitles if they were yanked whole, else text |
-| `P` | `smart_paste --before` | paste subtitles if they were yanked whole, else text |
+| `p` | `smart_paste --after` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
+| `P` | `smart_paste --before` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
 | `o` | `enter_insert --open-below` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `O` | `enter_insert --open-above` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `V` | `enter_mode visual` | switch to the given editor mode |
@@ -314,8 +314,8 @@ After an operator inside a field (`d`, `c`, `y`), before its motion.
 | Keys | Runs | Does |
 | --- | --- | --- |
 | `T` | `till -1` | move the cursor just before the next occurrence of a character |
-| `gg` | `first_row` | the rows up to the field's first (or count-th) row, for an operator |
-| `G` | `last_row` | the rows down to the field's last (or count-th) row, for an operator |
+| `gg` | `first_row` | the subtitles up to the first (or count-th), for an operator |
+| `G` | `last_row` | the subtitles down to the last (or count-th), for an operator |
 
 ## timing
 

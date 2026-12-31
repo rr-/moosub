@@ -340,7 +340,7 @@ command!(
     SmartPaste,
     AsEdit,
     "smart_paste",
-    "paste subtitles if they were yanked whole, else text"
+    "put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one)"
 );
 
 impl ParseArgs for SmartPaste {
@@ -353,7 +353,15 @@ impl ParseArgs for SmartPaste {
 }
 
 impl Edit for SmartPaste {
+    /// A linewise register holds whole subtitles, which go in after (or
+    /// before) the current one; a charwise one text, which goes into
+    /// the field at the cursor and never makes a subtitle.
     fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
+        if cx.editor().register_content().is_empty() {
+            let name = cx.editor().register().as_char();
+            cx.editor_mut().flash(format!("register \"{name} is empty"));
+            return Ok(());
+        }
         if cx.editor().register_content().lines().is_none() || cx.document().is_err() {
             let side = if before { "--before" } else { "--after" };
             return cx.run("field_paste", count, Argv::Strs(&[side]));

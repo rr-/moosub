@@ -1498,21 +1498,18 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_underscore_takes_whole_rows_as_dd_does() {
-        let text = "ab\n  cd\nef\ngh";
-        let mut m = Machine::editing(text, 0);
+    fn a_bound_underscore_takes_whole_subtitles_as_dd_does() {
+        let mut m = Machine::new(4);
         m.bind("text_normal", "_", &["line"]);
         m.press("d _");
-        assert_eq!(m.field().0, "  cd\nef\ngh");
-        assert_eq!(register(&m, '"'), ("ab\n".to_owned(), 0));
+        assert_eq!(m.texts(), ["line 1", "line 2", "line 3"]);
+        assert_eq!(register(&m, '"'), ("line 0".to_owned(), 1));
         m.press("d 2 _");
-        assert_eq!(m.field().0, "gh");
-        let mut m = Machine::editing(text, 0);
+        assert_eq!(m.texts(), ["line 3"]);
+        let mut m = Machine::editing("ab\n  cd\nef\ngh", 0);
         m.bind("text_normal", "_", &["line"]);
         m.press("2 _");
         assert_eq!(m.field().1, 5);
-        m.press("c _ x <esc>");
-        assert_eq!(m.field().0, "ab\nx\nef\ngh");
     }
 
     #[test]
@@ -1879,21 +1876,74 @@ mod tests {
     }
 
     #[test]
-    fn gg_and_g_after_an_operator_take_the_field_s_rows() {
-        for (cursor, keys, left) in [
-            (3, "d G", "a"),
-            (3, "d g g", "c\nd"),
-            (0, "d 2 G", "c\nd"),
-            (6, "2 d g g", "a"),
+    fn gg_and_g_after_an_operator_take_whole_subtitles() {
+        for (current, keys, left) in [
+            (2, "d G", vec!["line 0", "line 1"]),
+            (2, "d g g", vec!["line 3"]),
+            (0, "d 2 G", vec!["line 2", "line 3"]),
+            (3, "2 d g g", vec!["line 0"]),
         ] {
-            let mut m = Machine::editing("a\nb\nc\nd", cursor);
+            let mut m = Machine::new(4);
+            m.core
+                .documents
+                .active_mut()
+                .unwrap()
+                .document
+                .subs
+                .set_current(Some(current));
+            m.core.sync_merged_edit();
             m.press(keys);
-            assert_eq!(m.field().0, left, "{keys}");
+            assert_eq!(m.texts(), left, "{keys}");
         }
-        let mut m = Machine::editing("a\nb\nc", 2);
-        m.press("y G");
-        assert_eq!(register(&m, '"').0, "b\nc\n");
-        assert_eq!(m.current(), Some(0));
+        let mut m = Machine::new(3);
+        m.press("j y G");
+        assert_eq!(register(&m, '"'), ("line 1\nline 2".to_owned(), 2));
+        assert_eq!(m.current(), Some(1));
+    }
+
+    #[test]
+    fn a_linewise_register_puts_subtitles_and_a_charwise_one_text() {
+        let multi_row = || {
+            let mut m = Machine::new(3);
+            let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+            subs.line_mut(0).text = "one two\nthree".to_owned();
+            m.core.sync_merged_edit();
+            m
+        };
+        // ddp swaps a subtitle with the one below, ddP puts it back
+        let mut m = multi_row();
+        m.press("d d p");
+        assert_eq!(m.texts(), ["line 1", "one two\nthree", "line 2"]);
+        assert_eq!(m.current(), Some(1));
+        let mut m = multi_row();
+        m.press("d d P");
+        assert_eq!(m.texts(), ["one two\nthree", "line 1", "line 2"]);
+        let mut m = multi_row();
+        m.press("y y p");
+        assert_eq!(
+            m.texts(),
+            ["one two\nthree", "one two\nthree", "line 1", "line 2"]
+        );
+        // charwise: text into the field at the cursor, no new subtitle
+        for (keys, text) in [
+            ("w D p", "one two\nthree"),
+            ("w d $ P", "onetwo \nthree"),
+            ("d g j p", "tone two\nhree"),
+            ("2 l x p", "on etwo\nthree"),
+        ] {
+            let mut m = multi_row();
+            m.press(keys);
+            assert_eq!(m.texts().len(), 3, "{keys}");
+            assert_eq!(m.texts()[0], text, "{keys}");
+            assert_eq!(register(&m, '"').1, 0, "{keys}");
+        }
+        let mut m = multi_row();
+        m.press("j \" a p");
+        assert_eq!(
+            m.core.editor.flash.as_deref(),
+            Some("register \"a is empty")
+        );
+        assert_eq!(m.texts().len(), 3);
     }
 
     #[test]
