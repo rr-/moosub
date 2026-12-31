@@ -427,6 +427,7 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
 | `<c-n>` | `search_next` | move to the next search match, in the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `<c-p>` | `search_previous` | move to the previous search match, against the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
+| `n` | `search_next` | move to the next search match, in the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `N` | `search_previous` | move to the previous search match, against the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list |
 | `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list |
@@ -458,7 +459,6 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `gv` | `reselect_visual` | select the last visual selection again (vim's gv): from text normal mode the field's or the lines', whichever was left last; the lines' from timing mode |
 | `&` | `repeat_substitute` | repeat the last :s with its flags, on this line or (--all) on every line |
 | `g&` | `repeat_substitute --all` | repeat the last :s with its flags, on this line or (--all) on every line |
-| `n` | `sub_place_at_frame` | move the selected subtitles to start at the current pts |
 | `]k` | `seek_to_keyframe --next` | seek the video to a nearby keyframe |
 | `[k` | `seek_to_keyframe --prev` | seek the video to a nearby keyframe |
 | `]c` | `seek_to_scene_change --next` | seek the video to a nearby scene change (found in the video band) |
@@ -745,6 +745,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `sub_copy_to` | copy the lines of the range (:t) to after the line given (0 for the top) |
 | `sub_merge_karaoke` | merge the selected subtitles, adding karaoke tags between them |
 | `sub_move_to` | move the lines of the range (:m) to after the line given (0 for the top) |
+| `sub_place_at_frame` | move the selected subtitles to start at the current pts |
 | `sub_split_karaoke` | split the selected subtitles on their karaoke (\k) tags |
 | `substitute` | replace a regex in the subtitles' text (:s/pattern/replacement/gi) |
 | `theme` | show or change the active theme |

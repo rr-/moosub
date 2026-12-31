@@ -3864,6 +3864,17 @@ mod tests {
     }
 
     #[test]
+    fn n_and_shift_n_search_in_timing_mode() {
+        let mut m = Machine::timing(5);
+        m.press("/ l i n e <space> 3 <enter>");
+        assert_eq!(m.current(), Some(3));
+        m.press("g g n");
+        assert_eq!(m.current(), Some(3));
+        m.press("G N");
+        assert_eq!(m.current(), Some(3));
+    }
+
+    #[test]
     fn nohlsearch_hides_the_matches_and_n_shows_them_again() {
         let mut m = with_texts(&["baka", "no", "baka"]);
         m.press("/ b a k a <enter> : n o h <enter>");

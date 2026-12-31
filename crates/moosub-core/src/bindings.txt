@@ -473,9 +473,10 @@ timing       <c-f>      page_down
 timing       <c-b>      page_up
 timing       /          enter_mode search
 timing       ?          enter_mode search_backward
-# n places the sub at the frame here, so search-next moves to <c-n>
+# <c-n> <c-p> search too, as in the text modes
 timing       <c-n>      search_next
 timing       <c-p>      search_previous
+timing       n          search_next
 timing       N          search_previous
 timing       <c-j>      sub_move --below
 timing       <c-k>      sub_move --above
@@ -554,7 +555,6 @@ text_normal  {          goto_silence -1
 
 # timing mode: edits go to the subtitle; ]k [k ]c [c seek to keyframes
 # and cuts as in normal mode (bk ec and friends snap the subtitle to them)
-timing       n          sub_place_at_frame
 timing       ]k         seek_to_keyframe --next
 timing       [k         seek_to_keyframe --prev
 timing       ]c         seek_to_scene_change --next
