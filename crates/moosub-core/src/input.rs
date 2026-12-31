@@ -1582,6 +1582,22 @@ mod tests {
     }
 
     #[test]
+    fn caret_and_g_underscore_go_to_the_line_s_non_blanks_and_y_yanks_it() {
+        let mut m = Machine::editing("ab\n  foo bar  \ncd", 9);
+        m.press("^");
+        assert_eq!(m.field().1, 5);
+        m.press("g _");
+        assert_eq!(m.field().1, 11);
+        m.press("^ d g _");
+        assert_eq!(m.field().0, "ab\n    \ncd");
+        let mut m = Machine::editing("ab\n  foo bar  \ncd", 9);
+        m.press("d ^");
+        assert_eq!(m.field().0, "ab\n  bar  \ncd");
+        m.press("Y");
+        assert_eq!(register(&m, '"'), ("  bar  \n".to_owned(), 0));
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");

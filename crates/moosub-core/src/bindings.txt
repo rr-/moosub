@@ -197,6 +197,8 @@ text_normal  h      char -1
 text_normal  l      char 1
 text_normal  0      home
 text_normal  $      end
+text_normal  ^      first_non_blank
+text_normal  g_     last_non_blank
 text_normal  <home> home
 text_normal  <end>  end
 text_normal  b      word -1
@@ -319,6 +321,7 @@ text_normal  K          relative -1
 text_normal  gj         join_lines
 text_normal  dd         delete_line_or_sub
 text_normal  yy         field_yank_line
+text_normal  Y          field_yank_line
 text_normal  p          smart_paste --after
 text_normal  P          smart_paste --before
 text_normal  o          enter_insert --open-below

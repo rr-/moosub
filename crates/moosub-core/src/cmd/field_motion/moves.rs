@@ -1,5 +1,6 @@
-//! Moving by characters, words and lines: `char`, `home`, `end`, `word`,
-//! `big_word`, `word_end`, `big_word_end`, `up`, `down` and `line`.
+//! Moving by characters, words and lines: `char`, `home`, `end`,
+//! `first_non_blank`, `last_non_blank`, `word`, `big_word`, `word_end`,
+//! `big_word_end`, `up`, `down` and `line`.
 
 use std::ops::Range;
 
@@ -16,6 +17,8 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Char>()?;
     registry.add::<Home>()?;
     registry.add::<End>()?;
+    registry.add::<FirstNonBlank>()?;
+    registry.add::<LastNonBlank>()?;
     registry.add::<Word<false>>()?;
     registry.add::<Word<true>>()?;
     registry.add::<WordEnd<false>>()?;
@@ -156,6 +159,47 @@ command!(
     requires_count
 );
 
+/// `^`: the first non-blank character of the cursor's line.
+#[derive(Default)]
+struct FirstNonBlank;
+
+command!(
+    FirstNonBlank,
+    AsFieldMotion,
+    "first_non_blank",
+    "move the cursor to the first non-blank character of the line",
+    hidden,
+    requires_count
+);
+
+/// `g_`: the last non-blank character of the cursor's line.
+#[derive(Default)]
+struct LastNonBlank;
+
+command!(
+    LastNonBlank,
+    AsFieldMotion,
+    "last_non_blank",
+    "move the cursor to the last non-blank character of the line",
+    hidden,
+    requires_count
+);
+
+/// Where the blanks around the cursor's line end: the first non-blank
+/// character's offset and the last one's (the line's start for both on
+/// a blank line).
+fn non_blank_bounds(edit: &FieldEdit) -> (usize, usize) {
+    let (start, end) = edit.line_bounds(edit.cursor());
+    let line = &edit.buffer()[start..end];
+    let first = start + (line.len() - line.trim_start().len());
+    let trimmed = line.trim_end();
+    let last = trimmed
+        .char_indices()
+        .next_back()
+        .map_or(start, |(at, _)| start + at);
+    (first, last)
+}
+
 /// `up` and `down`: rows above or below, linewise for an operator.
 #[derive(Default)]
 struct Vertical<const DOWN: bool>;
@@ -191,7 +235,7 @@ command!(
     requires_count
 );
 
-no_words!(Home, End, Line);
+no_words!(Home, End, FirstNonBlank, LastNonBlank, Line);
 no_words!(Vertical<DOWN>);
 
 impl FieldMotion for Home {
@@ -232,6 +276,43 @@ impl FieldMotion for End {
             edit.prev_boundary(end).max(cursor)
         };
         edit.set_cursor(target);
+        true
+    }
+}
+
+impl FieldMotion for FirstNonBlank {
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        _: Option<u32>,
+        (): (),
+    ) -> Option<Range<usize>> {
+        to_target(edit, non_blank_bounds(edit).0)
+    }
+
+    fn navigate(&self, edit: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
+        edit.set_cursor(non_blank_bounds(edit).0);
+        true
+    }
+}
+
+impl FieldMotion for LastNonBlank {
+    /// Inclusive, as in vim: `dg_` takes the last non-blank character.
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        _: Option<u32>,
+        (): (),
+    ) -> Option<Range<usize>> {
+        let (cursor, last) = (edit.cursor(), non_blank_bounds(edit).1);
+        let (from, to) = (cursor.min(last), cursor.max(last));
+        Some(from..edit.next_boundary(to)).filter(|range| !range.is_empty())
+    }
+
+    fn navigate(&self, edit: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
+        edit.set_cursor(non_blank_bounds(edit).1);
         true
     }
 }

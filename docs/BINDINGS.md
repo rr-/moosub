@@ -92,6 +92,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `l` | `char 1` | move the cursor left or right by a character |
 | `0` | `home` | move the cursor to the start of the line |
 | `$` | `end` | move the cursor to the end of the line |
+| `^` | `first_non_blank` | move the cursor to the first non-blank character of the line |
+| `g_` | `last_non_blank` | move the cursor to the last non-blank character of the line |
 | `<home>` | `home` | move the cursor to the start of the line |
 | `<end>` | `end` | move the cursor to the end of the line |
 | `b` | `word -1` | move the cursor to the previous or next word |
@@ -167,6 +169,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `gj` | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one |
 | `dd` | `delete_line_or_sub` | delete the current text line; on a subtitle with no text, delete the subtitle itself |
 | `yy` | `field_yank_line` | yank the current line to the clipboard |
+| `Y` | `field_yank_line` | yank the current line to the clipboard |
 | `p` | `smart_paste --after` | paste subtitles if they were yanked whole, else text |
 | `P` | `smart_paste --before` | paste subtitles if they were yanked whole, else text |
 | `o` | `enter_insert --open-below` | enter insert mode, positioning the cursor per the given flag |
