@@ -14,11 +14,13 @@
 //! - `a`-`z` are named, and `A`-`Z` append to the lowercase one;
 //! - `0` is the last yank with no register named: a delete never writes
 //!   it, so it survives the deletes that follow;
-//! - `_` is the black hole: writes vanish, reads find nothing.
+//! - `_` is the black hole: writes vanish, reads find nothing;
+//! - `+` and `*` are the OS clipboard. The frontend keeps `"` in step
+//!   with it (see `clipboard_sync` in the GUI), so they are other names
+//!   for `"`.
 //!
 //! Left out so far: the numbered registers `1`-`9` and `-` (the small
-//! delete), and `+` and `*`, which are the OS clipboard that the frontend
-//! keeps in step with `"` (see `clipboard_sync` in the GUI).
+//! delete).
 
 use std::sync::{Arc, OnceLock};
 
@@ -163,7 +165,8 @@ impl RegisterName {
     /// The register `name` stands for, if there is one.
     pub const fn from_char(name: char) -> Option<Self> {
         Some(match name {
-            '"' => Self::Unnamed,
+            // the OS clipboard, which the frontend keeps in step with `"`
+            '"' | '+' | '*' => Self::Unnamed,
             '0' => Self::Yank,
             '_' => Self::BlackHole,
             'a'..='z' => Self::Named(name as u8 - b'a'),
@@ -358,8 +361,11 @@ mod tests {
         for name in ['"', '0', '_', 'a', 'z', 'A', 'Z'] {
             assert_eq!(RegisterName::from_char(name).unwrap().as_char(), name);
         }
-        for name in ['1', '9', '-', '+', '*', ' ', 'é'] {
+        for name in ['1', '9', '-', ' ', 'é'] {
             assert_eq!(RegisterName::from_char(name), None, "{name}");
+        }
+        for name in ['+', '*'] {
+            assert_eq!(RegisterName::from_char(name), Some(Unnamed), "{name}");
         }
         assert_eq!(RegisterName::parse("b"), Some(Named(1)));
         assert_eq!(RegisterName::parse("B"), Some(Append(1)));

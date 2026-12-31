@@ -1055,6 +1055,14 @@ mod tests {
     }
 
     #[test]
+    fn the_clipboard_registers_are_the_unnamed_one() {
+        let mut m = Machine::editing("abc def", 0);
+        m.press("\" + y w w \" * P");
+        assert_eq!(register(&m, '"').0, "abc ");
+        assert_eq!(edit(&m).0, "abc abc def");
+    }
+
+    #[test]
     fn a_register_prefixes_the_field_editors_commands() {
         let cases = [
             ("\" a y y", "abc def"),
