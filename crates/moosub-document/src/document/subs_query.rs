@@ -20,10 +20,12 @@ use crate::document::subtitle::SubtitleLine;
 
 /// Compile a search query as a regex, case-insensitive unless it has an
 /// upper-case letter (vim's `smartcase`). As in vim, `\c` anywhere in it
-/// ignores case, `\C` matches case, and `\V` makes all of it
-/// literal. Falls back to a literal match if the query isn't valid regex
-/// syntax, so a stray unescaped `(` or `[` doesn't just error out the
-/// search.
+/// ignores case, `\C` matches case, `\V` makes all of it literal (but
+/// for `\<` and `\>`), `\<` and `\>` are a word's start and end, and
+/// `\v` makes a bare `<` and `>` those instead (the rest of the regex
+/// syntax is very magic already). The last of `\v` and `\V` wins.
+/// Falls back to a literal match if the query isn't valid regex syntax,
+/// so a stray unescaped `(` or `[` doesn't just error out the search.
 pub fn compile_query(query: &str) -> Regex {
     let parsed = Query::parse(query);
     let build = |pattern: &str| {
@@ -32,47 +34,80 @@ pub fn compile_query(query: &str) -> Regex {
             .build()
             .ok()
     };
-    let literal = || regex::escape(&parsed.pattern);
     if parsed.literal {
-        build(&literal())
+        build(&parsed.escaped)
     } else {
-        build(&parsed.pattern).or_else(|| build(&literal()))
+        build(&parsed.pattern).or_else(|| build(&parsed.escaped))
     }
     .expect("an escaped literal is always a valid pattern")
 }
 
-/// A search query with its `\c`, `\C` and `\V` taken out.
+/// A search query with its `\c`, `\C`, `\V` and `\v` taken out and its
+/// `\<` and `\>` made the regex crate's: as a regex, and with all but
+/// the word boundaries escaped, for `\V` and the fallback.
 struct Query {
     pattern: String,
+    escaped: String,
     ignore_case: bool,
     literal: bool,
 }
 
 impl Query {
     fn parse(query: &str) -> Self {
-        let (mut pattern, mut literal) = (String::with_capacity(query.len()), false);
+        fn text(pattern: &mut String, escaped: &mut String, typed: &str) {
+            pattern.push_str(typed);
+            escaped.push_str(&regex::escape(typed));
+        }
+        fn boundary(pattern: &mut String, escaped: &mut String, side: char) {
+            let boundary = if side == '<' {
+                r"\b{start}"
+            } else {
+                r"\b{end}"
+            };
+            pattern.push_str(boundary);
+            escaped.push_str(boundary);
+        }
+        let mut pattern = String::with_capacity(query.len());
+        let mut escaped = String::with_capacity(query.len());
         let (mut forced_case, mut upper) = (None, false);
+        let (mut literal, mut very_magic) = (false, false);
         let mut chars = query.chars();
         while let Some(character) = chars.next() {
             if character != '\\' {
                 upper |= character.is_uppercase();
-                pattern.push(character);
+                if very_magic && matches!(character, '<' | '>') {
+                    boundary(&mut pattern, &mut escaped, character);
+                } else {
+                    text(
+                        &mut pattern,
+                        &mut escaped,
+                        character.encode_utf8(&mut [0; 4]),
+                    );
+                }
                 continue;
             }
             match chars.next() {
                 Some('c') => forced_case = Some(true),
                 Some('C') => forced_case = Some(false),
-                Some('V') => literal = true,
-                // an escape's letter (`\S`, `\W`) is no upper-case text
-                Some(escaped) => {
-                    pattern.push('\\');
-                    pattern.push(escaped);
+                Some('V') => (literal, very_magic) = (true, false),
+                Some('v') => (literal, very_magic) = (false, true),
+                // after `\v`, `\<` is a plain `<`, as in vim
+                Some(side @ ('<' | '>')) if very_magic => {
+                    text(&mut pattern, &mut escaped, side.encode_utf8(&mut [0; 4]));
                 }
-                None => pattern.push('\\'),
+                Some(side @ ('<' | '>')) => boundary(&mut pattern, &mut escaped, side),
+                // an escape's letter (`\S`, `\W`) is no upper-case text
+                Some(other) => {
+                    let mut typed = String::from('\\');
+                    typed.push(other);
+                    text(&mut pattern, &mut escaped, &typed);
+                }
+                None => text(&mut pattern, &mut escaped, "\\"),
             }
         }
         Self {
             pattern,
+            escaped,
             ignore_case: forced_case.unwrap_or(!upper),
             literal,
         }
@@ -378,6 +413,28 @@ mod tests {
             (r"\Cashita", &[1]),
             (r"\Sshita", &[0, 1]),
             (r"\VA.hita", &[]),
+        ];
+        for (query, expected) in cases {
+            let results = find_matches(&lines, query, SearchOptions::default());
+            assert_eq!(indices(&results), expected, "{query}");
+        }
+    }
+
+    #[test]
+    fn word_boundaries_and_very_magic_are_vims() {
+        let lines = [
+            SubtitleLine::with_text("the other"),
+            SubtitleLine::with_text("bathe"),
+            SubtitleLine::with_text("a <b>"),
+        ];
+        let cases: [(&str, &[usize]); 7] = [
+            (r"\<the\>", &[0]),
+            (r"\<the", &[0]),
+            (r"the\>", &[0, 1]),
+            (r"\v<the>", &[0]),
+            (r"\v\<b\>", &[2]),
+            (r"\vthe|<b>", &[0, 1, 2]),
+            (r"\V\<a\> <b>", &[2]),
         ];
         for (query, expected) in cases {
             let results = find_matches(&lines, query, SearchOptions::default());
