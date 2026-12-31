@@ -3501,10 +3501,10 @@ fn escape_drops_a_pending_operator_then_leaves_visual_mode() {
 }
 
 #[test]
-fn an_unbound_key_in_op_pending_keeps_the_operator() {
+fn an_unbound_key_in_op_pending_cancels_the_operator() {
     let mut keys = Keys::new(4);
     keys.press("d Z j");
-    assert_eq!(texts(&keys.core), ["line 2", "line 3"]);
+    assert_eq!(texts(&keys.core).len(), 4);
 }
 
 #[test]

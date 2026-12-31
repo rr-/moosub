@@ -540,16 +540,19 @@ impl Input<'_> {
                     return self.apply_operator(target, args);
                 }
                 _ if keymap.is_prefix(Mode::Timing, keys) => return Ok(()),
-                _ => {}
+                // like vim, a key that is no motion cancels the operator
+                _ => {
+                    self.core.editor.finish_operator();
+                    return Ok(());
+                }
             }
-        } else {
-            let mode = editor.modal.mode.keymap_mode();
-            if let Some(binding) = keymap.get(mode, keys) {
-                return self.binding(binding);
-            }
-            if keymap.is_prefix(mode, keys) {
-                return Ok(());
-            }
+        }
+        let mode = editor.modal.mode.keymap_mode();
+        if let Some(binding) = keymap.get(mode, keys) {
+            return self.binding(binding);
+        }
+        if keymap.is_prefix(mode, keys) {
+            return Ok(());
         }
         clear_partial(&mut self.core.editor.modal.input);
         self.count(key);
@@ -1084,6 +1087,17 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_is_no_motion_cancels_the_operator() {
+        let mut m = Machine::timing(4);
+        m.press("d Z");
+        assert_eq!(m.mode(), VimMode::Timing);
+        m.press("d x");
+        assert_eq!(m.mode(), VimMode::Timing);
+        m.press("j");
+        assert_eq!((m.current(), m.texts().len()), (Some(1), 4));
+    }
+
+    #[test]
     fn escape_drops_a_pending_operator_then_leaves_visual_mode() {
         let mut m = Machine::timing(4);
         m.press("d");
@@ -1098,13 +1112,6 @@ mod tests {
         assert_eq!(m.mode(), VimMode::Visual);
         m.press("<esc>");
         assert_eq!(m.mode(), VimMode::TextNormal);
-    }
-
-    #[test]
-    fn an_unbound_key_in_op_pending_keeps_the_operator() {
-        let mut m = Machine::timing(4);
-        m.press("d Z j");
-        assert_eq!(m.texts(), ["line 2", "line 3"]);
     }
 
     #[test]
