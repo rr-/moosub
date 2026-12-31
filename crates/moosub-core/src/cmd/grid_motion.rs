@@ -5,6 +5,7 @@
 //! commands. `search_next` and
 //! `search_previous` step through the grid only (see [`search`]).
 
+mod marks;
 mod search;
 
 use crate::cmd::ArgError;
@@ -81,6 +82,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SearchStep<true>>()?;
     registry.add::<SearchWord>()?;
     registry.add::<GotoSilence>()?;
+    registry.add::<marks::Mark>()?;
+    registry.add::<marks::GotoMark>()?;
     Ok(())
 }
 

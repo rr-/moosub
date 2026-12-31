@@ -163,7 +163,7 @@ use std::ops::Range;
 
 use crate::changes::Topic;
 use crate::cmd::cx::Target;
-use crate::document::{Document, SubsNamespace};
+use crate::document::{Document, LineId, SubsNamespace};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::keymap::{CommandCatalog, CommandKind};
@@ -403,6 +403,11 @@ impl<'a> MotionCx<'a> {
 
     pub fn clear_flash(&mut self) {
         self.editor.clear_flash();
+    }
+
+    /// The line the mark `name` names.
+    pub fn mark(&self, name: char) -> Option<LineId> {
+        self.editor.marks.get(&name).copied()
     }
 }
 

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
-use crate::editor::{Editor, Overlay};
+use crate::editor::{CharPrompt, Editor, Overlay};
 use crate::keymap::{Binding, Mode, parse_binding_fields, tokenize_keys};
 
 /// The width of the bindings list's mode column, and of its keys column.
@@ -316,7 +316,44 @@ impl Edit for Help {
 }
 
 /// Adds this module's commands to `registry`.
+/// `await_char COMMAND`: runs `COMMAND` with the next key's character as
+/// its one word, and this one's count (`m a` is `mark a`). Another key
+/// than a character, `<esc>` included, drops it.
+#[derive(Default)]
+struct AwaitChar;
+
+command!(
+    AwaitChar,
+    AsEdit,
+    "await_char",
+    "run a command with the next key typed as its argument",
+    hidden()
+);
+
+impl ParseArgs for AwaitChar {
+    type Args<'a> = &'a str;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (Some(command), 1) => Ok(command),
+            _ => Err(ArgError::Invalid("expected a command's name".to_owned())),
+        }
+    }
+}
+
+impl Edit for AwaitChar {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, command: &str) -> CommandResult {
+        let command = cx
+            .registry()
+            .resolve(command)
+            .ok_or_else(|| CommandError::Unknown(command.to_owned()))?;
+        cx.editor_mut().modal.input.char_prompt = Some(CharPrompt { command, count });
+        Ok(())
+    }
+}
+
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    registry.add::<AwaitChar>()?;
     registry.add::<Bind>()?;
     registry.add::<Unbind>()?;
     registry.add::<ReloadBindings>()?;

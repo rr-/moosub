@@ -13,6 +13,7 @@
 //! operator holds its registry id. The flash is a field here and
 //! [`Editor::flash`] queues [`Topic::FLASH`], as Python's `flash` emits.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::changes::{ChangeBus, Topic};
@@ -110,6 +111,16 @@ pub struct InputState {
     pub register_prompt: bool,
     /// The register was typed by the key now being handled, and stays.
     pub register_typed: bool,
+    /// A command waits for the next key's character as its argument
+    /// (`ma`, `` `a ``), see `await_char`.
+    pub char_prompt: Option<CharPrompt>,
+}
+
+/// The command `await_char` runs with the next key's character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CharPrompt {
+    pub command: CommandId,
+    pub count: Option<u32>,
 }
 
 impl InputState {
@@ -152,10 +163,12 @@ impl InputState {
             || self.mid_count.is_some()
             || self.operator.command.is_some()
             || self.register_prompt
+            || self.char_prompt.is_some()
     }
 
     pub fn clear(&mut self) {
         self.register_prompt = false;
+        self.char_prompt = None;
         self.keys.clear();
         self.count = None;
         self.mid_count = None;
@@ -321,6 +334,8 @@ pub struct Editor {
     pub modal: Modal,
     /// Vim's registers, which yanks and deletes fill and pastes read.
     pub registers: Registers,
+    /// The lines `mark` named, see `cmd::grid_motion::marks`.
+    pub marks: HashMap<char, LineId>,
     pub command_history: Vec<String>,
     /// What was searched for with `/` and `?`, oldest first.
     pub search_history: Vec<String>,
@@ -488,7 +503,8 @@ impl Editor {
             || input.mid_count.is_some()
             || !input.keys.is_empty()
             || input.register.is_some()
-            || input.register_prompt;
+            || input.register_prompt
+            || input.char_prompt.is_some();
         self.modal.input.clear();
         self.modal.input.register = None;
         if self.modal.mode == VimMode::OpPending {

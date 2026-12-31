@@ -349,6 +349,13 @@ impl Input<'_> {
     fn text_normal(&mut self, key: &str) -> CommandResult {
         let editor = &mut self.core.editor;
         editor.changes.notify(Topic::OVERLAY);
+        if editor.modal.field_edit.is_none() {
+            return Ok(());
+        }
+        if let Some(result) = self.char_prompt_key(key) {
+            return result;
+        }
+        let editor = &mut self.core.editor;
         let Some(edit) = editor.modal.field_edit.as_mut() else {
             return Ok(());
         };
@@ -499,6 +506,9 @@ impl Input<'_> {
 
     /// Normal, timing, visual and operator-pending mode.
     fn normal_like(&mut self, key: &str) -> CommandResult {
+        if let Some(result) = self.char_prompt_key(key) {
+            return result;
+        }
         if self.register_key(key) || self.mid_count(key) || self.count(key) {
             return Ok(());
         }
@@ -565,6 +575,25 @@ impl Input<'_> {
             return true;
         }
         false
+    }
+
+    /// The key `await_char` waits for: a character runs its command with
+    /// it, any other key just drops the wait. `None` while nothing waits.
+    fn char_prompt_key(&mut self, key: &str) -> Option<CommandResult> {
+        let input = &mut self.core.editor.modal.input;
+        let prompt = input.char_prompt.take()?;
+        input.clear();
+        let Some(character) = single_char(key) else {
+            return Some(Ok(()));
+        };
+        let word = [character.to_string()];
+        Some(cmd::run(
+            self.core,
+            self.registry,
+            prompt.command,
+            prompt.count,
+            Argv::Words(&word),
+        ))
     }
 
     /// A count typed before any key of a binding.
@@ -1358,6 +1387,39 @@ mod tests {
             let edit = self.core.editor.modal.field_edit.as_ref().unwrap();
             (edit.buffer(), edit.cursor())
         }
+    }
+
+    #[test]
+    fn a_mark_goes_back_to_its_line_where_it_moved() {
+        let mut m = Machine::timing(5);
+        m.press("j j m a g g ` a");
+        assert_eq!(m.current(), Some(2));
+        m.press("g g d d ` a");
+        assert_eq!(m.current(), Some(1));
+        assert_eq!(m.texts()[1], "line 2");
+        m.press("` b");
+        assert_eq!(m.current(), Some(1));
+        assert_eq!(m.core.editor.flash.as_deref(), Some("mark not set: b"));
+    }
+
+    #[test]
+    fn a_key_that_is_no_character_drops_the_wait_for_a_mark() {
+        let mut m = Machine::timing(3);
+        m.press("j m <esc>");
+        assert_eq!(m.mode(), VimMode::Timing);
+        assert!(m.core.editor.marks.is_empty());
+        m.press("j");
+        assert_eq!(m.current(), Some(2));
+    }
+
+    #[test]
+    fn marks_work_in_the_field_editor_and_are_no_change() {
+        let mut m = Machine::editing("abc", 0);
+        m.press("x m z <c-.>");
+        assert_eq!(m.field(), ("c", 0));
+        assert!(m.core.editor.marks.contains_key(&'z'));
+        m.press("m <esc>");
+        assert_eq!(m.mode(), VimMode::TextNormal);
     }
 
     #[test]

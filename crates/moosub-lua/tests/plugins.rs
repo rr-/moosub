@@ -651,7 +651,7 @@ fn an_operator_gets_the_lines_it_acts_on() {
     fs::write(
         dir.path().join("ops.lua"),
         r#"moosub.operator{
-  name = "mark",
+  name = "overwrite",
   run = function(cx, span, args)
     local seen = {}
     for _, i in ipairs(span:lines()) do
@@ -666,7 +666,7 @@ fn an_operator_gets_the_lines_it_acts_on() {
     let (mut core, mut registry) = setup(&["a", "b", "c", "d"]);
     let plugins = load(dir.path(), &mut registry);
     assert!(plugins.errors().is_empty(), "{:?}", plugins.errors());
-    run(&mut core, &registry, "mark");
+    run(&mut core, &registry, "overwrite");
     assert_eq!(texts(&core), ["x", "b", "c", "d"], "the current line");
     assert_eq!(core.editor.flash.as_deref(), Some("1-1:1"));
 }
