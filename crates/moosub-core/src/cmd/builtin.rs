@@ -2,12 +2,13 @@
 //! (see [the mapping](crate::cmd)).
 
 use crate::cmd::{
-    CommandError, Registry, document, field, field_motion, file, grid, grid_motion, media,
+    CommandError, Registry, about, document, field, field_motion, file, grid, grid_motion, media,
     problems, scripts, style, timing,
 };
 
 /// Adds the built-in commands to `registry`.
 pub fn register(registry: &mut Registry) -> Result<(), CommandError> {
+    about::register(registry)?;
     grid::register(registry)?;
     grid_motion::register(registry)?;
     field::register(registry)?;

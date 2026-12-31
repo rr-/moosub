@@ -32,9 +32,12 @@ workspace = true
 [features]
 # On by default, as the app builds it, so `-p moosub-core` and the
 # workspace build the same core (see moosub-hack).
-default = ["furigana"]
+default = ["furigana", "update"]
 # Readings for Japanese: the vibrato analyzer and the download of its
 # dictionary (UniDic-MeCab 2.1.2, BSD-3).
 furigana = ["dep:vibrato", "dep:ureq", "dep:rustls", "dep:ruzstd", "dep:lzma-rs"]
+# :autoupdate and the daily check for a newer build, from the GitHub
+# releases CI publishes.
+update = ["dep:ureq", "dep:rustls", "dep:lzma-rs"]
 ruzstd = ["dep:ruzstd"]
 lzma-rs = ["dep:lzma-rs"]

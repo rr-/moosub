@@ -21,6 +21,8 @@ pub use moosub_document::document;
 pub mod editor;
 pub use moosub_base::event_hook;
 pub mod export;
+#[cfg(any(feature = "furigana", feature = "update"))]
+mod fetch;
 pub mod field_edit;
 pub use moosub_base::file_watch;
 pub use moosub_text::furigana;
@@ -70,3 +72,4 @@ mod test_support;
 #[doc(hidden)]
 pub mod testing;
 pub mod timing;
+pub mod update;

@@ -50,6 +50,7 @@ use moosub_core::app_setup::{
 use moosub_core::config::Paths;
 use moosub_core::stderr_log;
 use moosub_core::timing::{mark, timed};
+use moosub_core::update;
 use moosub_core::view_memory;
 
 use crate::app::MoosubApp;
@@ -179,6 +180,10 @@ fn main() -> ExitCode {
     };
     let autosave = wire(&mut app, paths.as_ref());
     let core = &app.session().core;
+    update::clean_up();
+    if let Some(paths) = &paths {
+        update::check_in_background(&core.editor, paths.cache_dir());
+    }
     let exit_code = Rc::new(Cell::new(0));
     let ui = &core.editor.settings.ui;
     let size = layout::parse_sizes(&ui.window_size).unwrap_or([1400.0, 900.0]);

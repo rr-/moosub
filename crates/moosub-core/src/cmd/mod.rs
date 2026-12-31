@@ -76,6 +76,7 @@
 //!
 //! | module | commands |
 //! |---|---|
+//! | `about` | `:version`, `:autoupdate` |
 //! | `grid` | the grid's commands |
 //! | `grid_motion` | grid motions and operators |
 //! | `field` | field editor commands, helpers, operators and visual mode |
@@ -125,6 +126,7 @@ macro_rules! no_args {
     };
 }
 
+mod about;
 pub mod argparse;
 pub mod builtin;
 mod cx;

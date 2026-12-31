@@ -651,6 +651,9 @@ settings_group! {
     /// (and in the video), the way they'd be broken by hand.
     autobreak: bool = true;
     furigana_size: i64 = 60, Meta::min(20.0);
+    /// Look for a newer build at startup, at most once a day
+    /// (`:autoupdate` installs it).
+    update_check: bool = true;
     default_sub_duration_ms: i64 = 3000, Meta::min(0.0);
     waveform_span_ms: i64 = 12000, Meta::min(100.0);
     waveform_scroll_offset_ms: i64 = 0;
@@ -1214,7 +1217,7 @@ mod tests {
         ] {
             assert!(names.contains(&name), "{name}");
         }
-        assert_eq!(names.len(), 25 + 59 + 10 + 22);
+        assert_eq!(names.len(), 25 + 59 + 10 + 23);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
