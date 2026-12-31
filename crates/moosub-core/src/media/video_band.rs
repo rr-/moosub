@@ -240,16 +240,20 @@ impl VideoBand {
     }
 
     /// The frames that start a new shot among those computed so far;
-    /// found again once more are, but at most every `refresh`. The search
+    /// found again once more are, but at most every `refresh` until the
+    /// band is complete, when the last ones are found at once. The search
     /// reads the thumbnails in place under the store's read lock, which
     /// holds back only the worker's next store.
     pub fn scene_change_frames(&mut self) -> &[usize] {
-        let Some(done) = self.cache.with_store(BinStore::done) else {
+        let Some((done, complete)) = self
+            .cache
+            .with_store(|store| (store.done(), store.complete()))
+        else {
             return &[];
         };
         let now = Instant::now();
         if let Some((found_at, when)) = self.found
-            && (done == found_at || now.duration_since(when) < self.refresh)
+            && (done == found_at || (!complete && now.duration_since(when) < self.refresh))
         {
             return &self.cuts;
         }
@@ -386,12 +390,11 @@ mod tests {
         // nothing new: kept, without searching again
         assert_eq!(band.scene_change_frames(), cuts);
         assert_eq!(band.found.unwrap().1, when);
-        // as if more came in: too soon, kept
+        // as if more came in as the band completed: found at once, even
+        // within `refresh` of the last search
         band.found = Some((29, when));
         band.scene_change_frames();
-        assert_eq!(band.found.unwrap().1, when);
-        band.refresh = Duration::ZERO;
-        band.scene_change_frames();
+        assert_eq!(band.found.unwrap().0, 30);
         assert_ne!(band.found.unwrap().1, when, "searched again");
     }
 }
