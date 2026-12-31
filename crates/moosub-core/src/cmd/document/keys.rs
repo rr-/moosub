@@ -17,7 +17,9 @@ use std::sync::Arc;
 use crate::cmd::{ArgCompletion, ArgError};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{CharPrompt, Editor, Overlay};
-use crate::keymap::{Binding, Mode, parse_binding_fields, spell_key, tokenize_keys};
+use crate::keymap::{
+    Binding, KEYMAP_PRESETS, Mode, parse_binding_fields, spell_key, tokenize_keys,
+};
 
 /// The width of the bindings list's mode column, and of its keys column.
 const MODE_COLUMN_WIDTH: usize = 14;
@@ -88,19 +90,106 @@ impl Edit for Bind {
                 "Usage: bind <mode> <keys> <target> [args...]".to_owned(),
             ));
         }
-        let binding = parse_binding_fields(registry, mode, keys, rest)
-            .map_err(|error| CommandError::Failed(error.to_string()))?;
-        Arc::make_mut(&mut editor.keymap).add(binding);
-        if let Some(user) = &editor.user_bindings
-            && let Err(error) = user.persist_bind(mode, keys, rest)
-        {
-            return Err(CommandError::Failed(format!(
-                "bound, but not saved to {}: {error}",
-                user.path.display()
-            )));
-        }
+        add_binding(editor, registry, mode, keys, rest)?;
         let mut message = format!("bound: {mode} {keys}");
         push_words(&mut message, rest.iter().copied());
+        editor.flash(message);
+        Ok(())
+    }
+}
+
+/// What `:bind` does once its words are split: binds `keys` in `mode` and
+/// writes the line to the user's bindings.txt.
+fn add_binding(
+    editor: &mut Editor,
+    registry: &Registry,
+    mode: &str,
+    keys: &str,
+    rest: &[&str],
+) -> CommandResult {
+    let binding = parse_binding_fields(registry, mode, keys, rest)
+        .map_err(|error| CommandError::Failed(error.to_string()))?;
+    Arc::make_mut(&mut editor.keymap).add(binding);
+    if let Some(user) = &editor.user_bindings
+        && let Err(error) = user.persist_bind(mode, keys, rest)
+    {
+        return Err(CommandError::Failed(format!(
+            "bound, but not saved to {}: {error}",
+            user.path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// `:keymap [NAME]`: binds a preset's keys as `:bind` would, each line
+/// saved to the user's bindings.txt, so `:unbind` takes one back and the
+/// file shows what the preset did; without a name, lists the presets.
+#[derive(Default)]
+struct KeymapPreset;
+
+command!(
+    KeymapPreset,
+    AsEdit,
+    "keymap",
+    "bind a preset's keys (:keymap aegisub), saved to the user's \
+     bindings.txt; without a name, list the presets",
+    usage("keymap [name]")
+);
+
+impl ParseArgs for KeymapPreset {
+    type Args<'a> = Option<&'a str>;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<Option<&'a str>, ArgError> {
+        match argv.len() {
+            0 | 1 => Ok(argv.get(0)),
+            _ => Err(ArgError::Invalid("expected one preset's name".to_owned())),
+        }
+    }
+}
+
+impl Edit for KeymapPreset {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, name: Option<&str>) -> CommandResult {
+        let (_, editor, registry) = cx.parts();
+        let names = || {
+            KEYMAP_PRESETS
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let Some(name) = name else {
+            editor.flash(format!("keymap presets: {}", names()));
+            return Ok(());
+        };
+        let Some((_, text)) = KEYMAP_PRESETS.iter().find(|(preset, _)| *preset == name) else {
+            return Err(CommandError::Failed(format!(
+                "no keymap preset {name} (there are: {})",
+                names()
+            )));
+        };
+        // a line naming a command not loaded (a plugin's, the Lua ones in
+        // a bare registry) is skipped, as the bundled bindings' are
+        let mut count = 0;
+        let mut skipped = Vec::new();
+        for line in text.lines().map(str::trim) {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if let [mode, keys, rest @ ..] = words.as_slice() {
+                match add_binding(editor, registry, mode, keys, rest) {
+                    Ok(()) => count += 1,
+                    Err(error) => skipped.push(format!("{keys}: {error}")),
+                }
+            }
+        }
+        let mut message = format!(
+            "keymap {name}: {count} bindings added (:bindings lists them, :unbind takes one back)"
+        );
+        if !skipped.is_empty() {
+            message.push_str("; skipped ");
+            message.push_str(&skipped.join(", "));
+        }
         editor.flash(message);
         Ok(())
     }
@@ -624,6 +713,7 @@ impl Edit for AwaitChar {
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<AwaitChar>()?;
     registry.add::<Bind>()?;
+    registry.add::<KeymapPreset>()?;
     registry.add::<Unbind>()?;
     registry.add::<ReloadBindings>()?;
     registry.add::<Bindings>()?;
@@ -728,6 +818,43 @@ mod tests {
         );
         assert_eq!(bound(&core, "Z").as_deref(), Some("undo"));
         assert_eq!(bound(&core, "Y"), None);
+    }
+
+    #[test]
+    fn keymap_binds_a_preset_and_saves_it_to_the_user_file() {
+        let dir = TempDir::new();
+        let path = dir.path().join("bindings.txt");
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "keymap");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("keymap presets: aegisub")
+        );
+        ex(&mut core, &registry, "keymap vscode");
+        let flash = core.editor.flash.clone().unwrap_or_default();
+        assert!(flash.starts_with("no keymap preset vscode"), "{flash}");
+        core.editor.user_bindings = Some(UserBindings {
+            path: path.clone(),
+            base: Vec::new(),
+        });
+        ex(&mut core, &registry, "keymap aegisub");
+        let flash = core.editor.flash.clone().unwrap_or_default();
+        // the seek and set-time commands are Lua's, not in this registry
+        assert!(
+            flash.starts_with("keymap aegisub: 5 bindings added"),
+            "{flash}"
+        );
+        assert!(flash.contains("skipped <c-1>: Unknown command"), "{flash}");
+        let undo = core.editor.keymap.get(Mode::Any, &["<c-z>".to_owned()]);
+        assert!(
+            matches!(undo, Some(Binding::Command { target, .. }) if target == "undo"),
+            "{undo:?}"
+        );
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("<s-f3>") && saved.contains("search_previous"),
+            "{saved}"
+        );
     }
 
     #[test]

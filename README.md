@@ -23,7 +23,9 @@ release ([export](docs/EXPORT.md)).
   `:snap` fits a shared opening or ending onto each episode's cuts.
 - Editing is modal like vim, in the grid (`d3j`, `P`) and inside a line
   (`ci"`). Everything else is one of 170-odd `:` commands, with counts,
-  ranges and completion.
+  ranges and completion. New to modal editing? `:tutor` walks
+  through it; coming from Aegisub, [AEGISUB.md](docs/AEGISUB.md) maps
+  the habits over.
 - The grid colours reading speed as you type, and the problems list
   collects spelling mistakes in every language, unclosed quotes and a
   show's own checks.

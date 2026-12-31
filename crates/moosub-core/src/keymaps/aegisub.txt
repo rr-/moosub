@@ -1,0 +1,14 @@
+# Aegisub's chords, for :keymap aegisub, in bindings.txt's syntax.
+# Only the ones that keep moosub's own keys working: Aegisub's audio-box
+# letters (S, Q, W, E, D, Z, X, G) would shadow the timing mode's, and
+# Ctrl+N, Ctrl+O are taken in normal mode (search, the jumplist).
+any <c-z>  undo
+any <c-y>  redo
+any <c-f>  enter_mode search
+any <f3>   search_next --all
+any <s-f3> search_previous --all
+# the video to the line's start or end; the line's start or end to the video
+any <c-1>  sub_seek_to_boundary --start
+any <c-2>  sub_seek_to_boundary --end
+any <c-3>  sub_set_time --start
+any <c-4>  sub_set_time --end

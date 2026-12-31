@@ -32,6 +32,10 @@ use crate::lines::split_lines;
 /// The bundled bindings, `bindings.txt`.
 pub const BUNDLED_BINDINGS: &str = include_str!("bindings.txt");
 
+/// The keymap presets `:keymap NAME` binds over the bundled bindings,
+/// each in bindings.txt's syntax.
+pub const KEYMAP_PRESETS: [(&str, &str); 1] = [("aegisub", include_str!("keymaps/aegisub.txt"))];
+
 /// An input mode; `Any` bindings apply in every mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mode {

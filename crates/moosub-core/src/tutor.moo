@@ -70,4 +70,4 @@ Style: Default,Arial,64.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
 
 0:01:10.000 0:01:15.000 Default | Tutor
   en: That is the tour. Close it with :q! and open your own file.
-  note: docs/RECIPES.md in the repository has longer walkthroughs.
+  note: Coming from Aegisub? docs/AEGISUB.md in the repository maps its habits onto moosub, and :keymap aegisub binds its chords.

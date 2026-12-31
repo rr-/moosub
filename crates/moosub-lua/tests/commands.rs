@@ -8,7 +8,9 @@ use moosub_core::cmd::{self, Argv, Registry, builtin, ex};
 use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespace, SubtitleLine};
 use moosub_core::editor::PaneResize;
 use moosub_core::input::dispatch_key;
-use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, check_target, load_keymap_overlay};
+use moosub_core::keymap::{
+    BUNDLED_BINDINGS, KEYMAP_PRESETS, Keymap, check_target, load_keymap_overlay,
+};
 use moosub_core::registers::{RegisterName, WriteKind};
 use moosub_core::session::Core;
 use moosub_core::state::VimMode;
@@ -50,13 +52,18 @@ fn with_count(core: &mut Core, registry: &Registry, name: &str, count: u32, word
     cmd::run(core, registry, id, Some(count), Argv::Strs(words)).unwrap();
 }
 
-/// The bindings the editor ships, the Lua commands' included: each step
-/// names a command that takes its arguments.
+/// The bindings the editor ships, its keymap presets' too, the Lua
+/// commands' included: each step names a command that takes its
+/// arguments.
 #[test]
 fn every_bundled_binding_runs_a_command() {
     let (_core, registry, _plugins) = setup(&[]);
     let mut dead = Vec::new();
-    for line in BUNDLED_BINDINGS.lines() {
+    let presets = KEYMAP_PRESETS.iter().map(|(_, text)| *text);
+    for line in std::iter::once(BUNDLED_BINDINGS)
+        .chain(presets)
+        .flat_map(str::lines)
+    {
         if line.trim_start().starts_with('#') {
             continue;
         }
