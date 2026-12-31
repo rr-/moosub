@@ -72,3 +72,16 @@ without the word boundaries.
 and `.` repeats that on the match after. They look only in the text being
 edited, wrapping round its ends. In normal mode they move the cursor to the
 match's start rather than start visual mode.
+
+## `:g`, `:v`, `:norm`
+
+`:g/pat/cmd` runs the ex command `cmd` on each line of the range (all
+lines without one) whose text matches `pat`, `:v/pat/cmd` and `:g!/pat/cmd`
+on each that does not; `:g/pat/d`, `:g/pat/s/a/b/` and `:g/pat/norm Ax`
+work, and with no command the cursor just goes to the last match. The
+pattern becomes the last search, an empty one is the last search, and `\/`
+is a slash. `:norm {keys}` (`:normal`) types `keys` in normal mode on each
+line of its range (the current line without one); an unfinished command
+or insert mode ends as if by `<esc>`. Lines are followed by identity, so
+a command that deletes lines does not skip the ones after. One `:g` or
+`:norm` is one undo step. `:g` inside `:g` is refused.

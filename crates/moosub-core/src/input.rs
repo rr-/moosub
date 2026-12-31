@@ -3900,6 +3900,60 @@ mod tests {
         assert_eq!(edit(&m).0, "one  two  three");
     }
 
+    fn texts(m: &Machine) -> Vec<String> {
+        let subs = &m.core.documents.active().unwrap().document.subs;
+        subs.iter().map(|line| line.text.clone()).collect()
+    }
+
+    /// Runs the ex line `line`, as typed.
+    fn ex(m: &mut Machine, line: &str) {
+        let keys: Vec<String> = std::iter::once(":".to_owned())
+            .chain(line.chars().map(String::from))
+            .chain(["<enter>".to_owned()])
+            .collect();
+        for key in keys {
+            dispatch_key(&mut m.core, &m.registry, &key).unwrap();
+        }
+    }
+
+    #[test]
+    fn norm_runs_keys_on_each_line_of_the_range() {
+        let mut m = with_texts(&["one", "two", "free"]);
+        ex(&mut m, "%norm A!");
+        assert_eq!(texts(&m), ["one!", "two!", "free!"]);
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        ex(&mut m, "2,3norm 0x");
+        assert_eq!(texts(&m), ["one!", "wo!", "ree!"]);
+        ex(&mut m, "1norm Ia<esc>");
+        assert_eq!(texts(&m)[0], "aone!");
+    }
+
+    #[test]
+    fn norm_without_a_range_is_the_current_line_and_one_undo() {
+        let mut m = with_texts(&["one", "two", "three"]);
+        ex(&mut m, "norm Ax");
+        assert_eq!(texts(&m), ["onex", "two", "three"]);
+        ex(&mut m, "%norm A!");
+        assert_eq!(texts(&m), ["onex!", "two!", "three!"]);
+        m.press("u");
+        assert_eq!(texts(&m), ["onex", "two", "three"]);
+    }
+
+    #[test]
+    fn g_and_v_run_a_command_on_the_matching_lines() {
+        let mut m = with_texts(&["cat", "dog", "cat two", "bird"]);
+        ex(&mut m, "g/cat/s/$/!/");
+        assert_eq!(texts(&m), ["cat!", "dog", "cat two!", "bird"]);
+        ex(&mut m, "v/cat/norm Ax");
+        assert_eq!(texts(&m), ["cat!", "dogx", "cat two!", "birdx"]);
+        ex(&mut m, "g/x$/d");
+        assert_eq!(texts(&m), ["cat!", "cat two!"]);
+        m.press("u");
+        assert_eq!(texts(&m).len(), 4);
+        ex(&mut m, "g!/cat/d");
+        assert_eq!(texts(&m), ["cat!", "cat two!"]);
+    }
+
     // search_word
     #[test]
     fn star_and_hash_search_the_word_under_the_text_cursor() {

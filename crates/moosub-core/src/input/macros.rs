@@ -118,7 +118,7 @@ fn spell_char_or_name(text: &mut String, key: &str) {
 }
 
 /// The keys a register's text stands for.
-fn unspell(text: &str) -> Vec<String> {
+pub fn unspell(text: &str) -> Vec<String> {
     tokenize_keys(text).unwrap_or_else(|_| text.chars().map(String::from).collect())
 }
 
@@ -189,13 +189,22 @@ pub fn play_macro(
     if state.depth >= MAX_DEPTH {
         return Err(CommandError::TooDeep);
     }
-    let state = &mut editor.modal.macros;
-    state.last_played = Some(name);
+    editor.modal.macros.last_played = Some(name);
+    (0..count).try_for_each(|_| play_keys(core, registry, &keys))
+}
+
+/// Runs `keys` as if typed, one level deeper than the key that asked
+/// for them: a macro, or `:normal`. Such keys are not recorded into a
+/// macro being recorded; nesting is capped at 20 deep.
+pub fn play_keys(core: &mut Core, registry: &Registry, keys: &[String]) -> CommandResult {
+    let state = &mut core.editor.modal.macros;
+    if state.depth >= MAX_DEPTH {
+        return Err(CommandError::TooDeep);
+    }
     state.depth += 1;
-    let result = (0..count).try_for_each(|_| {
-        keys.iter()
-            .try_for_each(|key| dispatch_key(core, registry, key))
-    });
+    let result = keys
+        .iter()
+        .try_for_each(|key| dispatch_key(core, registry, key));
     core.editor.modal.macros.depth -= 1;
     result
 }

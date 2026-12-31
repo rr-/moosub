@@ -10,6 +10,7 @@
 //! moves the cursor to its last line, as in vim, instead of running
 //! `goto_subtitle_number`, which is not ported yet.
 
+mod global;
 mod range;
 
 use crate::cmd::document::substitute_words;
@@ -70,6 +71,9 @@ pub fn split_words(raw: &str) -> Option<Vec<String>> {
 pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult {
     let unknown = || CommandError::Unknown(raw.to_owned());
     let (range, text) = parse_range(raw);
+    if let Some(result) = global::run(core, registry, range.as_ref(), text) {
+        return result;
+    }
     // `:s` takes its pattern as typed: shlex would eat the backslashes
     let words = match substitute_line(core, text)? {
         Some(words) => words,

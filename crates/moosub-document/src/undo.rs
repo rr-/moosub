@@ -845,6 +845,10 @@ pub struct UndoHistory {
     mirror: Option<Mirror>,
     anchors: Anchors,
     levels: usize,
+    /// Between [`hold`](Self::hold) and [`release`](Self::release): how
+    /// many holds are open, and what the step they make starts from.
+    held: u32,
+    held_from: Option<(Option<Selection>, Option<usize>)>,
 }
 
 impl Default for UndoHistory {
@@ -865,6 +869,8 @@ impl UndoHistory {
             mirror: None,
             anchors: Anchors { slots: Vec::new() },
             levels: DEFAULT_UNDO_LEVELS,
+            held: 0,
+            held_from: None,
         }
     }
 
@@ -956,11 +962,31 @@ impl UndoHistory {
         group: Option<&str>,
         body: impl FnOnce(&mut Document, &InCommand) -> R,
     ) -> R {
-        let mirror = absorb(&mut self.mirror, &mut self.anchors, document);
+        if self.held > 0 {
+            let result = body(document, &InCommand(()));
+            settle(document);
+            return result;
+        }
+        absorb(&mut self.mirror, &mut self.anchors, document);
         let selection = document.subs.selection.clone();
         let current_sub = document.subs.current_sub();
         let result = body(document, &InCommand(()));
         settle(document);
+        self.close_step(document, selection, current_sub, group);
+        result
+    }
+
+    /// Records what changed since the last [`absorb`] as one step.
+    fn close_step(
+        &mut self,
+        document: &mut Document,
+        selection: Option<Selection>,
+        current_sub: Option<usize>,
+        group: Option<&str>,
+    ) {
+        let Some(mirror) = self.mirror.as_mut() else {
+            return;
+        };
         let diffed = mirror.catch_up(document);
         self.anchors
             .follow(diffed.lines.as_ref(), &mirror.lines, false);
@@ -981,7 +1007,30 @@ impl UndoHistory {
             };
             self.record(document, patch, group);
         }
-        result
+    }
+
+    /// Starts holding: the commands [`dispatch`](Self::dispatch)ed until
+    /// the matching [`release`](Self::release) make no steps of their
+    /// own, and become one step together. For a command that runs others
+    /// through the top level (`:global`, `:normal`). Holds nest.
+    pub fn hold(&mut self, document: &mut Document) {
+        if self.held == 0 {
+            absorb(&mut self.mirror, &mut self.anchors, document);
+            self.held_from = Some((document.subs.selection.clone(), document.subs.current_sub()));
+        }
+        self.held += 1;
+    }
+
+    /// Ends a [`hold`](Self::hold); the outermost one records what the
+    /// held commands changed as one step.
+    pub fn release(&mut self, document: &mut Document) {
+        self.held = self.held.saturating_sub(1);
+        if self.held > 0 {
+            return;
+        }
+        if let Some((selection, current_sub)) = self.held_from.take() {
+            self.close_step(document, selection, current_sub, None);
+        }
     }
 
     fn record(&mut self, document: &Document, patch: DocumentPatch, group: Option<&str>) {
