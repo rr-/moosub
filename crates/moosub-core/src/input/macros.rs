@@ -7,16 +7,27 @@
 //! the recording leave the editor waiting until they run, so they never
 //! join it. Text an input method commits is recorded as text.
 //!
-//! Playing feeds the keys to [`dispatch_key`](super::dispatch_key)
+//! A macro is the text of its register, as in vim: stopping a recording
+//! writes the keys into `q`'s register (an upper-case one appends), so
+//! `"ap` pastes them and `"ayy` or any other write to `a` replaces the
+//! macro. The text spells the keys the way `bindings.txt` does: a plain
+//! character is itself, a named key is `<esc>`, `<c-w>`, `<enter>`, a
+//! `<` is `<lt>`. Reading it back, a newline is `<cr>` and a `<` that
+//! opens no `<name>` is itself, so a yanked line of ordinary text plays
+//! as typed.
+//!
+//! Playing feeds the keys to [`dispatch_key`]
 //! again. Keys a playing macro feeds are not recorded, so recording
 //! `@b` keeps `@b` and not the keys `b` holds, as in vim.
 
-use std::collections::HashMap;
 use std::mem;
 
 use crate::cmd::ex;
 use crate::cmd::{CommandError, CommandResult, Registry};
-use crate::input::repeat::{KEY, TEXT, idle, play, push_step};
+use crate::input::dispatch_key;
+use crate::input::repeat::{KEY, Recorded, TEXT, idle, push_step, steps};
+use crate::keymap::{literal_key, tokenize_keys};
+use crate::registers::RegisterName;
 use crate::session::Core;
 
 /// How deep macros may play one another (a macro that plays itself
@@ -31,8 +42,6 @@ pub struct MacroRecorder {
     recorded: String,
     /// The steps since the editor was last idle.
     pending: String,
-    /// The macros recorded, by register.
-    macros: HashMap<char, String>,
     /// The register last played, for `@@`.
     last_played: Option<char>,
     /// How many macros are playing: their keys are not recorded.
@@ -49,27 +58,20 @@ impl MacroRecorder {
         self.recording.is_some() && self.depth == 0
     }
 
-    /// Starts recording into `register`; an upper-case one appends to its
-    /// lower-case macro, as in vim.
+    /// Starts recording into `register`; an upper-case one appends to
+    /// the macro its lower-case register holds, as in vim.
     pub fn start(&mut self, register: char) {
-        self.stop();
-        let name = register.to_ascii_lowercase();
-        self.recorded = if register.is_ascii_uppercase() {
-            self.macros.get(&name).cloned().unwrap_or_default()
-        } else {
-            String::new()
-        };
+        self.recorded.clear();
         self.pending.clear();
-        self.recording = Some(name);
+        self.recording = Some(register);
     }
 
-    /// Stops recording, keeping the macro. The keys pending (the ones
-    /// that stopped it) are dropped.
-    pub fn stop(&mut self) -> Option<char> {
-        let name = self.recording.take()?;
+    /// Stops recording: the register and the macro's text to put in it,
+    /// the keys pending (the ones that stopped it) dropped.
+    fn finish(&mut self) -> Option<(char, String)> {
+        let register = self.recording.take()?;
         self.pending.clear();
-        self.macros.insert(name, mem::take(&mut self.recorded));
-        Some(name)
+        Some((register, spell(&mem::take(&mut self.recorded))))
     }
 
     pub fn push_key(&mut self, key: &str) {
@@ -91,6 +93,43 @@ impl MacroRecorder {
             self.pending.clear();
         }
     }
+}
+
+/// A recording's steps as register text.
+fn spell(recorded: &str) -> String {
+    let mut text = String::new();
+    for step in steps(recorded) {
+        match step {
+            Recorded::Key(key) | Recorded::Count(key) => spell_char_or_name(&mut text, key),
+            Recorded::Text(typed) => typed
+                .chars()
+                .for_each(|c| spell_char_or_name(&mut text, c.encode_utf8(&mut [0; 4]))),
+        }
+    }
+    text
+}
+
+fn spell_char_or_name(text: &mut String, key: &str) {
+    text.push_str(match literal_key(key) {
+        "<" => "<lt>",
+        "\n" => "<cr>",
+        other => other,
+    });
+}
+
+/// The keys a register's text stands for.
+fn unspell(text: &str) -> Vec<String> {
+    tokenize_keys(text).unwrap_or_else(|_| text.chars().map(String::from).collect())
+}
+
+/// Stops the recording, writing the macro into its register. Returns
+/// the register, or `None` when nothing was recording.
+pub fn stop_recording(core: &mut Core) -> Option<char> {
+    let (register, text) = core.editor.modal.macros.finish()?;
+    if let Some(name) = RegisterName::from_char(register) {
+        core.editor.registers.set_macro(name, &text);
+    }
+    Some(register.to_ascii_lowercase())
 }
 
 /// Whether `register` can hold a macro: a letter (upper case appends)
@@ -135,9 +174,12 @@ pub fn play_macro(
     if name == Some(':') {
         return repeat_ex_line(core, registry, count);
     }
-    let Some((name, recorded)) =
-        name.and_then(|name| Some((name, state.macros.get(&name)?.clone())))
-    else {
+    let held = name
+        .and_then(RegisterName::from_char)
+        .map(|name| editor.registers.get(name).text())
+        .filter(|text| !text.is_empty())
+        .map(unspell);
+    let (Some(name), Some(keys)) = (name, held) else {
         editor.flash(match register {
             '@' => "no macro played yet".to_owned(),
             _ => format!("macro not recorded: {register}"),
@@ -150,7 +192,10 @@ pub fn play_macro(
     let state = &mut editor.modal.macros;
     state.last_played = Some(name);
     state.depth += 1;
-    let result = (0..count).try_for_each(|_| play(core, registry, &recorded));
+    let result = (0..count).try_for_each(|_| {
+        keys.iter()
+            .try_for_each(|key| dispatch_key(core, registry, key))
+    });
     core.editor.modal.macros.depth -= 1;
     result
 }
@@ -158,10 +203,24 @@ pub fn play_macro(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::repeat::{Recorded, steps};
 
-    fn keys(recorder: &MacroRecorder, name: char) -> Vec<Recorded<'_>> {
-        steps(&recorder.macros[&name]).collect()
+    fn recorded(keys: &[&str], text: Option<&str>) -> String {
+        let mut recorder = MacroRecorder::default();
+        recorder.start('a');
+        for key in keys {
+            recorder.push_key(key);
+        }
+        if let Some(text) = text {
+            recorder.push_text(text);
+        }
+        recorder.settle();
+        recorder.finish().expect("recording").1
+    }
+
+    #[test]
+    fn a_recording_is_spelled_as_bindings_write_keys() {
+        assert_eq!(recorded(&["d", "w", "<esc>", "<space>"], None), "dw<esc> ");
+        assert_eq!(recorded(&["i"], Some("a<b\n")), "ia<lt>b<cr>");
     }
 
     #[test]
@@ -170,36 +229,14 @@ mod tests {
         recorder.push_key("x");
         recorder.start('a');
         recorder.push_key("d");
-        recorder.push_key("w");
-        recorder.settle();
-        recorder.push_text("日本");
         recorder.settle();
         recorder.push_key("q");
-        assert_eq!(recorder.stop(), Some('a'));
-        assert_eq!(
-            keys(&recorder, 'a'),
-            [
-                Recorded::Key("d"),
-                Recorded::Key("w"),
-                Recorded::Text("日本")
-            ]
-        );
+        assert_eq!(recorder.finish(), Some(('a', "d".to_owned())));
     }
 
     #[test]
-    fn an_upper_case_register_appends() {
-        let mut recorder = MacroRecorder::default();
-        recorder.start('a');
-        recorder.push_key("x");
-        recorder.settle();
-        recorder.stop();
-        recorder.start('A');
-        recorder.push_key("j");
-        recorder.settle();
-        recorder.stop();
-        assert_eq!(
-            keys(&recorder, 'a'),
-            [Recorded::Key("x"), Recorded::Key("j")]
-        );
+    fn register_text_reads_back_as_keys() {
+        assert_eq!(unspell("dw<esc> <lt>"), ["d", "w", "<esc>", " ", "<"]);
+        assert_eq!(unspell("a<b"), ["a", "<", "b"]);
     }
 }

@@ -4,7 +4,7 @@
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, ParseArgs, Registry, Top, TopLevel};
 use crate::editor::CharPrompt;
-use crate::input::macros::{is_macro_register, play_macro};
+use crate::input::macros::{is_macro_register, play_macro, stop_recording};
 
 /// The register a word names: one character, `allowed` by the command.
 fn register_word(argv: Argv<'_>, allowed: fn(char) -> bool) -> Result<Option<char>, ArgError> {
@@ -41,16 +41,18 @@ impl ParseArgs for RecordMacro {
 
 impl TopLevel for RecordMacro {
     fn run(&self, top: Top<'_>, count: Option<u32>, register: Option<char>) -> CommandResult {
-        let editor = &mut top.core.editor;
         match register {
-            Some(name) => editor.modal.macros.start(name),
-            None if editor.modal.macros.stop().is_some() => {}
+            Some(name) => {
+                stop_recording(top.core);
+                top.core.editor.modal.macros.start(name);
+            }
+            None if stop_recording(top.core).is_some() => {}
             None => {
                 let command = top
                     .registry
                     .resolve("record_macro")
                     .ok_or_else(|| CommandError::Unknown("record_macro".to_owned()))?;
-                editor.modal.input.char_prompt = Some(CharPrompt { command, count });
+                top.core.editor.modal.input.char_prompt = Some(CharPrompt { command, count });
             }
         }
         Ok(())

@@ -2915,6 +2915,27 @@ mod tests {
     }
 
     #[test]
+    fn macros_live_in_the_registers() {
+        let mut m = Machine::editing("abcdef", 0);
+        m.press("q a x l q");
+        let held = |m: &Machine, name| m.core.editor.registers.get(name).text().to_owned();
+        assert_eq!(held(&m, RegisterName::Named(0)), "xl");
+        // recording is no yank: `"` still holds what `x` deleted
+        assert_eq!(held(&m, RegisterName::Unnamed), "a");
+        // a register written another way plays, too
+        m.core.editor.registers.set_text(
+            RegisterName::Named(1),
+            crate::registers::WriteKind::Yank,
+            "x<esc>",
+            false,
+        );
+        m.press("@ b");
+        assert_eq!(m.field(), ("bdef", 1));
+        m.press("\" a p");
+        assert_eq!(m.texts(), ["bdxlef"]);
+    }
+
+    #[test]
     fn a_macro_records_another_macros_key_not_its_keys() {
         let mut m = Machine::editing("abcdef", 0);
         m.press("q b x q q a @ b q");

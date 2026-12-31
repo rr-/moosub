@@ -354,6 +354,15 @@ impl Registers {
         });
     }
 
+    /// Puts a recorded macro's `text` in `name` (adding to it for
+    /// `A`-`Z`), as vim's `q` does: `"` keeps pointing where it did, so a
+    /// recording is no yank for a `p` that follows.
+    pub fn set_macro(&mut self, name: RegisterName, text: &str) {
+        let points_at = self.points_at;
+        self.set_text(name, WriteKind::Yank, text, false);
+        self.points_at = points_at;
+    }
+
     /// Replaces `"` with `text`, leaving `0` and the named registers be:
     /// what the OS clipboard's text becomes when it changes under us.
     pub fn set_unnamed(&mut self, text: &str, linewise: bool) {
