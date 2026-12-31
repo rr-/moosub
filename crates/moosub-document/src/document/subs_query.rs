@@ -18,19 +18,65 @@ use crate::document::namespace::SubsNamespace;
 use crate::document::selection::Selection;
 use crate::document::subtitle::SubtitleLine;
 
-/// Compile a search query as a case-insensitive regex. Falls back to a
-/// literal match if the query isn't valid regex syntax, so a stray
-/// unescaped `(` or `[` doesn't just error out the search.
+/// Compile a search query as a regex, case-insensitive unless it has an
+/// upper-case letter (vim's `smartcase`). As in vim, `\c` anywhere in it
+/// ignores case, `\C` matches case, and `\V` makes all of it
+/// literal. Falls back to a literal match if the query isn't valid regex
+/// syntax, so a stray unescaped `(` or `[` doesn't just error out the
+/// search.
 pub fn compile_query(query: &str) -> Regex {
+    let parsed = Query::parse(query);
     let build = |pattern: &str| {
         RegexBuilder::new(pattern)
-            .case_insensitive(true)
+            .case_insensitive(parsed.ignore_case)
             .build()
             .ok()
     };
-    build(query)
-        .or_else(|| build(&regex::escape(query)))
-        .expect("an escaped literal is always a valid pattern")
+    let literal = || regex::escape(&parsed.pattern);
+    if parsed.literal {
+        build(&literal())
+    } else {
+        build(&parsed.pattern).or_else(|| build(&literal()))
+    }
+    .expect("an escaped literal is always a valid pattern")
+}
+
+/// A search query with its `\c`, `\C` and `\V` taken out.
+struct Query {
+    pattern: String,
+    ignore_case: bool,
+    literal: bool,
+}
+
+impl Query {
+    fn parse(query: &str) -> Self {
+        let (mut pattern, mut literal) = (String::with_capacity(query.len()), false);
+        let (mut forced_case, mut upper) = (None, false);
+        let mut chars = query.chars();
+        while let Some(character) = chars.next() {
+            if character != '\\' {
+                upper |= character.is_uppercase();
+                pattern.push(character);
+                continue;
+            }
+            match chars.next() {
+                Some('c') => forced_case = Some(true),
+                Some('C') => forced_case = Some(false),
+                Some('V') => literal = true,
+                // an escape's letter (`\S`, `\W`) is no upper-case text
+                Some(escaped) => {
+                    pattern.push('\\');
+                    pattern.push(escaped);
+                }
+                None => pattern.push('\\'),
+            }
+        }
+        Self {
+            pattern,
+            ignore_case: forced_case.unwrap_or(!upper),
+            literal,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -317,6 +363,37 @@ mod tests {
         assert_eq!(results.len(), 1);
         // `x*` matches the empty string everywhere: no span, no match
         assert!(find_matches(&lines, "x*", SearchOptions::default()).is_empty());
+    }
+
+    #[test]
+    fn case_is_ignored_unless_the_query_has_upper_case() {
+        let lines = [
+            SubtitleLine::with_text("Ashita"),
+            SubtitleLine::with_text("ashita"),
+        ];
+        let cases: [(&str, &[usize]); 6] = [
+            ("ashita", &[0, 1]),
+            ("Ashita", &[0]),
+            (r"Ashita\c", &[0, 1]),
+            (r"\Cashita", &[1]),
+            (r"\Sshita", &[0, 1]),
+            (r"\VA.hita", &[]),
+        ];
+        for (query, expected) in cases {
+            let results = find_matches(&lines, query, SearchOptions::default());
+            assert_eq!(indices(&results), expected, "{query}");
+        }
+    }
+
+    #[test]
+    fn a_very_nomagic_query_is_literal() {
+        let lines = [
+            SubtitleLine::with_text("Wait... what"),
+            SubtitleLine::with_text("Waits"),
+        ];
+        let results = find_matches(&lines, r"\V...", SearchOptions::default());
+        assert_eq!(indices(&results), [0]);
+        assert_eq!(results[0].spans_for(SearchField::Text), [(4, 7)]);
     }
 
     #[test]

@@ -327,8 +327,10 @@ function moosub.regex.search(query: string): moosub.Regex
 ```
 
 Compiles a search query the way the grid's search does
-(`subs_query::compile_query`): case-insensitive, and a query that is not
-a valid regex falls back to a literal match instead of raising. Without
+(`subs_query::compile_query`): case-insensitive unless it has an
+upper-case letter (`\c` and `\C` force either, `\V` makes it literal),
+and a query that is not a valid regex falls back to a literal match
+instead of raising. Without
 it, `search_next` in Lua would re-implement that fallback and drift from
 `/` and the highlight, which use the Rust one.
 
