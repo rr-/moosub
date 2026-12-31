@@ -1043,10 +1043,24 @@ mod tests {
     }
 
     #[test]
+    fn line_deletes_fill_the_numbered_registers_and_text_ones_minus() {
+        let mut m = Machine::timing(4);
+        m.press("\" a d d \" b d d");
+        assert_eq!(register(&m, '1'), ("line 1".to_owned(), 1));
+        assert_eq!(register(&m, '2'), ("line 0".to_owned(), 1));
+        let mut m = with_texts(&["baka", "aho"]);
+        m.press("x");
+        assert_eq!(register(&m, '-'), ("b".to_owned(), 0));
+        assert_eq!(register(&m, '1'), (String::new(), 0));
+        m.press("j \" - P");
+        assert_eq!(edit(&m).0, "baho");
+    }
+
+    #[test]
     fn an_unknown_register_flashes_and_drops_the_prefix() {
         let mut m = Machine::timing(3);
-        m.press("\" 1");
-        assert_eq!(m.core.editor.flash.as_deref(), Some("no register '1'"));
+        m.press("\" !");
+        assert_eq!(m.core.editor.flash.as_deref(), Some("no register '!'"));
         assert!(!m.core.editor.modal.input.is_pending());
         m.press("j");
         assert_eq!(m.current(), Some(1));

@@ -2827,7 +2827,7 @@ copied, so a long span costs the same as a short one.
 **Parameters**
 
 - `lines` (`integer[]|moosub.Span`): The lines' numbers, from 1, kept in this order; or a `moosub.Span`, which is faster for a long one.
-- `reg` (`string?`): The register's name: `"a"` to `"z"`, `"A"` to `"Z"` to add to one, `"0"`, `"_"` or `"\""` (the default). Like a yank, it sets `"0"` unless it is named.
+- `reg` (`string?`): The register's name: `"a"` to `"z"`, `"A"` to `"Z"` to add to one, `"0"` to `"9"`, `"-"`, `"_"` or `"\""` (the default). Like a yank, it sets `"0"` unless it is named.
 
 **Errors**: When one is not a line, or `reg` names no register.
 
@@ -2872,7 +2872,8 @@ to the first removed position (or the last line if that is
 gone), and the selection is dropped. Unlike `cx:remove` the
 lines need not be next to each other. With `reg` the
 lines are also put in that register, as a delete does
-(it sets `"\""` but not `"0"`); without, they are not kept.
+(it sets `"\""` and `"1"`, moving `"1"` to `"8"` down a
+place, but not `"0"`); without, they are not kept.
 
 **Parameters**
 

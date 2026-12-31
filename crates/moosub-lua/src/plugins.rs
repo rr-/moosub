@@ -1099,8 +1099,8 @@ cx:insert(i + 1, {
                     /// `moosub.Span`, which is faster for a long one.
                     lines: "integer[]|moosub.Span",
                     /// The register's name: `"a"` to `"z"`, `"A"` to `"Z"` to
-                    /// add to one, `"0"`, `"_"` or `"\""` (the default). Like
-                    /// a yank, it sets `"0"` unless it is named.
+                    /// add to one, `"0"` to `"9"`, `"-"`, `"_"` or `"\""` (the
+                    /// default). Like a yank, it sets `"0"` unless it is named.
                     reg: "string?",
                 )
                 errors "When one is not a line, or `reg` names no register."
@@ -1127,7 +1127,8 @@ cx:insert(i + 1, {
                 /// gone), and the selection is dropped. Unlike `cx:remove` the
                 /// lines need not be next to each other. With `reg` the
                 /// lines are also put in that register, as a delete does
-                /// (it sets `"\""` but not `"0"`); without, they are not kept.
+                /// (it sets `"\""` and `"1"`, moving `"1"` to `"8"` down a
+                /// place, but not `"0"`); without, they are not kept.
                 fn "delete_lines"(
                     /// The lines' numbers, from 1, in any order; or a
                     /// `moosub.Span`, which is faster for a long one.

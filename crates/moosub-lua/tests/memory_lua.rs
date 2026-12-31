@@ -688,9 +688,11 @@ fn dd_keeps_only_the_deleted_line_in_its_undo_step() {
     assert!(usage.allocations <= 32, "{usage:?}"); // measured 20
     // the deleted line, which the undo step holds: not Lua's
     assert!(usage.retained <= 256, "{usage:?}"); // measured 192
-    // undone, nothing is kept: the Lua side leaks nothing
+    // undone, only the delete history (`"1` to `"9`) keeps lines: the
+    // warm-up's moved to `"2`, and this one's (measured 48); the Lua side
+    // leaks nothing
     let undone = key_usage(&["d d", "u"]);
-    assert_eq!(undone.retained, 0, "{undone:?}");
+    assert!(undone.retained <= 64, "{undone:?}");
 }
 
 /// What one run of `presses` costs on a fresh document after `warm_up`
@@ -717,8 +719,10 @@ fn a_long_yank_costs_what_a_short_one_does() {
     for (keys, short) in cases {
         let base = once_usage(short, &[short]);
         let usage = once_usage(short, &[keys]);
+        // one more for a named register, whose list of lines is shared
+        // (with `"1` after a delete) and so is made anew
         assert!(
-            usage.allocations <= base.allocations + 12,
+            usage.allocations <= base.allocations + 13,
             "{keys}: {usage:?} vs {base:?}"
         );
         // the register's vector of shared lines: 8 bytes a line, no text

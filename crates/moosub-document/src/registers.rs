@@ -14,13 +14,19 @@
 //! - `a`-`z` are named, and `A`-`Z` append to the lowercase one;
 //! - `0` is the last yank with no register named: a delete never writes
 //!   it, so it survives the deletes that follow;
+//! - `1`-`9` are the last deletes of whole lines, newest first: each
+//!   one, into a named register or none, moves `1`-`8` down a place and
+//!   takes `1`. A subtitle is vim's line, so text deletes inside one
+//!   subtitle are smaller than a line, and go to `-` instead (but with
+//!   a register named, nowhere else);
 //! - `_` is the black hole: writes vanish, reads find nothing;
 //! - `+` and `*` are the OS clipboard. The frontend keeps `"` in step
 //!   with it (see `clipboard_sync` in the GUI), so they are other names
 //!   for `"`.
 //!
-//! Left out so far: the numbered registers `1`-`9` and `-` (the small
-//! delete).
+//! Unlike vim, the deletes of `%`, `(`, `)`, `/`, `?`, `n`, `N`, `{` and
+//! `}` are no different from the others: smaller than a line, they go to
+//! `-`.
 
 use std::sync::{Arc, OnceLock};
 
@@ -38,7 +44,10 @@ pub struct Register {
     /// The whole subtitles a grid yank took, timing and all; `None` after
     /// a text yank, which is how `sub_paste` tells there is nothing
     /// subtitle-shaped to paste.
-    lines: Option<Vec<Arc<SubtitleLine>>>,
+    /// The list itself is shared, between `"1` and the register a delete
+    /// named.
+    #[expect(clippy::rc_buffer, reason = "a Vec, so a later yank reuses it")]
+    lines: Option<Arc<Vec<Arc<SubtitleLine>>>>,
     linewise: bool,
 }
 
@@ -68,14 +77,14 @@ impl Register {
 
     /// The subtitles yanked whole, if the last yank was of subtitles.
     pub fn lines(&self) -> Option<&[Arc<SubtitleLine>]> {
-        self.lines.as_deref()
+        self.lines.as_deref().map(Vec::as_slice)
     }
 
     /// Whether nothing was ever put in it (or only empty text).
     pub fn is_empty(&self) -> bool {
         self.lines
             .as_ref()
-            .map_or_else(|| self.text.is_empty(), Vec::is_empty)
+            .map_or_else(|| self.text.is_empty(), |lines| lines.is_empty())
     }
 
     /// Holds `text` from now on, reusing the old text's storage.
@@ -91,9 +100,14 @@ impl Register {
     /// text (made when asked for). Shares the subtitles; reuses the old
     /// storage.
     pub fn set_lines<'a>(&mut self, lines: impl IntoIterator<Item = &'a Arc<SubtitleLine>>) {
-        let kept = self.lines.get_or_insert_with(Vec::new);
-        kept.clear();
-        kept.extend(lines.into_iter().map(Arc::clone));
+        let lines = lines.into_iter().map(Arc::clone);
+        match self.lines.as_mut().and_then(Arc::get_mut) {
+            Some(kept) => {
+                kept.clear();
+                kept.extend(lines);
+            }
+            None => self.lines = Some(Arc::new(lines.collect())),
+        }
         self.joined.take();
         self.linewise = true;
     }
@@ -130,7 +144,7 @@ impl Register {
         if self.is_empty() {
             self.set_lines(lines);
         } else if let Some(kept) = self.lines.as_mut() {
-            kept.extend(lines.into_iter().map(Arc::clone));
+            Arc::make_mut(kept).extend(lines.into_iter().map(Arc::clone));
             self.joined.take();
         } else {
             let mut joined = String::new();
@@ -153,6 +167,10 @@ pub enum RegisterName {
     Unnamed,
     /// `0`: the last yank.
     Yank,
+    /// `1`-`9`, by their index from 0: the last deletes of whole lines.
+    Numbered(u8),
+    /// `-`: the last delete smaller than a line.
+    SmallDelete,
     /// `_`.
     BlackHole,
     /// `a`-`z`, by their index from 0.
@@ -168,6 +186,8 @@ impl RegisterName {
             // the OS clipboard, which the frontend keeps in step with `"`
             '"' | '+' | '*' => Self::Unnamed,
             '0' => Self::Yank,
+            '1'..='9' => Self::Numbered(name as u8 - b'1'),
+            '-' => Self::SmallDelete,
             '_' => Self::BlackHole,
             'a'..='z' => Self::Named(name as u8 - b'a'),
             'A'..='Z' => Self::Append(name as u8 - b'A'),
@@ -189,6 +209,8 @@ impl RegisterName {
         match self {
             Self::Unnamed => '"',
             Self::Yank => '0',
+            Self::Numbered(at) => (b'1' + at) as char,
+            Self::SmallDelete => '-',
             Self::BlackHole => '_',
             Self::Named(at) => (b'a' + at) as char,
             Self::Append(at) => (b'A' + at) as char,
@@ -206,10 +228,12 @@ pub enum WriteKind {
 /// Where `"` points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Slot {
-    /// Its own storage: what a delete with no register wrote.
+    /// Its own storage: what the OS clipboard put there.
     #[default]
     Own,
     Yanked,
+    Numbered(u8),
+    Small,
     Named(u8),
 }
 
@@ -218,6 +242,8 @@ enum Slot {
 pub struct Registers {
     unnamed: Register,
     yanked: Register,
+    numbered: [Register; 9],
+    small: Register,
     named: [Register; 26],
     /// The register `"` reads.
     points_at: Slot,
@@ -231,6 +257,8 @@ impl Registers {
         match name {
             RegisterName::Unnamed => self.slot(self.points_at),
             RegisterName::Yank => &self.yanked,
+            RegisterName::Numbered(at) => self.slot(Slot::Numbered(at)),
+            RegisterName::SmallDelete => &self.small,
             RegisterName::BlackHole => &self.empty,
             RegisterName::Named(at) | RegisterName::Append(at) => self.slot(Slot::Named(at)),
         }
@@ -243,7 +271,7 @@ impl Registers {
 
     /// Puts `text` in `name`, adding to it for `A`-`Z`; see [`WriteKind`].
     pub fn set_text(&mut self, name: RegisterName, kind: WriteKind, text: &str, linewise: bool) {
-        self.write(name, kind, |register, append| {
+        self.write(name, kind, linewise, |register, append| {
             if append {
                 register.append_text(text, linewise);
             } else {
@@ -255,7 +283,8 @@ impl Registers {
     /// Replaces `"` with `text`, leaving `0` and the named registers be:
     /// what the OS clipboard's text becomes when it changes under us.
     pub fn set_unnamed(&mut self, text: &str, linewise: bool) {
-        self.set_text(RegisterName::Unnamed, WriteKind::Delete, text, linewise);
+        self.unnamed.set_text(text, linewise);
+        self.points_at = Slot::Own;
     }
 
     /// Puts whole subtitles in `name`, adding to it for `A`-`Z`; they
@@ -266,7 +295,7 @@ impl Registers {
         kind: WriteKind,
         lines: impl IntoIterator<Item = &'a Arc<SubtitleLine>>,
     ) {
-        self.write(name, kind, |register, append| {
+        self.write(name, kind, true, |register, append| {
             if append {
                 register.append_lines(lines);
             } else {
@@ -276,11 +305,13 @@ impl Registers {
     }
 
     /// Every register that holds something, with its name, in vim's
-    /// order: `"`, `0`, then `a` to `z`.
+    /// order: `"`, `0` to `9`, `a` to `z`, then `-`.
     pub fn filled(&self) -> impl Iterator<Item = (char, &Register)> {
         let names = [RegisterName::Unnamed, RegisterName::Yank]
             .into_iter()
-            .chain((0..26).map(RegisterName::Named));
+            .chain((0..9).map(RegisterName::Numbered))
+            .chain((0..26).map(RegisterName::Named))
+            .chain([RegisterName::SmallDelete]);
         names
             .map(|name| (name.as_char(), self.get(name)))
             .filter(|(_, register)| !register.is_empty())
@@ -290,29 +321,57 @@ impl Registers {
         match slot {
             Slot::Own => &self.unnamed,
             Slot::Yanked => &self.yanked,
+            Slot::Numbered(at) => &self.numbered[usize::from(at)],
+            Slot::Small => &self.small,
             Slot::Named(at) => &self.named[usize::from(at)],
         }
     }
 
+    /// Writes with `put` (given whether to append) where `name` and
+    /// `kind` say; a delete of whole lines (`linewise`) also shifts the
+    /// numbered registers and takes `1`, a smaller one with no register
+    /// named takes `-`.
     fn write(
         &mut self,
         name: RegisterName,
         kind: WriteKind,
+        linewise: bool,
         put: impl FnOnce(&mut Register, bool),
     ) {
-        let (slot, append) = match (name, kind) {
-            (RegisterName::BlackHole, _) => return,
-            (RegisterName::Unnamed, WriteKind::Delete) => (Slot::Own, false),
-            (RegisterName::Unnamed | RegisterName::Yank, _) => (Slot::Yanked, false),
-            (RegisterName::Named(at), _) => (Slot::Named(at), false),
-            (RegisterName::Append(at), _) => (Slot::Named(at), true),
+        let delete = kind == WriteKind::Delete;
+        let (slot, append) = match name {
+            RegisterName::BlackHole => return,
+            RegisterName::Unnamed if delete && linewise => (Slot::Numbered(0), false),
+            RegisterName::Unnamed if delete => (Slot::Small, false),
+            RegisterName::Unnamed | RegisterName::Yank => (Slot::Yanked, false),
+            RegisterName::Numbered(at) => (Slot::Numbered(at), false),
+            RegisterName::SmallDelete => (Slot::Small, false),
+            RegisterName::Named(at) => (Slot::Named(at), false),
+            RegisterName::Append(at) => (Slot::Named(at), true),
         };
+        let shifts = delete
+            && linewise
+            && matches!(
+                name,
+                RegisterName::Unnamed | RegisterName::Named(_) | RegisterName::Append(_)
+            );
+        if shifts {
+            // the oldest, `9`, falls off and is reused for the newest
+            self.numbered.rotate_right(1);
+        }
         let register = match slot {
             Slot::Own => &mut self.unnamed,
             Slot::Yanked => &mut self.yanked,
+            Slot::Numbered(at) => &mut self.numbered[usize::from(at)],
+            Slot::Small => &mut self.small,
             Slot::Named(at) => &mut self.named[usize::from(at)],
         };
         put(register, append);
+        if shifts && slot != Slot::Numbered(0) {
+            // a named register's delete is the newest numbered one too
+            let copy = register.clone();
+            self.numbered[0] = copy;
+        }
         self.points_at = slot;
     }
 }
@@ -321,7 +380,7 @@ impl Registers {
 mod tests {
     use super::*;
 
-    use RegisterName::{Append, BlackHole, Named, Unnamed, Yank};
+    use RegisterName::{Append, BlackHole, Named, Numbered, SmallDelete, Unnamed, Yank};
 
     fn lines(texts: &[&str]) -> Vec<Arc<SubtitleLine>> {
         texts
@@ -358,10 +417,10 @@ mod tests {
 
     #[test]
     fn names_round_trip_and_the_unsupported_ones_are_refused() {
-        for name in ['"', '0', '_', 'a', 'z', 'A', 'Z'] {
+        for name in ['"', '0', '1', '9', '-', '_', 'a', 'z', 'A', 'Z'] {
             assert_eq!(RegisterName::from_char(name).unwrap().as_char(), name);
         }
-        for name in ['1', '9', '-', ' ', 'é'] {
+        for name in ['!', ' ', 'é'] {
             assert_eq!(RegisterName::from_char(name), None, "{name}");
         }
         for name in ['+', '*'] {
@@ -481,7 +540,45 @@ mod tests {
         registers.set_text(Named(1), WriteKind::Yank, "b", false);
         registers.set_text(Unnamed, WriteKind::Yank, "y", false);
         registers.set_text(Named(0), WriteKind::Delete, "a", false);
+        registers.set_text(Unnamed, WriteKind::Delete, "d\n", true);
+        registers.set_text(Unnamed, WriteKind::Delete, "x", false);
         let names: Vec<char> = registers.filled().map(|(name, _)| name).collect();
-        assert_eq!(names, ['"', '0', 'a', 'b']);
+        assert_eq!(names, ['"', '0', '1', 'a', 'b', '-']);
+    }
+
+    #[test]
+    fn line_deletes_shift_through_the_numbered_registers() {
+        let mut registers = Registers::default();
+        for at in 1..=10 {
+            registers.set_text(Unnamed, WriteKind::Delete, &format!("{at}\n"), true);
+        }
+        assert_eq!(read(&registers, Unnamed), ("10\n", true));
+        assert_eq!(read(&registers, Numbered(0)), ("10\n", true));
+        assert_eq!(read(&registers, Numbered(8)), ("2\n", true));
+        // a named delete of lines shifts them too, a yank doesn't
+        registers.set_lines(Named(0), WriteKind::Delete, &lines(&["named"]));
+        registers.set_text(Unnamed, WriteKind::Yank, "y\n", true);
+        assert_eq!(read(&registers, Numbered(0)), ("named", true));
+        assert_eq!(read(&registers, Numbered(1)), ("10\n", true));
+        assert_eq!(read(&registers, Yank), ("y\n", true));
+        // writing `1` by name replaces it
+        registers.set_text(Numbered(0), WriteKind::Delete, "one\n", true);
+        assert_eq!(read(&registers, Numbered(1)), ("10\n", true));
+    }
+
+    #[test]
+    fn a_small_delete_goes_to_minus_unless_a_register_is_named() {
+        let mut registers = Registers::default();
+        registers.set_text(Unnamed, WriteKind::Delete, "x", false);
+        assert_eq!(read(&registers, Unnamed), ("x", false));
+        assert_eq!(read(&registers, SmallDelete), ("x", false));
+        assert_eq!(read(&registers, Numbered(0)), ("", false));
+        registers.set_text(Named(0), WriteKind::Delete, "y", false);
+        assert_eq!(read(&registers, SmallDelete), ("x", false));
+        assert_eq!(read(&registers, Numbered(0)), ("", false));
+        // the clipboard's text is `"`'s own
+        registers.set_unnamed("clip", false);
+        assert_eq!(read(&registers, Unnamed), ("clip", false));
+        assert_eq!(read(&registers, SmallDelete), ("x", false));
     }
 }

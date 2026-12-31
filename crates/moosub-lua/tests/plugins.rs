@@ -776,7 +776,7 @@ fn delete_lines_keeps_the_lines_only_when_given_a_register() {
 
 #[test]
 fn an_unknown_reg_is_an_error_and_changes_nothing() {
-    for command in ["yankto 1", "yankto ab", "deleteto -", "deleteto 1"] {
+    for command in ["yankto !", "yankto ab", "deleteto ?", "deleteto 10"] {
         let (mut core, registry) = with_registers(&["a", "b"]);
         run(&mut core, &registry, command);
         let flash = core.editor.flash.clone().unwrap_or_default();

@@ -209,9 +209,11 @@ single clipboard:
   not, so it survives the deletes that follow.
 - `_` is the black hole: writes vanish, reads find nothing.
 
-Left out: `1`-`9` (the delete history), `-` (the small delete), and `+`
-and `*` (the OS clipboard, which the frontend keeps in step with `"`;
-see the hard case below).
+- `1`-`9` are the delete history: a delete of whole lines moves them
+  down a place and takes `1`; `-` is the last smaller delete.
+
+Left out: `+` and `*` (the OS clipboard, which the frontend keeps in step
+with `"`; see the hard case below).
 
 Each register keeps what the clipboard did: text, a linewise flag, and,
 after a grid yank, the whole subtitles as shared `Arc`s (no text is
