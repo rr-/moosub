@@ -208,7 +208,16 @@ impl Input<'_> {
             return result;
         }
         if is_text(mode) {
-            self.text_normal(key)
+            let result = self.text_normal(key);
+            // whatever the key did, normal mode's cursor ends on a
+            // character, never past the last one (vim's `$ daw`, `e`)
+            let editor = &mut self.core.editor;
+            if editor.modal.mode == VimMode::TextNormal
+                && let Some(edit) = editor.modal.field_edit.as_mut()
+            {
+                edit.clamp_cursor_for_normal_mode();
+            }
+            result
         } else {
             self.normal_like(key)
         }
@@ -1473,6 +1482,16 @@ mod tests {
     }
 
     #[test]
+    fn the_field_cursor_never_ends_past_the_last_character() {
+        let mut m = Machine::editing("foo bar baz", 0);
+        m.press("$ d a w");
+        assert_eq!(m.field(), ("foo bar", 6));
+        let mut m = Machine::editing("one two\nthree four", 0);
+        m.press("e e e e e");
+        assert_eq!(m.field().1, 17);
+    }
+
+    #[test]
     fn marks_work_in_the_field_editor_and_are_no_change() {
         let mut m = Machine::editing("abc", 0);
         m.press("x m z <c-.>");
@@ -1583,9 +1602,9 @@ mod tests {
         m.press("2 x");
         assert_eq!(m.field(), ("adef", 1));
         m.press("3 L");
-        assert_eq!(m.field(), ("adef", 4));
+        assert_eq!(m.field(), ("adef", 3));
         m.press("~");
-        assert_eq!(m.texts(), ["adef"]);
+        assert_eq!(m.texts(), ["adeF"]);
     }
 
     #[test]
