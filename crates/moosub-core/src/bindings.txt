@@ -409,8 +409,6 @@ text_normal  g(         adjust_playback_speed -0.1
 text_normal  g)         adjust_playback_speed 0.1
 text_normal  gm         toggle_mute
 text_normal  gc         toggle_comment
-text_normal  gp         save_screenshot
-text_normal  gw         save_audio_sample
 timing       u          undo
 timing       <c-r>      redo
 timing       <c-.>      repeat_change
@@ -464,8 +462,6 @@ timing       g(         adjust_playback_speed -0.1
 timing       g)         adjust_playback_speed 0.1
 timing       gm         toggle_mute
 timing       gc         toggle_comment
-timing       gp         save_screenshot
-timing       gw         save_audio_sample
 timing       gv         reselect_visual
 text_normal  /          enter_mode search
 text_normal  ?          enter_mode search_backward

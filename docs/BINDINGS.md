@@ -222,8 +222,6 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `g)` | `adjust_playback_speed 0.1` | adjust the playback speed by a relative amount |
 | `gm` | `toggle_mute` | toggle whether playback audio is muted |
 | `gc` | `toggle_comment` | toggle the comment state of the selected subtitles |
-| `gp` | `save_screenshot` | save a screenshot of the current video frame |
-| `gw` | `save_audio_sample` | save the selected subtitles' audio to a WAV file |
 | `/` | `enter_mode search` | switch to the given editor mode |
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
 | `*` | `search_word` | search for the word under the text cursor, as vim's * and # |
@@ -420,8 +418,6 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `g)` | `adjust_playback_speed 0.1` | adjust the playback speed by a relative amount |
 | `gm` | `toggle_mute` | toggle whether playback audio is muted |
 | `gc` | `toggle_comment` | toggle the comment state of the selected subtitles |
-| `gp` | `save_screenshot` | save a screenshot of the current video frame |
-| `gw` | `save_audio_sample` | save the selected subtitles' audio to a WAV file |
 | `gv` | `reselect_visual` | select the last visual selection again (vim's gv): from text normal mode the field's or the lines', whichever was left last; the lines' from timing mode |
 | `n` | `sub_place_at_frame` | move the selected subtitles to start at the current pts |
 | `]k` | `seek_to_keyframe --next` | seek the video to a nearby keyframe |
@@ -665,6 +661,8 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `request_quit` | quit the app, refusing if there are unsaved changes |
 | `reset_playback_speed` | reset the playback speed to 1.0 |
 | `resize_sub` | set the selected subtitles' start or end time to a given pts |
+| `save_audio_sample` | save the selected subtitles' audio to a WAV file |
+| `save_screenshot` | save a screenshot of the current video frame |
 | `saveas` | save the active document to another file and carry on in that one, refusing to replace an existing file |
 | `saveas!` | save the active document to another file and carry on in that one, replacing the file if it exists |
 | `scroll_grid` | scroll the grid's visible window without moving the cursor |
