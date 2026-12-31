@@ -414,7 +414,7 @@ impl<const BIG: bool> WordEnd<BIG> {
 }
 
 impl<const BIG: bool> FieldMotion for WordEnd<BIG> {
-    /// Forward, the last character is in the range (`de`).
+    /// The character at either end is in the range (`de`, `dge`).
     fn range(
         &self,
         edit: &FieldEdit,
@@ -423,8 +423,12 @@ impl<const BIG: bool> FieldMotion for WordEnd<BIG> {
         backward: bool,
     ) -> Option<Range<usize>> {
         let target = Self::target(edit, count, backward);
-        if backward || target == edit.cursor() {
-            to_target(edit, target)
+        if target == edit.cursor() {
+            None
+        } else if backward {
+            // inclusive both ways: `dge` takes the character under the
+            // cursor too
+            Some(target..edit.next_boundary(edit.cursor()))
         } else {
             Some(edit.cursor()..edit.next_boundary(target))
         }

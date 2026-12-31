@@ -1497,6 +1497,13 @@ mod tests {
     }
 
     #[test]
+    fn dge_takes_the_character_under_the_cursor_too() {
+        let mut m = Machine::editing("foo bar baz", 8);
+        m.press("d g e");
+        assert_eq!(m.field(), ("foo baaz", 6));
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");
