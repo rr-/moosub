@@ -507,6 +507,14 @@ impl Editor {
     }
 
     pub fn set_mode(&mut self, mode: VimMode) {
+        // insert mode entered afresh repeats nothing until `enter_insert`
+        // says so (`3i`)
+        if mode == VimMode::TextInsert
+            && self.modal.mode != mode
+            && let Some(edit) = self.modal.field_edit.as_mut()
+        {
+            edit.insert_repeat = None;
+        }
         if self.modal.mode != mode {
             self.modal.mode = mode;
             self.changes.notify(Topic::MODE | Topic::OVERLAY);

@@ -12,7 +12,7 @@ use crate::cmd::field::{Plain, commit_to, cut, one_flag, visible_spec, yank_text
 use crate::cmd::field_base::{commit, enter_normal, spec};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
 use crate::editor::{Editor, Modal};
-use crate::field_edit::FieldEdit;
+use crate::field_edit::{FieldEdit, InsertRepeat};
 use crate::registers::WriteKind;
 use crate::state::VimMode;
 
@@ -170,7 +170,9 @@ impl ParseArgs for EnterInsert {
 }
 
 impl Edit for EnterInsert {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, at: InsertAt) -> CommandResult {
+    /// A count types the text in that many times when insert mode ends
+    /// (`3ix<esc>`), as in vim.
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, at: InsertAt) -> CommandResult {
         let editor = cx.editor_mut();
         let Some(edit) = editor.modal.field_edit.as_mut() else {
             return Ok(());
@@ -184,7 +186,16 @@ impl Edit for EnterInsert {
             InsertAt::OpenBelow => open_below(edit),
             InsertAt::OpenAbove => open_above(edit),
         }
+        let repeat = count.filter(|&count| count > 1).map(|count| InsertRepeat {
+            count,
+            start: edit.cursor(),
+            length: edit.buffer().len(),
+            rows: matches!(at, InsertAt::OpenBelow | InsertAt::OpenAbove) && edit.multiline(),
+        });
         editor.enter_text_insert_mode();
+        if let Some(edit) = editor.modal.field_edit.as_mut() {
+            edit.insert_repeat = repeat;
+        }
         Ok(())
     }
 }
@@ -238,6 +249,7 @@ fn exit_to_text_normal(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     let Some(edit) = cx.editor_mut().modal.field_edit.as_mut() else {
         return Ok(());
     };
+    edit.repeat_insert();
     let (start, _) = edit.line_bounds(edit.cursor());
     edit.set_cursor(edit.prev_boundary(edit.cursor()).max(start));
     commit_to(cx, VimMode::TextNormal)

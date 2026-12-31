@@ -207,6 +207,22 @@ pub struct FieldEdit {
     /// [`apply_field_operator`](crate::cmd::apply_field_operator), so `y`
     /// and `d` fill the register linewise.
     pub linewise_rows: Option<(usize, usize)>,
+    /// A counted `3i`, `3a`, `3o` waiting for insert mode to end, when it
+    /// types the text in again ([`Self::repeat_insert`]).
+    pub insert_repeat: Option<InsertRepeat>,
+}
+
+/// What a counted insert remembers to repeat the text typed in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InsertRepeat {
+    /// How many times the text goes in, the typed one included.
+    pub count: u32,
+    /// Where typing began.
+    pub start: usize,
+    /// The buffer's length then.
+    pub length: usize,
+    /// Each copy goes on a row of its own (`3o`, `3O`).
+    pub rows: bool,
 }
 
 impl FieldEdit {
@@ -228,6 +244,7 @@ impl FieldEdit {
             visual_anchor: None,
             pending_replace_visual: false,
             linewise_rows: None,
+            insert_repeat: None,
         };
         edit.set_cursor(cursor);
         edit
@@ -311,6 +328,28 @@ impl FieldEdit {
         let inserted = self.typeable(text);
         self.buffer.insert_str(self.cursor, &inserted);
         self.set_cursor(self.cursor + inserted.len());
+    }
+
+    /// Ends a counted insert ([`Self::insert_repeat`]): the text typed
+    /// since it began goes in `count - 1` more times after it, the cursor
+    /// on the end of the last copy. Nothing when the typing was not one
+    /// run of text from where it began (the cursor left it, or more was
+    /// deleted than typed).
+    pub fn repeat_insert(&mut self) {
+        let Some(repeat) = self.insert_repeat.take() else {
+            return;
+        };
+        let typed = self.cursor.checked_sub(repeat.start);
+        let Some(typed) = typed.filter(|&typed| self.buffer.len() == repeat.length + typed) else {
+            return;
+        };
+        let mut copy = String::with_capacity(typed + 1);
+        if repeat.rows {
+            copy.push('\n');
+        }
+        copy.push_str(&self.buffer[repeat.start..self.cursor]);
+        let copies = copy.repeat(repeat.count.saturating_sub(1) as usize);
+        self.insert_text(&copies);
     }
 
     /// A newline at the cursor, in a field that takes one.

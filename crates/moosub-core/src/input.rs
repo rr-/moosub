@@ -1565,6 +1565,23 @@ mod tests {
     }
 
     #[test]
+    fn a_counted_insert_types_its_text_that_many_times() {
+        for (keys, text) in [
+            ("3 i x y <esc>", "xyxyxyab\ncd"),
+            ("2 a x <esc>", "axxb\ncd"),
+            ("3 A x <esc>", "abxxx\ncd"),
+            ("2 o x <esc>", "ab\nx\nx\ncd"),
+            ("2 O x <esc>", "x\nx\nab\ncd"),
+            ("3 i x <backspace> <backspace> <esc>", "ab\ncd"),
+            ("2 i x <esc> i y <esc>", "xyxab\ncd"),
+        ] {
+            let mut m = Machine::editing("ab\ncd", 0);
+            m.press(keys);
+            assert_eq!(m.field().0, text, "{keys}");
+        }
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");
