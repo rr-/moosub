@@ -243,12 +243,21 @@ fn scene(scale: f32) -> Scene {
             GLOW_ALPHA,
             GLOW_SPREAD * scale,
         ),
-        version: title::plain(
-            &font,
-            concat!("v", env!("CARGO_PKG_VERSION")),
-            VERSION_SIZE * scale,
-            VERSION,
-        ),
+        version: title::plain(&font, &version(), VERSION_SIZE * scale, VERSION),
+    }
+}
+
+/// The build for the corner: `r<N>` as `:version` and the releases
+/// number it, or the crate's version outside a git checkout.
+fn version() -> String {
+    version_of(env!("MOOSUB_BUILD_NUMBER"))
+}
+
+fn version_of(number: &str) -> String {
+    if number.is_empty() {
+        concat!("v", env!("CARGO_PKG_VERSION")).to_owned()
+    } else {
+        format!("r{number}")
     }
 }
 
@@ -304,5 +313,16 @@ impl ApplicationHandler<Note> for Splash {
             WindowEvent::CloseRequested => event_loop.exit(),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_corner_shows_the_build_number() {
+        assert_eq!(version_of("488"), "r488");
+        assert_eq!(version_of(""), concat!("v", env!("CARGO_PKG_VERSION")));
     }
 }
