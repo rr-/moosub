@@ -164,7 +164,7 @@ pick_command("karaoke_previous_boundary", "pick the current subtitle's previous 
 moosub.command {
   name = "karaoke_set_boundary",
   description = "move a karaoke syllable boundary of the current subtitle to the current pts",
-  args = { { "--boundary", type = "int" }, { "--pts", type = "int" } },
+  args = { { "--boundary", type = "int" }, { "--pts", type = "time" } },
   run = function(cx, args)
     local i, line, ends = current_boundaries(cx)
     local boundary
@@ -176,7 +176,12 @@ moosub.command {
     else
       boundary = picked_or_nearest(cx, i, line, ends)
     end
-    local target = args.pts or cx:position()
+    local target = cx:position()
+    if args.pts then
+      local err
+      target, err = cx:resolve_time(args.pts, 0)
+      if not target then moosub.fail(err) end
+    end
     if not target then return end
     move_to(cx, i, line, boundary, target)
   end,

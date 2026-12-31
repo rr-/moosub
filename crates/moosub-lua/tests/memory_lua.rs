@@ -329,13 +329,19 @@ fn adding_a_line_finds_its_place_without_copying_the_lines() {
     // lines being copied
     let cases = [
         (
-            "split_sub --pts 1500",
-            "split_sub --pts 4500",
+            "split_sub --pts 1500ms",
+            "split_sub --pts 4500ms",
             64,
             700,
             85_000,
         ), // 60, 652, 81714
-        ("new_sub_at_pts 7000", "new_sub_at_pts 20000", 58, 400, 2000), // 54, 368, 1435
+        (
+            "new_sub_at_pts 7000ms",
+            "new_sub_at_pts 20000ms",
+            58,
+            400,
+            2000,
+        ), // 54, 368, 1435
     ];
     for (warm, line, budget, kept, peak) in cases {
         let (mut core, registry, plugins) = timed_commands();
@@ -472,10 +478,10 @@ fn placing_and_aligning_a_line_allocate_only_the_call() {
 fn resizing_a_line_allocates_only_the_call() {
     let (mut core, registry, plugins) = timed_commands();
     // the second resize swaps the crossed ends, so it edits too
-    let line = "resize_sub --start 7000";
+    let line = "resize_sub --start 7000ms";
     run_collected(&mut core, &registry, &plugins, line);
     let ((), usage) = common::measure(|| run_collected(&mut core, &registry, &plugins, line));
-    assert!(usage.allocations <= 51, "{usage:?}"); // measured 47
+    assert!(usage.allocations <= 58, "{usage:?}"); // measured 52
     assert_eq!(usage.retained, 0, "{usage:?}");
 }
 

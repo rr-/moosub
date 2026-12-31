@@ -42,6 +42,17 @@ pub enum Invoke {
     ZoomWaveform { step: i64 },
 }
 
+/// `pts` as the time word the commands read. A negative one is written
+/// in seconds, which the parser takes for a number and not an option.
+fn pts_word(pts: i64) -> String {
+    if pts < 0 {
+        let magnitude = pts.unsigned_abs();
+        format!("-{}.{:03}", magnitude / 1000, magnitude % 1000)
+    } else {
+        format!("{pts}ms")
+    }
+}
+
 impl Invoke {
     /// The command's name.
     pub const fn name(&self) -> &'static str {
@@ -71,7 +82,7 @@ impl Invoke {
             }
             Self::ScrollGrid { lines } => vec![lines.to_string()],
             Self::NewSubAtPts { pts, by_end } => {
-                let mut words: Vec<String> = vec![pts.to_string(), "--anchor".to_owned()];
+                let mut words: Vec<String> = vec![pts_word(pts), "--anchor".to_owned()];
                 if by_end {
                     words.push("--by-end".to_owned());
                 }
@@ -82,14 +93,13 @@ impl Invoke {
                     Boundary::Start => "--start",
                     Boundary::End => "--end",
                 };
-                owned(&[flag, &pts.to_string()])
+                owned(&[flag, &pts_word(pts)])
             }
-            Self::SplitSub { pts } => owned(&["--pts", &pts.to_string()]),
+            Self::SplitSub { pts } => owned(&[&format!("--pts={}", pts_word(pts))]),
             Self::KaraokeSetBoundary { boundary, pts } => owned(&[
                 "--boundary",
                 &boundary.to_string(),
-                "--pts",
-                &pts.to_string(),
+                &format!("--pts={}", pts_word(pts)),
             ]),
             Self::KaraokePlaySyllable { syllable } => vec![syllable.to_string()],
             Self::ScrollWaveform { fraction } => vec![fraction.to_string()],

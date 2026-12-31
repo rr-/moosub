@@ -279,7 +279,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<c-0>` | `reset_waveform_zoom` | reset the waveform view's zoom and scroll to the defaults |
 | `H` | `seek_relative -5 --seconds` | seek the video by a relative amount of frames or time |
 | `L` | `seek_relative 5 --seconds` | seek the video by a relative amount of frames or time |
-| `<bar>` | `split_sub` | split the subtitle at the current or given pts |
+| `<bar>` | `split_sub` | split the subtitle at the playhead or a given time (--pts 2s, 1:02.5, 400ms) |
 | `\` | `unglue_next` | move boundaries without autoglue in the next command |
 | `<c-p>` | `search_previous` | move to the previous search match, against the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `<c-n>` | `search_next` | move to the next search match, in the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
@@ -375,8 +375,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `d` | `sub_delete` | delete the subtitle lines covered by a motion or selection |
 | `I` | `sub_insert --before --timed` | insert a new blank subtitle before or after the selection |
 | `A` | `sub_insert --after --timed` | insert a new blank subtitle before or after the selection |
-| `<enter>` | `new_sub_at_pts` | insert a new subtitle at the current or given pts |
-| `<c-enter>` | `new_sub_at_pts` | insert a new subtitle at the current or given pts |
+| `<enter>` | `new_sub_at_pts` | insert a new subtitle at the playhead or a given time (4s, 1:02.5, 400ms) |
+| `<c-enter>` | `new_sub_at_pts` | insert a new subtitle at the playhead or a given time (4s, 1:02.5, 400ms) |
 | `j` | `relative 1` | move the cursor by N lines |
 | `k` | `relative -1` | move the cursor by N lines |
 | `.` | `seek_relative 1 --frames` | seek the video by a relative amount of frames or time |
@@ -439,8 +439,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
 | `gS` | `cycle_style --reverse` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
-| `<bar>` | `split_sub` | split the subtitle at the current or given pts |
-| `x` | `split_sub` | split the subtitle at the current or given pts |
+| `<bar>` | `split_sub` | split the subtitle at the playhead or a given time (--pts 2s, 1:02.5, 400ms) |
+| `x` | `split_sub` | split the subtitle at the playhead or a given time (--pts 2s, 1:02.5, 400ms) |
 | `gh` | `sub_glue_prev` | extend the current subtitle's start to meet the previous one |
 | `gl` | `sub_glue_next` | extend the current subtitle's end to meet the next one |
 | `_` | `sub_merge` | merge the subtitle lines covered by a motion or selection |
@@ -712,7 +712,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `reload_bindings` | apply the user's bindings.txt again, after editing it |
 | `request_quit` | quit the app, refusing if there are unsaved changes |
 | `reset_playback_speed` | reset the playback speed to 1.0 |
-| `resize_sub` | set the selected subtitles' start or end time to a given pts |
+| `resize_sub` | set the selected subtitles' start or end time to a given time (2s, 1:02.5, 400ms) |
 | `save_audio_sample` | save the selected subtitles' audio to a WAV file |
 | `save_screenshot` | save a screenshot of the current video frame |
 | `saveas` | save the active document to another file and carry on in that one, refusing to replace an existing file |

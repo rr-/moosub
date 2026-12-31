@@ -14,6 +14,22 @@ local function resolve(cx, name, time, from)
   return ms
 end
 
+-- "1 line", "3 lines".
+local function lines_of(count)
+  return ("%d line%s"):format(count, count == 1 and "" or "s")
+end
+
+-- A parsed time as a flash says it: "+300 ms", "-2 frames", "0:02.500".
+local function describe(time)
+  local sign = time.relative and (((time.frames or time.ms) < 0) and "-" or "+") or ""
+  if time.frames then
+    local frames = math.abs(time.frames)
+    return ("%s%d frame%s"):format(sign, frames, frames == 1 and "" or "s")
+  end
+  if time.relative then return ("%s%d ms"):format(sign, math.abs(time.ms)) end
+  return moosub.format_time(time.ms)
+end
+
 -- Rust's f64::round_ties_even, as Python's round: halves go to even.
 local function round_ms(value)
   local floor = math.floor(value)
@@ -51,9 +67,7 @@ moosub.command {
       }
     end
     for i = first, last do cx:edit(i, moved[i]) end
-    local amount = delta.frames and ("%d frames"):format(delta.frames)
-      or ("%d ms"):format(delta.ms)
-    cx:flash(("shifted %d lines by %s"):format(last - first + 1, amount))
+    cx:flash(("shifted %s by %s"):format(lines_of(last - first + 1), describe(delta)))
   end,
 }
 
@@ -86,8 +100,8 @@ moosub.command {
       local line = cx:line(i)
       cx:edit(i, { start_time = scaled(line.start_time), end_time = scaled(line.end_time) })
     end
-    cx:flash(("stretched %d lines to %s - %s"):format(
-      last - first + 1, moosub.format_time(new_first), moosub.format_time(new_last)))
+    cx:flash(("stretched %s to %s - %s"):format(
+      lines_of(last - first + 1), moosub.format_time(new_first), moosub.format_time(new_last)))
   end,
 }
 
@@ -137,7 +151,7 @@ local function set_time(name, description)
         if start ~= cx:line(i).start_time then cx:set_boundary(i, "start", start) end
         if finish ~= cx:line(i).end_time then cx:set_boundary(i, "end", finish) end
       end
-      cx:flash(("%s set on %d lines"):format(name, last - first + 1))
+      cx:flash(("%s set to %s on %s"):format(name, describe(time), lines_of(last - first + 1)))
     end,
   }
 end

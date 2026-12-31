@@ -29,16 +29,18 @@ moosub.command {
 
 moosub.command {
   name = "resize_sub",
-  description = "set the selected subtitles' start or end time to a given pts",
+  description = "set the selected subtitles' start or end time to a given time (2s, 1:02.5, 400ms)",
   range = true,
   args = {
     { one_of = { "--start", "--end" }, required = true },
-    { "pts", type = "int" },
+    { "pts", type = "time" },
   },
   run = function(cx, args)
     local edge = args.start and "start" or "end"
+    local pts, err = cx:resolve_time(args.pts, 0)
+    if not pts then moosub.fail(err) end
     for _, i in ipairs(cx:selection()) do
-      cx:set_boundary(i, edge, args.pts)
+      cx:set_boundary(i, edge, pts)
       local line = cx:line(i)
       if line.start_time > line.end_time then
         cx:edit(i, { start_time = line.end_time, end_time = line.start_time })

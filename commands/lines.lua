@@ -263,13 +263,22 @@ local function split_at(cx, i, pts)
   cx:edit(i + 1, { start_time = pts, end_time = old_end })
 end
 
+-- A `--pts` word as milliseconds: the time grammar of every other
+-- command (`2s`, `1:02.5`, `400ms`; a bare number is seconds). A signed
+-- one counts from 0, so `-700ms` is before the start.
+local function resolve_pts(cx, time)
+  local ms, err = cx:resolve_time(time, 0)
+  if not ms then moosub.fail(err) end
+  return ms
+end
+
 moosub.command {
   name = "split_sub",
-  description = "split the subtitle at the current or given pts",
-  args = { { "--pts", type = "int" } },
+  description = "split the subtitle at the playhead or a given time (--pts 2s, 1:02.5, 400ms)",
+  args = { { "--pts", type = "time" } },
   run = function(cx, args)
     if cx:count() == 0 then moosub.fail("No subtitles to split") end
-    local pts = args.pts
+    local pts = args.pts and resolve_pts(cx, args.pts)
     if not pts then
       local at = cx:current()
       local playhead = cx:position()
@@ -302,12 +311,12 @@ end
 
 moosub.command {
   name = "new_sub_at_pts",
-  description = "insert a new subtitle at the current or given pts",
+  description = "insert a new subtitle at the playhead or a given time (4s, 1:02.5, 400ms)",
   -- `--anchor` is what the spectrogram's click passes; the anchor is always used
-  args = { { "pts", type = "int", nargs = "?" }, "--by-end", "--anchor" },
+  args = { { "pts", type = "time", nargs = "?" }, "--by-end", "--anchor" },
   run = function(cx, args)
     local duration = cx:setting("default_sub_duration_ms")
-    local pts = args.pts
+    local pts = args.pts and resolve_pts(cx, args.pts)
     if not pts then
       -- at the playhead, before the first line starting after it, ending
       -- by that line's start

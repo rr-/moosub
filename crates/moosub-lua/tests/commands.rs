@@ -1944,14 +1944,14 @@ mod playhead {
     #[test]
     fn resize_sub_takes_the_raw_pts_and_swaps_crossed_ends() {
         let (mut m, _plugins) = glued();
-        m.ex("resize_sub --start 1037");
+        m.ex("resize_sub --start 1037ms");
         assert_eq!(times(&mut m)[..2], [(0, 1037), (1037, 2000)]);
-        m.ex("resize_sub --start 2100");
+        m.ex("resize_sub --start 2100ms");
         assert_eq!(times(&mut m)[1], (2000, 2100));
-        // each selected line is moved, a negative time given
+        // each selected line is moved, a negative time held at 0
         subs(&mut m).selection = Some(Selection::range(0, 2));
-        m.ex("resize_sub --end -50");
-        assert_eq!(times(&mut m)[..], [(-50, 0), (-50, 2000), (-50, 2500)]);
+        m.ex("resize_sub --end -0.05");
+        assert_eq!(times(&mut m)[..], [(0, 0), (0, 2000), (0, 2500)]);
     }
 
     #[test]
@@ -2106,7 +2106,7 @@ mod new_lines {
             .iter()
             .map(|line| line.id)
             .collect();
-        run(&mut core, &registry, "split_sub --pts 60");
+        run(&mut core, &registry, "split_sub --pts 60ms");
         assert_eq!(times(&mut core), [(0, 60), (60, 100), (0, 60), (60, 100)]);
         assert_eq!(document(&mut core).subs.current_sub(), Some(3));
         // the second halves are new lines
@@ -2119,7 +2119,7 @@ mod new_lines {
         assert!(!ids.contains(&after[1]) && !ids.contains(&after[3]));
 
         timed_over(&mut core, &[(200, 300)]);
-        run(&mut core, &registry, "split_sub --pts 60");
+        run(&mut core, &registry, "split_sub --pts 60ms");
         assert_eq!(times(&mut core), [(200, 300)]);
         run(&mut core, &registry, "split_sub");
         assert_eq!(times(&mut core), [(200, 300)]);
@@ -2145,7 +2145,7 @@ mod new_lines {
         let line = document(&mut core).subs.line_mut(0);
         "words".clone_into(&mut line.text);
         line.style = "Alt".into();
-        run(&mut core, &registry, "split_sub --pts 40");
+        run(&mut core, &registry, "split_sub --pts 40ms");
         let lines: Vec<_> = document(&mut core)
             .subs
             .iter()
@@ -2173,7 +2173,7 @@ mod new_lines {
             run(
                 &mut core,
                 &registry,
-                &format!("new_sub_at_pts {pts} --anchor{flag}"),
+                &format!("new_sub_at_pts {pts}ms --anchor{flag}"),
             );
             assert_eq!(document(&mut core).subs.count(), 2);
             assert_eq!(times(&mut core)[index], (start, end), "{by_end} {pts}");
@@ -2190,7 +2190,7 @@ mod new_lines {
             run(
                 &mut core,
                 &registry,
-                &format!("new_sub_at_pts 500 --anchor{flag}"),
+                &format!("new_sub_at_pts 500ms --anchor{flag}"),
             );
             assert_eq!(times(&mut core), [(start, end)], "{by_end}");
             assert_eq!(document(&mut core).subs.current_sub(), Some(0));
@@ -2202,8 +2202,27 @@ mod new_lines {
         let (mut core, registry, _plugins) = timed(&[(0, 1000), (1000, 2000), (2000, 3000)]);
         document(&mut core).subs.set_current(Some(2));
         document(&mut core).subs.selection = Some(Selection::range(0, 1));
-        run(&mut core, &registry, "new_sub_at_pts 5000 --anchor");
+        run(&mut core, &registry, "new_sub_at_pts 5000ms --anchor");
         assert_eq!(times(&mut core)[2], (5000, 8000));
+    }
+
+    #[test]
+    fn a_pts_takes_the_time_grammar_and_the_flashes_say_the_value() {
+        let (mut core, registry, _plugins) = timed(&[(0, 4000)]);
+        run(&mut core, &registry, "split_sub --pts 2s");
+        assert_eq!(times(&mut core), [(0, 2000), (2000, 4000)]);
+        run(&mut core, &registry, "new_sub_at_pts 0:06.5");
+        assert_eq!(times(&mut core)[2].0, 6500);
+        run(&mut core, &registry, "1dur 2.5s");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("dur set to 0:00:02.500 on 1 line")
+        );
+        run(&mut core, &registry, "1,2shift +300ms");
+        assert_eq!(
+            core.editor.flash.as_deref(),
+            Some("shifted 2 lines by +300 ms")
+        );
     }
 
     #[test]
@@ -2225,20 +2244,20 @@ mod new_lines {
         }
         .run(&mut core, &registry)
         .unwrap();
-        assert_eq!(times(&mut core)[1], (-500, 2500));
+        assert_eq!(times(&mut core)[1], (0, 3000));
         Invoke::NewSubAtPts {
             pts: 5000,
             by_end: true,
         }
         .run(&mut core, &registry)
         .unwrap();
-        assert_eq!(times(&mut core)[2], (2500, 5000));
+        assert_eq!(times(&mut core)[2], (3000, 5000));
         for (boundary, pts) in [(Boundary::Start, -20), (Boundary::End, 700)] {
             Invoke::ResizeSub { boundary, pts }
                 .run(&mut core, &registry)
                 .unwrap();
         }
-        assert_eq!(times(&mut core)[2], (-20, 700));
+        assert_eq!(times(&mut core)[2], (0, 700));
     }
 }
 
@@ -2745,14 +2764,14 @@ mod boundaries {
         run(
             &mut core,
             &registry,
-            "karaoke_set_boundary --boundary 3 --pts 10700",
+            "karaoke_set_boundary --boundary 3 --pts 10700ms",
         );
         assert_eq!(text(&core), r"{\k20}ど{\b1\k15}こ{\kf35}か{\K5}ら");
         assert_eq!(picked(&core), Some(2));
         run(
             &mut core,
             &registry,
-            "karaoke_set_boundary --boundary=4 --pts 10700",
+            "karaoke_set_boundary --boundary=4 --pts 10700ms",
         );
         assert_eq!(flash(&core), Some("No karaoke boundary 4"));
     }
