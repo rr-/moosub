@@ -3733,6 +3733,81 @@ mod tests {
         m
     }
 
+    /// The cursor lines after a search and `n` presses, in vim's
+    /// (nvim, checked) order.
+    fn search_lines(texts: &[&str], from: usize, keys: &[&str], steps: usize) -> Vec<usize> {
+        let mut m = with_texts(texts);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .goto(from);
+        m.press(keys[0]);
+        let mut lines = vec![m.current().unwrap()];
+        for _ in 0..steps {
+            m.press("n");
+            lines.push(m.current().unwrap());
+        }
+        lines
+    }
+
+    #[test]
+    #[ignore = "bug report 3: n after /foo/+1 sticks on the last line (nvim: 3 4 3 4)"]
+    fn n_after_a_forward_line_offset_search_steps_from_the_match() {
+        let lines = search_lines(&["x", "foo", "x", "foo"], 0, &["/ f o o / + 1 <enter>"], 3);
+        assert_eq!(lines, [2, 3, 2, 3]);
+    }
+
+    #[test]
+    #[ignore = "bug report 3: n after ?foo?-1 at the first line (nvim: 2 1 2)"]
+    fn n_after_a_backward_line_offset_search_steps_from_the_match() {
+        let lines = search_lines(&["foo", "x", "foo", "y"], 3, &["? f o o ? - 1 <enter>"], 2);
+        assert_eq!(lines, [1, 0, 1]);
+    }
+
+    #[test]
+    #[ignore = "bug report 5: \"1 holds the whole accumulated \"a, not the new line"]
+    fn a_numbered_register_gets_only_the_new_lines_of_an_appended_delete() {
+        // nvim gives "1 = the second line alone
+        let mut m = Machine::timing(4);
+        m.press("\" a d d \" A d d");
+        assert_eq!(register(&m, '1').0, "line 1\n");
+        assert_eq!(register(&m, 'a').0, "line 0\nline 1\n");
+    }
+
+    #[test]
+    fn block_insert_pads_a_row_exactly_as_wide_as_the_block_column() {
+        // bug report 6: nvim gives abXcd|abX|abXcd
+        let mut m = with_texts(&["abcd\nab\nabcd"]);
+        m.press("l l <c-v> j j I X <esc>");
+        assert_eq!(m.texts()[0], "abXcd\nabX\nabXcd");
+    }
+
+    #[test]
+    fn ctrl_a_takes_a_dash_after_a_word_character_as_a_sign_as_vim_does() {
+        // bug report 7: nvim turns `5-10` into `5-9` with the cursor on the 10
+        let mut m = Machine::editing("a 5-10", 5);
+        m.bind("text_normal", "<c-a>", &["add_to_number", "1"]);
+        m.press("<c-a>");
+        assert_eq!(m.field().0, "a 5-9");
+    }
+
+    #[test]
+    #[ignore = "bug report 8: i\" and i` stop at a backslash-escaped quote"]
+    fn quote_objects_skip_escaped_quotes() {
+        // nvim's `di"` on `say "a\" b" c` gives `say "" c`
+        for (text, keys, after) in [
+            (r#"say "a\" b" c"#, "d i \"", r#"say "" c"#),
+            ("say `x\\` y` z", "d i `", "say `` z"),
+        ] {
+            let mut m = Machine::editing(text, 6);
+            m.press(keys);
+            assert_eq!(m.field().0, after, "{text}");
+        }
+    }
+
     #[test]
     fn slash_finds_a_match_after_the_text_cursor_in_the_same_subtitle() {
         let mut m = with_texts(&["Kaoru no baka", "baka"]);
