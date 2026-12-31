@@ -453,8 +453,10 @@ trait DynFieldMotion {
         &self,
         name: &str,
         edit: &mut FieldEdit,
+        count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<(), CommandError>;
+    fn linewise_dyn(&self) -> bool;
     fn navigate_dyn(
         &self,
         name: &str,
@@ -485,11 +487,15 @@ impl<T: FieldMotion> DynFieldMotion for T {
         &self,
         name: &str,
         edit: &mut FieldEdit,
+        count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<(), CommandError> {
         let args = parsed(self, name, argv)?;
-        self.spanned(edit, args);
+        self.spanned(edit, count, args);
         Ok(())
+    }
+    fn linewise_dyn(&self) -> bool {
+        self.linewise()
     }
     fn navigate_dyn(
         &self,
@@ -732,10 +738,11 @@ impl Handler {
         &self,
         name: &str,
         edit: &mut FieldEdit,
+        count: Option<u32>,
         argv: Argv<'_>,
     ) -> Result<(), CommandError> {
         match &self.erased {
-            Erased::FieldMotion(command) => command.spanned_dyn(name, edit, argv),
+            Erased::FieldMotion(command) => command.spanned_dyn(name, edit, count, argv),
             _ => Ok(()),
         }
     }
@@ -767,5 +774,14 @@ impl Handler {
     /// a line [`Operator`]).
     pub const fn is_field_operator(&self) -> bool {
         matches!(self.erased, Erased::FieldOperator(_))
+    }
+
+    /// Whether the command is a field motion that spans whole rows
+    /// ([`FieldMotion::linewise`]).
+    pub fn is_linewise_field_motion(&self) -> bool {
+        match &self.erased {
+            Erased::FieldMotion(command) => command.linewise_dyn(),
+            _ => false,
+        }
     }
 }

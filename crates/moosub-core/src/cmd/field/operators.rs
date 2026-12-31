@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::cmd::ArgError;
 use crate::cmd::field::helpers::{lines_down, swap_case};
-use crate::cmd::field::{commit_to, cut, text_in, yanked_message};
+use crate::cmd::field::{commit_to, cut, store, text_in, yanked_message};
 use crate::cmd::field_base::spec;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Cx, Edit, FieldOperator, Handler, ParseArgs, Registry, Spec,
@@ -123,14 +123,17 @@ impl FieldOperator for Yank {
         else {
             return Ok(());
         };
-        let start = range.start;
-        let Some(text) = text_in(edit, range) else {
+        let Some(text) = store(edit, registers, name, WriteKind::Yank, range.clone()) else {
             return Ok(());
         };
-        registers.set_text(name, WriteKind::Yank, text, false);
         let message = yanked_message(text);
         // as in vim, the cursor goes to the start of the yanked text
-        // (`y0`, `yb`); `yw` leaves it where it is
+        // (`y0`, `yb`); `yw` leaves it where it is, and `yk` keeps its
+        // column on the first row
+        let start = match edit.linewise_rows {
+            Some((first, _)) => edit.offset_for_row_col(first, edit.row_col(edit.cursor()).1),
+            None => range.start,
+        };
         edit.set_cursor(start);
         editor.flash(message);
         Ok(())

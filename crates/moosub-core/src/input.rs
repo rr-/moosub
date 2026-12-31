@@ -502,6 +502,17 @@ impl Input<'_> {
         if cmd::apply_field_operator(self.core, self.registry, operator, motion, count, argv)? {
             return Ok(());
         }
+        // a linewise motion that spans nothing failed (`dj` on the last
+        // row) and stays put
+        if self
+            .registry
+            .entry(motion)
+            .handler
+            .is_linewise_field_motion()
+        {
+            self.core.editor.modal.input.operator.trigger.clear();
+            return Ok(());
+        }
         // a motion that spans nothing still moves, and a find with no
         // character yet waits for it with the operator
         cmd::navigate(self.core, self.registry, motion, count, argv)?;
@@ -1518,6 +1529,39 @@ mod tests {
         let mut m = Machine::editing("one\n\ntwo", 4);
         m.press("d w");
         assert_eq!(m.field().0, "one\ntwo");
+    }
+
+    #[test]
+    fn j_and_k_under_an_operator_take_whole_rows_and_stop_at_the_edge() {
+        let two_rows = |cursor| {
+            let mut m = Machine::editing("one two\nthree four", cursor);
+            let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+            subs.insert(1, SubtitleLine::with_text("next"));
+            m
+        };
+        for keys in ["y j", "d j", "c j"] {
+            let mut m = two_rows(10);
+            m.press(keys);
+            assert_eq!(m.field(), ("one two\nthree four", 10), "{keys}");
+            assert_eq!(m.current(), Some(0), "{keys}");
+            assert_eq!(m.mode(), VimMode::TextNormal, "{keys}");
+            assert_eq!(register(&m, '"'), (String::new(), 0), "{keys}");
+        }
+        let mut m = two_rows(2);
+        m.press("y k");
+        assert_eq!(register(&m, '"').0, "");
+        let mut m = two_rows(10);
+        m.press("y k");
+        assert_eq!(m.field().1, 2);
+        m.press("P");
+        assert_eq!(m.field().0, "one two\nthree four\none two\nthree four");
+        let mut m = two_rows(2);
+        m.press("y j j p");
+        assert_eq!(m.field().0, "one two\nthree four\none two\nthree four");
+        let mut m = two_rows(10);
+        m.press("d k");
+        assert_eq!(m.field().0, "");
+        assert_eq!(register(&m, '"').0, "one two\nthree four\n");
     }
 
     #[test]

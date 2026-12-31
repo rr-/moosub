@@ -200,6 +200,13 @@ pub struct FieldEdit {
     visual_anchor: Option<usize>,
     /// `r` in visual mode waiting for its character.
     pub pending_replace_visual: bool,
+    /// The rows (first and last) the running field operator's range
+    /// spans, when its motion is linewise (`yj`, `dk`): set by the
+    /// motion's [`spanned`](crate::cmd::FieldMotion::spanned) and cleared
+    /// after the operator by
+    /// [`apply_field_operator`](crate::cmd::apply_field_operator), so `y`
+    /// and `d` fill the register linewise.
+    pub linewise_rows: Option<(usize, usize)>,
 }
 
 impl FieldEdit {
@@ -220,6 +227,7 @@ impl FieldEdit {
             pending_replace_count: None,
             visual_anchor: None,
             pending_replace_visual: false,
+            linewise_rows: None,
         };
         edit.set_cursor(cursor);
         edit

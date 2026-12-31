@@ -106,7 +106,7 @@ impl<const TILL: bool> FieldMotion for Find<TILL> {
     }
 
     /// `dfx` makes `x` the last find, for `;` and `,`.
-    fn spanned(&self, edit: &mut FieldEdit, args: FindArgs) {
+    fn spanned(&self, edit: &mut FieldEdit, _: Option<u32>, args: FindArgs) {
         if let Some(character) = args.character {
             edit.last_find = Some(LastFind {
                 character,

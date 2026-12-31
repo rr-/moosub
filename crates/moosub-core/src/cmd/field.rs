@@ -97,13 +97,43 @@ fn text_in(edit: &FieldEdit, range: Range<usize>) -> Option<&str> {
     edit.buffer().get(range)
 }
 
-/// Puts `range` of the edit in register `name` and deletes it, the cursor
-/// where it began.
-fn cut(edit: &mut FieldEdit, registers: &mut Registers, name: RegisterName, range: Range<usize>) {
-    if let Some(text) = text_in(edit, range.clone()) {
-        registers.set_text(name, WriteKind::Delete, text, false);
+/// Puts `range` of the edit in register `name` as `kind`: charwise, or
+/// when a linewise motion spans it ([`FieldEdit::linewise_rows`]) as
+/// those rows, each ending in a newline, as `yy` keeps them. `None` when
+/// the range is off the buffer.
+fn store<'a>(
+    edit: &'a FieldEdit,
+    registers: &mut Registers,
+    name: RegisterName,
+    kind: WriteKind,
+    range: Range<usize>,
+) -> Option<&'a str> {
+    let text = text_in(edit, range)?;
+    match edit.linewise_rows {
+        Some((first, last)) => {
+            let mut rows = String::new();
+            for row in edit.lines().skip(first).take(last - first + 1) {
+                rows.push_str(row);
+                rows.push('\n');
+            }
+            registers.set_text(name, kind, &rows, true);
+        }
+        None => registers.set_text(name, kind, text, false),
     }
+    Some(text)
+}
+
+/// Puts `range` of the edit in register `name` (see [`store`]) and
+/// deletes it, the cursor where it began, or after whole rows on the
+/// start of the row now there.
+fn cut(edit: &mut FieldEdit, registers: &mut Registers, name: RegisterName, range: Range<usize>) {
+    store(edit, registers, name, WriteKind::Delete, range.clone());
+    let start = range.start;
     edit.replace_range(range, "");
+    if edit.linewise_rows.is_some() {
+        let (row_start, _) = edit.line_bounds(start.min(edit.buffer().len()));
+        edit.set_cursor(row_start);
+    }
 }
 
 /// What flashes after a yank of `text`: its first line, cut to 24

@@ -36,9 +36,24 @@ impl ParseArgs for Flow {
     }
 }
 
+/// The first and last row `count` rows down (up with `up`) span from the
+/// cursor's, clamped to the field; `None` from the last row down or the
+/// first up.
+fn spanned_rows(edit: &FieldEdit, count: Option<u32>, up: bool) -> Option<(usize, usize)> {
+    let row = edit.row_col(edit.cursor()).0;
+    let last = edit.line_count() - 1;
+    if up {
+        (row > 0).then(|| (row.saturating_sub(times(count)), row))
+    } else {
+        (row < last).then(|| (row, row.saturating_add(times(count)).min(last)))
+    }
+}
+
 impl FieldMotion for Flow {
     /// Under an operator (`dj`, `cj`, `yk`): whole text lines, as vim,
     /// within the subtitle; `cj` leaves one empty line to type into.
+    /// Nothing on the last row going down or the first going up, where
+    /// vim's `dj` and `yk` fail.
     fn range(
         &self,
         edit: &FieldEdit,
@@ -46,20 +61,21 @@ impl FieldMotion for Flow {
         count: Option<u32>,
         up: bool,
     ) -> Option<Range<usize>> {
-        let row = edit.row_col(edit.cursor()).0;
-        let other = if up {
-            row.saturating_sub(times(count))
-        } else {
-            row.saturating_add(times(count))
-        };
+        let (first, last) = spanned_rows(edit, count, up)?;
         if operator == Some("field_change") {
-            let last = edit.line_count() - 1;
-            let (first, final_row) = (row.min(other), row.max(other).min(last));
             return Some(
-                edit.offset_for_row_col(first, 0)..edit.offset_for_row_col(final_row, usize::MAX),
+                edit.offset_for_row_col(first, 0)..edit.offset_for_row_col(last, usize::MAX),
             );
         }
-        Some(rows(edit, row, other))
+        Some(rows(edit, first, last))
+    }
+
+    fn spanned(&self, edit: &mut FieldEdit, count: Option<u32>, up: bool) {
+        edit.linewise_rows = spanned_rows(edit, count, up);
+    }
+
+    fn linewise(&self) -> bool {
+        true
     }
 
     /// With no document there is nowhere to flow to; it stays.

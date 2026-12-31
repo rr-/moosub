@@ -468,7 +468,16 @@ pub trait FieldMotion: ParseArgs {
     /// spans, before the operator runs: `dfx` makes `x` the last find for
     /// `;`. [`range`](Self::range) only reads, so this is where such a
     /// motion writes. The default leaves nothing.
-    fn spanned(&self, _edit: &mut FieldEdit, _args: Self::Args<'_>) {}
+    fn spanned(&self, _edit: &mut FieldEdit, _count: Option<u32>, _args: Self::Args<'_>) {}
+
+    /// Whether it spans whole rows (`j`, `k`), naming them in
+    /// [`FieldEdit::linewise_rows`] from [`spanned`](Self::spanned) so `y`
+    /// and `d` fill the register linewise. When it spans nothing it
+    /// failed, and the cursor stays rather than moving by it. The default
+    /// is charwise.
+    fn linewise(&self) -> bool {
+        false
+    }
 
     /// Moves the cursor; `false` when it did not. The default does not
     /// move, as in Python: a motion that only spans (`line`) keeps it.
@@ -1118,17 +1127,23 @@ pub fn apply_field_operator(
     };
     if let Some(edit) = core.editor.modal.field_edit.as_mut() {
         let entry = registry.entry(motion);
-        entry.handler.field_spanned(&entry.spec.name, edit, argv)?;
+        let count = entry.spec.count(count);
+        entry
+            .handler
+            .field_spanned(&entry.spec.name, edit, count, argv)?;
     }
-    cx::dispatch(
+    let result = cx::dispatch(
         core,
         registry,
         operator,
         &Target::Chars(range),
         count,
         Argv::NONE,
-    )?;
-    Ok(true)
+    );
+    if let Some(edit) = core.editor.modal.field_edit.as_mut() {
+        edit.linewise_rows = None;
+    }
+    result.map(|()| true)
 }
 
 /// Moves the cursor of the field being edited by field motion `id`, as
@@ -1463,7 +1478,7 @@ mod tests {
             };
             (start < edit.buffer().len()).then_some(start..edit.buffer().len())
         }
-        fn spanned(&self, edit: &mut FieldEdit, (): ()) {
+        fn spanned(&self, edit: &mut FieldEdit, _: Option<u32>, (): ()) {
             edit.last_find = Some(LastFind {
                 character: 'r',
                 backward: false,
