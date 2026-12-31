@@ -39,6 +39,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SubPasteText>()?;
     registry.add::<OpenSub>()?;
     registry.add::<JoinLines>()?;
+    registry.add::<JoinSelection>()?;
     registry.add::<VisualApply>()?;
     registry.add::<DeleteLineOrSub>()?;
     Ok(())
@@ -451,18 +452,23 @@ command!(
     "join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ)"
 );
 
+/// `--no-space` or nothing: whether the parts go together as they are,
+/// as vim's `gJ`.
+fn no_space(argv: Argv<'_>) -> Result<bool, ArgError> {
+    match (argv.get(0), argv.len()) {
+        (None, _) => Ok(false),
+        (Some("--no-space"), 1) => Ok(true),
+        _ => Err(ArgError::Invalid(
+            "expected --no-space or nothing".to_owned(),
+        )),
+    }
+}
+
 impl ParseArgs for JoinLines {
-    /// `--no-space`: the parts go together as they are, as vim's `gJ`.
     type Args<'a> = bool;
 
     fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
-        match (argv.get(0), argv.len()) {
-            (None, _) => Ok(false),
-            (Some("--no-space"), 1) => Ok(true),
-            _ => Err(ArgError::Invalid(
-                "expected --no-space or nothing".to_owned(),
-            )),
-        }
+        no_space(argv)
     }
 }
 
@@ -544,6 +550,82 @@ impl Edit for JoinLines {
         }
         Ok(())
     }
+}
+
+#[derive(Default)]
+struct JoinSelection;
+
+command!(
+    JoinSelection,
+    AsEdit,
+    "join_selection",
+    "join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ)"
+);
+
+impl ParseArgs for JoinSelection {
+    type Args<'a> = bool;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
+        no_space(argv)
+    }
+}
+
+impl Edit for JoinSelection {
+    /// As in vim, one row or line selected joins it with the next.
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, exact: bool) -> CommandResult {
+        let editor = cx.editor_mut();
+        if editor.modal.mode != VimMode::TextVisual {
+            return join_selected_subs(cx, exact);
+        }
+        let Some(edit) = editor.modal.field_edit.as_mut() else {
+            return Ok(());
+        };
+        let Some(range) = edit.selection() else {
+            return Ok(());
+        };
+        let first = edit.row_col(range.start).0;
+        let last = edit.row_col(range.end.saturating_sub(1).max(range.start)).0;
+        edit.set_visual_anchor(None);
+        edit.set_cursor(edit.offset_for_row_col(first, 0));
+        editor.set_mode(VimMode::TextNormal);
+        let joins = u32::try_from((last - first).max(1)).unwrap_or(u32::MAX);
+        let flag: &[&str] = if exact { &["--no-space"] } else { &[] };
+        cx.run("join_lines", Some(joins), Argv::Strs(flag))
+    }
+}
+
+/// Line visual mode's `J`: the selected subtitles (the first to the last
+/// selected) become one, their texts joined as `join` does, spanning the
+/// first's start to the last's end; the selection is dropped.
+fn join_selected_subs(cx: &mut Cx<'_>, exact: bool) -> CommandResult {
+    let join = if exact { join_exact } else { join };
+    let fold = |parts: &[&str]| {
+        parts.iter().fold(String::new(), |joined, part| {
+            join(trim_breaks(&joined), trim_breaks(part)).0
+        })
+    };
+    let subs = &mut cx.document()?.subs;
+    let Some(selection) = subs.selection.take() else {
+        return Ok(());
+    };
+    let indices = selection.ordered_indices();
+    let (first, last) = (indices[0], indices[indices.len() - 1]);
+    let last = last.max(first + 1);
+    if last < subs.count() {
+        let lines = || (first..=last).map(|index| subs.line(index));
+        let texts: Vec<&str> = lines().map(|line| line.text.as_str()).collect();
+        let text = fold(&texts);
+        let contents = merged_contents(lines(), fold);
+        let mut merged = subs.line(first).duplicate();
+        merged.start_time_ms = lines().map(|line| line.start_time_ms).min().unwrap_or(0);
+        merged.end_time_ms = lines().map(|line| line.end_time_ms).max().unwrap_or(0);
+        merged.text = text;
+        arrange_keeping_text(&mut merged, contents);
+        subs.splice(first..=last, [Arc::new(merged)]);
+        subs.set_current(Some(first));
+    }
+    enter_normal(cx, false);
+    Ok(())
 }
 
 #[derive(Default)]

@@ -1544,6 +1544,31 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_visual_j_joins_the_selected_rows() {
+        let mut m = Machine::editing("ab\n  cd\nef\ngh", 0);
+        m.bind("text_visual", "J", &["join_selection"]);
+        m.bind("text_visual", "gJ", &["join_selection", "--no-space"]);
+        m.press("v j j J");
+        assert_eq!(m.field().0, "ab cd ef\ngh");
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        m.press("0 v g J");
+        assert_eq!(m.field().0, "ab cd efgh");
+    }
+
+    #[test]
+    fn a_bound_line_visual_j_joins_the_selected_subtitles() {
+        let mut m = Machine::timing(4);
+        m.bind("visual", "J", &["join_selection"]);
+        m.bind("visual", "gJ", &["join_selection", "--no-space"]);
+        m.press("j v j J");
+        assert_eq!(m.texts(), ["line 0", "line 1 line 2", "line 3"]);
+        assert!(m.subs().selection.is_none());
+        assert_eq!(m.current(), Some(1));
+        m.press("T v g J");
+        assert_eq!(m.texts(), ["line 0", "line 1 line 2line 3"]);
+    }
+
+    #[test]
     fn a_mark_goes_back_to_its_line_where_it_moved() {
         let mut m = Machine::timing(5);
         m.press("j j m a g g ` a");
