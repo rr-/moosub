@@ -37,8 +37,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         ),
         jumping(plain(
             "goto_first",
-            "move to the first subtitle line",
-            |_, _, _| Some(0),
+            "move to the first subtitle line, or the line at the given count",
+            |subs, _, count| Some(count.map_or(0, |_| goto_absolute(subs, count))),
         )),
         jumping(plain(
             "goto_absolute",
@@ -364,6 +364,15 @@ mod tests {
         m.set_current(4);
         m.run("goto_selection_start", None, &[]);
         assert_eq!(m.current(), Some(2));
+    }
+
+    #[test]
+    fn gg_with_a_count_goes_to_that_line() {
+        let mut m = Machine::new(5);
+        m.run("goto_first", Some(3), &[]);
+        assert_eq!(m.current(), Some(2));
+        m.run("goto_first", None, &[]);
+        assert_eq!(m.current(), Some(0));
     }
 
     #[test]

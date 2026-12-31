@@ -178,7 +178,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<s-tab>` | `switch_field --back` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text |
 | `<c-l>` | `unselect` | clear the subtitle selection |
 | `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
-| `gg` | `goto_first` | move to the first subtitle line |
+| `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `gn` | `new_tab` | open a subtitle file, or a new empty document, in a new tab |
 | `gt` | `next_tab` | switch to the next tab, or to tab count (from 1) |
 | `gT` | `prev_tab` | switch to the previous tab (count tabs back) |
@@ -344,7 +344,7 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<c-o>` | `jump_older` | go back to the line an earlier jump left (count times) |
 | `<c-i>` | `jump_newer` | go forward again through the lines jumps left (count times) |
 | `<c-l>` | `unselect` | clear the subtitle selection |
-| `gg` | `goto_first` | move to the first subtitle line |
+| `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `gn` | `new_tab` | open a subtitle file, or a new empty document, in a new tab |
 | `gt` | `next_tab` | switch to the next tab, or to tab count (from 1) |
 | `gT` | `prev_tab` | switch to the previous tab (count tabs back) |
@@ -469,7 +469,7 @@ A selection of whole lines (`V`).
 | `o` | `swap_selection_ends` | swap the active end of the current selection |
 | `j` | `relative 1` | move the cursor by N lines |
 | `k` | `relative -1` | move the cursor by N lines |
-| `gg` | `goto_first` | move to the first subtitle line |
+| `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
 | `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
 | `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
