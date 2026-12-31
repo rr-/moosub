@@ -692,13 +692,14 @@ fn linewise_ranges() {
 }
 
 #[test]
-fn line_moves_nowhere_on_its_own() {
-    let (mut core, registry) = setup("a\nb", 0);
+fn line_goes_to_the_first_non_blank_count_minus_one_rows_down() {
+    let (mut core, registry) = setup("a\n  b", 0);
     let line = id(&registry, "line");
     assert_eq!(
-        cmd::navigate(&mut core, &registry, line, None, Argv::NONE),
-        Ok(false)
+        cmd::navigate(&mut core, &registry, line, Some(2), Argv::NONE),
+        Ok(true)
     );
+    assert_eq!(core.editor.modal.field_edit.as_ref().unwrap().cursor(), 4);
 }
 
 #[test]

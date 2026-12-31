@@ -224,7 +224,9 @@ command!(
     requires_count
 );
 
-/// The cursor's row, linewise.
+/// vim's `_`: the cursor's row and the count-1 below it, linewise, so
+/// `d_` is `dd` and `d3_` is `3dd`; on its own it goes to the first
+/// non-blank character count-1 rows down.
 #[derive(Default)]
 struct Line;
 
@@ -232,10 +234,19 @@ command!(
     Line,
     AsFieldMotion,
     "line",
-    "select the current line",
+    "select the current line and count-1 below, whole (vim's _); alone, go to the first non-blank count-1 lines down",
     hidden,
     requires_count
 );
+
+impl Line {
+    /// The cursor's row and the last row spanned, clamped to the field.
+    fn rows(edit: &FieldEdit, count: Option<u32>) -> (usize, usize) {
+        let row = edit.row_col(edit.cursor()).0;
+        let last = edit.line_count() - 1;
+        (row, row.saturating_add(times(count) - 1).min(last))
+    }
+}
 
 no_words!(Home, End, FirstNonBlank, LastNonBlank, Line);
 no_words!(Vertical<DOWN>);
@@ -357,20 +368,37 @@ impl<const DOWN: bool> FieldMotion for Vertical<DOWN> {
 }
 
 impl FieldMotion for Line {
+    /// `c_` keeps the last row's line break, as `cc`, so there is a line
+    /// left to type into.
     fn range(
         &self,
         edit: &FieldEdit,
-        _: Option<&str>,
-        _: Option<u32>,
+        operator: Option<&str>,
+        count: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        let row = edit.row_col(edit.cursor()).0;
-        Some(rows(edit, row, row))
+        let (first, last) = Self::rows(edit, count);
+        if operator == Some(CHANGE) {
+            return Some(
+                edit.offset_for_row_col(first, 0)..edit.offset_for_row_col(last, usize::MAX),
+            );
+        }
+        Some(rows(edit, first, last))
     }
 
-    /// Only an operator uses it (`dd`); on its own it goes nowhere.
-    fn navigate(&self, _: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
-        false
+    fn spanned(&self, edit: &mut FieldEdit, count: Option<u32>, (): ()) {
+        edit.linewise_rows = Some(Self::rows(edit, count));
+    }
+
+    fn linewise(&self) -> bool {
+        true
+    }
+
+    fn navigate(&self, edit: &mut FieldEdit, _: VimMode, count: Option<u32>, (): ()) -> bool {
+        let row = Self::rows(edit, count).1;
+        edit.set_cursor(edit.offset_for_row_col(row, 0));
+        edit.set_cursor(non_blank_bounds(edit).0);
+        true
     }
 }
 

@@ -1445,6 +1445,33 @@ mod tests {
             let edit = self.core.editor.modal.field_edit.as_ref().unwrap();
             (edit.buffer(), edit.cursor())
         }
+
+        /// Binds `keys` in `mode` to `target`, as a bindings.txt line
+        /// `mode keys target...` would.
+        fn bind(&mut self, mode: &str, keys: &str, target: &[&str]) {
+            let binding = parse_binding_fields(&self.registry, mode, keys, target).unwrap();
+            Arc::get_mut(&mut self.core.editor.keymap)
+                .unwrap()
+                .add(binding);
+        }
+    }
+
+    #[test]
+    fn a_bound_underscore_takes_whole_rows_as_dd_does() {
+        let text = "ab\n  cd\nef\ngh";
+        let mut m = Machine::editing(text, 0);
+        m.bind("text_normal", "_", &["line"]);
+        m.press("d _");
+        assert_eq!(m.field().0, "  cd\nef\ngh");
+        assert_eq!(register(&m, '"'), ("ab\n".to_owned(), 0));
+        m.press("d 2 _");
+        assert_eq!(m.field().0, "gh");
+        let mut m = Machine::editing(text, 0);
+        m.bind("text_normal", "_", &["line"]);
+        m.press("2 _");
+        assert_eq!(m.field().1, 5);
+        m.press("c _ x <esc>");
+        assert_eq!(m.field().0, "ab\nx\nef\ngh");
     }
 
     #[test]
