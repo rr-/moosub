@@ -179,11 +179,7 @@ impl FieldMotion for Row {
             let Some(target) = neighbour(subs, self.up) else {
                 break;
             };
-            // what the buffer holds is written back before it leaves the
-            // line, so nothing typed or joined is dropped
-            edit.commit(subs);
-            subs.set_current(Some(target));
-            edit.reopen(subs, edit.field, target);
+            open_sub(edit, subs, target);
             let land_row = if self.up { edit.line_count() - 1 } else { 0 };
             let at = on_char(edit, mode, land_row, column);
             edit.place_cursor(at);
@@ -192,6 +188,16 @@ impl FieldMotion for Row {
         }
         moved
     }
+}
+
+/// Makes subtitle `target` the current one and opens its field in the
+/// buffer, for a motion that goes on into another subtitle. What the
+/// buffer holds is written back before it leaves the line, so nothing
+/// typed or joined is dropped.
+pub(super) fn open_sub(edit: &mut FieldEdit, subs: &mut SubsNamespace, target: usize) {
+    edit.commit(subs);
+    subs.set_current(Some(target));
+    edit.reopen(subs, edit.field, target);
 }
 
 /// The subtitle after the current one (before it with `up`), if any.
@@ -267,9 +273,7 @@ impl FieldMotion for Line {
         let column = edit
             .preferred_col
             .unwrap_or_else(|| edit.buffer()[..edit.cursor()].chars().count());
-        edit.commit(subs);
-        subs.set_current(Some(target));
-        edit.reopen(subs, edit.field, target);
+        open_sub(edit, subs, target);
         let length = edit.buffer().chars().count();
         let landing = if mode == VimMode::TextInsert {
             column.min(length)

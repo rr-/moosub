@@ -2812,6 +2812,121 @@ mod tests {
         assert_eq!((m.current(), m.mode()), (Some(1), VimMode::TextNormal));
     }
 
+    /// Where the text cursor is after each of `keys`, as (subtitle,
+    /// offset) pairs.
+    fn stops(m: &mut Machine, keys: &[&str]) -> Vec<(Option<usize>, usize)> {
+        keys.iter()
+            .map(|keys| {
+                m.press(keys);
+                (m.current(), edit(m).1)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn word_motions_go_on_into_the_neighbouring_subs() {
+        let mut m = with_texts(&["one two", "three", "four five"]);
+        let forward = stops(&mut m, &["w", "w", "w", "w", "w"]);
+        assert_eq!(
+            forward,
+            [
+                (Some(0), 4),
+                (Some(1), 0),
+                (Some(2), 0),
+                (Some(2), 5),
+                (Some(2), 8)
+            ]
+        );
+        let back = stops(&mut m, &["b", "b", "b", "b", "b", "b"]);
+        assert_eq!(
+            back,
+            [
+                (Some(2), 5),
+                (Some(2), 0),
+                (Some(1), 0),
+                (Some(0), 4),
+                (Some(0), 0),
+                (Some(0), 0),
+            ]
+        );
+        let ends = stops(&mut m, &["e", "e", "e", "e", "e", "e"]);
+        assert_eq!(
+            ends,
+            [
+                (Some(0), 2),
+                (Some(0), 6),
+                (Some(1), 4),
+                (Some(2), 3),
+                (Some(2), 8),
+                (Some(2), 8),
+            ]
+        );
+        let back_ends = stops(&mut m, &["0 g e", "0 g e", "0 g e", "g e"]);
+        assert_eq!(
+            back_ends,
+            [(Some(1), 4), (Some(0), 6), (Some(0), 0), (Some(0), 0)]
+        );
+    }
+
+    #[test]
+    fn word_motions_with_a_count_cross_several_subs() {
+        let mut m = with_texts(&["one two", "three", "four five"]);
+        assert_eq!(
+            stops(&mut m, &["3 w", "3 b", "3 e", "2 W", "2 B", "2 E"]),
+            [
+                (Some(2), 0),
+                (Some(0), 0),
+                (Some(1), 4),
+                (Some(2), 5),
+                (Some(1), 0),
+                (Some(2), 3),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_sub_is_a_word_stop_and_a_blank_one_is_not() {
+        let mut m = with_texts(&["one", "", "  ", "two"]);
+        assert_eq!(
+            stops(&mut m, &["w", "w", "b", "b", "e", "g e"]),
+            [
+                (Some(1), 0),
+                (Some(3), 0),
+                (Some(1), 0),
+                (Some(0), 0),
+                (Some(0), 2),
+                (Some(0), 1),
+            ]
+        );
+        // e skips the empty sub as vim's e skips an empty line, ge stops
+        let mut m = with_texts(&["one", "", "  ", "two"]);
+        assert_eq!(
+            stops(&mut m, &["$ e", "0 g e"]),
+            [(Some(3), 2), (Some(1), 0)]
+        );
+    }
+
+    #[test]
+    fn word_operators_stay_in_the_subtitle() {
+        for (keys, left) in [
+            ("w d w", "one "),
+            ("3 d w", ""),
+            ("w d e", "one "),
+            ("w c w", "one "),
+            ("w 3 d e", "one "),
+        ] {
+            let mut m = with_texts(&["one two", "three"]);
+            m.press(keys);
+            // cw leaves the edit in insert mode, not yet written back
+            assert_eq!((m.field().0, m.texts()[1]), (left, "three"), "{keys}");
+            assert_eq!(m.current(), Some(0), "{keys}");
+        }
+        // a visual selection stays in its subtitle's text too
+        let mut m = with_texts(&["one two", "three"]);
+        m.press("w v w");
+        assert_eq!((m.current(), m.mode()), (Some(0), VimMode::TextVisual));
+    }
+
     /// `Machine::new` with the lines' texts set to `texts`.
     fn with_texts(texts: &[&str]) -> Machine {
         let mut m = Machine::new(texts.len());

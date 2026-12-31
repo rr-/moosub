@@ -5,8 +5,10 @@
 use std::ops::Range;
 
 use crate::cmd::ArgError;
+use crate::cmd::field_motion::flow::open_sub;
 use crate::cmd::field_motion::{direction, no_words, scan, times};
 use crate::cmd::{Argv, CommandError, FieldMotion, LineSpan, ParseArgs, Registry};
+use crate::document::SubsNamespace;
 use crate::field_edit::FieldEdit;
 use crate::state::VimMode;
 
@@ -660,6 +662,104 @@ impl<const BIG: bool> FieldMotion for Word<BIG> {
         edit.set_cursor(target);
         true
     }
+
+    /// Normal mode's `w` and `b` go on into the next or previous
+    /// subtitle, as vim's go on to the next line: `w` past the last word
+    /// lands on the first word of the next subtitle, `b` before the first
+    /// on the start of the previous one's last word. An empty subtitle is
+    /// a stop, as vim's empty line; one of blanks only is not.
+    fn navigate_lines(
+        &self,
+        edit: &mut FieldEdit,
+        subs: &mut SubsNamespace,
+        mode: VimMode,
+        count: Option<u32>,
+        backward: bool,
+    ) -> bool {
+        if mode != VimMode::TextNormal {
+            return self.navigate(edit, mode, count, backward);
+        }
+        let big = BIG;
+        for _ in 0..times(count) {
+            let (text, cursor) = (edit.buffer(), edit.cursor());
+            if backward {
+                if blank_before(text, cursor) {
+                    if !cross(edit, subs, true, |text| {
+                        empty_or(text, || Some(scan::word_left(text, text.len(), big)))
+                    }) {
+                        edit.set_cursor(0);
+                        break;
+                    }
+                } else {
+                    edit.set_cursor(scan::word_left(text, cursor, big));
+                }
+            } else {
+                let target = scan::word_right(text, cursor, big);
+                if target < text.len() {
+                    edit.set_cursor(target);
+                } else if !cross(edit, subs, false, |text| {
+                    empty_or(text, || first_word_start(text))
+                }) {
+                    edit.set_cursor(target);
+                    break;
+                }
+            }
+        }
+        true
+    }
+}
+
+/// Whether nothing but blanks comes before `at` in `text`.
+fn blank_before(text: &str, at: usize) -> bool {
+    text[..at].chars().all(char::is_whitespace)
+}
+
+/// The first character of `text` that is no blank, if any.
+fn first_word_start(text: &str) -> Option<usize> {
+    let at = scan::skip_forward(text, 0, char::is_whitespace);
+    (at < text.len()).then_some(at)
+}
+
+/// The start of an empty `text`, a word motion's stop as vim's empty
+/// line; otherwise where `land` puts it, `None` when it holds only
+/// blanks.
+fn empty_or(text: &str, land: impl FnOnce() -> Option<usize>) -> Option<usize> {
+    if text.is_empty() {
+        Some(0)
+    } else if text.trim().is_empty() {
+        None
+    } else {
+        land()
+    }
+}
+
+/// Goes on from the current subtitle into the ones after it (before it
+/// with `backward`) for a word motion, opening the first whose field
+/// text `land` finds a place in, with the cursor there, as `row_down`
+/// flows into the next subtitle. `false`, moving nothing, when no
+/// subtitle on that side has one.
+fn cross(
+    edit: &mut FieldEdit,
+    subs: &mut SubsNamespace,
+    backward: bool,
+    land: impl Fn(&str) -> Option<usize>,
+) -> bool {
+    let Some(current) = subs.current_sub() else {
+        return false;
+    };
+    let mut candidates: Box<dyn Iterator<Item = usize>> = if backward {
+        Box::new((0..current).rev())
+    } else {
+        Box::new(current + 1..subs.count())
+    };
+    let Some((target, at)) =
+        candidates.find_map(|index| land(edit.field.get(subs.line(index))).map(|at| (index, at)))
+    else {
+        return false;
+    };
+    open_sub(edit, subs, target);
+    edit.set_cursor(at);
+    true
 }
 
 /// `e`, `ge` and their WORD forms.
@@ -736,4 +836,59 @@ impl<const BIG: bool> FieldMotion for WordEnd<BIG> {
         edit.set_cursor(Self::target(edit, count, backward));
         true
     }
+
+    /// Normal mode's `e` and `ge` go on into the next or previous
+    /// subtitle, as vim's go on to the next line: `e` past the last word
+    /// lands on the end of the next subtitle's first word, skipping empty
+    /// subtitles as vim's `e` skips empty lines; `ge` before the first
+    /// word lands on the previous subtitle's last character, an empty
+    /// subtitle being a stop.
+    fn navigate_lines(
+        &self,
+        edit: &mut FieldEdit,
+        subs: &mut SubsNamespace,
+        mode: VimMode,
+        count: Option<u32>,
+        backward: bool,
+    ) -> bool {
+        if mode != VimMode::TextNormal {
+            return self.navigate(edit, mode, count, backward);
+        }
+        let big = BIG;
+        for _ in 0..times(count) {
+            let (text, cursor) = (edit.buffer(), edit.cursor());
+            if backward {
+                if blank_before(text, cursor) {
+                    if !cross(edit, subs, true, |text| {
+                        empty_or(text, || Some(scan::word_end_left(text, text.len())))
+                    }) {
+                        edit.set_cursor(0);
+                        break;
+                    }
+                } else {
+                    edit.set_cursor(scan::word_end_left(text, cursor));
+                }
+            } else {
+                let target = scan::word_end_right(text, cursor, big);
+                if target != cursor && target < text.len() {
+                    edit.set_cursor(target);
+                } else if !cross(edit, subs, false, |text| first_word_end(text, big)) {
+                    edit.set_cursor(target);
+                    break;
+                }
+            }
+        }
+        true
+    }
+}
+
+/// The last character of the first word of `text`, if it has one.
+fn first_word_end(text: &str, big: bool) -> Option<usize> {
+    let at = first_word_start(text)?;
+    let word = scan::class(text[at..].chars().next()?, big);
+    let after = scan::skip_forward(text, at, |next| scan::class(next, big) == word);
+    text[..after]
+        .char_indices()
+        .next_back()
+        .map(|(offset, _)| offset)
 }
