@@ -654,12 +654,22 @@ fn percent_moves_to_the_matching_bracket_and_spans_both() {
     assert_eq!(go(&mut core, &registry, None, percent, &[]), 4);
     assert_eq!(cut(&core, &registry, None, None, percent, &[]), "ad");
     assert_eq!(go(&mut core, &registry, None, percent, &[]), 1);
-    let (mut core, registry) = setup("(a(b)", 0);
+    // off a bracket, the first one after the cursor on its line
+    let (mut core, registry) = setup("a (b) c\n(d)", 0);
+    assert_eq!(cut(&core, &registry, None, None, percent, &[]), " c\n(d)");
+    assert_eq!(go(&mut core, &registry, None, percent, &[]), 4);
+    let (mut core, registry) = setup("a (b c) d", 4);
+    assert_eq!(cut(&core, &registry, None, None, percent, &[]), "a c) d");
+    assert_eq!(go(&mut core, &registry, None, percent, &[]), 2);
     let percent = id(&registry, percent);
-    assert_eq!(
-        cmd::navigate(&mut core, &registry, percent, None, Argv::NONE),
-        Ok(false)
-    );
+    for (text, cursor) in [("(a(b)", 0), ("a c\n(d)", 0)] {
+        let (mut core, registry) = setup(text, cursor);
+        assert_eq!(
+            cmd::navigate(&mut core, &registry, percent, None, Argv::NONE),
+            Ok(false),
+            "{text}"
+        );
+    }
 }
 
 #[test]

@@ -233,13 +233,10 @@ impl<const OPPOSITE: bool> FieldMotion for RepeatFind<OPPOSITE> {
     }
 }
 
-/// Where the bracket matching the one at the cursor is, nested pairs
-/// skipped (`find_matching_delimiter_index`); `None` off a bracket or
-/// when it is unmatched.
-fn matching_delimiter(edit: &FieldEdit) -> Option<usize> {
-    let (text, cursor) = (edit.buffer(), edit.cursor());
-    let current = edit.char_at(cursor)?;
-    let (other, forward) = match current {
+/// The bracket `character` pairs with, and whether that one comes after
+/// it; `None` for any other character.
+fn bracket_pair(character: char) -> Option<(char, bool)> {
+    Some(match character {
         '(' => (')', true),
         '[' => (']', true),
         '{' => ('}', true),
@@ -247,7 +244,20 @@ fn matching_delimiter(edit: &FieldEdit) -> Option<usize> {
         ']' => ('[', false),
         '}' => ('{', false),
         _ => return None,
-    };
+    })
+}
+
+/// Where the bracket matching the one at the cursor is, nested pairs
+/// skipped (`find_matching_delimiter_index`). Off a bracket, as vim's,
+/// the first bracket after the cursor on its line is the one matched.
+/// `None` without a bracket there or when it is unmatched.
+fn matching_delimiter(edit: &FieldEdit) -> Option<usize> {
+    let text = edit.buffer();
+    let line_end = edit.line_bounds(edit.cursor()).1;
+    let (cursor, current, (other, forward)) = text[..line_end]
+        .char_indices()
+        .skip_while(|&(at, _)| at < edit.cursor())
+        .find_map(|(at, character)| Some((at, character, bracket_pair(character)?)))?;
     let mut depth = 0_usize;
     let mut matches = |&(_, character): &(usize, char)| {
         if character == current {
@@ -276,7 +286,7 @@ fn matching_delimiter(edit: &FieldEdit) -> Option<usize> {
 }
 
 impl FieldMotion for MatchingDelimiter {
-    /// Both brackets in.
+    /// The cursor and the matching bracket in.
     fn range(
         &self,
         edit: &FieldEdit,
