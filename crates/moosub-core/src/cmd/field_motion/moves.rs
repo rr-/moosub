@@ -323,7 +323,8 @@ impl<const BIG: bool> ParseArgs for Word<BIG> {
 
 impl<const BIG: bool> FieldMotion for Word<BIG> {
     /// `cw` stops at the end of the word rather than the next one. On a
-    /// blank it is vim's `dw`, taking just the blanks.
+    /// blank it is vim's `dw`, taking just the blanks. Forward, it stops
+    /// at the end of a row it would leave.
     fn range(
         &self,
         edit: &FieldEdit,
@@ -343,7 +344,25 @@ impl<const BIG: bool> FieldMotion for Word<BIG> {
                 scan::change_word_right(text, at, big)
             })
         } else {
-            repeat(edit.cursor(), count, |at| scan::word_right(text, at, big))
+            let cursor = edit.cursor();
+            let target = repeat(cursor, count, |at| scan::word_right(text, at, big));
+            // vim's special case: when the last word moved over ends its
+            // row, the operator stops there rather than taking the newline
+            // and joining the rows (`$dw`); an empty row still goes
+            match text[cursor..target].rfind('\n') {
+                Some(newline)
+                    if newline > 0 && text[cursor + newline..target].trim().is_empty() =>
+                {
+                    let row_end = cursor + newline;
+                    let trimmed = text[cursor..row_end].trim_end_matches([' ', '\t']).len();
+                    if trimmed > 0 {
+                        cursor + trimmed
+                    } else {
+                        row_end
+                    }
+                }
+                _ => target,
+            }
         };
         to_target(edit, target)
     }

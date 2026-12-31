@@ -1504,6 +1504,23 @@ mod tests {
     }
 
     #[test]
+    fn dw_stops_at_the_end_of_its_row() {
+        for (cursor, keys, left) in [
+            (6, "d w", "one tw\nthree"),
+            (4, "d w", "one \nthree"),
+            (0, "2 d w", "\nthree"),
+            (0, "3 d w", ""),
+        ] {
+            let mut m = Machine::editing("one two\nthree", cursor);
+            m.press(keys);
+            assert_eq!(m.field().0, left, "{keys} at {cursor}");
+        }
+        let mut m = Machine::editing("one\n\ntwo", 4);
+        m.press("d w");
+        assert_eq!(m.field().0, "one\ntwo");
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");
