@@ -138,6 +138,8 @@ enum InsertAt {
     LineEnd,
     OpenBelow,
     OpenAbove,
+    /// Replace mode, vim's `R`: typing overwrites.
+    Replace,
 }
 
 #[derive(Default)]
@@ -147,7 +149,7 @@ command!(
     EnterInsert,
     AsEdit,
     "enter_insert",
-    "enter insert mode, positioning the cursor per the given flag",
+    "enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R)",
     hidden,
     requires_count
 );
@@ -165,6 +167,7 @@ impl ParseArgs for EnterInsert {
                 ("--line-end", InsertAt::LineEnd),
                 ("--open-below", InsertAt::OpenBelow),
                 ("--open-above", InsertAt::OpenAbove),
+                ("--replace", InsertAt::Replace),
             ],
         )
     }
@@ -180,7 +183,7 @@ impl Edit for EnterInsert {
         };
         let (start, end) = edit.line_bounds(edit.cursor());
         match at {
-            InsertAt::Before => {}
+            InsertAt::Before | InsertAt::Replace => {}
             InsertAt::After => edit.set_cursor(edit.next_boundary(edit.cursor())),
             InsertAt::LineStart => edit.set_cursor(start),
             InsertAt::LineEnd => edit.set_cursor(end),
@@ -196,6 +199,7 @@ impl Edit for EnterInsert {
         editor.enter_text_insert_mode();
         if let Some(edit) = editor.modal.field_edit.as_mut() {
             edit.insert_repeat = repeat;
+            edit.replaced = (at == InsertAt::Replace).then(Vec::new);
         }
         Ok(())
     }
@@ -299,6 +303,12 @@ fn delete_in_insert(editor: &mut Editor, range_of: impl Fn(&FieldEdit) -> std::o
 }
 
 fn delete_backward(editor: &mut Editor, count: usize) {
+    if let Some(edit) = editor.modal.field_edit.as_mut()
+        && edit.replaced.is_some()
+    {
+        (0..count).for_each(|_| _ = edit.unreplace());
+        return;
+    }
     delete_in_insert(editor, |edit| {
         edit.backward(edit.cursor(), count)..edit.cursor()
     });

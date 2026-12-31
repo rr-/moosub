@@ -82,10 +82,10 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `s` | `substitute_character` | delete the character under the cursor and enter insert mode |
 | `S` | `change_line` | delete the current line and enter insert mode |
 | `~` | `toggle_case` | toggle the case of the character under the cursor |
-| `i` | `enter_insert --before` | enter insert mode, positioning the cursor per the given flag |
-| `a` | `enter_insert --after` | enter insert mode, positioning the cursor per the given flag |
-| `I` | `enter_insert --line-start` | enter insert mode, positioning the cursor per the given flag |
-| `A` | `enter_insert --line-end` | enter insert mode, positioning the cursor per the given flag |
+| `i` | `enter_insert --before` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
+| `a` | `enter_insert --after` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
+| `I` | `enter_insert --line-start` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
+| `A` | `enter_insert --line-end` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `<c-j>` | `relative 1` | move the cursor by N lines |
 | `<c-k>` | `relative -1` | move the cursor by N lines |
 | `h` | `char -1` | move the cursor left or right by a character |
@@ -172,8 +172,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `Y` | `field_yank_line` | yank the current line to the clipboard |
 | `p` | `smart_paste --after` | paste subtitles if they were yanked whole, else text |
 | `P` | `smart_paste --before` | paste subtitles if they were yanked whole, else text |
-| `o` | `enter_insert --open-below` | enter insert mode, positioning the cursor per the given flag |
-| `O` | `enter_insert --open-above` | enter insert mode, positioning the cursor per the given flag |
+| `o` | `enter_insert --open-below` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
+| `O` | `enter_insert --open-above` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `V` | `enter_mode visual` | switch to the given editor mode |
 | `<space>` | `toggle_pause` | toggle video playback pause |
 | `T` | `enter_mode timing` | switch to the given editor mode |

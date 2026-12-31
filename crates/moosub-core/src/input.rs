@@ -1475,6 +1475,18 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_replace_mode_types_over_the_text_and_backspace_restores_it() {
+        let mut m = Machine::editing("abcd", 1);
+        m.bind("text_normal", "R", &["enter_insert", "--replace"]);
+        m.press("R x y <esc>");
+        assert_eq!(m.field(), ("axyd", 2));
+        m.press("$ R 1 2 3 <backspace> <backspace> <backspace> <backspace> <esc>");
+        assert_eq!(m.field(), ("axyd", 1));
+        m.press("i q <esc>");
+        assert_eq!(m.field().0, "aqxyd");
+    }
+
+    #[test]
     fn a_mark_goes_back_to_its_line_where_it_moved() {
         let mut m = Machine::timing(5);
         m.press("j j m a g g ` a");

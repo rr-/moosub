@@ -210,6 +210,10 @@ pub struct FieldEdit {
     /// A counted `3i`, `3a`, `3o` waiting for insert mode to end, when it
     /// types the text in again ([`Self::repeat_insert`]).
     pub insert_repeat: Option<InsertRepeat>,
+    /// Replace mode (vim's `R`): `Some` while typing overwrites, holding
+    /// what each character typed so far took the place of (`None` where
+    /// it went past the line's end), so backspace can put it back.
+    pub replaced: Option<Vec<Option<char>>>,
 }
 
 /// What a counted insert remembers to repeat the text typed in it.
@@ -245,6 +249,7 @@ impl FieldEdit {
             pending_replace_visual: false,
             linewise_rows: None,
             insert_repeat: None,
+            replaced: None,
         };
         edit.set_cursor(cursor);
         edit
@@ -326,8 +331,53 @@ impl FieldEdit {
     /// field), the cursor after it.
     pub fn insert_text(&mut self, text: &str) {
         let inserted = self.typeable(text);
+        if self.replaced.is_some() {
+            inserted.chars().for_each(|typed| self.overwrite(typed));
+            return;
+        }
         self.buffer.insert_str(self.cursor, &inserted);
         self.set_cursor(self.cursor + inserted.len());
+    }
+
+    /// Replace mode's typing: `typed` over the character under the
+    /// cursor, or after the line's end where there is none; a newline
+    /// breaks the line and replaces nothing, as in vim.
+    fn overwrite(&mut self, typed: char) {
+        let under = self.buffer[self.cursor..]
+            .chars()
+            .next()
+            .filter(|&under| under != '\n' && typed != '\n');
+        if let Some(under) = under {
+            self.buffer
+                .replace_range(self.cursor..self.cursor + under.len_utf8(), "");
+        }
+        if let Some(replaced) = self.replaced.as_mut() {
+            replaced.push(under);
+        }
+        self.buffer.insert(self.cursor, typed);
+        self.set_cursor(self.cursor + typed.len_utf8());
+    }
+
+    /// Replace mode's backspace: the last character typed goes back to
+    /// what it replaced (or away, where it replaced nothing); before the
+    /// typing began the cursor only moves left. `false` outside replace
+    /// mode.
+    pub fn unreplace(&mut self) -> bool {
+        let Some(replaced) = self.replaced.as_mut() else {
+            return false;
+        };
+        let Some(original) = replaced.pop() else {
+            let back = self.prev_boundary(self.cursor);
+            self.set_cursor(back);
+            return true;
+        };
+        let back = self.prev_boundary(self.cursor);
+        self.buffer.replace_range(back..self.cursor, "");
+        if let Some(original) = original {
+            self.buffer.insert(back, original);
+        }
+        self.set_cursor(back);
+        true
     }
 
     /// Ends a counted insert ([`Self::insert_repeat`]): the text typed
