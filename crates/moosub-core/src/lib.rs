@@ -33,6 +33,7 @@ pub mod include_snap;
 pub use moosub_formats::includes;
 pub mod input;
 pub mod jobs;
+pub mod jumps;
 pub use moosub_text::karaoke;
 pub mod key_observer;
 pub mod keymap;

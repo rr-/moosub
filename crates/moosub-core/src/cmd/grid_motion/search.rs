@@ -22,13 +22,15 @@ command!(
     SearchStep<false>,
     AsMotion,
     "search_next",
-    "move to the next search match, in the search's direction"
+    "move to the next search match, in the search's direction",
+    jumps()
 );
 command!(
     SearchStep<true>,
     AsMotion,
     "search_previous",
-    "move to the previous search match, against the search's direction"
+    "move to the previous search match, against the search's direction",
+    jumps()
 );
 
 impl<const REVERSE: bool> ParseArgs for SearchStep<REVERSE> {

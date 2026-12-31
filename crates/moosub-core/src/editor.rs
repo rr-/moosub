@@ -22,6 +22,7 @@ use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::{FieldEdit, FieldName};
 use crate::input::repeat::ChangeRecorder;
+use crate::jumps::JumpList;
 use crate::key_observer::Chord;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
@@ -336,6 +337,8 @@ pub struct Editor {
     pub registers: Registers,
     /// The lines `mark` named, see `cmd::grid_motion::marks`.
     pub marks: HashMap<char, LineId>,
+    /// The lines jumps left, for `jump_older` and `jump_newer`.
+    pub jumps: JumpList,
     pub command_history: Vec<String>,
     /// What was searched for with `/` and `?`, oldest first.
     pub search_history: Vec<String>,

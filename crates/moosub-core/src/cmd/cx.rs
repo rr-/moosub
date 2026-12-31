@@ -22,6 +22,7 @@ use crate::cmd::{
 use crate::document::{Document, SubsNamespace};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
+use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
 use crate::session::{Core, OpenDocument};
 use crate::state::VimMode;
@@ -268,7 +269,11 @@ fn dispatch_unannounced(
                     .documents
                     .active_mut()
                     .ok_or(CommandError::NoDocument)?;
+                let left = jump_from(&open.document.subs, target, entry.spec.moves);
                 open.document.subs.goto(target);
+                if let Some(line) = left {
+                    core.editor.jumps.push(line);
+                }
             }
             Ok(())
         }

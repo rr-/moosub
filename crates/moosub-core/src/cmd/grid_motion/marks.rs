@@ -70,7 +70,8 @@ command!(
     GotoMark,
     AsMotion,
     "goto_mark",
-    "move to the subtitle line a mark names"
+    "move to the subtitle line a mark names",
+    jumps()
 );
 
 impl ParseArgs for GotoMark {

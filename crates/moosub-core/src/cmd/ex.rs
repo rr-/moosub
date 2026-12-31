@@ -12,8 +12,9 @@
 //! which is not ported yet.
 
 use crate::cmd::document::substitute_words;
-use crate::cmd::{self, Argv, CommandError, CommandResult, Registry, Span};
+use crate::cmd::{self, Argv, CommandError, CommandResult, Moves, Registry, Span};
 use crate::document::{Selection, SubsNamespace};
+use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
 use crate::session::Core;
 
@@ -185,7 +186,11 @@ fn goto_address(core: &mut Core, address: Address, raw: &str) -> CommandResult {
     if let Some(open) = core.documents.active_mut() {
         let subs = &mut open.document.subs;
         let index = address.index(subs);
+        let left = jump_from(subs, index, Moves::Jump);
         subs.goto(index);
+        if let Some(line) = left {
+            core.editor.jumps.push(line);
+        }
     }
     Ok(())
 }

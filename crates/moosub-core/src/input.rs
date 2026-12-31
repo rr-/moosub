@@ -1403,6 +1403,31 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_o_and_ctrl_i_walk_the_lines_jumps_left() {
+        let mut m = Machine::timing(6);
+        m.press("j j G j j k m a g g");
+        assert_eq!(m.current(), Some(0));
+        // j and k are no jumps: G left line 2 and gg line 4
+        m.press("<c-o>");
+        assert_eq!(m.current(), Some(4));
+        m.press("<c-o>");
+        assert_eq!(m.current(), Some(2));
+        m.press("<c-i> <c-i>");
+        assert_eq!(m.current(), Some(0));
+        m.press("<c-i>");
+        assert_eq!(m.core.editor.flash.as_deref(), Some("At the newest jump"));
+        m.press("2 <c-o>");
+        assert_eq!(m.current(), Some(2));
+        m.press("` a");
+        m.press("<c-o>");
+        assert_eq!(m.current(), Some(2));
+        // a line number on the command line jumps too
+        m.press(": 5 <enter>");
+        m.press("<c-o>");
+        assert_eq!(m.current(), Some(2));
+    }
+
+    #[test]
     fn a_key_that_is_no_character_drops_the_wait_for_a_mark() {
         let mut m = Machine::timing(3);
         m.press("j m <esc>");

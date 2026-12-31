@@ -571,6 +571,18 @@ pub struct Spec {
     pub takes_range: bool,
     /// Its words are a path, which the command line completes.
     pub path_args: PathArgs,
+    /// Whether a motion jumps.
+    pub moves: Moves,
+}
+
+/// How a motion moves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Moves {
+    #[default]
+    Step,
+    /// The line it leaves goes on the jump list (vim's `G`, `n`,
+    /// `` ` ``), for `jump_older`.
+    Jump,
 }
 
 /// Whether a command's words are a path, and what a relative one is
@@ -595,6 +607,7 @@ impl Spec {
             requires_count: false,
             takes_range: false,
             path_args: PathArgs::None,
+            moves: Moves::Step,
         }
     }
 
@@ -634,6 +647,12 @@ impl Spec {
         self
     }
 
+    #[must_use]
+    pub const fn jumps(mut self) -> Self {
+        self.moves = Moves::Jump;
+        self
+    }
+
     fn count(&self, count: Option<u32>) -> Option<u32> {
         if self.requires_count {
             Some(count.unwrap_or(1).max(1))
@@ -656,6 +675,7 @@ pub struct StaticSpec {
     requires_count: bool,
     takes_range: bool,
     path_args: PathArgs,
+    moves: Moves,
 }
 
 impl StaticSpec {
@@ -668,6 +688,7 @@ impl StaticSpec {
             requires_count: false,
             takes_range: false,
             path_args: PathArgs::None,
+            moves: Moves::Step,
         }
     }
 
@@ -710,6 +731,12 @@ impl StaticSpec {
         self.path_args = base;
         self
     }
+
+    #[must_use]
+    pub const fn jumps(mut self) -> Self {
+        self.moves = Moves::Jump;
+        self
+    }
 }
 
 impl From<StaticSpec> for Spec {
@@ -722,6 +749,7 @@ impl From<StaticSpec> for Spec {
             requires_count: spec.requires_count,
             takes_range: spec.takes_range,
             path_args: spec.path_args,
+            moves: spec.moves,
         }
     }
 }

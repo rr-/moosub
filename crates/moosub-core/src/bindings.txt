@@ -156,6 +156,9 @@ text_normal  <c-.>  repeat_change
 # m{a-z} marks the line, `{a-z} goes back to it
 text_normal  m      await_char mark
 text_normal  `      await_char goto_mark
+# <c-o> <c-i> go back and forth through the lines jumps left
+text_normal  <c-o>  jump_older
+text_normal  <c-i>  jump_newer
 text_normal  c      field_change
 text_normal  d      field_delete
 text_normal  y      field_yank
@@ -356,6 +359,8 @@ timing       <c-r>      redo
 timing       <c-.>      repeat_change
 timing       m          await_char mark
 timing       `          await_char goto_mark
+timing       <c-o>      jump_older
+timing       <c-i>      jump_newer
 timing       <c-l>      unselect
 timing       gg         goto_first
 timing       gn         new_tab

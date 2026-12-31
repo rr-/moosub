@@ -5,6 +5,7 @@
 //! commands. `search_next` and
 //! `search_previous` step through the grid only (see [`search`]).
 
+mod jumps;
 mod marks;
 mod search;
 
@@ -26,22 +27,24 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Handler::motion(Plain(target)),
         )
     };
+    // the line a jump leaves goes on the jump list
+    let jumping = |(spec, handler): (Spec, Handler)| (spec.jumps(), handler);
     registry.register_all([
         plain(
             "goto_selection_start",
             "move to the start of the current selection",
             |subs, _, _| resolved_selection_start(subs),
         ),
-        plain(
+        jumping(plain(
             "goto_first",
             "move to the first subtitle line",
             |_, _, _| Some(0),
-        ),
-        plain(
+        )),
+        jumping(plain(
             "goto_absolute",
             "move to the subtitle line at the given count, or the last line",
             |subs, _, count| Some(goto_absolute(subs, count)),
-        ),
+        )),
         plain(
             "viewport_top",
             "move to the top of the visible viewport",
@@ -84,6 +87,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<GotoSilence>()?;
     registry.add::<marks::Mark>()?;
     registry.add::<marks::GotoMark>()?;
+    registry.add::<jumps::Jump<false>>()?;
+    registry.add::<jumps::Jump<true>>()?;
     Ok(())
 }
 
