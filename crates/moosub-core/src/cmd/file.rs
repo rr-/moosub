@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use crate::ass::DumpOptions;
 use crate::cmd::ArgError;
+use crate::cmd::PathArgs;
+use crate::cmd::util::expand_home;
 use crate::cmd::{
     Argv, CommandError, CommandResult, Handler, ParseArgs, Registry, Spec, Top, TopLevel, no_args,
 };
@@ -66,12 +68,13 @@ impl ParseArgs for File {
     }
 }
 
-/// The words, joined back into the path they spell (`:w my file.ass`).
+/// The words, joined back into the path they spell (`:w my file.ass`),
+/// `~` expanded.
 fn joined(words: Argv<'_>) -> Option<PathBuf> {
     if words.is_empty() {
         return None;
     }
-    Some(PathBuf::from(words.iter().collect::<Vec<_>>().join(" ")))
+    Some(expand_home(&words.iter().collect::<Vec<_>>().join(" ")))
 }
 
 impl TopLevel for File {
@@ -408,14 +411,14 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     let file = |action| Handler::top_level(File(action));
     let commands = [
         (
-            Spec::new("e").describe(
+            Spec::new("e").paths(PathArgs::FromCwd).describe(
                 "open a subtitle file in place of the active document, or without \
                  one reload it from disk; refuses if it has unsaved changes",
             ),
             file(Action::Open { force: false }),
         ),
         (
-            Spec::new("e!").describe(
+            Spec::new("e!").paths(PathArgs::FromCwd).describe(
                 "open a subtitle file in place of the active document, or without \
                  one reload it from disk; discards unsaved changes",
             ),
@@ -440,27 +443,34 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         ),
         (
             Spec::new("w")
+                .paths(PathArgs::FromCwd)
                 .describe("save the active document; to another file, only a copy (see :saveas)"),
             file(Action::Write { force: false }),
         ),
         (
-            Spec::new("w!").describe(
+            Spec::new("w!").paths(PathArgs::FromCwd).describe(
                 "save the active document, even over changes to its file not folded in yet",
             ),
             file(Action::Write { force: true }),
         ),
         (
-            Spec::new("saveas").alias("sav").describe(
-                "save the active document to another file and carry on in that one, \
+            Spec::new("saveas")
+                .alias("sav")
+                .paths(PathArgs::FromCwd)
+                .describe(
+                    "save the active document to another file and carry on in that one, \
                  refusing to replace an existing file",
-            ),
+                ),
             file(Action::SaveAs { force: false }),
         ),
         (
-            Spec::new("saveas!").alias("sav!").describe(
-                "save the active document to another file and carry on in that one, \
+            Spec::new("saveas!")
+                .alias("sav!")
+                .paths(PathArgs::FromCwd)
+                .describe(
+                    "save the active document to another file and carry on in that one, \
                  replacing the file if it exists",
-            ),
+                ),
             file(Action::SaveAs { force: true }),
         ),
         (

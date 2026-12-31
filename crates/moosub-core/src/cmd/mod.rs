@@ -564,6 +564,20 @@ pub struct Spec {
     pub requires_count: bool,
     /// `:A,Bname` runs it on lines A to B, selected for the run.
     pub takes_range: bool,
+    /// Its words are a path, which the command line completes.
+    pub path_args: PathArgs,
+}
+
+/// Whether a command's words are a path, and what a relative one is
+/// relative to: the command line completes it from that directory.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PathArgs {
+    #[default]
+    None,
+    /// The working directory, as `:e` and `:w` read it.
+    FromCwd,
+    /// The active document's directory, as its `Video File` is resolved.
+    FromDocument,
 }
 
 impl Spec {
@@ -575,6 +589,7 @@ impl Spec {
             ex_visible: true,
             requires_count: false,
             takes_range: false,
+            path_args: PathArgs::None,
         }
     }
 
@@ -608,6 +623,12 @@ impl Spec {
         self
     }
 
+    #[must_use]
+    pub const fn paths(mut self, base: PathArgs) -> Self {
+        self.path_args = base;
+        self
+    }
+
     fn count(&self, count: Option<u32>) -> Option<u32> {
         if self.requires_count {
             Some(count.unwrap_or(1).max(1))
@@ -629,6 +650,7 @@ pub struct StaticSpec {
     ex_visible: bool,
     requires_count: bool,
     takes_range: bool,
+    path_args: PathArgs,
 }
 
 impl StaticSpec {
@@ -640,6 +662,7 @@ impl StaticSpec {
             ex_visible: true,
             requires_count: false,
             takes_range: false,
+            path_args: PathArgs::None,
         }
     }
 
@@ -676,6 +699,12 @@ impl StaticSpec {
         self.takes_range = true;
         self
     }
+
+    #[must_use]
+    pub const fn paths(mut self, base: PathArgs) -> Self {
+        self.path_args = base;
+        self
+    }
 }
 
 impl From<StaticSpec> for Spec {
@@ -687,6 +716,7 @@ impl From<StaticSpec> for Spec {
             ex_visible: spec.ex_visible,
             requires_count: spec.requires_count,
             takes_range: spec.takes_range,
+            path_args: spec.path_args,
         }
     }
 }

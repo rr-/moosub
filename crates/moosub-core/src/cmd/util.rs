@@ -1,5 +1,7 @@
 //! What more than one command module needs.
 
+use std::path::PathBuf;
+
 use crate::cmd::CommandError;
 use crate::document::SubsNamespace;
 use crate::editor::Editor;
@@ -180,10 +182,32 @@ pub fn preview_around(editor: &mut Editor, boundary_ms: i64) {
     );
 }
 
+/// `path` with a leading `~` standing for the home directory, as a
+/// shell reads it; as is when there is no home directory.
+pub(crate) fn expand_home(path: &str) -> PathBuf {
+    let home = || std::env::home_dir().filter(|home| !home.as_os_str().is_empty());
+    match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => match home() {
+            Some(home) => home.join(rest.trim_start_matches('/')),
+            None => PathBuf::from(path),
+        },
+        _ => PathBuf::from(path),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::document::SubtitleLine;
+
+    #[test]
+    fn expand_home_reads_a_leading_tilde_only() {
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(expand_home("~"), home);
+        assert_eq!(expand_home("~/a b"), home.join("a b"));
+        assert_eq!(expand_home("~user/x"), PathBuf::from("~user/x"));
+        assert_eq!(expand_home("a/~"), PathBuf::from("a/~"));
+    }
 
     #[test]
     fn nearest_frame_takes_the_earlier_on_a_tie() {

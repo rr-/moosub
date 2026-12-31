@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::cmd::ArgError;
+use crate::cmd::util::expand_home;
 use crate::cmd::{Argv, CommandError, CommandResult, ParseArgs, Registry, Top, TopLevel, no_args};
 use crate::document::Document;
 use crate::includes;
@@ -43,7 +44,8 @@ command!(
     AsTopLevel,
     "new_tab",
     "open a subtitle file, or a new empty document, in a new tab",
-    aliases(&["tabnew"])
+    aliases(&["tabnew"]),
+    paths(crate::cmd::PathArgs::FromCwd)
 );
 
 impl ParseArgs for NewTab {
@@ -59,8 +61,8 @@ impl TopLevel for NewTab {
         let document = if words.is_empty() {
             Document::new()
         } else {
-            let path = words.iter().collect::<Vec<_>>().join(" ");
-            read_document(top.core, Path::new(&path))?
+            let path = expand_home(&words.iter().collect::<Vec<_>>().join(" "));
+            read_document(top.core, &path)?
         };
         open_tab(top.core, document);
         Ok(())

@@ -227,7 +227,10 @@ impl CommandLineState {
     /// first match for the word at the cursor in its place (see
     /// [`build_completion`]), each next one the next match, round. The
     /// search prompts complete nothing.
-    pub fn complete(&mut self, candidates: impl FnOnce(Option<&str>) -> Vec<Cow<'static, str>>) {
+    pub fn complete(
+        &mut self,
+        candidates: impl FnOnce(Option<&str>, &str) -> Vec<Cow<'static, str>>,
+    ) {
         if matches!(self.prompt, "/" | "?") {
             return;
         }
@@ -250,34 +253,48 @@ impl CommandLineState {
     }
 }
 
+/// The byte offsets of the whitespace in `text` that separates words: a
+/// space escaped with a backslash (`my\ file.ass`, as a completed path
+/// is written) belongs to its word.
+fn separators(text: &str) -> impl Iterator<Item = (usize, char)> {
+    let mut escaped = false;
+    text.char_indices().filter(move |&(_, c)| {
+        let separates = !escaped && c.is_whitespace();
+        escaped = !escaped && c == '\\';
+        separates
+    })
+}
+
 /// Completes the whitespace-delimited word that ends at `cursor`: command
 /// names for the first word, else what `candidates` offers for the
-/// command named first. `None` when nothing matches.
+/// command named first. `candidates` also gets the word as typed so far,
+/// for lists that depend on it (a directory's files). `None` when
+/// nothing matches.
 pub fn build_completion(
     buffer: &str,
     cursor: usize,
-    candidates: impl FnOnce(Option<&str>) -> Vec<Cow<'static, str>>,
+    candidates: impl FnOnce(Option<&str>, &str) -> Vec<Cow<'static, str>>,
 ) -> Option<CompletionState> {
     if cursor > buffer.len() || !buffer.is_char_boundary(cursor) {
         return None;
     }
-    let token_start = buffer[..cursor]
-        .char_indices()
-        .rev()
-        .find(|(_, c)| c.is_whitespace())
+    let token_start = separators(&buffer[..cursor])
+        .last()
         .map_or(0, |(i, c)| i + c.len_utf8());
-    let token_end = buffer[cursor..]
-        .find(char::is_whitespace)
-        .map_or(buffer.len(), |i| cursor + i);
+    let token_end = separators(buffer)
+        .map(|(i, _)| i)
+        .find(|&i| i >= cursor)
+        .unwrap_or(buffer.len());
     let prefix = &buffer[token_start..cursor];
     let command = (token_start > 0)
         .then(|| buffer[..token_start].split_whitespace().next())
         .flatten();
-    let mut matches = candidates(if token_start == 0 {
+    let command = if token_start == 0 {
         None
     } else {
         Some(command.unwrap_or(""))
-    });
+    };
+    let mut matches = candidates(command, prefix);
     matches.retain(|candidate| candidate.starts_with(prefix));
     if matches.is_empty() {
         return None;
@@ -347,7 +364,7 @@ mod tests {
         assert_eq!(line.buffer(), "é!");
     }
 
-    fn names(argument_of: Option<&str>) -> Vec<Cow<'static, str>> {
+    fn names(argument_of: Option<&str>, _: &str) -> Vec<Cow<'static, str>> {
         match argument_of {
             None => vec![
                 "set".into(),
@@ -369,6 +386,18 @@ mod tests {
         assert_eq!(argument.matches, ["scrolloff"]);
         assert_eq!((argument.start, argument.after_len), (4, 2));
         assert_eq!(build_completion("zz", 2, names), None);
+    }
+
+    #[test]
+    fn an_escaped_space_stays_in_its_word() {
+        let mut seen = None;
+        let files = |_: Option<&str>, prefix: &str| {
+            seen = Some(prefix.to_owned());
+            vec![Cow::Borrowed("my\\ file.ass")]
+        };
+        let completion = build_completion("e my\\ f x", 7, files).expect("matches");
+        assert_eq!(seen.as_deref(), Some("my\\ f"));
+        assert_eq!((completion.start, completion.after_len), (2, 2));
     }
 
     #[test]

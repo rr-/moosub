@@ -7,7 +7,10 @@ use std::path::Path;
 
 use crate::cmd::ArgError;
 use crate::cmd::media::optional_word;
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec};
+use crate::cmd::util::expand_home;
+use crate::cmd::{
+    Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, PathArgs, Registry, Spec,
+};
 use crate::document::Document;
 use crate::editor::Editor;
 use crate::media::backend::AudioTrackInfo;
@@ -19,11 +22,15 @@ const TRACK_KEY: &str = "Audio Track";
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.register_all([
         (
-            Spec::new("video").describe("show, set, or clear the document's remembered video file"),
+            Spec::new("video")
+                .paths(PathArgs::FromDocument)
+                .describe("show, set, or clear the document's remembered video file"),
             Handler::edit(Source::Video),
         ),
         (
-            Spec::new("audio").describe("show, set, or clear the document's remembered audio file"),
+            Spec::new("audio")
+                .paths(PathArgs::FromDocument)
+                .describe("show, set, or clear the document's remembered audio file"),
             Handler::edit(Source::Audio),
         ),
     ])?;
@@ -70,7 +77,8 @@ impl Edit for Source {
                 Self::Audio => format!("{key} cleared, falling back to video's audio"),
             }
         } else {
-            document.script_info.insert(key, path.to_owned());
+            let path = expand_home(path).to_string_lossy().into_owned();
+            document.script_info.insert(key, path.clone());
             format!("{key} set to {path}")
         };
         document.refresh_video_entries();

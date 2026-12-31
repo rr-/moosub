@@ -2,13 +2,22 @@
 //!
 //! `cmdline_paste` (`<c-v>`) pastes a register's text (the unnamed one,
 //! or the one typed before the key).
+//!
+//! `cmdline_complete` (`<tab>`) completes a command whose words are a
+//! path ([`PathArgs`]) from the disk, as vim's `:e` does: the entries of
+//! the typed directory, a directory ending in `/`, `~` standing for the
+//! home directory, dotfiles only once a `.` is typed, and a space
+//! escaped with a backslash so the path stays one word.
 
 use std::borrow::Cow;
+use std::fs;
+use std::path::Path;
 
 use crate::cmd::ArgError;
+use crate::cmd::util::expand_home;
 use crate::cmd::{
-    self, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry, Spec, Top,
-    TopLevel, ex, no_args,
+    self, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, PathArgs, Registry,
+    Spec, Top, TopLevel, ex, no_args,
 };
 use crate::command_line::{CommandLineState, SEARCH_PROMPTS};
 
@@ -175,26 +184,108 @@ no_args!(CmdlineComplete);
 
 impl Edit for CmdlineComplete {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
-        let (_, editor, registry) = cx.parts();
+        let (document, editor, registry) = cx.parts();
+        let document_dir = document
+            .and_then(|document| document.source_path.as_deref())
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
         // out of the editor for the while, so the candidates can read it
         // a search completes nothing
         let Some(mut line) = editor.modal.command_line.take_if(|line| !line.is_search()) else {
             return Ok(());
         };
-        line.complete(|command| match command {
-            None => registry
-                .ex_names()
-                .into_iter()
-                .map(|name| Cow::Owned(name.to_owned()))
-                .collect(),
-            Some(name) => registry
-                .get(name)
-                .filter(|entry| entry.spec.ex_visible)
-                .map_or_else(Vec::new, |entry| entry.handler.arg_candidates(editor)),
+        line.complete(|command, prefix| {
+            let Some(name) = command else {
+                return registry
+                    .ex_names()
+                    .into_iter()
+                    .map(|name| Cow::Owned(name.to_owned()))
+                    .collect();
+            };
+            let Ok(id) = registry.resolve_ex(name) else {
+                return Vec::new();
+            };
+            let entry = registry.entry(id);
+            let cwd = || std::env::current_dir().unwrap_or_default();
+            match entry.spec.path_args {
+                PathArgs::None => entry.handler.arg_candidates(editor),
+                PathArgs::FromCwd => path_candidates(prefix, &cwd()),
+                PathArgs::FromDocument => {
+                    path_candidates(prefix, &document_dir.clone().unwrap_or_else(cwd))
+                }
+            }
         });
         editor.modal.command_line = Some(line);
         Ok(())
     }
+}
+
+/// The paths `prefix` (a path as typed, spaces escaped) completes to:
+/// the entries of its directory, relative to `base`, whose names start
+/// with what follows its last `/`, sorted, directories with a `/` after.
+fn path_candidates(prefix: &str, base: &Path) -> Vec<Cow<'static, str>> {
+    let typed = unescape(prefix);
+    if typed == "~" {
+        return vec![Cow::Borrowed("~/")];
+    }
+    let (dir, start) = typed
+        .rsplit_once('/')
+        .map_or(("", typed.as_str()), |(dir, start)| {
+            (&typed[..=dir.len()], start)
+        });
+    let listed = if dir.is_empty() {
+        base.to_path_buf()
+    } else {
+        base.join(expand_home(dir))
+    };
+    let Ok(entries) = fs::read_dir(&listed) else {
+        return Vec::new();
+    };
+    let mut found: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let hidden = name.starts_with('.') && !start.starts_with('.');
+            if hidden || !name.starts_with(start) {
+                return None;
+            }
+            // a link to a directory counts as one
+            let slash = if entry.path().is_dir() { "/" } else { "" };
+            Some(format!("{dir}{name}{slash}"))
+        })
+        .collect();
+    found.sort_unstable();
+    found
+        .into_iter()
+        .map(|path| Cow::Owned(escape(&path)))
+        .collect()
+}
+
+/// A path as one command-line word: spaces, quotes and backslashes
+/// escaped, as [`ex::split_words`] reads them back.
+fn escape(path: &str) -> String {
+    let mut word = String::with_capacity(path.len());
+    for c in path.chars() {
+        if c.is_whitespace() || matches!(c, '\\' | '\'' | '"') {
+            word.push('\\');
+        }
+        word.push(c);
+    }
+    word
+}
+
+/// The path a word spells: [`escape`] undone.
+fn unescape(word: &str) -> String {
+    let mut path = String::with_capacity(word.len());
+    let mut chars = word.chars();
+    while let Some(c) = chars.next() {
+        path.push(if c == '\\' {
+            chars.next().unwrap_or(c)
+        } else {
+            c
+        });
+    }
+    path
 }
 
 /// `<c-v>` on the command line: pastes the register's text.
@@ -281,6 +372,7 @@ mod tests {
     use crate::keymap::CommandCatalog;
     use crate::session::Core;
     use crate::state::VimMode;
+    use crate::test_support::TempDir;
 
     /// Types `text` on a fresh command line, then runs `keys` on it.
     fn on_command_line(
@@ -322,6 +414,41 @@ mod tests {
             on_command_line(&mut core, &registry, typed, keys).unwrap();
             assert_eq!(prompt(&core), expected, "{typed} {keys:?}");
         }
+    }
+
+    #[test]
+    fn tab_completes_paths_from_the_disk() {
+        let temp = TempDir::new();
+        let root = temp.path();
+        fs::create_dir(root.join("sub dir")).unwrap();
+        fs::create_dir(root.join(".hidden")).unwrap();
+        for name in ["a.moo", "b.ass", "sub dir/c.moo"] {
+            fs::write(root.join(name), "").unwrap();
+        }
+        let listed = |prefix| path_candidates(prefix, root);
+        assert_eq!(listed(""), ["a.moo", "b.ass", "sub\\ dir/"]);
+        assert_eq!(listed("s"), ["sub\\ dir/"]);
+        assert_eq!(listed("sub\\ dir/"), ["sub\\ dir/c.moo"]);
+        assert_eq!(listed("."), [".hidden/"]);
+        assert_eq!(listed("nope/"), Vec::<Cow<'_, str>>::new());
+        assert_eq!(listed("~"), ["~/"]);
+        let absolute = format!("{}/a", root.display());
+        assert_eq!(listed(&absolute), [format!("{}/a.moo", root.display())]);
+
+        // on the command line, as typed: :e then <tab>, twice
+        let (mut core, registry) = setup(1);
+        let typed = format!("e {}/sub", root.display());
+        on_command_line(&mut core, &registry, &typed, &["cmdline_complete"]).unwrap();
+        assert_eq!(prompt(&core), format!("e {}/sub\\ dir/", root.display()));
+        let words = ex::split_words(prompt(&core)).unwrap();
+        assert_eq!(words[1], format!("{}/sub dir/", root.display()));
+    }
+
+    #[test]
+    fn escape_and_unescape_round_trip() {
+        let path = r#"it's "a" b\c"#;
+        assert_eq!(escape(path), r#"it\'s\ \"a\"\ b\\c"#);
+        assert_eq!(unescape(&escape(path)), path);
     }
 
     #[test]
