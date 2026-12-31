@@ -18,13 +18,15 @@ use crate::ass::{DumpOptions, dump_ass};
 use crate::bsub_format::{export_document, valid_language};
 use crate::cmd::ArgError;
 use crate::cmd::util::failed;
-use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
+use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Top, TopLevel};
 use crate::document::Document;
 use crate::document::languages::{ALL_COLUMNS, NOTE, apply_view, arrange, column_keys, first_side};
 use crate::document::subtitle::SharedView;
 use crate::editor::Editor;
+use crate::editor::Overlay;
 use crate::includes::IncludeCache;
 use crate::media::preview::{PreviewContext, PreviewScripts};
+use crate::translation_check::document_stats;
 
 const NOT_MULTILINGUAL: &str = "Only one language here: save it as .bsub to add more";
 const LANGUAGE_USAGE: &str = "Usage: language [-l | <code> | -d <code> | --next | --prev]";
@@ -34,6 +36,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Language>()?;
     registry.add::<Ref>()?;
     registry.add::<Export>()?;
+    registry.add::<Stats>()?;
     Ok(())
 }
 
@@ -443,6 +446,61 @@ impl Edit for Export {
     }
 }
 
+#[derive(Default)]
+struct Stats;
+
+command!(
+    Stats,
+    AsTopLevel,
+    "stats",
+    "show how far each language is: lines with text, words, characters, the longest \
+     line, and the lines' average duration"
+);
+
+no_args!(Stats);
+
+/// `:stats`'s rows: the totals, then one row per language.
+fn stats_rows(document: &Document) -> Vec<String> {
+    let stats = document_stats(document);
+    let tenths = stats.average_ms / 100;
+    let mut rows = vec![format!(
+        "{} lines, {}.{} s each on average",
+        stats.dialogue,
+        tenths / 10,
+        tenths % 10
+    )];
+    let width = stats
+        .languages
+        .iter()
+        .map(|l| l.language.len())
+        .max()
+        .unwrap_or(0);
+    for language in &stats.languages {
+        let percent = (language.lines * 100)
+            .checked_div(stats.dialogue)
+            .unwrap_or(0);
+        let longest = language.longest.map_or_else(String::new, |(chars, index)| {
+            format!(", longest {chars} on line {}", index + 1)
+        });
+        rows.push(format!(
+            "{:<width$}  {}/{} lines ({percent}%), {} words, {} chars{longest}",
+            language.language, language.lines, stats.dialogue, language.words, language.chars,
+        ));
+    }
+    rows
+}
+
+impl TopLevel for Stats {
+    fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let core = top.core;
+        let open = core.documents.active().ok_or(CommandError::NoDocument)?;
+        let rows = stats_rows(&open.document);
+        core.editor
+            .enter_overlay_mode(Overlay::new("Stats".to_owned(), rows));
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,6 +550,22 @@ mod tests {
 
     fn text_in(core: &mut Core, index: usize, language: &str) -> String {
         document(core).subs.line(index).text_in(language).to_owned()
+    }
+
+    #[test]
+    fn stats_lists_each_language_of_the_document() {
+        let (mut core, registry) = multilingual(&["ja", "en"], ("en", "ja"));
+        "a b c".clone_into(&mut document(&mut core).subs.line_mut(1).text);
+        ex(&mut core, &registry, "stats");
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
+        assert_eq!(
+            overlay.rows[1],
+            "ja  1/2 lines (50%), 1 words, 3 chars, longest 3 on line 1"
+        );
+        assert_eq!(
+            overlay.rows[2],
+            "en  1/2 lines (50%), 3 words, 3 chars, longest 3 on line 2"
+        );
     }
 
     #[test]

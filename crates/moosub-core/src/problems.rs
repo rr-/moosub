@@ -59,6 +59,7 @@ use crate::document::{AssStyle, Document, LineKind, SubtitleLine};
 use crate::editor::Editor;
 use crate::scripting::TrustStore;
 use crate::spellcheck::document_language;
+use crate::translation_check::Translation;
 
 /// How many lines before and after a line a checker may look at (Python
 /// compares `[min - 3, max + 4)`).
@@ -267,8 +268,9 @@ struct LineEntry {
     problems: Option<Rc<[Problem]>>,
 }
 
-/// The registered checkers and everything cached from them.
-#[derive(Default)]
+/// The registered checkers and everything cached from them. It starts
+/// with the editor's own cross-language check,
+/// [`Translation`].
 pub struct Problems {
     text_checkers: Vec<(String, Rc<dyn TextChecker>)>,
     line_checkers: Vec<(String, Rc<dyn LineChecker>)>,
@@ -279,6 +281,24 @@ pub struct Problems {
     text_cache_language: String,
     line_cache: Vec<Option<LineEntry>>,
     stats: CacheStats,
+}
+
+impl Default for Problems {
+    fn default() -> Self {
+        Self {
+            text_checkers: Vec::new(),
+            line_checkers: vec![(
+                "translation".to_owned(),
+                Rc::new(Translation) as Rc<dyn LineChecker>,
+            )],
+            linter: None,
+            generation: 0,
+            text_cache: HashMap::new(),
+            text_cache_language: String::new(),
+            line_cache: Vec::new(),
+            stats: CacheStats::default(),
+        }
+    }
 }
 
 impl fmt::Debug for Problems {

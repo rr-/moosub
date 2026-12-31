@@ -75,4 +75,5 @@ mod test_support;
 #[doc(hidden)]
 pub mod testing;
 pub mod timing;
+pub mod translation_check;
 pub mod update;
