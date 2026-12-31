@@ -29,7 +29,7 @@ use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
 use crate::marks::{ChangeList, Marks};
 use crate::overlay::PopupState;
-use crate::registers::{Register, RegisterName, Registers};
+use crate::registers::{ReadOnly, Register, RegisterName, Registers};
 use crate::services::Services;
 use crate::settings::SettingsStore;
 use crate::state::{SearchState, ViewportState, VimMode};
@@ -526,6 +526,11 @@ impl Editor {
             edit.replaced = None;
         }
         if self.modal.mode != mode {
+            if mode == VimMode::TextInsert {
+                self.registers.begin_insert();
+            } else if self.modal.mode == VimMode::TextInsert {
+                self.registers.end_insert();
+            }
             match self.modal.mode {
                 VimMode::Visual => self.modal.lines_visual_last = true,
                 VimMode::TextVisual => self.modal.lines_visual_last = false,
@@ -599,6 +604,9 @@ impl Editor {
         }
         self.modal.repeat.push_text(text);
         self.modal.macros.push_text(text);
+        if self.modal.mode == VimMode::TextInsert {
+            self.registers.type_insert(text);
+        }
         if self.modal.mode == VimMode::CommandLine {
             if let Some(line) = self.modal.command_line.as_mut() {
                 line.insert_text(text);
@@ -657,6 +665,7 @@ impl Editor {
 
     /// Remembers an executed line, dropping an earlier copy of it.
     pub fn remember_command(&mut self, line: &str) {
+        self.registers.set_read_only(ReadOnly::Ex, line);
         if remember(&mut self.command_history, line) {
             self.history_generation += 1;
         }
@@ -664,6 +673,7 @@ impl Editor {
 
     /// Remembers a search, dropping an earlier copy of it.
     pub fn remember_search(&mut self, query: &str) {
+        self.registers.set_read_only(ReadOnly::Search, query);
         if remember(&mut self.search_history, query) {
             self.history_generation += 1;
         }

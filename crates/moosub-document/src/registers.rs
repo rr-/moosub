@@ -20,6 +20,9 @@
 //!   subtitle are smaller than a line, and go to `-` instead (but with
 //!   a register named, nowhere else);
 //! - `_` is the black hole: writes vanish, reads find nothing;
+//! - `.`, `:`, `/` and `%` are read-only: the last text inserted, the
+//!   last ex line, the last search and the file's name. A write to one
+//!   vanishes, as to `_`;
 //! - `+` and `*` are the OS clipboard. The frontend keeps `"` in step
 //!   with it (see `clipboard_sync` in the GUI), so they are other names
 //!   for `"`.
@@ -159,6 +162,32 @@ impl Register {
     }
 }
 
+/// The registers the editor fills itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReadOnly {
+    /// `.`: the text typed in the last insert.
+    Insert,
+    /// `:`: the last ex line.
+    Ex,
+    /// `/`: the last search.
+    Search,
+    /// `%`: the file's name.
+    File,
+}
+
+impl ReadOnly {
+    const ALL: [Self; 4] = [Self::Insert, Self::Ex, Self::File, Self::Search];
+
+    const fn index(self) -> usize {
+        match self {
+            Self::Insert => 0,
+            Self::Ex => 1,
+            Self::Search => 2,
+            Self::File => 3,
+        }
+    }
+}
+
 /// A register's name, as typed after `"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RegisterName {
@@ -173,6 +202,8 @@ pub enum RegisterName {
     SmallDelete,
     /// `_`.
     BlackHole,
+    /// `.`, `:`, `/` and `%`: what the editor keeps, read-only.
+    ReadOnly(ReadOnly),
     /// `a`-`z`, by their index from 0.
     Named(u8),
     /// `A`-`Z`: writes to the lowercase register add to it.
@@ -189,6 +220,10 @@ impl RegisterName {
             '1'..='9' => Self::Numbered(name as u8 - b'1'),
             '-' => Self::SmallDelete,
             '_' => Self::BlackHole,
+            '.' => Self::ReadOnly(ReadOnly::Insert),
+            ':' => Self::ReadOnly(ReadOnly::Ex),
+            '/' => Self::ReadOnly(ReadOnly::Search),
+            '%' => Self::ReadOnly(ReadOnly::File),
             'a'..='z' => Self::Named(name as u8 - b'a'),
             'A'..='Z' => Self::Append(name as u8 - b'A'),
             _ => return None,
@@ -212,6 +247,10 @@ impl RegisterName {
             Self::Numbered(at) => (b'1' + at) as char,
             Self::SmallDelete => '-',
             Self::BlackHole => '_',
+            Self::ReadOnly(ReadOnly::Insert) => '.',
+            Self::ReadOnly(ReadOnly::Ex) => ':',
+            Self::ReadOnly(ReadOnly::Search) => '/',
+            Self::ReadOnly(ReadOnly::File) => '%',
             Self::Named(at) => (b'a' + at) as char,
             Self::Append(at) => (b'A' + at) as char,
         }
@@ -245,6 +284,10 @@ pub struct Registers {
     numbered: [Register; 9],
     small: Register,
     named: [Register; 26],
+    /// `.`, `:`, `/` and `%`, by [`ReadOnly::index`].
+    read_only: [Register; 4],
+    /// What the insert going on has typed so far, for `.`.
+    inserting: String,
     /// The register `"` reads.
     points_at: Slot,
     /// What `_` reads.
@@ -260,7 +303,38 @@ impl Registers {
             RegisterName::Numbered(at) => self.slot(Slot::Numbered(at)),
             RegisterName::SmallDelete => &self.small,
             RegisterName::BlackHole => &self.empty,
+            RegisterName::ReadOnly(which) => &self.read_only[which.index()],
             RegisterName::Named(at) | RegisterName::Append(at) => self.slot(Slot::Named(at)),
+        }
+    }
+
+    /// Sets what a read-only register reads.
+    pub fn set_read_only(&mut self, which: ReadOnly, text: &str) {
+        self.read_only[which.index()].set_text(text, false);
+    }
+
+    /// An insert begins: `.` keeps the last one's text until it ends.
+    pub fn begin_insert(&mut self) {
+        self.inserting.clear();
+        // room for a line's worth, so typing it allocates nothing
+        self.inserting.reserve(256);
+    }
+
+    /// Text typed in the insert going on.
+    pub fn type_insert(&mut self, text: &str) {
+        self.inserting.push_str(text);
+    }
+
+    /// A backspace in the insert going on takes back the last character.
+    pub fn backspace_insert(&mut self) {
+        self.inserting.pop();
+    }
+
+    /// The insert ends: what it typed, if anything, is `.`.
+    pub fn end_insert(&mut self) {
+        if !self.inserting.is_empty() {
+            let text = std::mem::take(&mut self.inserting);
+            self.set_read_only(ReadOnly::Insert, &text);
         }
     }
 
@@ -305,13 +379,14 @@ impl Registers {
     }
 
     /// Every register that holds something, with its name, in vim's
-    /// order: `"`, `0` to `9`, `a` to `z`, then `-`.
+    /// order: `"`, `0` to `9`, `a` to `z`, then `-` and the read-only ones.
     pub fn filled(&self) -> impl Iterator<Item = (char, &Register)> {
         let names = [RegisterName::Unnamed, RegisterName::Yank]
             .into_iter()
             .chain((0..9).map(RegisterName::Numbered))
             .chain((0..26).map(RegisterName::Named))
-            .chain([RegisterName::SmallDelete]);
+            .chain([RegisterName::SmallDelete])
+            .chain(ReadOnly::ALL.map(RegisterName::ReadOnly));
         names
             .map(|name| (name.as_char(), self.get(name)))
             .filter(|(_, register)| !register.is_empty())
@@ -340,7 +415,7 @@ impl Registers {
     ) {
         let delete = kind == WriteKind::Delete;
         let (slot, append) = match name {
-            RegisterName::BlackHole => return,
+            RegisterName::BlackHole | RegisterName::ReadOnly(_) => return,
             RegisterName::Unnamed if delete && linewise => (Slot::Numbered(0), false),
             RegisterName::Unnamed if delete => (Slot::Small, false),
             RegisterName::Unnamed | RegisterName::Yank => (Slot::Yanked, false),

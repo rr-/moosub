@@ -382,6 +382,9 @@ impl Input<'_> {
         }
         let keymap = self.keymap;
         if let Some(binding) = keymap.get_exact(Mode::TextInsert, &[key]) {
+            if key == "<backspace>" {
+                self.core.editor.registers.backspace_insert();
+            }
             return self.binding(binding);
         }
         let editor = &mut self.core.editor;
@@ -390,8 +393,10 @@ impl Input<'_> {
         };
         if key == "<enter>" {
             edit.insert_newline();
+            editor.registers.type_insert("\n");
         } else if is_char(key) {
             edit.insert_text(key);
+            editor.registers.type_insert(key);
         } else {
             return self.global(key).unwrap_or(Ok(()));
         }
@@ -1147,6 +1152,33 @@ mod tests {
         m.press("\" + y w w \" * P");
         assert_eq!(register(&m, '"').0, "abc ");
         assert_eq!(edit(&m).0, "abc abc def");
+    }
+
+    #[test]
+    fn the_dot_register_is_the_last_insert() {
+        let mut m = Machine::editing("abc", 0);
+        m.press("i x y z <backspace> <esc> \" . P");
+        assert_eq!(register(&m, '.').0, "xy");
+        assert_eq!(edit(&m).0, "xxyyabc");
+    }
+
+    #[test]
+    fn the_colon_and_slash_registers_are_the_last_ex_line_and_search() {
+        let mut m = Machine::editing("abc", 0);
+        m.core.editor.remember_command("set scrolloff 3");
+        m.core.editor.remember_search("ab");
+        assert_eq!(register(&m, ':').0, "set scrolloff 3");
+        assert_eq!(register(&m, '/').0, "ab");
+        m.press("\" : P");
+        assert_eq!(edit(&m).0, "set scrolloff 3abc");
+    }
+
+    #[test]
+    fn a_read_only_register_takes_no_write() {
+        let mut m = Machine::editing("abc", 0);
+        m.core.editor.remember_search("ab");
+        m.press("\" / y y");
+        assert_eq!(register(&m, '/').0, "ab");
     }
 
     #[test]

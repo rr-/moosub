@@ -34,6 +34,7 @@ use crate::event_hook::{EventBus, MAX_ROUNDS, Outbox, Runaway};
 use crate::file_watch::{PathWatcher, WatchFailure};
 use crate::overlay::conflicts_overlay;
 use crate::recovery::{Recovery, RecoveryEvent, RecoverySource};
+use crate::registers::ReadOnly;
 use crate::settings::{SettingChanged, SettingId, SettingsStore};
 use crate::state::VimMode;
 use crate::theme::react_to_theme_change;
@@ -398,6 +399,17 @@ impl Buses {
                     .and_then(|open| open.document.source_path.as_deref())
             {
                 core.editor.remember_file(path);
+            }
+            if matches!(
+                event,
+                SessionEvent::ActiveDocumentChanged(_) | SessionEvent::PathChanged(_)
+            ) {
+                let name = core
+                    .documents
+                    .active()
+                    .and_then(|open| open.document.source_path.as_deref())
+                    .map_or_default(|path| path.to_string_lossy().into_owned());
+                core.editor.registers.set_read_only(ReadOnly::File, &name);
             }
             core.editor.changes.notify(event.topics());
             let topics = core.editor.services.media.follow(*event, &core.documents);
