@@ -173,6 +173,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `Y` | `field_yank_line` | yank the current line to the clipboard |
 | `p` | `smart_paste --after` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
 | `P` | `smart_paste --before` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
+| `R` | `enter_insert --replace` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `o` | `enter_insert --open-below` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `O` | `enter_insert --open-above` | enter insert mode, positioning the cursor per the given flag; --replace types over the text (vim's R) |
 | `V` | `enter_mode visual` | switch to the given editor mode |
@@ -224,7 +225,6 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `'A` | `start_field_edit actor --clear` | begin editing a subtitle field |
 | `'s` | `focus_field style` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
 | `'S` | `start_field_edit style --clear` | begin editing a subtitle field |
-| `R` | `play_current_subtitle` | play the video over the current subtitle's time range |
 | `]k` | `seek_to_keyframe --next` | seek the video to a nearby keyframe |
 | `[k` | `seek_to_keyframe --prev` | seek the video to a nearby keyframe |
 | `]c` | `seek_to_scene_change --next` | seek the video to a nearby scene change (found in the video band) |

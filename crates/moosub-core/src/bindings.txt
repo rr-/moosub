@@ -334,6 +334,8 @@ text_normal  yy         sub_yank_line
 text_normal  Y          field_yank_line
 text_normal  p          smart_paste --after
 text_normal  P          smart_paste --before
+# R types over the text, as vim's; playback is <a-p> and <a-r>
+text_normal  R          enter_insert --replace
 text_normal  o          enter_insert --open-below
 text_normal  O          enter_insert --open-above
 text_normal  V          enter_mode visual
@@ -448,7 +450,6 @@ visual  _          visual_apply sub_merge
 visual  J          relative 1
 visual  K          relative -1
 visual  V          enter_mode normal
-text_normal  R          play_current_subtitle
 
 # keys that mean something else right after an operator (d, c, y)
 text_operator  T          till -1

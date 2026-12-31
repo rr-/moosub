@@ -1162,6 +1162,29 @@ mod tests {
     }
 
     #[test]
+    fn normal_mode_s_p_and_r_edit_and_playback_has_its_own_keys() {
+        let keymap = load_keymap(BUNDLED_BINDINGS, "bindings.txt", &Anything).expect("loads");
+        let bound = |mode, key| target(keymap.get(mode, &[key])).map(str::to_owned);
+        assert_eq!(bound(Mode::TextNormal, "p").as_deref(), Some("smart_paste"));
+        assert_eq!(
+            bound(Mode::TextNormal, "R").as_deref(),
+            Some("enter_insert")
+        );
+        assert_eq!(bound(Mode::Timing, "p").as_deref(), Some("toggle_pause"));
+        assert_eq!(
+            bound(Mode::Timing, "r").as_deref(),
+            Some("play_current_subtitle")
+        );
+        for mode in [Mode::TextNormal, Mode::Timing] {
+            assert_eq!(bound(mode, "<a-p>").as_deref(), Some("toggle_pause"));
+            assert_eq!(
+                bound(mode, "<a-r>").as_deref(),
+                Some("play_current_subtitle")
+            );
+        }
+    }
+
+    #[test]
     fn the_bundled_bindings_load() {
         let keymap = load_keymap(BUNDLED_BINDINGS, "bindings.txt", &Anything).expect("loads");
         let lines = BUNDLED_BINDINGS
