@@ -19,6 +19,93 @@ moosub.command {
   end,
 }
 
+-- A line address as `:m` and `:t` take it, as a count of lines before the
+-- spot: `0` (the top), `3`, `.`, `$`, `+2`, `.-1`, `$-1`.
+local function address(cx, word)
+  local base, rest = word:match("^(%d+)(.*)$")
+  if base then
+    base = tonumber(base)
+  elseif word:sub(1, 1) == "." then
+    base, rest = cx:current() or 0, word:sub(2)
+  elseif word:sub(1, 1) == "$" then
+    base, rest = cx:count(), word:sub(2)
+  else
+    base, rest = cx:current() or 0, word
+  end
+  for sign, amount in rest:gmatch("([+-])(%d*)") do
+    amount = amount == "" and 1 or tonumber(amount)
+    base = base + (sign == "+" and amount or -amount)
+  end
+  if rest:gsub("[+-]%d*", "") ~= "" then
+    moosub.fail("Invalid address: " .. word)
+  end
+  return math.max(0, math.min(base, cx:count()))
+end
+
+moosub.command {
+  name = "sub_move_to",
+  description = "move the lines of the range (:m) to after the line given (0 for the top)",
+  aliases = { "m", "move" },
+  range = true,
+  args = { "dest" },
+  run = function(cx, args)
+    local first, last = cx:range()
+    if not first then return end
+    local dest = address(cx, args.dest)
+    if dest > first - 1 and dest < last then
+      moosub.fail("Cannot move a range of lines into itself")
+    end
+    if dest == first - 1 or dest == last then return end
+    local order = {}
+    if dest > last then
+      for i = last + 1, dest do order[#order + 1] = i end
+      for i = first, last do order[#order + 1] = i end
+      cx:permute(first, order)
+      cx:set_current(dest)
+    else
+      for i = first, last do order[#order + 1] = i end
+      for i = dest + 1, first - 1 do order[#order + 1] = i end
+      cx:permute(dest + 1, order)
+      cx:set_current(dest + last - first + 1)
+    end
+  end,
+}
+
+-- What a copied line takes from its original.
+local copied = {
+  "start_time", "end_time", "style", "actor", "layer", "margin_l",
+  "margin_r", "margin_v", "effect", "postprocess", "kind",
+}
+-- and the texts, as a multilingual document keeps them or not
+local copied_texts = { "texts", "neutral", "own_note" }
+local copied_text = { "text", "note" }
+
+moosub.command {
+  name = "sub_copy_to",
+  description = "copy the lines of the range (:t) to after the line given (0 for the top)",
+  aliases = { "t", "co", "copy" },
+  range = true,
+  args = { "dest" },
+  run = function(cx, args)
+    local first, last = cx:range()
+    if not first then return end
+    local dest = address(cx, args.dest)
+    local made = {}
+    for i = first, last do
+      local line, fields = cx:line(i), {}
+      for _, key in ipairs(copied) do fields[key] = line[key] end
+      for _, key in ipairs(next(line.texts) and copied_texts or copied_text) do
+        fields[key] = line[key]
+      end
+      made[#made + 1] = fields
+    end
+    for k, fields in ipairs(made) do
+      cx:insert(dest + k, fields)
+    end
+    cx:set_current(dest + #made)
+  end,
+}
+
 -- What `sort_subs` sorts by: its words, and the line field each reads.
 local sort_keys = {
   actor = "actor",

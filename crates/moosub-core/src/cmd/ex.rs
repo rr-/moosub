@@ -85,7 +85,18 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
         }
         return goto_address(core, &range);
     };
-    let args = &words[1..];
+    // `:1m$`, `:2t.`: the address is glued to the command
+    let (name, glued) = split_glued_address(name);
+    let glued_args: Vec<String>;
+    let args = match glued {
+        Some(address) => {
+            glued_args = std::iter::once(address.to_owned())
+                .chain(words[1..].iter().cloned())
+                .collect();
+            &glued_args[..]
+        }
+        None => &words[1..],
+    };
     let id = registry.resolve_ex(name).map_err(|error| match error {
         CommandError::Unknown(_) => unknown(),
         error => error,
@@ -128,6 +139,19 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
         open.document.subs.selection = None;
     }
     result
+}
+
+/// `:m` and `:t` (and `:move`, `:copy`, `:co`) with their address written
+/// right after: the command's name and the address.
+fn split_glued_address(word: &str) -> (&str, Option<&str>) {
+    for name in ["move", "copy", "co", "m", "t"] {
+        if let Some(rest) = word.strip_prefix(name)
+            && rest.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '$' | '+' | '-'))
+        {
+            return (name, Some(rest));
+        }
+    }
+    (word, None)
 }
 
 /// The words of a `:s` line: `substitute`, the pattern, the replacement

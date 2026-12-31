@@ -737,7 +737,9 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `style_set_fields` | replace a style by a Style: line, or by the edit popup's working copy |
 | `style_yank` | yank a style's definition (as an ASS Style: line) |
 | `styles` | open the style list popup |
+| `sub_copy_to` | copy the lines of the range (:t) to after the line given (0 for the top) |
 | `sub_merge_karaoke` | merge the selected subtitles, adding karaoke tags between them |
+| `sub_move_to` | move the lines of the range (:m) to after the line given (0 for the top) |
 | `sub_split_karaoke` | split the selected subtitles on their karaoke (\k) tags |
 | `substitute` | replace a regex in the subtitles' text (:s/pattern/replacement/gi) |
 | `theme` | show or change the active theme |

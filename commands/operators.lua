@@ -42,6 +42,7 @@ end
 
 moosub.operator {
   name = "sub_merge",
+  aliases = { "j", "join" },
   description = "merge the subtitle lines covered by a motion or selection",
   args = {},
   run = function(cx, span)
