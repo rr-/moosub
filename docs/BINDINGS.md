@@ -173,6 +173,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `ap` | `around_paragraph` | select the paragraph under the cursor and the blank rows after it |
 | `it` | `inner_tag` | select the contents of the enclosing tag block |
 | `at` | `around_tag` | select the enclosing tag block with its tags |
+| `gn` | `search_match` | select the search match under or after the cursor |
+| `gN` | `search_match_back` | select the search match under or before the cursor |
 | `v` | `enter_field_visual` | enter visual mode, anchoring the selection at the cursor |
 | `<c-v>` | `visual_block` | block visual mode (vim's <c-v>): select columns over the rows of the field; d, y, c, I and A work on every row of it |
 | `gv` | `reselect_visual` | select the last visual selection again (vim's gv): from text normal mode the field's or the lines', whichever was left last; the lines' from timing mode |

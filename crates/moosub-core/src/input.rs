@@ -60,6 +60,9 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     // the current line may have changed outside a key (a click, a plugin):
     // the key goes to the edit on the line that is current
     core.sync_merged_edit();
+    if let Some(edit) = core.editor.modal.field_edit.as_mut() {
+        edit.sync_search(&core.editor.search);
+    }
     repeat::before_key(core, key);
     core.editor.modal.macros.push_key(key);
     let before = Snapshot::take(core);
@@ -3868,6 +3871,33 @@ mod tests {
         m.press("n");
         assert_eq!(m.current(), Some(0));
         assert_eq!(m.core.editor.search.highlighted(), "baka");
+    }
+
+    #[test]
+    fn cgn_changes_the_next_match_and_dot_goes_on() {
+        let mut m = with_texts(&["a cat, a cat and a cat", "cat"]);
+        m.press("/ c a t <enter> <esc> 0");
+        assert_eq!(m.core.editor.search.query, "cat");
+        m.press("c g n d o g <esc>");
+        assert_eq!(edit(&m).0, "a dog, a cat and a cat");
+        m.press(".");
+        assert_eq!(edit(&m).0, "a dog, a dog and a cat");
+        m.press(".");
+        assert_eq!(edit(&m).0, "a dog, a dog and a dog");
+        // nothing left in the subtitle: nothing changes
+        m.press(".");
+        assert_eq!(edit(&m).0, "a dog, a dog and a dog");
+    }
+
+    #[test]
+    fn gn_takes_the_match_under_the_cursor_and_gn_capital_the_one_before() {
+        let mut m = with_texts(&["one cat two cat three"]);
+        m.press("/ c a t <enter> <esc> 0 l l l l l");
+        // on the first match
+        m.press("d g n");
+        assert_eq!(edit(&m).0, "one  two cat three");
+        m.press("$ d g N");
+        assert_eq!(edit(&m).0, "one  two  three");
     }
 
     // search_word

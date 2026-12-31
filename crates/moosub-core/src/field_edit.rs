@@ -32,6 +32,7 @@ use std::sync::Arc;
 
 use crate::disk_merge::{EditField, LineField};
 use crate::document::{SearchField, SubsNamespace, SubtitleLine};
+use crate::state::SearchState;
 
 /// The field of a line an edit types into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -213,6 +214,10 @@ pub struct FieldEdit {
     pub preferred_col: Option<usize>,
     pub pending_find: Option<PendingFind>,
     pub last_find: Option<LastFind>,
+    /// The editor's last search and its direction, copied in before each
+    /// key ([`Self::sync_search`]) for `gn`, which a motion's range
+    /// can't otherwise see.
+    pub search: SearchState,
     /// `r` waiting for its character, with its count.
     pub pending_replace_count: Option<u32>,
     /// Visual mode's other end, a byte offset like the cursor
@@ -286,6 +291,7 @@ impl FieldEdit {
             preferred_col: None,
             pending_find: None,
             last_find: None,
+            search: SearchState::default(),
             pending_replace_count: None,
             visual_anchor: None,
             pending_replace_visual: false,
@@ -465,6 +471,13 @@ impl FieldEdit {
     /// Visual mode's other end, if visual mode is on.
     pub const fn visual_anchor(&self) -> Option<usize> {
         self.visual_anchor
+    }
+
+    /// Takes `search` as the last search, for `gn`.
+    pub fn sync_search(&mut self, search: &SearchState) {
+        if self.search != *search {
+            self.search.clone_from(search);
+        }
     }
 
     /// Sets visual mode's other end, floored to a character boundary.

@@ -301,6 +301,8 @@ text_normal  ip     inner_paragraph
 text_normal  ap     around_paragraph
 text_normal  it     inner_tag
 text_normal  at     around_tag
+text_normal  gn     search_match
+text_normal  gN     search_match_back
 text_normal  v      enter_field_visual
 text_normal  <c-v>  visual_block
 text_normal  gv     reselect_visual

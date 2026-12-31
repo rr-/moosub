@@ -66,3 +66,9 @@ line. Left out: the `c` flag.
 
 `g*` and `g#` search for the word under the cursor as `*` and `#` do,
 without the word boundaries.
+
+`gn` and `gN` take the last search's match under the cursor, else the next
+(the previous) one, as a text object: `cgn` changes it, `dgn` deletes it,
+and `.` repeats that on the match after. They look only in the text being
+edited, wrapping round its ends. In normal mode they move the cursor to the
+match's start rather than start visual mode.
