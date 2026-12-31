@@ -12,8 +12,7 @@ command!(
     RepeatChange,
     AsTopLevel,
     "repeat_change",
-    "repeat the last change (count times)",
-    requires_count
+    "repeat the last change (a count replaces the one it was typed with)"
 );
 
 impl ParseArgs for RepeatChange {
@@ -26,7 +25,7 @@ impl ParseArgs for RepeatChange {
 
 impl TopLevel for RepeatChange {
     fn run(&self, top: Top<'_>, count: Option<u32>, (): ()) -> CommandResult {
-        repeat(top.core, top.registry, count.unwrap_or(1))
+        repeat(top.core, top.registry, count)
     }
 }
 

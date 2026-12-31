@@ -653,11 +653,15 @@ impl Input<'_> {
 
     /// A count typed before any key of a binding.
     fn count(&mut self, key: &str) -> bool {
-        let input = &mut self.core.editor.modal.input;
-        match digit(key) {
-            Some(digit) if input.keys.is_empty() => input.push_digit(digit, false),
+        let modal = &mut self.core.editor.modal;
+        let counted = match digit(key) {
+            Some(digit) if modal.input.keys.is_empty() => modal.input.push_digit(digit, false),
             _ => false,
+        };
+        if counted {
+            modal.repeat.mark_count();
         }
+        counted
     }
 
     /// A digit after a prefix key is a count (`S2.`) unless some binding
@@ -676,7 +680,11 @@ impl Input<'_> {
         let keys = input.keys.as_slice();
         let bound = self.keymap.get(mode, keys).is_some() || self.keymap.is_prefix(mode, keys);
         input.keys.pop();
-        !bound && input.push_digit(digit, true)
+        let counted = !bound && input.push_digit(digit, true);
+        if counted {
+            editor.modal.repeat.mark_count();
+        }
+        counted
     }
 
     fn binding(&mut self, binding: &Binding) -> CommandResult {
@@ -2315,6 +2323,8 @@ mod tests {
         let cases = [
             ("x .", ("cdef gh", 0)),
             ("x 2 .", ("def gh", 0)),
+            ("2 x .", ("ef gh", 0)),
+            ("2 x 1 .", ("def gh", 0)),
             ("d w .", ("", 0)),
             ("x l l .", ("bcef gh", 2)),
             ("x u .", ("bcdef gh", 0)),
@@ -2325,6 +2335,22 @@ mod tests {
             let mut m = Machine::editing("abcdef gh", 0);
             m.press(keys);
             assert_eq!(m.field(), expected, "{keys}");
+        }
+    }
+
+    #[test]
+    fn a_count_on_repeat_change_replaces_the_changes_count() {
+        // as nvim: 3dw then 2. deletes five words, not nine
+        let cases = [
+            ("3 d w 2 .", "f g h i"),
+            ("2 d 2 w 3 .", "h i"),
+            ("d 2 w .", "e f g h i"),
+            ("\" a 2 d w 3 .", "f g h i"),
+        ];
+        for (keys, expected) in cases {
+            let mut m = Machine::editing("a b c d e f g h i", 0);
+            m.press(keys);
+            assert_eq!(m.field().0, expected, "{keys}");
         }
     }
 

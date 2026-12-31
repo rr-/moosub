@@ -11,8 +11,9 @@
 //!
 //! Repeating feeds the keys to [`dispatch_key`] again, so each repeat is
 //! the same undo steps as the original and goes where the cursor is now.
-//! A count repeats it that many times (vim's `3.` instead replaces the
-//! original count).
+//! The digits the key loop took as a count are tagged as such, so a count
+//! on the repeat replaces them, as in vim: `3dw` then `2.` deletes two
+//! words, and `x` then `3.` three characters.
 //!
 //! The keys go into one reused buffer, each tagged and ended by a NUL,
 //! so recording a key allocates nothing once the buffer has grown.
@@ -27,6 +28,8 @@ use crate::state::VimMode;
 
 pub(super) const KEY: char = 'k';
 pub(super) const TEXT: char = 't';
+/// A key the key loop took as (a digit of) a count.
+const COUNT: char = 'n';
 const END: char = '\0';
 
 /// One recorded step of a change.
@@ -34,6 +37,8 @@ const END: char = '\0';
 pub enum Recorded<'a> {
     Key(&'a str),
     Text(&'a str),
+    /// A key that was a digit of a count.
+    Count(&'a str),
 }
 
 #[derive(Debug, Default)]
@@ -75,6 +80,20 @@ impl ChangeRecorder {
         self.push(TEXT, text);
     }
 
+    /// Tags the key recorded last as a digit of a count.
+    pub fn mark_count(&mut self) {
+        if !self.is_recording() {
+            return;
+        }
+        let body = self.current.strip_suffix(END).unwrap_or(&self.current);
+        let start = body.rfind(END).map_or(0, |end| end + END.len_utf8());
+        if self.current[start..].starts_with(KEY) {
+            let mut tag = [0; 4];
+            self.current
+                .replace_range(start..start + KEY.len_utf8(), COUNT.encode_utf8(&mut tag));
+        }
+    }
+
     /// Stops recording: what was recorded becomes the last change when
     /// the document is no longer at the edit count recording began at.
     fn end(&mut self, edits: u64) {
@@ -106,6 +125,7 @@ pub(super) fn steps(recorded: &str) -> impl Iterator<Item = Recorded<'_>> {
         .filter_map(|step| match step.chars().next()? {
             KEY => Some(Recorded::Key(&step[1..])),
             TEXT => Some(Recorded::Text(&step[1..])),
+            COUNT => Some(Recorded::Count(&step[1..])),
             _ => None,
         })
 }
@@ -141,8 +161,15 @@ pub(super) fn after_key(core: &mut Core) {
 /// Feeds the steps in `recorded` to the editor once; the first failing
 /// key stops it.
 pub(super) fn play(core: &mut Core, registry: &Registry, recorded: &str) -> CommandResult {
+    play_steps(core, registry, recorded, true)
+}
+
+/// [`play`], leaving out the count's digits unless `counts`.
+fn play_steps(core: &mut Core, registry: &Registry, recorded: &str, counts: bool) -> CommandResult {
     steps(recorded).try_for_each(|step| match step {
         Recorded::Key(key) => dispatch_key(core, registry, key),
+        Recorded::Count(key) if counts => dispatch_key(core, registry, key),
+        Recorded::Count(_) => Ok(()),
         Recorded::Text(text) => {
             core.editor.type_text(text);
             Ok(())
@@ -150,10 +177,11 @@ pub(super) fn play(core: &mut Core, registry: &Registry, recorded: &str) -> Comm
     })
 }
 
-/// Plays the last change `count` times; the first failing key stops it.
-/// A selection is no place to repeat a change from (vim's `.` does
-/// nothing in visual mode), so there it does nothing.
-pub fn repeat(core: &mut Core, registry: &Registry, count: u32) -> CommandResult {
+/// Plays the last change, with `count` in place of the count it was
+/// typed with; the first failing key stops it. A selection is no place
+/// to repeat a change from (vim's `.` does nothing in visual mode), so
+/// there it does nothing.
+pub fn repeat(core: &mut Core, registry: &Registry, count: Option<u32>) -> CommandResult {
     let recorded = core.editor.modal.repeat.last.clone();
     let visual = matches!(
         core.editor.modal.mode,
@@ -163,7 +191,14 @@ pub fn repeat(core: &mut Core, registry: &Registry, count: u32) -> CommandResult
         return Ok(());
     }
     core.editor.modal.repeat.replaying = true;
-    let result = (0..count).try_for_each(|_| play(core, registry, &recorded));
+    let result = match count {
+        None => play(core, registry, &recorded),
+        Some(count) => count
+            .to_string()
+            .chars()
+            .try_for_each(|digit| dispatch_key(core, registry, digit.encode_utf8(&mut [0; 4])))
+            .and_then(|()| play_steps(core, registry, &recorded, false)),
+    };
     let state = &mut core.editor.modal.repeat;
     state.replaying = false;
     // the key that asked for the repeat is no change of its own
