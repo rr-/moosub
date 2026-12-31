@@ -22,10 +22,12 @@ release ([export](docs/EXPORT.md)).
   it, and boundaries snap to them. Karaoke is timed per syllable, and
   `:snap` fits a shared opening or ending onto each episode's cuts.
 - Editing is modal like vim, in the grid (`d3j`, `P`) and inside a line
-  (`ci"`). Everything else is one of 200-odd `:` commands, with counts,
-  ranges and completion. New to modal editing? `:tutor` walks
-  through it; coming from Aegisub, [AEGISUB.md](docs/AEGISUB.md) maps
-  the habits over, and [BINDINGS.md](docs/BINDINGS.md) lists every key.
+  (`ci"`): a subtitle is vim's line and its `\N` rows the screen lines,
+  so `j` goes by subtitle and `gj` by row. Everything else is one of
+  200-odd `:` commands, with counts, ranges and completion. New to
+  modal editing? `:tutor` walks through it; coming from Aegisub,
+  [AEGISUB.md](docs/AEGISUB.md) maps the habits over, and
+  [BINDINGS.md](docs/BINDINGS.md) lists every key.
 - The grid colours reading speed as you type, and the problems list
   collects spelling mistakes in every language, unclosed quotes and a
   show's own checks.

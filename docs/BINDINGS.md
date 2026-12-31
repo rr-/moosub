@@ -45,7 +45,7 @@ Every mode, where the mode doesn't bind the key itself (text insert and the comm
 
 ## text_normal
 
-Normal mode, the one the editor starts in: the current line's text is edited in place, vim's normal-mode keys move and change it, and the grid's keys move between lines.
+Normal mode, the one the editor starts in: the current line's text is edited in place, vim's normal-mode keys move and change it, and the grid's keys move between lines. A subtitle is vim's line and its rows (`\N`) are the screen lines: `j`, `k`, `dd`, `p`, `0`, `$`, `A` and `o` take whole subtitles, `gj`, `gk`, `g0` and `g$` go by row. To make `j` and `k` go by row, add `text_normal j row_down` and `text_normal k row_up` to your `bindings.txt`.
 
 | Keys | Runs | Does |
 | --- | --- | --- |
@@ -479,7 +479,7 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 
 ## visual
 
-A selection of whole lines (`V`).
+A selection of whole lines (`V`): `J` joins them into one, `gJ` without the space.
 
 | Keys | Runs | Does |
 | --- | --- | --- |

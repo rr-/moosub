@@ -19,7 +19,10 @@ const MODES: &[(&str, &str)] = &[
         "text_normal",
         "Normal mode, the one the editor starts in: the current line's text is edited in \
          place, vim's normal-mode keys move and change it, and the grid's keys move between \
-         lines.",
+         lines. A subtitle is vim's line and its rows (`\\N`) are the screen lines: `j`, \
+         `k`, `dd`, `p`, `0`, `$`, `A` and `o` take whole subtitles, `gj`, `gk`, `g0` and \
+         `g$` go by row. To make `j` and `k` go by row, add `text_normal j row_down` and \
+         `text_normal k row_up` to your `bindings.txt`.",
     ),
     ("text_insert", "Typing into a field (`i`, `a`, `o` ...)."),
     ("text_visual", "A selection inside a field (`v`)."),
@@ -31,7 +34,10 @@ const MODES: &[(&str, &str)] = &[
         "timing",
         "Timing mode (`T`): the spectrogram and the video take the keys.",
     ),
-    ("visual", "A selection of whole lines (`V`)."),
+    (
+        "visual",
+        "A selection of whole lines (`V`): `J` joins them into one, `gJ` without the space.",
+    ),
     (
         "command_line",
         "The `:` command line, and the `/` search prompt.",

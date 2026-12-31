@@ -33,8 +33,8 @@ Style: Default,Arial,64.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
   note: You are reading the note column. <tab> and <s-tab> step between the text and the note (and through every language a multilingual file has).
 
 0:00:25.000 0:00:30.000 Default | Tutor
-  en: Press o to open a new text line below this one, type something, then <esc>.
-  note: A subtitle can hold several text lines. dd deletes the current one; on a subtitle with no text left it deletes the subtitle.
+  en: Press o to open a new line below this one, type something, then <esc>.
+  note: A subtitle is vim's line: j, k, dd, yy and p take whole subtitles, ddp swaps two. Its text rows (\N) are the screen lines: gj and gk go by row, g0 and g$ to a row's ends. In normal mode p puts, R types over the text, and <a-p> and <a-r> play.
 
 0:00:30.000 0:00:35.000 Default | Tutor
   en: Type 3<enter> to jump to the third line, then G to the last one and gg back.
