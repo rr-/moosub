@@ -305,6 +305,12 @@ impl Keymap {
         None
     }
 
+    /// The `Any` binding of `keys` alone, for the modes that look their
+    /// own bindings up with [`Keymap::get_exact`].
+    pub fn get_any<K: AsRef<str>>(&self, keys: &[K]) -> Option<&Binding> {
+        self.exact(Mode::Any, keys)
+    }
+
     /// Whether `keys` start a longer binding in `mode`, its parents or `Any`.
     pub fn is_prefix<K: AsRef<str>>(&self, mode: Mode, keys: &[K]) -> bool {
         if keys.is_empty() {

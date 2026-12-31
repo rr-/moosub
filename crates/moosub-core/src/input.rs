@@ -226,7 +226,9 @@ impl Input<'_> {
     }
 
     /// A binding of mode `any` for this single key, unless the mode binds
-    /// the key itself.
+    /// the key itself. The command line and text insert look `any` up only
+    /// here, so its sequences, which would hold the typed text back, are
+    /// not theirs; the other modes take them with their own sequences.
     fn global(&mut self, key: &str) -> Option<CommandResult> {
         let mode = self.core.editor.modal.mode.keymap_mode();
         let keymap = self.keymap;
@@ -370,7 +372,12 @@ impl Input<'_> {
             return self.text_operator(mode);
         }
         let keys = input.keys.as_slice();
-        if let Some(binding) = keymap.get_exact(mode, keys) {
+        // an `any` sequence (`<c-w>+`) where the mode binds none; its
+        // single keys ran in `global`
+        if let Some(binding) = keymap
+            .get_exact(mode, keys)
+            .or_else(|| keymap.get_any(keys))
+        {
             return self.binding(binding);
         }
         if !keymap.is_prefix(mode, keys) {
