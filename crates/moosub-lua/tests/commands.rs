@@ -1356,6 +1356,17 @@ mod lines {
         }
     }
 
+    #[test]
+    fn sort_subs_without_a_selection_sorts_every_line() {
+        let (mut core, registry, _plugins) = numbered(3);
+        for (index, start) in [30, 10, 20].into_iter().enumerate() {
+            subs(&mut core).line_mut(index).start_time_ms = start;
+        }
+        subs(&mut core).selection = None;
+        run(&mut core, &registry, "sort_subs start");
+        assert_eq!(texts(&core), ["1", "2", "0"]);
+    }
+
     fn actors(core: &mut Core) -> Vec<String> {
         subs(core).iter().map(|line| line.actor.clone()).collect()
     }
@@ -1384,15 +1395,13 @@ mod lines {
     }
 
     #[test]
-    fn sort_subs_warns_without_a_selection_to_sort() {
+    fn sort_subs_warns_when_one_row_would_be_sorted() {
         let (mut core, registry, _plugins) = numbered(3);
-        run(&mut core, &registry, "sort_subs start");
-        assert_eq!(core.editor.flash.as_deref(), Some("No visual selection"));
         subs(&mut core).selection = Some(Selection::range(1, 1));
         run(&mut core, &registry, "sort_subs start");
         assert_eq!(
             core.editor.flash.as_deref(),
-            Some("Only 1 row selected, nothing to sort")
+            Some("Only 1 row selected, nothing to sort (give a range: :%sort_subs)")
         );
     }
 

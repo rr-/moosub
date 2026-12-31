@@ -117,7 +117,7 @@ local sort_keys = {
 
 moosub.command {
   name = "sort_subs",
-  description = "sort the visually selected subtitles by a given field",
+  description = "sort the selected subtitles (a range, a visual selection, else all) by a given field",
   range = true,
   args = {
     { "field", choices = { "actor", "end", "layer", "start", "style" } },
@@ -126,13 +126,11 @@ moosub.command {
   run = function(cx, args)
     local key = sort_keys[args.field]
     if cx:count() == 0 then return end
+    -- a visual selection or a range (`:2,5sort_subs`); else every line
     local first, last = cx:visual()
-    if not first then
-      cx:flash("No visual selection")
-      return
-    end
+    if not first then first, last = 1, cx:count() end
     if first == last then
-      cx:flash("Only 1 row selected, nothing to sort")
+      cx:flash("Only 1 row selected, nothing to sort (give a range: :%sort_subs)")
       return
     end
     local keys, order = {}, {}
