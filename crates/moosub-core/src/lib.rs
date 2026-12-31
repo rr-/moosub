@@ -39,6 +39,7 @@ pub use moosub_text::karaoke;
 pub mod key_observer;
 pub mod keymap;
 pub mod list_popup;
+pub mod marks;
 pub mod media;
 pub use moosub_document::media_entries;
 pub mod merged_edit;

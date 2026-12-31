@@ -58,6 +58,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<c-.>` | `repeat_change` | repeat the last change (a count replaces the one it was typed with) |
 | `m` | `await_char mark` | run a command with the next key typed as its argument |
 | `` ` `` | `await_char goto_mark` | run a command with the next key typed as its argument |
+| `'` | `await_char goto_mark_line` | run a command with the next key typed as its argument |
 | `q` | `record_macro` | record keys into a register (upper case appends), or stop recording |
 | `@` | `await_char play_macro` | run a command with the next key typed as its argument |
 | `<c-o>` | `jump_older` | go back to the line an earlier jump left (count times) |
@@ -221,10 +222,10 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `#` | `search_word --backward` | search for the word under the text cursor, as vim's * and # |
 | `n` | `search_next` | move to the next search match, in the search's direction |
 | `N` | `search_previous` | move to the previous search match, against the search's direction |
-| `'a` | `focus_field actor` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
-| `'A` | `start_field_edit actor --clear` | begin editing a subtitle field |
-| `'s` | `focus_field style` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
-| `'S` | `start_field_edit style --clear` | begin editing a subtitle field |
+| `-a` | `focus_field actor` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
+| `-A` | `start_field_edit actor --clear` | begin editing a subtitle field |
+| `-s` | `focus_field style` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
+| `-S` | `start_field_edit style --clear` | begin editing a subtitle field |
 | `]k` | `seek_to_keyframe --next` | seek the video to a nearby keyframe |
 | `[k` | `seek_to_keyframe --prev` | seek the video to a nearby keyframe |
 | `]c` | `seek_to_scene_change --next` | seek the video to a nearby scene change (found in the video band) |
@@ -239,8 +240,10 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `{` | `goto_silence -1` | move to the next or previous gap between subtitle lines |
 | `<lt>` | `seek_relative -0.5 --seconds` | seek the video by a relative amount of frames or time |
 | `<gt>` | `seek_relative 0.5 --seconds` | seek the video by a relative amount of frames or time |
-| `-` | `zoom_waveform 1 --seconds` | zoom the waveform view by a relative time span |
-| `=` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
+| `<c-->` | `zoom_waveform 1 --seconds` | zoom the waveform view by a relative time span |
+| `<c-=>` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
+| `<c-+>` | `zoom_waveform -1 --seconds` | zoom the waveform view by a relative time span |
+| `<c-0>` | `reset_waveform_zoom` | reset the waveform view's zoom and scroll to the defaults |
 | `H` | `seek_relative -5 --seconds` | seek the video by a relative amount of frames or time |
 | `L` | `seek_relative 5 --seconds` | seek the video by a relative amount of frames or time |
 | `<bar>` | `split_sub` | split the subtitle at the current or given pts |

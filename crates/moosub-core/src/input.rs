@@ -40,10 +40,11 @@ use crate::changes::{Snapshot, Topic};
 use crate::cmd::field_base::replace_pending;
 use crate::cmd::{self, Argv, CommandError, CommandId, CommandResult, Registry, Span};
 use crate::document::subs_query::ensure_visual_selection;
-use crate::editor::InputState;
+use crate::editor::{CharPrompt, InputState};
 use crate::field_edit::FieldEdit;
 use crate::key_observer::KeyPress;
 use crate::keymap::{Binding, CommandKind, Keymap, Mode, literal_key, unwrap_move};
+use crate::marks;
 use crate::registers::RegisterName;
 use crate::session::Core;
 use crate::state::VimMode;
@@ -61,6 +62,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     repeat::before_key(core, key);
     core.editor.modal.macros.push_key(key);
     let before = Snapshot::take(core);
+    let marks_before = marks::before_key(core);
     let mode = core.editor.modal.mode.keymap_mode();
     let ran = core.editor.modal.chord.ran_count();
     let mut input = Input {
@@ -89,6 +91,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
         result
     };
     input.core.sync_merged_edit();
+    marks::after_key(input.core, &marks_before);
     repeat::after_key(input.core);
     macros::after_key(input.core);
     before.announce(input.core);
@@ -181,6 +184,19 @@ const fn is_text(mode: VimMode) -> bool {
         mode,
         VimMode::TextNormal | VimMode::TextInsert | VimMode::TextVisual
     )
+}
+
+/// Whether a binding runs `await_char` for a motion on the lines
+/// (`` `{a-z} ``), which may follow an operator.
+fn awaits_motion(registry: &Registry, target: &str, args: &[String]) -> bool {
+    target == "await_char"
+        && args
+            .first()
+            .and_then(|motion| registry.resolve(motion))
+            .is_some_and(|id| {
+                let handler = &registry.entry(id).handler;
+                handler.kind() == CommandKind::Motion && !handler.is_field_motion()
+            })
 }
 
 /// Two counts typed around an operator multiply (`2d3w`).
@@ -502,6 +518,13 @@ impl Input<'_> {
         let binding = keymap
             .get_exact(Mode::TextOperator, keys)
             .or_else(|| keymap.get_exact(mode, keys));
+        // a mark (`` d`a ``): the operator waits on with the motion's
+        // character
+        if let Some(binding @ Binding::Command { target, args, .. }) = binding
+            && awaits_motion(self.registry, target, args)
+        {
+            return self.binding(binding);
+        }
         let Some(
             motion @ Binding::Command {
                 kind: CommandKind::Motion,
@@ -585,6 +608,11 @@ impl Input<'_> {
                     self.ran(motion);
                     return self.apply_operator(target, args);
                 }
+                Some(binding @ Binding::Command { target, args, .. })
+                    if awaits_motion(self.registry, target, args) =>
+                {
+                    return self.binding(binding);
+                }
                 _ if keymap.is_prefix(Mode::Timing, keys) => return Ok(()),
                 // like vim, a key that is no motion cancels the operator
                 _ => {
@@ -634,13 +662,20 @@ impl Input<'_> {
 
     /// The key `await_char` waits for: a character runs its command with
     /// it, any other key just drops the wait. `None` while nothing waits.
+    /// After an operator, the motion it waits for (`` d`a ``) runs it.
     fn char_prompt_key(&mut self, key: &str) -> Option<CommandResult> {
         let input = &mut self.core.editor.modal.input;
         let prompt = input.char_prompt.take()?;
-        input.clear();
-        let Some(character) = single_char(key).or_else(|| named_char(key)) else {
+        let operator = input.operator.command;
+        let character = single_char(key).or_else(|| named_char(key));
+        let Some(character) = character.filter(|_| operator.is_none()) else {
+            if let (Some(operator), Some(character)) = (operator, character) {
+                return Some(self.operator_to_awaited(operator, prompt, character));
+            }
+            self.core.editor.finish_operator();
             return Some(Ok(()));
         };
+        input.clear();
         let word = [character.to_string()];
         Some(cmd::run(
             self.core,
@@ -649,6 +684,36 @@ impl Input<'_> {
             prompt.count,
             Argv::Words(&word),
         ))
+    }
+
+    /// Runs `operator` up to where the awaited motion goes with
+    /// `character` (`` d`a ``, `y'a`): a line operator on the lines, a
+    /// field operator on what [`cmd::apply_field_operator_to_motion`]
+    /// spans.
+    fn operator_to_awaited(
+        &mut self,
+        operator: CommandId,
+        prompt: CharPrompt,
+        character: char,
+    ) -> CommandResult {
+        let word = [character.to_string()];
+        let motion = self.registry.entry(prompt.command).spec.name.to_string();
+        let input = &mut self.core.editor.modal.input;
+        if self.core.editor.modal.mode == VimMode::OpPending {
+            input.count = prompt.count;
+            return self.apply_operator(&motion, &word);
+        }
+        let count = resolve_count(input.operator.count, prompt.count);
+        input.clear();
+        cmd::apply_field_operator_to_motion(
+            self.core,
+            self.registry,
+            operator,
+            prompt.command,
+            count,
+            Argv::Words(&word),
+        )
+        .map(drop)
     }
 
     /// A count typed before any key of a binding.
@@ -2327,9 +2392,115 @@ mod tests {
         let mut m = Machine::editing("abc", 0);
         m.press("x m z <c-.>");
         assert_eq!(m.field(), ("c", 0));
-        assert!(m.core.editor.marks.contains_key(&'z'));
+        assert!(m.core.editor.marks.get('z').is_some());
         m.press("m <esc>");
         assert_eq!(m.mode(), VimMode::TextNormal);
+    }
+
+    /// Where the cursor is: the current line, and the text cursor's byte.
+    fn spot(m: &Machine) -> (Option<usize>, usize) {
+        (m.current(), edit(m).1)
+    }
+
+    #[test]
+    fn backtick_goes_to_the_marks_column_and_quote_to_its_first_non_blank() {
+        let mut m = with_texts(&["  ab cd", "xyz"]);
+        m.press("w l m a j");
+        assert_eq!(spot(&m), (Some(1), 2));
+        m.press("` a");
+        assert_eq!(spot(&m), (Some(0), 3));
+        m.press("j ' a");
+        assert_eq!(spot(&m), (Some(0), 2));
+        m.press("' b");
+        assert_eq!(m.core.editor.flash.as_deref(), Some("mark not set: b"));
+    }
+
+    #[test]
+    fn two_quotes_or_backticks_go_back_to_before_the_last_jump() {
+        let mut m = with_texts(&["a", "bcd", "e", "f"]);
+        m.press("j l l m a G");
+        assert_eq!(spot(&m), (Some(3), 0));
+        m.press("` `");
+        assert_eq!(spot(&m), (Some(1), 2));
+        m.press("' '");
+        assert_eq!(spot(&m), (Some(3), 0));
+        // a jump within the line is one too
+        m.press("` a 0 ` a ` `");
+        assert_eq!(spot(&m), (Some(1), 0));
+    }
+
+    #[test]
+    fn operators_span_up_to_a_mark() {
+        let cases = [
+            ("j m a j j d ' a", vec!["a"], (Some(0), 0)),
+            (
+                "j j j m a k k y ' a p",
+                vec!["a", "bcdef", "bcdef", "e", "f", "e", "f"],
+                (Some(2), 0),
+            ),
+            (
+                "j l m a l l l d ` a",
+                vec!["a", "bf", "e", "f"],
+                (Some(1), 1),
+            ),
+            (
+                "j l l l l m a 0 l c ` a X <esc>",
+                vec!["a", "bXf", "e", "f"],
+                (Some(1), 1),
+            ),
+            ("m a j d ` a", vec!["e", "f"], (Some(0), 0)),
+            ("j d ` z", vec!["a", "bcdef", "e", "f"], (Some(1), 0)),
+        ];
+        for (keys, texts, at) in cases {
+            let mut m = with_texts(&["a", "bcdef", "e", "f"]);
+            m.press(keys);
+            assert_eq!(m.texts(), texts, "{keys}");
+            assert_eq!(spot(&m), at, "{keys}");
+            assert_eq!(m.mode(), VimMode::TextNormal, "{keys}");
+        }
+    }
+
+    #[test]
+    fn timing_modes_line_operators_go_up_to_a_mark() {
+        let mut m = Machine::timing(4);
+        m.press("m a j j d ` a");
+        assert_eq!(m.texts(), ["line 3"]);
+        assert_eq!(m.mode(), VimMode::Timing);
+    }
+
+    #[test]
+    fn the_special_marks_are_set_as_vims() {
+        let cases = [
+            // the last change
+            ("j l l x k ` .", (Some(1), 2)),
+            // where insert mode was left, before <esc> stepped back
+            ("j A X Y <esc> k ` ^", (Some(1), 6)),
+            // the last visual selection's ends
+            ("j l v l l <esc> 0 ` <lt>", (Some(1), 1)),
+            ("j l v l l <esc> 0 ` <gt>", (Some(1), 3)),
+            ("j V j <esc> ` <lt>", (Some(1), 0)),
+            ("j V j <esc> ` <gt>", (Some(2), 0)),
+            // what an operator took
+            ("j l y e 0 ` [", (Some(1), 1)),
+            ("j l y e 0 ` ]", (Some(1), 4)),
+            ("j y j G ' ]", (Some(2), 0)),
+            // m sets them too
+            ("j l m [ 0 ` [", (Some(1), 1)),
+        ];
+        for (keys, at) in cases {
+            let mut m = with_texts(&["a", "bcdef", "e", "f"]);
+            m.press(keys);
+            assert_eq!(spot(&m), at, "{keys}");
+        }
+    }
+
+    #[test]
+    fn dash_a_and_dash_s_focus_the_actor_and_the_style() {
+        let mut m = Machine::new(2);
+        m.press("- a");
+        assert_eq!(m.core.editor.modal.normal_field, FieldName::Actor);
+        m.press("- s");
+        assert_eq!(m.core.editor.modal.normal_field, FieldName::Style);
     }
 
     #[test]

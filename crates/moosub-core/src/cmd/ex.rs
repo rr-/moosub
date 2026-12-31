@@ -17,6 +17,7 @@ use crate::document::subs_query::split_column;
 use crate::document::{Selection, SubsNamespace};
 use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
+use crate::marks;
 use crate::session::Core;
 
 /// Splits `raw` as Python's `shlex.split`; `None` for an unclosed quote
@@ -209,10 +210,11 @@ fn goto_address(core: &mut Core, address: Address, raw: &str) -> CommandResult {
     if let Some(open) = core.documents.active_mut() {
         let subs = &mut open.document.subs;
         let index = address.index(subs);
+        let from = marks::cursor_pos(subs, &core.editor);
         let left = jump_from(subs, index, Moves::Jump);
         subs.goto(index);
-        if let Some(line) = left {
-            core.editor.jumps.push(line);
+        if let (Some(from), Some(_)) = (from, left) {
+            marks::note_jump(&mut core.editor, from, true);
         }
     }
     Ok(())

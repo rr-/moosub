@@ -13,7 +13,6 @@
 //! operator holds its registry id. The flash is a field here and
 //! [`Editor::flash`] queues [`Topic::FLASH`], as Python's `flash` emits.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -28,6 +27,7 @@ use crate::jumps::JumpList;
 use crate::key_observer::Chord;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
+use crate::marks::Marks;
 use crate::overlay::PopupState;
 use crate::registers::{Register, RegisterName, Registers};
 use crate::services::Services;
@@ -361,8 +361,8 @@ pub struct Editor {
     pub modal: Modal,
     /// Vim's registers, which yanks and deletes fill and pastes read.
     pub registers: Registers,
-    /// The lines `mark` named, see `cmd::grid_motion::marks`.
-    pub marks: HashMap<char, LineId>,
+    /// The spots marks name, see [`crate::marks`].
+    pub marks: Marks,
     /// The lines jumps left, for `jump_older` and `jump_newer`.
     pub jumps: JumpList,
     pub command_history: Vec<String>,

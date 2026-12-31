@@ -3818,3 +3818,21 @@ mod merge {
         assert_eq!(texts(&keys.core), ["mine\nline 1", "line 2"]);
     }
 }
+
+// normal mode's <c--> <c-=> <c-0> zoom the spectrogram as timing mode's
+// do, over the `any` window zoom, which the other modes keep
+#[test]
+fn ctrl_minus_zooms_the_waveform_in_normal_mode_and_the_window_elsewhere() {
+    let mut keys = Keys::merged(2);
+    let span = keys.core.editor.settings.waveform_span_ms;
+    keys.press("<c-->");
+    assert_eq!(keys.core.editor.settings.waveform_span_ms, span + 1000);
+    keys.press("<c-=> <c-=>");
+    assert_eq!(keys.core.editor.settings.waveform_span_ms, span - 1000);
+    keys.press("<c-0>");
+    assert_eq!(keys.core.editor.settings.waveform_span_ms, span);
+    assert!((keys.core.editor.settings.ui.scale - 1.0).abs() < 1e-9);
+    keys.press("V <c-->");
+    assert_eq!(keys.core.editor.settings.waveform_span_ms, span);
+    assert!((keys.core.editor.settings.ui.scale - 0.9).abs() < 1e-9);
+}

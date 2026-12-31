@@ -101,7 +101,8 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<SearchWord>()?;
     registry.add::<GotoSilence>()?;
     registry.add::<marks::Mark>()?;
-    registry.add::<marks::GotoMark>()?;
+    registry.add::<marks::GotoMark<false>>()?;
+    registry.add::<marks::GotoMark<true>>()?;
     registry.add::<jumps::Jump<false>>()?;
     registry.add::<jumps::Jump<true>>()?;
     Ok(())

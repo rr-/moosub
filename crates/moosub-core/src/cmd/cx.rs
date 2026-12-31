@@ -17,13 +17,15 @@ use crate::changes::Snapshot;
 use crate::cmd::ArgError;
 use crate::cmd::{
     Argv, CommandError, CommandId, CommandResult, Edit, FieldMotion, FieldOperator, LineSpan,
-    MAX_DEPTH, Motion, MotionCx, Operator, Registry, Span, Top, TopLevel, motion_landing, parsed,
+    MAX_DEPTH, Motion, MotionCx, Moves, Operator, Registry, Span, Top, TopLevel, motion_landing,
+    parsed,
 };
 use crate::document::{Document, SubsNamespace};
 use crate::editor::Editor;
 use crate::field_edit::FieldEdit;
 use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
+use crate::marks;
 use crate::merged_edit;
 use crate::session::{Core, OpenDocument};
 use crate::state::VimMode;
@@ -283,6 +285,9 @@ fn dispatch_unannounced(
                     .documents
                     .active_mut()
                     .ok_or(CommandError::NoDocument)?;
+                let from = (entry.spec.moves == Moves::Jump)
+                    .then(|| marks::cursor_pos(&open.document.subs, &core.editor))
+                    .flatten();
                 let left = jump_from(&open.document.subs, target, entry.spec.moves);
                 open.document.subs.goto(target);
                 if let Some((field, offset)) = text_cursor {
@@ -293,8 +298,11 @@ fn dispatch_unannounced(
                         offset,
                     );
                 }
-                if let Some(line) = left {
-                    core.editor.jumps.push(line);
+                // `'` names where a jump left, the same line too (`` `a ``)
+                if let Some(from) = from
+                    && marks::cursor_pos(&open.document.subs, &core.editor) != Some(from)
+                {
+                    marks::note_jump(&mut core.editor, from, left.is_some());
                 }
             }
             Ok(())

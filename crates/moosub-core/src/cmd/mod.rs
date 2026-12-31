@@ -163,10 +163,11 @@ use std::ops::Range;
 
 use crate::changes::Topic;
 use crate::cmd::cx::Target;
-use crate::document::{Document, LineId, SubsNamespace};
+use crate::document::{Document, SubsNamespace};
 use crate::editor::Editor;
 use crate::field_edit::{FieldEdit, FieldName};
 use crate::keymap::{CommandCatalog, CommandKind};
+use crate::marks::{self, MarkPos};
 use crate::session::Core;
 use crate::state::VimMode;
 use crate::undo::UndoError;
@@ -388,6 +389,7 @@ pub trait Edit: ParseArgs {
 pub struct MotionCx<'a> {
     editor: &'a mut Editor,
     text_cursor: Option<TextLanding>,
+    span_chars: bool,
 }
 
 /// Where a motion lands the text cursor: a field of the target line and a
@@ -399,7 +401,16 @@ impl<'a> MotionCx<'a> {
         Self {
             editor,
             text_cursor: None,
+            span_chars: false,
         }
+    }
+
+    /// Under a field operator, the motion spans the characters from the
+    /// cursor to where it [places the text cursor](Self::place_text_cursor)
+    /// when that is in the same subtitle (`` d`a ``), rather than whole
+    /// subtitles (`d'a`).
+    pub fn span_chars(&mut self) {
+        self.span_chars = true;
     }
 
     /// Lands the text cursor on byte `offset` of the target line's
@@ -433,9 +444,9 @@ impl<'a> MotionCx<'a> {
         self.editor.clear_flash();
     }
 
-    /// The line the mark `name` names.
-    pub fn mark(&self, name: char) -> Option<LineId> {
-        self.editor.marks.get(&name).copied()
+    /// The spot the mark `name` names.
+    pub fn mark(&self, name: char) -> Option<MarkPos> {
+        self.editor.marks.get(name)
     }
 }
 
@@ -1217,6 +1228,7 @@ pub fn apply_field_operator(
         LineSpan::Nothing => return Ok(false),
         LineSpan::Lines(first, last) => {
             let target = Target::Lines(first, last);
+            mark_changed(core, &target);
             cx::dispatch(core, registry, operator, &target, count, Argv::NONE)?;
             return Ok(true);
         }
@@ -1231,14 +1243,108 @@ pub fn apply_field_operator(
             .handler
             .field_spanned(&entry.spec.name, edit, count, argv)?;
     }
-    let result = cx::dispatch(
-        core,
-        registry,
-        operator,
-        &Target::Chars(range),
-        count,
-        Argv::NONE,
-    );
+    let target = Target::Chars(range);
+    mark_changed(core, &target);
+    let result = cx::dispatch(core, registry, operator, &target, count, Argv::NONE);
+    if let Some(edit) = core.editor.modal.field_edit.as_mut() {
+        edit.linewise_rows = None;
+    }
+    result.map(|()| true)
+}
+
+/// Sets the marks `[` and `]` to the first and last character a field
+/// operator is about to act on, as vim's `` `[ `` and `` `] ``; for a
+/// delete they name where the text was.
+fn mark_changed(core: &mut Core, target: &Target) {
+    let Some(open) = core.documents.active() else {
+        return;
+    };
+    let subs = &open.document.subs;
+    let editor = &mut core.editor;
+    let ends = match target {
+        Target::Chars(range) => editor.modal.field_edit.as_ref().map(|edit| {
+            let chars = |offset: usize| edit.buffer()[..offset].chars().count();
+            let index = edit.subtitle_index;
+            (
+                (index, chars(range.start)),
+                (index, chars(range.end).saturating_sub(1)),
+            )
+        }),
+        &Target::Lines(first, last) => {
+            let field = editor.modal.normal_field;
+            let length = field.get(subs.line(last)).chars().count();
+            Some(((first, 0), (last, length.saturating_sub(1))))
+        }
+        Target::Span(_) => None,
+    };
+    let Some(((first, start), (last, end))) =
+        ends.filter(|((_, _), (last, _))| *last < subs.count())
+    else {
+        return;
+    };
+    editor
+        .marks
+        .set(marks::CHANGED_START, marks::pos_at(subs, first, start));
+    editor
+        .marks
+        .set(marks::CHANGED_END, marks::pos_at(subs, last, end));
+}
+
+/// Runs field operator `operator` up to where motion `motion` lands
+/// (`d'a`, `` y`a ``): the characters between the cursor and the text
+/// cursor it places, when it [spans characters](MotionCx::span_chars)
+/// and stays in the subtitle, exclusive as vim's `` ` ``; else whole
+/// subtitles, from the current one to the target. `Ok(false)` when it
+/// goes nowhere or spans nothing, so nothing ran.
+pub fn apply_field_operator_to_motion(
+    core: &mut Core,
+    registry: &Registry,
+    operator: CommandId,
+    motion: CommandId,
+    count: Option<u32>,
+    argv: Argv<'_>,
+) -> Result<bool, CommandError> {
+    let entry = registry.entry(motion);
+    if entry.handler.kind() != CommandKind::Motion {
+        return Ok(false);
+    }
+    core.sync_content_version();
+    let Some(open) = core.documents.active() else {
+        return Ok(false);
+    };
+    let motion_count = entry.spec.count(count);
+    let mut motion_cx = MotionCx::new(&mut core.editor);
+    let target = entry.handler.target(
+        &entry.spec.name,
+        &open.document,
+        &mut motion_cx,
+        motion_count,
+        argv,
+    )?;
+    let (text_cursor, span_chars) = (motion_cx.text_cursor, motion_cx.span_chars);
+    let Some(target) = target else {
+        return Ok(false);
+    };
+    let current = open.document.subs.current_sub().unwrap_or(target);
+    let edit = core
+        .editor
+        .modal
+        .field_edit
+        .as_ref()
+        .filter(|edit| edit.subtitle_index == current);
+    let span = match (span_chars, text_cursor, edit) {
+        (true, Some((_, offset)), Some(edit)) if target == current => {
+            let cursor = edit.cursor();
+            let range = edit.char_range(cursor.min(offset)..cursor.max(offset));
+            if range.is_empty() {
+                return Ok(false);
+            }
+            Target::Chars(range)
+        }
+        _ => Target::Lines(current.min(target), current.max(target)),
+    };
+    mark_changed(core, &span);
+    let result = cx::dispatch(core, registry, operator, &span, count, Argv::NONE);
     if let Some(edit) = core.editor.modal.field_edit.as_mut() {
         edit.linewise_rows = None;
     }

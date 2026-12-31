@@ -38,7 +38,7 @@ Style: Default,Arial,64.0,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,10
 
 0:00:30.000 0:00:35.000 Default | Tutor
   en: Type 3<enter> to jump to the third line, then G to the last one and gg back.
-  note: A count before <enter> goes to that subtitle. <c-o> and <c-i> walk back and forth through the jumps you made.
+  note: A count before <enter> goes to that subtitle. <c-o> and <c-i> walk back and forth through the jumps you made. ma marks the spot: `a comes back to it, 'a to its line, and `` goes back to before the last jump.
 
 0:00:35.000 0:00:40.000 Default | Tutor
   en: Search with /tim then <enter>; n finds the next match.

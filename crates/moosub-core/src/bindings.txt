@@ -4,8 +4,8 @@ any <c-q> q
 any <c-s> w
 any <f11> toggle_fullscreen
 any <a-enter> toggle_fullscreen
-# the window's zoom, as a browser's; timing mode zooms the spectrogram
-# instead (<c-+> is what a layout with + over = sends with shift held)
+# the window's zoom, as a browser's; timing and normal mode zoom the
+# spectrogram instead (<c-+> is what a layout with + over = sends with shift held)
 any <c--> zoom_ui -1
 any <c-=> zoom_ui 1
 any <c-+> zoom_ui 1
@@ -161,9 +161,12 @@ text_normal  <c-r>  redo
 # . steps a frame); <a-.> and <a-,> step frames in every mode
 text_normal  .      repeat_change
 text_normal  <c-.>  repeat_change
-# m{a-z} marks the line, `{a-z} goes back to it
+# m{a-z} marks the spot; `{a-z} goes back to it, '{a-z} to its line ('' and
+# `` to before the last jump, `. `[ `] `< `> `^ to vim's special marks); after
+# an operator they span up to the mark (d'a whole subtitles)
 text_normal  m      await_char mark
 text_normal  `      await_char goto_mark
+text_normal  '      await_char goto_mark_line
 # q{a-z} records keys into a register, q stops; @{a-z} plays them, @@ again
 text_normal  q      record_macro
 text_normal  @      await_char play_macro
@@ -452,10 +455,10 @@ text_normal  *          search_word
 text_normal  #          search_word --backward
 text_normal  n          search_next
 text_normal  N          search_previous
-text_normal  'a         focus_field actor
-text_normal  'A         start_field_edit actor --clear
-text_normal  's         focus_field style
-text_normal  'S         start_field_edit style --clear
+text_normal  -a         focus_field actor
+text_normal  -A         start_field_edit actor --clear
+text_normal  -s         focus_field style
+text_normal  -S         start_field_edit style --clear
 visual  d          visual_apply sub_delete
 visual  x          visual_apply sub_delete
 visual  y          visual_apply sub_yank
@@ -576,8 +579,10 @@ text_normal  <gt>       seek_relative 0.5 --seconds
 timing       J          merge_next
 
 # the same key does the same in timing and text_normal mode where it can: the grid and video commands, which don't need the text field open (. and , are vim's here)
-text_normal  -            zoom_waveform 1 --seconds
-text_normal  =            zoom_waveform -1 --seconds
+text_normal  <c-->        zoom_waveform 1 --seconds
+text_normal  <c-=>        zoom_waveform -1 --seconds
+text_normal  <c-+>        zoom_waveform -1 --seconds
+text_normal  <c-0>        reset_waveform_zoom
 text_normal  H            seek_relative -5 --seconds
 text_normal  L            seek_relative 5 --seconds
 text_normal  <bar>        split_sub
