@@ -564,3 +564,116 @@ The `:` command line, and the `/` search prompt.
 | `<down>` | `cmdline_history_next` | recall the next command line history entry |
 | `<tab>` | `cmdline_complete` | complete the command line's current word |
 | `<c-v>` | `cmdline_paste` | paste the clipboard into the command line |
+
+## Unbound
+
+Commands no key runs out of the box. Bind one with `:bind` or a line of your bindings.txt, `mode keys command [args...]`; the ones marked key only are not ex commands, so a key is the only way to run them.
+
+| Command | Does |
+| --- | --- |
+| `actor_rename` | rename an actor on every line that uses it (to an existing name, merging the two) |
+| `actors` | list the actors with their line counts |
+| `align` | snap the selected subtitles' boundaries to the nearest frames |
+| `audio` | show, set, or clear the document's remembered audio file |
+| `audio_device` | show or change the audio output device |
+| `audio_devices` | list audio output devices, playing through the selected one on enter |
+| `audio_track` | choose the media's audio track (1-based) for playback and the spectrogram; without a number, list the tracks; - clears the choice |
+| `autoupdate` | download and install the newest build of moosub |
+| `bind` | add or replace a keybinding at runtime (same syntax as bindings.txt), saved to the user's bindings.txt |
+| `bindings` | list every current keybinding |
+| `burned` | show or set the languages the lines' text is on screen in (ja, ja en); - for none, auto for the document's Burned In |
+| `close_overlay` | close the active popup and return to normal mode |
+| `close_tab` | close the current tab, refusing on the last tab or unsaved changes |
+| `conflicts` | list what the last merge of the file's changes on disk kept your side of; enter goes to its line, t takes the disk's |
+| `cquit` | quit the app with an error exit code (1 unless given), discarding unsaved changes |
+| `delete_line` | delete the current line (key only) |
+| `dur` | set the lines' duration, moving the end (:dur 2.5s) |
+| `e` | open a subtitle file in place of the active document, or without one reload it from disk; refuses if it has unsaved changes |
+| `e!` | open a subtitle file in place of the active document, or without one reload it from disk; discards unsaved changes |
+| `edit_scripts` | edit the document's [scripts] in $VISUAL or $EDITOR, as one undo step |
+| `end_time` | set the lines' end time, absolute or relative (:end +100ms) |
+| `export` | write one language as ASS (the one edited, unless given), next to the file as NAME.LANG.ass unless a path is given |
+| `fade` | fade the subtitles in or out of black or white (:fade in 300) |
+| `field_paste` | paste the clipboard before or after the cursor |
+| `fit_video` | size the video pane to the picture, so it shows no bars |
+| `goto_selection_start` | move to the start of the current selection |
+| `goto_subtitle_number` | move to the subtitle line at the given 1-based number |
+| `help` | list all commands, or show one's full help and the keys bound to it |
+| `keys` | list the bindings of a chord in every mode, or those that run a command |
+| `keystats` | list the keys that ran nothing, then the key bindings by use, the unused last |
+| `lang_copy` | copy the selected lines' text in one language (or the note) to another |
+| `lang_move` | move the selected lines' text in one language (or the note) to another, leaving the first empty |
+| `lang_swap` | swap the selected lines' texts in two languages (or a language and the note) |
+| `line` | select the current line and count-1 below, whole (vim's _); alone, go to the first non-blank count-1 lines down (key only) |
+| `lint` | list every problem the checkers find |
+| `metadata` | open the script metadata (Script Info) editor popup |
+| `metadata_set_fields` | commit the metadata edit popup's working copy to the document (key only) |
+| `mute` | show, set, or toggle whether playback audio is muted |
+| `nohighlight` | clear the current search highlight |
+| `oldfiles` | list the files opened lately, newest first; enter opens one |
+| `oldfiles_open` | close the recent files and open the one picked, as :e (key only) |
+| `open_include` | open the file the current line includes, in a tab |
+| `open_sub` | insert a blank subtitle below or above and start typing it |
+| `palette_pick` | close the palette and type a command's name on the command line (key only) |
+| `postprocess` | show or set the script call that makes the lines' events (- clears it) |
+| `problem_next` | move to the next subtitle line with a problem |
+| `problem_previous` | move to the previous subtitle line with a problem |
+| `q!` | close the active document, discarding unsaved changes |
+| `qa` | quit the app, refusing if any document has unsaved changes |
+| `qa!` | quit the app, discarding unsaved changes |
+| `recover` | load the recovery copy of the active document, newer than its file, as unsaved changes |
+| `registers` | list what the registers hold |
+| `reload_bindings` | apply the user's bindings.txt again, after editing it |
+| `request_quit` | quit the app, refusing if there are unsaved changes |
+| `reset_playback_speed` | reset the playback speed to 1.0 |
+| `resize_sub` | set the selected subtitles' start or end time to a given pts |
+| `saveas` | save the active document to another file and carry on in that one, refusing to replace an existing file |
+| `saveas!` | save the active document to another file and carry on in that one, replacing the file if it exists |
+| `scroll_grid` | scroll the grid's visible window without moving the cursor |
+| `seek` | seek to a time and select the line there (:seek 1:02.5) |
+| `select_subtitle_number` | move to and select the subtitle line at the given 1-based number |
+| `set` | show or change settings, as vim's :set: alone lists the changed ones, `all` every one; X turns an on/off one on, noX off, X! or invX toggles, X? shows, X& resets, X=value or X value sets |
+| `set_scripts` | set the document's scripts (key only) |
+| `shift` | move the lines' start and end together (:shift +300ms) |
+| `snap` | line the current line's included lines up with this video's scene cuts, where they're a frame or two off the included file's |
+| `sort_subs` | sort the visually selected subtitles by a given field |
+| `speed` | show or set the playback speed |
+| `spell_replace_word` | replace the word under the cursor (z='s choice) (key only) |
+| `spellcheck_next` | move to the next subtitle line with a misspelled word |
+| `spellcheck_previous` | move to the previous subtitle line with a misspelled word |
+| `start` | set the lines' start time, absolute or relative (:start +100ms) |
+| `stats` | show how far each language is: lines with text, words, characters, the longest line, and the lines' average duration |
+| `stretch` | rescale the lines' times so they span T1 to T2; relative edges move the first start and last end (:stretch 1:00 2:00, :stretch -1f +4f) |
+| `style_add` | add a new style after the selected one |
+| `style_delete` | delete a style |
+| `style_duplicate` | duplicate a style, inserting the copy right after it |
+| `style_move` | move a style up/down by a relative offset |
+| `style_paste` | give a style the yanked definition (or a copied ASS Style: line), keeping its name |
+| `style_rename` | rename a style, updating any events that reference it |
+| `style_set_fields` | replace a style by a Style: line, or by the edit popup's working copy |
+| `style_yank` | yank a style's definition (as an ASS Style: line) |
+| `styles` | open the style list popup |
+| `sub_delete_line` | delete the current subtitle (and count-1 below it) |
+| `sub_merge_karaoke` | merge the selected subtitles, adding karaoke tags between them |
+| `sub_split_karaoke` | split the selected subtitles on their karaoke (\k) tags |
+| `sub_yank_line` | yank the current subtitle (and count-1 below it) |
+| `substitute` | replace a regex in the subtitles' text (:s/pattern/replacement/gi) |
+| `theme` | show or change the active theme |
+| `themes` | list themes, applying the selected one on enter |
+| `trust_scripts` | run the document's scripts from now on |
+| `tutor` | open a short hands-on tutorial in a new tab |
+| `unbind` | remove a keybinding (mode + keys only), saved to the user's bindings.txt |
+| `unmute` | unmute playback audio |
+| `unset` | reset a setting to its default value |
+| `untrust_scripts` | stop running the document's scripts |
+| `version` | show which build of moosub this is |
+| `viewport_bottom` | move to the bottom of the visible viewport |
+| `viewport_middle` | move to the middle of the visible viewport |
+| `viewport_top` | move to the top of the visible viewport |
+| `volume` | show or set the playback volume |
+| `w!` | save the active document, even over changes to its file not folded in yet |
+| `wall` | save every document with unsaved changes |
+| `worktime` | list how long each document was worked on, without breaks |
+| `wq` | save the active document, then close it |
+| `xall` | save every document with unsaved changes, then quit the app |
+| `xit` | save the active document if it has unsaved changes, then close it |

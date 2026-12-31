@@ -3,6 +3,7 @@
 //! compares the committed page with [`markdown`]'s answer (the Lua
 //! commands' descriptions need the Lua plugins loaded).
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use crate::cmd::Registry;
@@ -108,5 +109,39 @@ pub fn markdown(bindings: &str, registry: &Registry) -> String {
             let _ = writeln!(page, "| {} | {} | {} |", code(keys), code(runs), cell(does));
         }
     }
+    unbound(&mut page, &by_mode, registry);
     page
+}
+
+/// The section of commands no bundled key runs, so a `:bind` or a line
+/// of the user's bindings.txt can find them. A command counts as bound
+/// when any word of a binding names it (`await_char mark` binds `mark`).
+fn unbound(page: &mut String, by_mode: &[(&str, Vec<(&str, String)>)], registry: &Registry) {
+    let words: HashSet<&str> = by_mode
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .flat_map(|(_, runs)| runs.split_whitespace())
+        .collect();
+    let mut specs: Vec<_> = registry
+        .entries()
+        .iter()
+        .map(|entry| &entry.spec)
+        .filter(|spec| !words.contains(&*spec.name))
+        .collect();
+    specs.sort_by(|a, b| a.name.cmp(&b.name));
+    page.push_str(
+        "\n## Unbound\n\nCommands no key runs out of the box. Bind one with `:bind` or a line \
+         of your bindings.txt, `mode keys command [args...]`; the ones marked key only are \
+         not ex commands, so a key is the only way to run them.\n\n\
+         | Command | Does |\n| --- | --- |\n",
+    );
+    for spec in specs {
+        let only = if spec.ex_visible { "" } else { " (key only)" };
+        let _ = writeln!(
+            page,
+            "| {} | {}{only} |",
+            code(&spec.name),
+            cell(&spec.description)
+        );
+    }
 }
