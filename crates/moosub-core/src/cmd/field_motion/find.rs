@@ -182,6 +182,21 @@ impl<const OPPOSITE: bool> RepeatFind<OPPOSITE> {
         let last = edit.last_find?;
         Some((last, last.backward ^ OPPOSITE))
     }
+
+    /// The count to search with. As in vim without `cpo-;`, a repeated
+    /// till skips the character right next to the cursor, the one the
+    /// last till stopped at, or `t a ;` would never move. Like vim's,
+    /// only without a count of 2 or more.
+    fn count(edit: &FieldEdit, last: LastFind, backward: bool, count: Option<u32>) -> u32 {
+        let count = count.unwrap_or(1);
+        let next = if backward {
+            edit.prev_boundary(edit.cursor())
+        } else {
+            edit.next_boundary(edit.cursor())
+        };
+        let adjacent = edit.find_character(last.character, backward, 1) == Some(next);
+        count + u32::from(last.till && count == 1 && adjacent)
+    }
 }
 
 impl<const OPPOSITE: bool> FieldMotion for RepeatFind<OPPOSITE> {
@@ -193,7 +208,8 @@ impl<const OPPOSITE: bool> FieldMotion for RepeatFind<OPPOSITE> {
         (): (),
     ) -> Option<Range<usize>> {
         let (last, backward) = Self::last(edit)?;
-        find_range(edit, last.character, backward, last.till, count)
+        let count = Self::count(edit, last, backward, count);
+        find_range(edit, last.character, backward, last.till, Some(count))
     }
 
     /// As Python's does, `,` turns the last find around, so a `;` after
@@ -202,7 +218,8 @@ impl<const OPPOSITE: bool> FieldMotion for RepeatFind<OPPOSITE> {
         let Some((last, backward)) = Self::last(edit) else {
             return false;
         };
-        let Some(target) = edit.find_character(last.character, backward, count.unwrap_or(1)) else {
+        let count = Self::count(edit, last, backward, count);
+        let Some(target) = edit.find_character(last.character, backward, count) else {
             return false;
         };
         edit.last_find = Some(LastFind { backward, ..last });

@@ -611,6 +611,20 @@ fn semicolon_and_comma_repeat_the_last_find() {
 }
 
 #[test]
+fn semicolon_after_a_till_goes_on_to_the_next_match() {
+    let (mut core, registry) = setup("aXbXcX", 0);
+    go(&mut core, &registry, None, "till", &["1"]);
+    assert!(edit(&mut core).handle_find('X'));
+    assert_eq!(cursor(&core), 0);
+    assert_eq!(go(&mut core, &registry, None, "repeat_find", &[]), 2);
+    assert_eq!(go(&mut core, &registry, None, "repeat_find", &[]), 4);
+    assert_eq!(
+        go(&mut core, &registry, None, "repeat_find_opposite", &[]),
+        2
+    );
+}
+
+#[test]
 fn repeat_find_spans_like_the_find_it_repeats() {
     let (mut core, registry) = setup("aXbXcX", 0);
     let repeat = id(&registry, "repeat_find");
@@ -626,7 +640,7 @@ fn repeat_find_spans_like_the_find_it_repeats() {
     assert!(edit(&mut core).handle_find('X'));
     assert_eq!(cursor(&core), 0);
     let once = range(&core, &registry, None, None, "repeat_find", &[]);
-    assert_eq!(once, Some(0..1));
+    assert_eq!(once, Some(0..3));
     let twice = range(&core, &registry, None, Some(2), "repeat_find", &[]);
     assert_eq!(twice, Some(0..3));
 }
