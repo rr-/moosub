@@ -14,7 +14,7 @@ mod global;
 mod range;
 
 use crate::cmd::document::substitute_words;
-use crate::cmd::ex::range::{Range, parse_range};
+use crate::cmd::ex::range::{Base, Range, parse_range};
 use crate::cmd::{self, Argv, CommandError, CommandResult, Moves, Registry, Span};
 use crate::document::Selection;
 use crate::document::subs_query::parse_search;
@@ -69,8 +69,42 @@ pub fn split_words(raw: &str) -> Option<Vec<String>> {
 
 /// Runs the ex line `raw` (without its `:`).
 pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult {
-    let unknown = || CommandError::Unknown(raw.to_owned());
     let (range, text) = parse_range(raw);
+    if let Some(range) = &range {
+        note_searched_patterns(core, range);
+    }
+    // a `:s` that fails leaves the last substitute and the last search as
+    // they were, so a `&` or `:s//` later does not repeat the broken one
+    let substituting = text.trim_start().starts_with(['s', '&']);
+    let saved = substituting.then(|| {
+        let editor = &core.editor;
+        (
+            editor.last_substitute.clone(),
+            editor.search.query.clone(),
+            editor.search.hidden,
+        )
+    });
+    let result = execute_line(core, registry, raw, range, text);
+    if result.is_err()
+        && let Some((last_substitute, query, hidden)) = saved
+    {
+        core.editor.last_substitute = last_substitute;
+        core.editor.search.query = query;
+        core.editor.search.hidden = hidden;
+    }
+    result
+}
+
+/// [`execute`] after the range is read off: `raw` is the whole line, `text`
+/// what follows `range`.
+fn execute_line(
+    core: &mut Core,
+    registry: &Registry,
+    raw: &str,
+    range: Option<Range>,
+    text: &str,
+) -> CommandResult {
+    let unknown = || CommandError::Unknown(raw.to_owned());
     if let Some(result) = global::run(core, registry, range.as_ref(), text) {
         return result;
     }
@@ -141,6 +175,20 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
         open.document.subs.selection = None;
     }
     result
+}
+
+/// As in vim, a `/pat/` address makes `pat` the last search pattern (so
+/// `:/foo/s//Z/` works): the last one the range names.
+fn note_searched_patterns(core: &mut Core, range: &Range) {
+    for address in [&range.start, &range.end] {
+        if let Base::Search { pattern, .. } = &address.base
+            && !pattern.is_empty()
+        {
+            // a slash in it would end the pattern of the search it becomes
+            core.editor.search.query = pattern.replace('/', r"\/");
+            core.editor.search.hidden = false;
+        }
+    }
 }
 
 /// `:m` and `:t` (and `:move`, `:copy`, `:co`) with their address written

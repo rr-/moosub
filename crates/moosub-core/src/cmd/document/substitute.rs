@@ -458,6 +458,29 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_substitute_keeps_the_last_one_and_the_last_search() {
+        let (mut core, registry) = with_texts(&["abc"]);
+        ex(&mut core, &registry, "s/a/x/");
+        for command in ["s/(/y/", "s/z/y/", "s/b/y/q"] {
+            ex(&mut core, &registry, command);
+        }
+        let last = core.editor.last_substitute.clone().unwrap();
+        assert_eq!(
+            (last.pattern.as_str(), last.replacement.as_str()),
+            ("a", "x")
+        );
+        assert_eq!(core.editor.search.query, "a");
+    }
+
+    #[test]
+    fn a_pattern_address_is_the_last_search() {
+        let (mut core, registry) = with_texts(&["a", "foo", "foo"]);
+        ex(&mut core, &registry, "/foo/s//Z/");
+        assert_eq!(texts(&core), ["a", "Z", "foo"]);
+        assert_eq!(core.editor.search.query, "foo");
+    }
+
+    #[test]
     fn an_empty_pattern_is_the_last_search_without_its_column_and_offset() {
         let (mut core, registry) = with_texts(&["one two one"]);
         "one/@a/e".clone_into(&mut core.editor.search.query);
