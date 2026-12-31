@@ -193,7 +193,7 @@ fn it_prints_each_path_written_one_a_line() {
     let fixture = Fixture::new("01.moo", &document(SCRIPTS, "twice(dy=7)"));
     let (code, out, err) = fixture.run(&[fixture.file("01.moo").to_str().unwrap(), "pl", "en"]);
     assert_eq!((code, err.as_str()), (0, ""));
-    let expected: Vec<PathBuf> = ["01-pl.ass", "01-en.ass"]
+    let expected: Vec<PathBuf> = ["01.pl.ass", "01.en.ass"]
         .iter()
         .map(|name| fixture.out().join(name))
         .collect();
@@ -221,7 +221,7 @@ fn it_accepts_bsub_files_too() {
     let fixture = Fixture::new("01.bsub", &document(SCRIPTS, "twice"));
     let (code, out, _) = fixture.run(&[fixture.file("01.bsub").to_str().unwrap(), "pl"]);
     assert_eq!(code, 0);
-    assert!(out.trim_end().ends_with("01-pl.ass"), "{out}");
+    assert!(out.trim_end().ends_with("01.pl.ass"), "{out}");
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn untrusted_scripts_fail_the_export_and_write_nothing() {
     assert_eq!((code, out.as_str()), (1, ""));
     assert!(err.starts_with("moosub-export: "), "{err}");
     assert!(err.contains("aren't trusted"), "{err}");
-    assert!(!fixture.out().join("01-pl.ass").exists());
+    assert!(!fixture.out().join("01.pl.ass").exists());
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn scripts_that_fail_stop_the_export() {
     assert_eq!((code, out.as_str()), (1, ""));
     assert!(err.starts_with("moosub-export: "), "{err}");
     assert!(err.contains("kaboom"), "{err}");
-    assert!(!fixture.out().join("01-pl.ass").exists());
+    assert!(!fixture.out().join("01.pl.ass").exists());
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn the_binary_exits_with_the_codes() {
     assert_eq!(run.status.code(), Some(0));
     assert_eq!(
         String::from_utf8(run.stdout).unwrap(),
-        format!("{}\n", out.join("01-pl.ass").display())
+        format!("{}\n", out.join("01.pl.ass").display())
     );
     assert_eq!(binary(&config, &[]).status.code(), Some(2));
     assert_eq!(

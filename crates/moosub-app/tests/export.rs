@@ -81,7 +81,7 @@ fn same_bytes(file: &str, text: &str, scripted: bool) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = main("moosub-export", &argv, Some(&paths), &mut out, &mut err);
         assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
-        let exported = fs::read(dir.path().join(format!("{stem}-{language}.ass"))).unwrap();
+        let exported = fs::read(dir.path().join(format!("{stem}.{language}.ass"))).unwrap();
         let edited = fs::read(&edited).unwrap();
         let shown = String::from_utf8_lossy(&edited);
         assert_eq!(

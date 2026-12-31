@@ -339,11 +339,18 @@ pub fn export(
             &mut done,
         )
         .map_err(fail)?;
-        let target = output_dir.join(format!("{stem}-{language}.ass"));
+        let target = output_dir.join(export_file_name(&stem, language));
         fs::write(&target, text).map_err(|error| fail(error.to_string()))?;
         written.push(target);
     }
     Ok(written)
+}
+
+/// The name an export of `language` of the document called `stem` is
+/// written under, `NAME.LANG.ass`, in the editor's `:export` and the CLI.
+#[must_use]
+pub fn export_file_name(stem: &str, language: &str) -> String {
+    format!("{stem}.{language}.ass")
 }
 
 #[cfg(test)]
@@ -479,7 +486,7 @@ def twice(): pass
             None,
         )
         .unwrap();
-        assert_eq!(written, [out.join("01-pl.ass"), out.join("01-en.ass")]);
+        assert_eq!(written, [out.join("01.pl.ass"), out.join("01.en.ass")]);
         let english = dialogue(&written[1]);
         assert!(english.iter().any(|row| row.contains("en:Episode 1")));
         assert!(!english.iter().any(|row| row.contains("Odcinek")));
@@ -605,7 +612,7 @@ def twice(): pass
         )
         .unwrap_err();
         assert!(error.0.contains("aren't trusted"), "{error}");
-        assert!(!out.join("01-pl.ass").exists());
+        assert!(!out.join("01.pl.ass").exists());
     }
 
     #[test]
@@ -623,7 +630,7 @@ def twice(): pass
         )
         .unwrap_err();
         assert!(error.0.contains("kaboom"), "{error}");
-        assert!(!out.join("01-pl.ass").exists());
+        assert!(!out.join("01.pl.ass").exists());
     }
 
     #[test]

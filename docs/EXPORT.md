@@ -11,9 +11,11 @@ moosub-export FILE LANG... [-o DIR] [--fonts-dir DIR] [--progress]
 - `FILE` is a `.moo` or `.bsub`. Its `[scripts]`, and those of the files
   its `Include:` header names, must be Lua; Python scripts are refused
   before anything is written, naming the file to migrate to `.moo`/Lua.
-- It writes `DIR/<stem>-<lang>.ass` for each `LANG` (`DIR` defaults to the
-  current directory, and is created) and prints each path written on
-  stdout, one per line.
+- It writes `DIR/<stem>.<lang>.ass` for each `LANG`, the name the
+  editor's `:export` gives (older versions wrote `<stem>-<lang>.ass`).
+  `DIR` defaults to the current directory, and is created. It prints each
+  path written on stdout, one per line, and `overwrote PATH` on stderr
+  for each file that was there already.
 - `--progress` prints `progress DONE TOTAL` to stderr, flushed, first
   `progress 0 TOTAL`, then again as each scripted line (a Dialogue with a
   postprocess, over every language) is done.

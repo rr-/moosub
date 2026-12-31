@@ -16,14 +16,15 @@ use std::sync::Arc;
 
 use crate::ass::{DumpOptions, dump_ass};
 use crate::bsub_format::{export_document, valid_language};
-use crate::cmd::ArgError;
 use crate::cmd::util::failed;
+use crate::cmd::{ArgCompletion, ArgError};
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Top, TopLevel};
 use crate::document::Document;
 use crate::document::languages::{ALL_COLUMNS, NOTE, apply_view, arrange, column_keys, first_side};
 use crate::document::subtitle::SharedView;
 use crate::editor::Editor;
 use crate::editor::Overlay;
+use crate::export::export_file_name;
 use crate::includes::IncludeCache;
 use crate::media::preview::{PreviewContext, PreviewScripts};
 use crate::translation_check::document_stats;
@@ -199,7 +200,8 @@ command!(
     "language",
     "show the languages (-l), edit another one (a new code adds it; the video and \
      CPS follow; --next and --prev cycle through them), or remove one without text \
-     (-d CODE)"
+     (-d CODE)",
+    completes(ArgCompletion::Languages)
 );
 
 impl ParseArgs for Language {
@@ -234,7 +236,7 @@ impl ParseArgs for Language {
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        candidates(&["ja", "pl", "en", "-l", "-d", "--next", "--prev"])
+        candidates(&["-l", "-d", "--next", "--prev"])
     }
 }
 
@@ -302,7 +304,8 @@ command!(
     AsEdit,
     "ref",
     "show another language or the notes in the side column (--next and --prev cycle \
-     through them); or all the languages (all), or those listed (en,pl,ja), side by side"
+     through them); or all the languages (all), or those listed (en,pl,ja), side by side",
+    completes(ArgCompletion::Languages)
 );
 
 impl ParseArgs for Ref {
@@ -313,7 +316,7 @@ impl ParseArgs for Ref {
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        candidates(&["ja", "pl", "en", "notes", "all", "--next", "--prev"])
+        candidates(&["notes", "all", "--next", "--prev"])
     }
 }
 
@@ -373,7 +376,9 @@ command!(
     AsEdit,
     "export",
     "write one language as ASS (the one edited, unless given), next to the file as \
-     NAME.LANG.ass unless a path is given"
+     NAME.LANG.ass unless a path is given (export [LANG] [PATH])",
+    usage("export [LANG] [PATH]"),
+    completes(ArgCompletion::Languages)
 );
 
 impl ParseArgs for Export {
@@ -384,7 +389,7 @@ impl ParseArgs for Export {
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        candidates(&["ja", "pl", "en"])
+        Vec::new()
     }
 }
 
@@ -394,18 +399,27 @@ impl Edit for Export {
         let (document, editor, _) = cx.parts();
         let document = document.ok_or(CommandError::NoDocument)?;
         let view = view_of(document);
-        let language = argv.get(0).unwrap_or(&view.0);
+        // a first word that is no language but looks like a path is the path
+        let first_is_path = argv.get(0).is_some_and(|word| {
+            !document.languages.iter().any(|code| code == word)
+                && (word.contains('/') || word.contains('.'))
+        });
+        let language = match argv.get(0) {
+            Some(word) if !first_is_path => word,
+            _ => &view.0,
+        };
+        let path_words = usize::from(!first_is_path);
         if !document.languages.iter().any(|code| code == language) {
             return Err(failed(format!(
                 "No {language} here: {}",
                 describe(document)
             )));
         }
-        let path = if argv.len() > 1 {
-            PathBuf::from(argv.iter().skip(1).collect::<Vec<_>>().join(" "))
+        let path = if argv.len() > path_words {
+            PathBuf::from(argv.iter().skip(path_words).collect::<Vec<_>>().join(" "))
         } else if let Some(source) = &document.source_path {
             let stem = source.file_stem().unwrap_or_default().to_string_lossy();
-            source.with_file_name(format!("{stem}.{language}.ass"))
+            source.with_file_name(export_file_name(&stem, language))
         } else {
             return Err(failed("No file name"));
         };
@@ -430,13 +444,18 @@ impl Edit for Export {
             }
         });
         let reports = scripts.map(PreviewScripts::take_reports);
+        let overwrote = path.exists();
         let written = dumped
             .map_err(|error| error.to_string())
             .and_then(|text| fs::write(&path, text).map_err(|error| error.to_string()));
         if let Err(error) = written {
             return Err(failed(format!("Cannot export {}: {error}", path.display())));
         }
-        let mut message = format!("Exported {language} to {}", path.display());
+        let mut message = if overwrote {
+            format!("Overwrote {} with {language}", path.display())
+        } else {
+            format!("Exported {language} to {}", path.display())
+        };
         let reports = reports.unwrap_or_default();
         if !reports.is_empty() {
             message = format!("{message} ({})", reports.join("; "));
@@ -856,6 +875,12 @@ mod tests {
         let words = format!("export en {}/my file.ass", dir.path().display());
         ex(&mut core, &registry, &words);
         assert!(elsewhere.exists(), "{}", flash(&core));
+        // a path first takes the language edited; a second export says so
+        let words = format!("export {}/out.ass", dir.path().display());
+        ex(&mut core, &registry, &words);
+        ex(&mut core, &registry, &words);
+        let out = dir.path().join("out.ass");
+        assert_eq!(flash(&core), format!("Overwrote {} with en", out.display()));
     }
 
     /// Ten pixels a character.

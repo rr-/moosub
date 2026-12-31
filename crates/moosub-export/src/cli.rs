@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use moosub_core::ass::AutoBreaker;
 use moosub_core::autobreak::{AutoBreak, TextMeasurer};
 use moosub_core::config::Paths;
-use moosub_core::export::{ExportError, export};
+use moosub_core::export::{ExportError, export, export_file_name};
 #[cfg(feature = "video")]
 use moosub_core::media::span_frames::{self, SpanFrames};
 use moosub_core::script_cache::{self, ScriptCache};
@@ -36,7 +36,7 @@ release tools to bake a document in.
 
   moosub-export 01.moo pl en -o out/
 
-writes out/01-pl.ass and out/01-en.ass and prints their paths, one a line;
+writes out/01.pl.ass and out/01.en.ass and prints their paths, one a line;
 with --progress, it also prints `progress DONE TOTAL` to stderr as each line
 with a postprocess is run. They come out as `:export` writes them, with the
 user's settings: the fonts dir, autobreak and the documents' scripts
@@ -212,7 +212,16 @@ pub fn run(
         let _ = err.flush();
     };
     let languages: Vec<&str> = args.languages.iter().map(String::as_str).collect();
-    export(
+    let stem = args
+        .file
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let existing: Vec<PathBuf> = languages
+        .iter()
+        .map(|language| args.output_dir.join(export_file_name(&stem, language)))
+        .filter(|target| target.exists())
+        .collect();
+    let written = export(
         Path::new(&args.file),
         &languages,
         &args.output_dir,
@@ -221,7 +230,11 @@ pub fn run(
         breaker.as_mut().map(|b| b as &mut dyn AutoBreaker),
         args.progress
             .then_some(&mut tell as &mut dyn FnMut(usize, usize)),
-    )
+    )?;
+    for target in existing.iter().filter(|target| written.contains(target)) {
+        let _ = writeln!(err, "overwrote {}", target.display());
+    }
+    Ok(written)
 }
 
 /// One decode of a span for the scripts, cached in the user's cache

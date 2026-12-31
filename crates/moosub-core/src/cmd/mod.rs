@@ -700,6 +700,8 @@ pub enum ArgCompletion {
     FromDocument,
     /// The ex commands' names (`:help`, `:keys`).
     CommandName,
+    /// The active document's languages, then the handler's own candidates.
+    Languages,
 }
 
 impl Spec {

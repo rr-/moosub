@@ -237,6 +237,9 @@ impl Edit for CmdlineCompleteBackward {
 fn complete(cx: &mut Cx<'_>, backward: bool) {
     {
         let (document, editor, registry) = cx.parts();
+        let languages = document
+            .as_deref()
+            .map_or_else(Vec::new, |document| document.languages.clone());
         let document_dir = document
             .and_then(|document| document.source_path.as_deref())
             .and_then(Path::parent)
@@ -269,6 +272,12 @@ fn complete(cx: &mut Cx<'_>, backward: bool) {
                     path_candidates(prefix, &document_dir.clone().unwrap_or_else(cwd))
                 }
                 ArgCompletion::CommandName => command_names(),
+                ArgCompletion::Languages => languages
+                    .iter()
+                    .cloned()
+                    .map(Cow::Owned)
+                    .chain(entry.handler.arg_candidates(editor))
+                    .collect(),
             }
         });
         editor.modal.command_line = Some(line);

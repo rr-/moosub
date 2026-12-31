@@ -674,7 +674,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `e!` | open a subtitle file in place of the active document, or without one reload it from disk; discards unsaved changes |
 | `edit_scripts` | edit the document's [scripts] in $VISUAL or $EDITOR, as one undo step |
 | `end_time` | set the lines' end time, absolute or relative (:end +100ms) |
-| `export` | write one language as ASS (the one edited, unless given), next to the file as NAME.LANG.ass unless a path is given |
+| `export` | write one language as ASS (the one edited, unless given), next to the file as NAME.LANG.ass unless a path is given (export [LANG] [PATH]) |
 | `fade` | fade the subtitles in or out of black or white (:fade in 300) |
 | `field_paste` | paste the clipboard before or after the cursor |
 | `field_yank_line` | yank the current line to the clipboard |
