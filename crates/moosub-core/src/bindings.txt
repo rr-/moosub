@@ -84,6 +84,7 @@ visual  o          swap_selection_ends
 visual  j          relative 1
 visual  k          relative -1
 visual  gg         goto_first
+visual  %          goto_percent
 visual  G          goto_absolute
 visual  <enter>    goto_counted_subtitle
 visual  zt         scroll_cursor --top
@@ -383,6 +384,7 @@ timing       <c-o>      jump_older
 timing       <c-i>      jump_newer
 timing       <c-l>      unselect
 timing       gg         goto_first
+timing       %          goto_percent
 timing       gn         new_tab
 timing       gt         next_tab
 timing       gT         prev_tab

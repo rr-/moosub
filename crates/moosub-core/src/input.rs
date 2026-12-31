@@ -1635,6 +1635,21 @@ mod tests {
     }
 
     #[test]
+    fn a_count_and_percent_go_that_far_through_the_document() {
+        for (keys, current) in [("5 0 %", 4), ("1 0 0 %", 9), ("1 %", 0), ("j j %", 2)] {
+            let mut m = Machine::timing(10);
+            m.press(keys);
+            assert_eq!(m.current(), Some(current), "{keys}");
+        }
+        let mut m = Machine::timing(10);
+        m.press("d 5 0 %");
+        assert_eq!(
+            m.texts(),
+            ["line 5", "line 6", "line 7", "line 8", "line 9"]
+        );
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");

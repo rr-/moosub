@@ -45,6 +45,11 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             "move to the subtitle line at the given count, or the last line",
             |subs, _, count| Some(goto_absolute(subs, count)),
         )),
+        jumping(plain(
+            "goto_percent",
+            "move to the subtitle line the given count percent through the document",
+            |subs, _, count| count.map(|percent| goto_percent(subs, percent)),
+        )),
         plain(
             "viewport_top",
             "move to the top of the visible viewport",
@@ -138,6 +143,17 @@ fn goto_absolute(subs: &SubsNamespace, count: Option<u32>) -> usize {
         None => subs.count() - 1,
         Some(count) => subs.clamp_index((count as usize).saturating_sub(1)),
     }
+}
+
+/// `N%`: the line `percent` percent through the document, rounded up as
+/// vim's (`(N * lines + 99) / 100`, from 1), at most the last.
+fn goto_percent(subs: &SubsNamespace, percent: u32) -> usize {
+    let lines = subs.count();
+    let percent = percent.min(100) as usize;
+    (percent.saturating_mul(lines).saturating_add(99) / 100)
+        .max(1)
+        .min(lines)
+        - 1
 }
 
 /// The `scrolloff` margin, at most half the viewport.
@@ -381,6 +397,7 @@ mod tests {
         for name in [
             "goto_first",
             "goto_absolute",
+            "goto_percent",
             "viewport_bottom",
             "page_down",
         ] {
