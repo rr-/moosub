@@ -57,7 +57,10 @@ They are undo and redo; search, next and previous match; seek the video
 to the line's start and end; set the line's start and end to the video.
 None of them takes a key moosub uses. The audio box's letters (S, Q, W,
 E, D, Z, X, G) are left out: timing mode uses those keys for its own
-commands. `<c-s>` (save) and `<c-q>` (quit) work as they are.
+commands. `<c-s>` (save) and `<c-q>` (quit) work as they are, also while typing
+into a line: there they first finish the edit (as `<esc>` does, so you
+land in text normal mode), then save, or try to quit, which refuses
+while anything is unsaved.
 
 ## j and k by row
 

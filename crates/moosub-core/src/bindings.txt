@@ -364,6 +364,11 @@ text_insert  <c-d>       delete_forward
 text_insert  <c-w>       delete_previous_word
 text_insert  <c-u>       delete_to_start
 text_insert  <c-r>       await_char insert_register
+# <c-s> and <c-q> act on the document, so they commit what was typed
+# first: save and leave the edit, or try to quit (which refuses while
+# anything, the typed text included, is unsaved)
+text_insert  <c-s>       exit_to_text_normal | w
+text_insert  <c-q>       exit_to_text_normal | q
 text_insert  <c-j>       exit_to_grid | move relative 1 | start_field_edit text --normal
 text_insert  <c-k>       exit_to_grid | move relative -1 | start_field_edit text --normal
 text_insert  <left>      char -1

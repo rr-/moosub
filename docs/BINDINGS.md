@@ -299,6 +299,8 @@ Typing into a field (`i`, `a`, `o` ...).
 | `<c-w>` | `delete_previous_word` | delete the word before the cursor |
 | `<c-u>` | `delete_to_start` | delete from the cursor to the start of the line |
 | `<c-r>` | `await_char insert_register` | run a command with the next key typed as its argument |
+| `<c-s>` | `exit_to_text_normal \| w` |  |
+| `<c-q>` | `exit_to_text_normal \| q` |  |
 | `<c-j>` | `exit_to_grid \| move relative 1 \| start_field_edit text --normal` |  |
 | `<c-k>` | `exit_to_grid \| move relative -1 \| start_field_edit text --normal` |  |
 | `<left>` | `char -1` | move the cursor left or right by a character |

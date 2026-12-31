@@ -3572,6 +3572,22 @@ mod tests {
         assert_eq!(edit(&m).2, 0);
     }
 
+    #[test]
+    fn ctrl_s_and_ctrl_q_commit_the_text_typed_before_acting() {
+        // the document has no file to write to, so saving fails and it
+        // stays modified, and <c-q> refuses to quit it
+        let mut m = Machine::new(2);
+        m.press("A x");
+        assert!(dispatch_key(&mut m.core, &m.registry, "<c-s>").is_err());
+        assert_eq!(m.texts(), ["line 0x", "line 1"]);
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        m.press("A y");
+        assert!(dispatch_key(&mut m.core, &m.registry, "<c-q>").is_err());
+        assert_eq!(m.texts(), ["line 0xy", "line 1"]);
+        assert_eq!(m.mode(), VimMode::TextNormal);
+        assert!(!m.core.editor.quit_requested);
+    }
+
     // search mode
     #[test]
     fn slash_searches_down_and_question_mark_up_from_the_cursor() {
