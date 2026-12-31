@@ -2,7 +2,7 @@
 
 The keys moosub ships with, by mode. This page is generated from `crates/moosub-core/src/bindings.txt`: don't edit it, edit that file and run `MOOSUB_BLESS=1 cargo test -p moosub-lua --test bindings_doc`.
 
-In the editor, `<f1>` shows the keys of the mode you are in, `<c-x>` finds a command by name, key or description, and `:bindings` lists every binding, your own included. `:bind` and `:unbind` change them; `:keymap aegisub` adds Aegisub's chords.
+In the editor, `<f1>` shows the keys of the mode you are in, `<c-x>` finds a command by name, key or description, and `:bindings` lists every binding, your own included. `:bind` and `:unbind` change them; docs/AEGISUB.md has Aegisub's chords to paste.
 
 ## any
 

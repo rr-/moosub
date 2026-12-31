@@ -84,8 +84,8 @@ pub fn markdown(bindings: &str, registry: &Registry) -> String {
          `MOOSUB_BLESS=1 cargo test -p moosub-lua --test bindings_doc`.\n\n\
          In the editor, `<f1>` shows the keys of the mode you are in, `<c-x>` finds a \
          command by name, key or description, and `:bindings` lists every binding, your own \
-         included. `:bind` and `:unbind` change them; `:keymap aegisub` adds Aegisub's \
-         chords.\n",
+         included. `:bind` and `:unbind` change them; docs/AEGISUB.md has Aegisub's \
+         chords to paste.\n",
     );
     for (mode, rows) in &by_mode {
         let about = MODES

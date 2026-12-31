@@ -34,18 +34,25 @@ shows the keys of the mode you are in, `<c-x>` finds any command.
 
 ## Aegisub's chords
 
-`:keymap aegisub` binds the Aegisub chords that do not take a key moosub
-already uses, in every mode:
+moosub doesn't bind Aegisub's chords: its own keys are modal and do more.
+If your fingers want them anyway, paste these into the `bindings.txt` in
+moosub's config folder, or type each after `:bind` (`:bind any <c-z>
+undo`), which saves it there too:
 
-| Keys | Does |
-| --- | --- |
-| `<c-z>` / `<c-y>` | undo / redo |
-| `<c-f>`, `<f3>`, `<s-f3>` | search, next match, previous match |
-| `<c-1>` / `<c-2>` | seek the video to the line's start / end |
-| `<c-3>` / `<c-4>` | set the line's start / end to the video |
+```
+any <c-z>  undo
+any <c-y>  redo
+any <c-f>  enter_mode search
+any <f3>   search_next --all
+any <s-f3> search_previous --all
+any <c-1>  sub_seek_to_boundary --start
+any <c-2>  sub_seek_to_boundary --end
+any <c-3>  sub_set_time --start
+any <c-4>  sub_set_time --end
+```
 
-They are written to your `bindings.txt` like any `:bind`, so the file
-shows them and `:unbind any <c-z>` takes one back. The audio box's
-letters (S, Q, W, E, D, Z, X, G) are left out: timing mode uses those
-keys for its own commands. `<c-s>` (save) and `<c-q>` (quit) work
-without the preset.
+They are undo and redo; search, next and previous match; seek the video
+to the line's start and end; set the line's start and end to the video.
+None of them takes a key moosub uses. The audio box's letters (S, Q, W,
+E, D, Z, X, G) are left out: timing mode uses those keys for its own
+commands. `<c-s>` (save) and `<c-q>` (quit) work as they are.
