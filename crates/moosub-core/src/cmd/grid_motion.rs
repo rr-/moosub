@@ -76,6 +76,16 @@ pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             |subs, editor, _| Some(scroll(subs, editor, half_page(editor), false)),
         ),
         plain(
+            "scroll_line_down",
+            "scroll the viewport down by count lines, the cursor kept in view (vim's <c-e>)",
+            |subs, editor, count| Some(scroll_lines(subs, editor, count, true)),
+        ),
+        plain(
+            "scroll_line_up",
+            "scroll the viewport up by count lines, the cursor kept in view (vim's <c-y>)",
+            |subs, editor, count| Some(scroll_lines(subs, editor, count, false)),
+        ),
+        plain(
             "page_down",
             "scroll down by a full viewport",
             |subs, editor, _| Some(scroll(subs, editor, page(editor), true)),
@@ -192,6 +202,36 @@ fn half_page(editor: &Editor) -> usize {
 /// `<pagedown>` and `<pageup>`'s step: one line of the old page stays.
 fn page(editor: &Editor) -> usize {
     editor.viewport.height.saturating_sub(1).max(1)
+}
+
+/// Scrolls the viewport `count` lines (one by default) down or up, as
+/// far as it goes, and moves the cursor only as far as keeps it in view,
+/// `scrolloff` lines from the edges, as vim's `<c-e>` and `<c-y>`.
+fn scroll_lines(
+    subs: &SubsNamespace,
+    editor: &mut MotionCx<'_>,
+    count: Option<u32>,
+    down: bool,
+) -> usize {
+    let step = count.map_or(1, |count| count as usize);
+    let viewport = &editor.viewport;
+    let (top, height) = (viewport.top, viewport.height.max(1));
+    let top = if down {
+        (top + step)
+            .min(subs.count().saturating_sub(height))
+            .max(top)
+    } else {
+        top.saturating_sub(step)
+    };
+    editor.set_viewport_top(top);
+    let margin = scrolloff(editor);
+    let low = if top == 0 { 0 } else { top + margin };
+    let high = if top + height >= subs.count() {
+        subs.count().saturating_sub(1)
+    } else {
+        (top + height).saturating_sub(1 + margin)
+    };
+    subs.clamp_index(current_or_default(subs).clamp(low, high.max(low)))
 }
 
 /// Scrolls the viewport `step` lines down (or up), as far as it goes, and

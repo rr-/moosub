@@ -1618,6 +1618,29 @@ mod tests {
     }
 
     #[test]
+    fn bound_ctrl_e_and_ctrl_y_scroll_the_view_keeping_the_cursor_in_it() {
+        let mut m = Machine::new(20);
+        m.bind("timing", "<c-e>", &["scroll_line_down"]);
+        m.bind("timing", "<c-y>", &["scroll_line_up"]);
+        m.core.editor.viewport.height = 5;
+        m.core
+            .editor
+            .settings
+            .edit(|settings| settings.scrolloff = 0);
+        m.press("T g g 2 j <c-e>");
+        assert_eq!((m.core.editor.viewport.top, m.current()), (1, Some(2)));
+        m.press("3 <c-e>");
+        assert_eq!((m.core.editor.viewport.top, m.current()), (4, Some(4)));
+        m.press("9 9 <c-e>");
+        assert_eq!((m.core.editor.viewport.top, m.current()), (15, Some(15)));
+        // the view follows the cursor only when drawn, not here
+        m.press("<c-y> G");
+        assert_eq!((m.core.editor.viewport.top, m.current()), (14, Some(19)));
+        m.press("2 <c-y>");
+        assert_eq!((m.core.editor.viewport.top, m.current()), (12, Some(16)));
+    }
+
+    #[test]
     fn a_bound_ctrl_v_types_the_next_key_as_it_is() {
         let mut m = Machine::editing("ab", 0);
         m.bind("text_insert", "<c-v>", &["await_char", "insert_literal"]);

@@ -635,6 +635,8 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `saveas` | save the active document to another file and carry on in that one, refusing to replace an existing file |
 | `saveas!` | save the active document to another file and carry on in that one, replacing the file if it exists |
 | `scroll_grid` | scroll the grid's visible window without moving the cursor |
+| `scroll_line_down` | scroll the viewport down by count lines, the cursor kept in view (vim's <c-e>) |
+| `scroll_line_up` | scroll the viewport up by count lines, the cursor kept in view (vim's <c-y>) |
 | `seek` | seek to a time and select the line there (:seek 1:02.5) |
 | `select_subtitle_number` | move to and select the subtitle line at the given 1-based number |
 | `set` | show or change settings, as vim's :set: alone lists the changed ones, `all` every one; X turns an on/off one on, noX off, X! or invX toggles, X? shows, X& resets, X=value or X value sets |
