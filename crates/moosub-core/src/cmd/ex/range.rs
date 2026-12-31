@@ -34,11 +34,6 @@ impl Address {
         Self { base, offset: 0 }
     }
 
-    /// `.`, with nothing added.
-    pub(super) fn is_plain_current(&self) -> bool {
-        self.base == Base::Current && self.offset == 0
-    }
-
     /// As a 0-based line index, clamped to the document (which is not
     /// empty); `current` is the line `.` and searches count from.
     pub(super) fn index(

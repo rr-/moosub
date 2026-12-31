@@ -6,9 +6,9 @@
 //!
 //! Differences from Python: errors (an unknown command, a range the
 //! command does not take) come back as [`CommandError`]s for the caller
-//! to flash, where Python flashes them here. A bare address (`:5`, `:$`)
-//! moves the cursor itself instead of running `goto_subtitle_number`,
-//! which is not ported yet.
+//! to flash, where Python flashes them here. A bare range (`:5`, `:1,3`)
+//! moves the cursor to its last line, as in vim, instead of running
+//! `goto_subtitle_number`, which is not ported yet.
 
 mod range;
 
@@ -79,10 +79,8 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
         let Some(range) = range else {
             return Ok(());
         };
-        // like Python, only a single address moves the cursor (`:5`, `:$`)
-        if range.pair || range.start.is_plain_current() {
-            return Err(unknown());
-        }
+        // as in vim, a bare range moves to its last line (`:5`, `:1,3`, the
+        // `.,.+2` that `3:` opens with)
         return goto_address(core, &range);
     };
     // `:1m$`, `:2t.`: the address is glued to the command
@@ -260,7 +258,7 @@ fn goto_address(core: &mut Core, range: &Range) -> CommandResult {
         if subs.count() == 0 {
             return Ok(());
         }
-        let (index, _) = range.lines(&core.editor, subs)?;
+        let (_, index) = range.lines(&core.editor, subs)?;
         let from = marks::cursor_pos(subs, &core.editor);
         let left = jump_from(subs, index, Moves::Jump);
         subs.goto(index);
@@ -451,10 +449,9 @@ mod tests {
         assert_eq!(current(&core), Some(3));
         execute(&mut core, &registry, "").unwrap();
         assert_eq!(core.documents.active().unwrap().history.undo_len(), 0);
-        for raw in ["%", "1,2", ".", "2,2"] {
-            let error = execute(&mut core, &registry, raw).unwrap_err();
-            assert_eq!(error, CommandError::Unknown(raw.to_owned()));
+        for (raw, line) in [("1,2", 1), (".", 1), ("%", 3), (".-2,.-1", 2), ("2,2", 1)] {
+            execute(&mut core, &registry, raw).unwrap();
+            assert_eq!(current(&core), Some(line), "{raw}");
         }
-        assert_eq!(current(&core), Some(3));
     }
 }

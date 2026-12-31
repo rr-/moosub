@@ -3846,6 +3846,21 @@ mod tests {
     }
 
     #[test]
+    fn a_count_before_colon_opens_with_that_many_lines() {
+        let mut m = with_texts(&["a", "b", "c", "d"]);
+        m.press("3 : <enter>");
+        assert_eq!(m.current(), Some(2), "a bare range goes to its last line");
+        m.press("g g 3 :");
+        let line = m.core.editor.modal.command_line.as_ref().unwrap();
+        assert_eq!(line.buffer(), ".,.+2");
+        m.press("d <enter>");
+        assert_eq!(m.texts(), ["d"]);
+        m.press("1 :");
+        let line = m.core.editor.modal.command_line.as_ref().unwrap();
+        assert_eq!(line.buffer(), ".");
+    }
+
+    #[test]
     fn nohlsearch_hides_the_matches_and_n_shows_them_again() {
         let mut m = with_texts(&["baka", "no", "baka"]);
         m.press("/ b a k a <enter> : n o h <enter>");

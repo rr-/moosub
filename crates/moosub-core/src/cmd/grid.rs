@@ -107,7 +107,18 @@ impl Edit for EnterMode {
         };
         let (document, editor, _) = cx.parts();
         match mode {
-            VimMode::CommandLine => editor.enter_command_line(),
+            VimMode::CommandLine => {
+                editor.enter_command_line();
+                // vim's 3: opens with the range of that many lines, .,.+2
+                if let Some(count) = count
+                    && let Some(line) = editor.modal.command_line.as_mut()
+                {
+                    line.insert_text(&match count {
+                        0 | 1 => ".".to_owned(),
+                        n => format!(".,.+{}", n - 1),
+                    });
+                }
+            }
             VimMode::Visual => {
                 editor.modal.input.clear();
                 if let Some(subs) = document.map(|document| &mut document.subs)
