@@ -237,6 +237,15 @@ impl Overlay {
         self
     }
 
+    /// Runs `command` with the selected row's first word on `<enter>`,
+    /// for rows that start with a name (the command palette).
+    #[must_use]
+    pub const fn on_enter_first_word(mut self, command: &'static str) -> Self {
+        self.enter = Some(command);
+        self.enter_arg = EnterArg::FirstWord;
+        self
+    }
+
     /// The index in `rows` of the selected row, if the filter leaves one.
     pub fn selected_row(&self) -> Option<usize> {
         self.list.selected_row(&self.rows)
@@ -247,6 +256,7 @@ impl Overlay {
         let row = self.rows[self.selected_row()?].as_str();
         match self.enter_arg {
             EnterArg::LastWord => row.split_whitespace().next_back(),
+            EnterArg::FirstWord => row.split_whitespace().next(),
             EnterArg::AfterMark => row.get(2..).filter(|rest| !rest.is_empty()),
         }
     }
@@ -257,6 +267,8 @@ impl Overlay {
 pub enum EnterArg {
     /// Its last word (a theme's name after its `*` mark).
     LastWord,
+    /// Its first word (a command's name before its keys).
+    FirstWord,
     /// All of it past the two-column mark (`* ` or two spaces).
     AfterMark,
 }

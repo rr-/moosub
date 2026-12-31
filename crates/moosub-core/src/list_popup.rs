@@ -1,6 +1,7 @@
 //! The state and keys every list-shaped popup shares. Selection and
 //! scrolling, vim-like navigation (count prefixes, `gg`/`G`, page up and
-//! down) and the `/` filter.
+//! down) and the `/` filter, which keeps the rows that contain each of
+//! its words (`sty cyc` finds `cycle_style`'s row).
 //!
 //! Differences from Python: the popups' rows are plain text, so there is
 //! one state type, which [`Overlay`](crate::editor::Overlay) holds. Keys
@@ -14,7 +15,8 @@ pub struct ListPopup {
     pub viewport_offset: usize,
     /// How many rows the frontend shows, fed back each time it draws.
     pub visible_rows: usize,
-    /// `/` narrows the rows to those containing this, in any case.
+    /// `/` narrows the rows to those containing each of its words, in
+    /// any order and any case.
     pub filter_text: String,
     /// Whether the filter is being typed.
     pub filtering: bool,
@@ -108,7 +110,11 @@ impl ListPopup {
         let needle = self.filter_text.to_lowercase();
         rows.iter()
             .enumerate()
-            .filter(move |(_, row)| needle.is_empty() || contains_folded(row, &needle))
+            .filter(move |(_, row)| {
+                needle
+                    .split_whitespace()
+                    .all(|word| contains_folded(row, word))
+            })
             .map(|(index, _)| index)
     }
 
@@ -320,6 +326,16 @@ mod tests {
             !popup.handle_filter_key("<esc>"),
             "the second one is the popup's"
         );
+    }
+
+    #[test]
+    fn each_word_of_the_filter_must_match_in_any_order() {
+        let rows = rows(&["cycle_style  gs", "style_add", "cycle_actor  ga"]);
+        let popup = ListPopup {
+            filter_text: "Sty CYC".to_owned(),
+            ..ListPopup::default()
+        };
+        assert_eq!(popup.visible(&rows).collect::<Vec<_>>(), [0]);
     }
 
     #[test]

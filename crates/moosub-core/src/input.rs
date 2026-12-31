@@ -301,7 +301,10 @@ impl Input<'_> {
         let Some(overlay) = editor.modal.overlay.as_mut() else {
             return Ok(());
         };
-        if overlay.list.handle_filter_key(key) {
+        // `<enter>` on a filter being typed keeps it and, where the popup
+        // has a command for it, picks the row at once (the palette)
+        let picks = key == "<enter>" && overlay.list.filtering && overlay.enter.is_some();
+        if overlay.list.handle_filter_key(key) && !picks {
             return Ok(());
         }
         let rows = overlay.list.visible_count(&overlay.rows);

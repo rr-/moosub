@@ -8,12 +8,13 @@
 //! command names (argument completion sees the editor, not the registry).
 //! Refusals are errors for the caller to flash.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
 use crate::editor::{CharPrompt, Editor, Overlay};
-use crate::keymap::{Binding, Mode, parse_binding_fields, tokenize_keys};
+use crate::keymap::{Binding, Mode, parse_binding_fields, spell_key, tokenize_keys};
 
 /// The width of the bindings list's mode column, and of its keys column.
 const MODE_COLUMN_WIDTH: usize = 14;
@@ -309,6 +310,125 @@ impl Edit for Help {
     }
 }
 
+/// How many of a command's keys the palette shows, and how wide their
+/// column may grow.
+const PALETTE_KEYS: usize = 3;
+const PALETTE_KEYS_WIDTH: usize = 16;
+
+/// `:palette`: every ex command with its keys and description, the
+/// filter open, so typing narrows the rows by any of the three; `<enter>`
+/// puts the picked command on the command line, where its arguments go.
+#[derive(Default)]
+struct Palette;
+
+command!(
+    Palette,
+    AsEdit,
+    "palette",
+    "find a command by its name, keys or description and put it on the \
+     command line"
+);
+
+no_args!(Palette);
+
+impl Palette {
+    /// The keys each command is bound to (a sequence's every step), the
+    /// first [`PALETTE_KEYS`] of them, by mode then keys.
+    fn keys(editor: &Editor) -> HashMap<&str, Vec<String>> {
+        let mut by_command: HashMap<&str, Vec<String>> = HashMap::new();
+        for binding in sorted_bindings(editor) {
+            let keys: String = binding.keys().iter().map(|key| spell_key(key)).collect();
+            for (target, _) in steps(binding) {
+                let known = by_command.entry(target).or_default();
+                if known.len() < PALETTE_KEYS && !known.contains(&keys) {
+                    known.push(keys.clone());
+                }
+            }
+        }
+        by_command
+    }
+}
+
+impl Edit for Palette {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let (_, editor, registry) = cx.parts();
+        let keys = Self::keys(editor);
+        let entries: Vec<_> = registry
+            .ex_names()
+            .into_iter()
+            .filter_map(|name| registry.get(name).filter(|entry| &*entry.spec.name == name))
+            .map(|entry| {
+                let name = &*entry.spec.name;
+                let bound = keys
+                    .get(name)
+                    .map_or_else(String::new, |keys| keys.join(" "));
+                (name, bound, &*entry.spec.description)
+            })
+            .collect();
+        let name_width = entries
+            .iter()
+            .map(|(name, ..)| name.chars().count())
+            .max()
+            .unwrap_or(0);
+        let keys_width = entries
+            .iter()
+            .map(|(_, keys, _)| keys.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(PALETTE_KEYS_WIDTH);
+        let rows = entries
+            .into_iter()
+            .map(|(name, keys, description)| {
+                let mut row = format!("{name:<name_width$}  {keys:<keys_width$}  {description}");
+                row.truncate(row.trim_end().len());
+                row
+            })
+            .collect();
+        let mut overlay =
+            Overlay::new("Commands".to_owned(), rows).on_enter_first_word("palette_pick");
+        overlay.list.filtering = true;
+        editor.enter_overlay_mode(overlay);
+        Ok(())
+    }
+}
+
+/// `palette_pick COMMAND`: the palette's `<enter>`, which closes it and
+/// opens the command line with `COMMAND ` typed.
+#[derive(Default)]
+struct PalettePick;
+
+command!(
+    PalettePick,
+    AsEdit,
+    "palette_pick",
+    "close the palette and type a command's name on the command line",
+    hidden()
+);
+
+impl ParseArgs for PalettePick {
+    type Args<'a> = &'a str;
+
+    fn parse<'a>(&self, argv: Argv<'a>) -> Result<&'a str, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (Some(command), 1) => Ok(command),
+            _ => Err(ArgError::Invalid("expected a command's name".to_owned())),
+        }
+    }
+}
+
+impl Edit for PalettePick {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, command: &str) -> CommandResult {
+        let editor = cx.editor_mut();
+        editor.exit_overlay_mode();
+        editor.enter_command_line();
+        if let Some(line) = editor.modal.command_line.as_mut() {
+            line.insert_text(command);
+            line.insert_text(" ");
+        }
+        Ok(())
+    }
+}
+
 /// Adds this module's commands to `registry`.
 /// `await_char COMMAND`: runs `COMMAND` with the next key's character as
 /// its one word, and this one's count (`m a` is `mark a`). Another key
@@ -353,6 +473,8 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<ReloadBindings>()?;
     registry.add::<Bindings>()?;
     registry.add::<Help>()?;
+    registry.add::<Palette>()?;
+    registry.add::<PalettePick>()?;
     Ok(())
 }
 
@@ -361,6 +483,7 @@ mod tests {
     use std::sync::Arc;
 
     use crate::cmd::testing::{ex, setup};
+    use crate::input::dispatch_key;
     use crate::keymap::{Binding, Keymap, Mode, UserBindings};
     use crate::session::Core;
     use crate::state::VimMode;
@@ -514,5 +637,28 @@ mod tests {
         ex(&mut core, &registry, "help help");
         let overlay = core.editor.modal.overlay.clone().unwrap();
         assert_eq!(overlay.rows.last().unwrap(), "keys: (none)");
+    }
+
+    #[test]
+    fn the_palette_filters_commands_and_types_the_pick_on_the_command_line() {
+        let (mut core, registry) = setup(1);
+        ex(&mut core, &registry, "bind normal Z undo");
+        ex(&mut core, &registry, "palette");
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
+        assert!(overlay.list.filtering, "the filter is open at once");
+        let undo = overlay
+            .rows
+            .iter()
+            .find(|row| row.starts_with("undo "))
+            .unwrap();
+        assert!(undo.contains(" Z "), "{undo}");
+        for key in "redo".chars() {
+            dispatch_key(&mut core, &registry, &key.to_string()).unwrap();
+        }
+        dispatch_key(&mut core, &registry, "<enter>").unwrap();
+        assert!(core.editor.modal.overlay.is_none());
+        assert_eq!(core.editor.modal.mode, VimMode::CommandLine);
+        let line = core.editor.modal.command_line.as_ref().unwrap();
+        assert_eq!(line.buffer(), "redo ");
     }
 }
