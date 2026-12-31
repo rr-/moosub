@@ -105,7 +105,6 @@ visual  <c-p>      search_previous --all
 visual  <c-l>      unselect
 visual  T          enter_mode timing
 visual  gK         sub_move --above
-visual  gJ         sub_move --below
 visual  ga         cycle_actor
 visual  gA         cycle_actor --reverse
 visual  gs         cycle_style
@@ -447,7 +446,10 @@ visual  y          visual_apply sub_yank
 visual  p          sub_paste_text
 visual  P          sub_paste_text
 visual  _          visual_apply sub_merge
-visual  J          relative 1
+# vim's J and gJ: the selected subtitles become one, the first's start to
+# the last's end
+visual  J          join_selection
+visual  gJ         join_selection --no-space
 visual  K          relative -1
 visual  V          enter_mode normal
 

@@ -3734,7 +3734,7 @@ mod merge {
     #[test]
     fn visual_merge_joins_the_selection() {
         let mut keys = merging(0);
-        keys.press("v 2 J _");
+        keys.press("v 2 j _");
         assert_eq!(texts(&keys.core), ["a\nb\nc", "", "e"]);
         assert_eq!(keys.current(), Some(0));
         // visual_apply reopens the field editor, as for any operator

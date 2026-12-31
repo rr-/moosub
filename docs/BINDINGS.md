@@ -506,7 +506,6 @@ A selection of whole lines (`V`).
 | `<c-l>` | `unselect` | clear the subtitle selection |
 | `T` | `enter_mode timing` | switch to the given editor mode |
 | `gK` | `sub_move --above` | reorder the selected subtitles up or down the list |
-| `gJ` | `sub_move --below` | reorder the selected subtitles up or down the list |
 | `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
@@ -534,7 +533,8 @@ A selection of whole lines (`V`).
 | `p` | `sub_paste_text` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing |
 | `P` | `sub_paste_text` | replace the selected subtitles' text with the clipboard, one line each, keeping their timing |
 | `_` | `visual_apply sub_merge` | apply a subtitle operator (delete, yank, merge) to the selection |
-| `J` | `relative 1` | move the cursor by N lines |
+| `J` | `join_selection` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
+| `gJ` | `join_selection --no-space` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
 | `K` | `relative -1` | move the cursor by N lines |
 | `V` | `enter_mode normal` | switch to the given editor mode |
 | `t` | `toggle_current_selection` | toggle whether the current subtitle line is selected |
@@ -607,7 +607,6 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `help` | list all commands, or show one's full help and the keys bound to it |
 | `insert_literal` | type one character into the field at the cursor as it is; after await_char, the next key (vim's insert-mode <c-v>) (key only) |
 | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
-| `join_selection` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
 | `keys` | list the bindings of a chord in every mode, or those that run a command |
 | `keystats` | list the keys that ran nothing, then the key bindings by use, the unused last |
 | `lang_copy` | copy the selected lines' text in one language (or the note) to another |

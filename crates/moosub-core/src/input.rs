@@ -1332,7 +1332,7 @@ mod tests {
     #[test]
     fn v_d_deletes_the_selected_subs_and_returns_to_merged_normal() {
         let mut m = Machine::new(6);
-        m.press("j V 2 J d");
+        m.press("j V 2 j d");
         assert_eq!(m.texts(), ["line 0", "line 4", "line 5"]);
         assert_eq!((m.current(), m.mode()), (Some(1), VimMode::TextNormal));
         assert_eq!(edit(&m).0, "line 4");
@@ -1593,16 +1593,42 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_line_visual_j_joins_the_selected_subtitles() {
-        let mut m = Machine::timing(4);
-        m.bind("visual", "J", &["join_selection"]);
-        m.bind("visual", "gJ", &["join_selection", "--no-space"]);
-        m.press("j v j J");
+    fn line_visual_j_joins_the_selected_subtitles() {
+        let mut m = Machine::new(4);
+        m.core
+            .documents
+            .active_mut()
+            .unwrap()
+            .document
+            .subs
+            .line_mut(2)
+            .text = "  line 2".to_owned();
+        for (index, start) in [(1, 1000), (2, 2000)] {
+            let line = m
+                .core
+                .documents
+                .active_mut()
+                .unwrap()
+                .document
+                .subs
+                .line_mut(index);
+            (line.start_time_ms, line.end_time_ms) = (start, start + 1000);
+        }
+        m.core.sync_merged_edit();
+        m.press("j V j J");
         assert_eq!(m.texts(), ["line 0", "line 1 line 2", "line 3"]);
-        assert!(m.subs().selection.is_none());
+        let subs = m.subs();
+        assert!(subs.selection.is_none());
+        let joined = subs.line(1);
+        assert_eq!((joined.start_time_ms, joined.end_time_ms), (1000, 3000));
         assert_eq!(m.current(), Some(1));
-        m.press("T v g J");
+        m.press("V j g J");
         assert_eq!(m.texts(), ["line 0", "line 1 line 2line 3"]);
+        assert!(m.subs().selection.is_none());
+        m.press("J");
+        assert_eq!(m.current(), Some(1));
+        m.press("k J");
+        assert_eq!(m.current(), Some(1));
     }
 
     #[test]
