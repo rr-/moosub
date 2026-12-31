@@ -305,6 +305,8 @@ After an operator inside a field (`d`, `c`, `y`), before its motion.
 | Keys | Runs | Does |
 | --- | --- | --- |
 | `T` | `till -1` | move the cursor just before the next occurrence of a character |
+| `gg` | `first_row` | the rows up to the field's first (or count-th) row, for an operator |
+| `G` | `last_row` | the rows down to the field's last (or count-th) row, for an operator |
 
 ## timing
 

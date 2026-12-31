@@ -1,6 +1,6 @@
 //! Moving by characters, words and lines: `char`, `home`, `end`,
 //! `first_non_blank`, `last_non_blank`, `word`, `big_word`, `word_end`,
-//! `big_word_end`, `up`, `down` and `line`.
+//! `big_word_end`, `up`, `down`, `line`, `first_row` and `last_row`.
 
 use std::ops::Range;
 
@@ -26,6 +26,8 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Vertical<true>>()?;
     registry.add::<Vertical<false>>()?;
     registry.add::<Line>()?;
+    registry.add::<RowTo<false>>()?;
+    registry.add::<RowTo<true>>()?;
     Ok(())
 }
 
@@ -367,6 +369,70 @@ impl FieldMotion for Line {
     }
 
     /// Only an operator uses it (`dd`); on its own it goes nowhere.
+    fn navigate(&self, _: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
+        false
+    }
+}
+
+/// `gg` and `G` after an operator (`dgg`, `yG`): the rows from the
+/// cursor's to the field's first or last, or to row `count` (from 1) when
+/// one is typed, linewise. Plain `gg` and `G` go to a subtitle instead.
+#[derive(Default)]
+struct RowTo<const LAST: bool>;
+
+command!(
+    RowTo<false>,
+    AsFieldMotion,
+    "first_row",
+    "the rows up to the field's first (or count-th) row, for an operator",
+    hidden
+);
+
+command!(
+    RowTo<true>,
+    AsFieldMotion,
+    "last_row",
+    "the rows down to the field's last (or count-th) row, for an operator",
+    hidden
+);
+
+impl<const LAST: bool> RowTo<LAST> {
+    /// The first and last row spanned.
+    fn rows(edit: &FieldEdit, count: Option<u32>) -> (usize, usize) {
+        let last = edit.line_count() - 1;
+        let target = match count {
+            Some(count) => (count.max(1) as usize - 1).min(last),
+            None if LAST => last,
+            None => 0,
+        };
+        let row = edit.row_col(edit.cursor()).0;
+        (row.min(target), row.max(target))
+    }
+}
+
+no_words!(RowTo<LAST>);
+
+impl<const LAST: bool> FieldMotion for RowTo<LAST> {
+    fn range(
+        &self,
+        edit: &FieldEdit,
+        _: Option<&str>,
+        count: Option<u32>,
+        (): (),
+    ) -> Option<Range<usize>> {
+        let (first, last) = Self::rows(edit, count);
+        Some(rows(edit, first, last))
+    }
+
+    fn spanned(&self, edit: &mut FieldEdit, count: Option<u32>, (): ()) {
+        edit.linewise_rows = Some(Self::rows(edit, count));
+    }
+
+    fn linewise(&self) -> bool {
+        true
+    }
+
+    /// Only an operator uses it; on its own it goes nowhere.
     fn navigate(&self, _: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
         false
     }

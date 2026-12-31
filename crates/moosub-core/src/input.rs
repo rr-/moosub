@@ -1598,6 +1598,24 @@ mod tests {
     }
 
     #[test]
+    fn gg_and_g_after_an_operator_take_the_field_s_rows() {
+        for (cursor, keys, left) in [
+            (3, "d G", "a"),
+            (3, "d g g", "c\nd"),
+            (0, "d 2 G", "c\nd"),
+            (6, "2 d g g", "a"),
+        ] {
+            let mut m = Machine::editing("a\nb\nc\nd", cursor);
+            m.press(keys);
+            assert_eq!(m.field().0, left, "{keys}");
+        }
+        let mut m = Machine::editing("a\nb\nc", 2);
+        m.press("y G");
+        assert_eq!(register(&m, '"').0, "b\nc\n");
+        assert_eq!(m.current(), Some(0));
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");

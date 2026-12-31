@@ -441,6 +441,8 @@ text_normal  R          play_current_subtitle
 
 # keys that mean something else right after an operator (d, c, y)
 text_operator  T          till -1
+text_operator  gg         first_row
+text_operator  G          last_row
 text_normal  ]k         seek_to_keyframe --next
 text_normal  [k         seek_to_keyframe --prev
 text_normal  ]c         seek_to_scene_change --next
