@@ -552,7 +552,8 @@ command!(
     JoinLines,
     AsEdit,
     "join_lines",
-    "join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ)"
+    "join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ)",
+    usage("join_lines [--no-space]")
 );
 
 /// `--no-space` or nothing: whether the parts go together as they are,
@@ -662,7 +663,8 @@ command!(
     JoinSelection,
     AsEdit,
     "join_selection",
-    "join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ)"
+    "join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ)",
+    usage("join_selection [--no-space]")
 );
 
 impl ParseArgs for JoinSelection {

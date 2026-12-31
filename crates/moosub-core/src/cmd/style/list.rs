@@ -132,7 +132,8 @@ command!(
     Add,
     AsEdit,
     "style_add",
-    "add a new style after the selected one"
+    "add a new style after the selected one (in the styles popup only)",
+    usage("style_add")
 );
 
 no_args!(Add);
@@ -157,7 +158,13 @@ fn parse_index(argv: Argv<'_>) -> Result<Option<i64>, ArgError> {
 #[derive(Default)]
 struct Delete;
 
-command!(Delete, AsEdit, "style_delete", "delete a style");
+command!(
+    Delete,
+    AsEdit,
+    "style_delete",
+    "delete a style (in the styles popup only)",
+    usage("style_delete [--index N]")
+);
 
 impl ParseArgs for Delete {
     type Args<'a> = Option<i64>;
@@ -285,7 +292,8 @@ command!(
     Move,
     AsEdit,
     "style_move",
-    "move a style up/down by a relative offset"
+    "move a style up/down by a relative offset (in the styles popup only)",
+    usage("style_move DELTA [--index N]")
 );
 
 impl ParseArgs for Move {

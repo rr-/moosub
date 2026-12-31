@@ -734,10 +734,10 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `start` | set the lines' start time, absolute or relative (:start +100ms) |
 | `stats` | show how far each language is: lines with text, words, characters, the longest line, and the lines' average duration |
 | `stretch` | rescale the lines' times so they span T1 to T2; relative edges move the first start and last end (:stretch 1:00 2:00, :stretch -1f +4f) |
-| `style_add` | add a new style after the selected one |
-| `style_delete` | delete a style |
+| `style_add` | add a new style after the selected one (in the styles popup only) |
+| `style_delete` | delete a style (in the styles popup only) |
 | `style_duplicate` | duplicate a style, inserting the copy right after it |
-| `style_move` | move a style up/down by a relative offset |
+| `style_move` | move a style up/down by a relative offset (in the styles popup only) |
 | `style_paste` | give a style the yanked definition (or a copied ASS Style: line), keeping its name |
 | `style_rename` | rename a style, updating any events that reference it |
 | `style_set_fields` | replace a style by a Style: line, or by the edit popup's working copy |

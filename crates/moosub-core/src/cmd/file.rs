@@ -480,6 +480,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("e")
                 .alias("edit")
+                .usage("e [PATH]")
                 .completes(ArgCompletion::FromCwd)
                 .describe(
                     "open a subtitle file in place of the active document, or without \
@@ -490,6 +491,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("e!")
                 .alias("edit!")
+                .usage("e! [PATH]")
                 .completes(ArgCompletion::FromCwd)
                 .describe(
                     "open a subtitle file in place of the active document, or without \
@@ -520,6 +522,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("w")
                 .alias("write")
+                .usage("w [PATH]")
                 .completes(ArgCompletion::FromCwd)
                 .describe("save the active document; to another file, only a copy (see :saveas)"),
             file(Action::Write { force: false }),
@@ -527,6 +530,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("w!")
                 .alias("write!")
+                .usage("w! [PATH]")
                 .completes(ArgCompletion::FromCwd)
                 .describe(
                     "save the active document, even over changes to its file not folded in yet",
@@ -536,6 +540,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("saveas")
                 .alias("sav")
+                .usage("saveas PATH")
                 .completes(ArgCompletion::FromCwd)
                 .describe(
                     "save the active document to another file and carry on in that one, \
@@ -546,6 +551,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         (
             Spec::new("saveas!")
                 .alias("sav!")
+                .usage("saveas! PATH")
                 .completes(ArgCompletion::FromCwd)
                 .describe(
                     "save the active document to another file and carry on in that one, \
