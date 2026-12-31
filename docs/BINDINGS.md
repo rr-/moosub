@@ -200,6 +200,10 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
 | `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
+| `z<enter>` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `z-` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `M` | `viewport_middle` | move to the middle of the visible viewport |
+| `<c-g>` | `fileinfo` | show the file's name, whether it is modified and the line you are on |
 | `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `z.` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
@@ -384,6 +388,10 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<c-l>` | `unselect \| nohighlight` |  |
 | `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `%` | `goto_percent` | move to the subtitle line the given count percent through the document |
+| `z<enter>` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `z-` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `M` | `viewport_middle` | move to the middle of the visible viewport |
+| `<c-g>` | `fileinfo` | show the file's name, whether it is modified and the line you are on |
 | `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `z.` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
@@ -513,6 +521,10 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `%` | `goto_percent` | move to the subtitle line the given count percent through the document |
 | `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
 | `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
+| `z<enter>` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `z-` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
+| `M` | `viewport_middle` | move to the middle of the visible viewport |
+| `<c-g>` | `fileinfo` | show the file's name, whether it is modified and the line you are on |
 | `zt` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `zb` | `scroll_cursor --bottom` | scroll the grid so the current subtitle is at the top, middle or bottom |
 | `z.` | `scroll_cursor --middle` | scroll the grid so the current subtitle is at the top, middle or bottom |
@@ -711,7 +723,6 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `untrust_scripts` | stop running the document's scripts |
 | `version` | show which build of moosub this is |
 | `viewport_bottom` | move to the bottom of the visible viewport |
-| `viewport_middle` | move to the middle of the visible viewport |
 | `viewport_top` | move to the top of the visible viewport |
 | `volume` | show or set the playback volume |
 | `w!` | save the active document, even over changes to its file not folded in yet |

@@ -425,7 +425,9 @@ impl Input<'_> {
             editor.modal.input.clear();
             return Ok(());
         }
-        if let Some(character) = single_char(key) {
+        // a named key (`r<cr>`, `f<tab>`) is a character only for a command waiting for one
+        let waiting = edit.has_pending_find() || edit.has_pending_replace();
+        if let Some(character) = single_char(key).or_else(|| named_char(key).filter(|_| waiting)) {
             if edit.has_pending_replace() && replace_pending(self.core, character) {
                 return Ok(());
             }
@@ -2096,6 +2098,16 @@ mod tests {
         let mut m = Machine::editing("ab\n  foo bar  \ncd", 9);
         m.press("d g ^");
         assert_eq!(m.field().0, "ab\n  bar  \ncd");
+    }
+
+    #[test]
+    fn r_enter_breaks_the_row() {
+        let mut m = Machine::editing("abcd", 1);
+        m.press("r <enter>");
+        assert_eq!(m.field().0, "a\ncd");
+        let mut m = Machine::editing("abcd", 0);
+        m.press("3 r <enter>");
+        assert_eq!(m.field().0, "\nd");
     }
 
     #[test]

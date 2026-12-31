@@ -452,6 +452,23 @@ mod tests {
     }
 
     #[test]
+    fn z_enter_z_minus_and_capital_m_move_the_view() {
+        let mut m = Machine::new(20);
+        m.core.editor.viewport.height = 5;
+        m.core
+            .editor
+            .settings
+            .edit(|settings| settings.scrolloff = 0);
+        m.set_current(10);
+        m.press("z <enter>");
+        assert_eq!(m.core.editor.viewport.top, 10);
+        m.press("z -");
+        assert_eq!(m.core.editor.viewport.top, 6);
+        m.press("M");
+        assert_eq!(m.current(), Some(m.core.editor.viewport.top + 2));
+    }
+
+    #[test]
     fn pagedown_and_pageup_scroll_by_a_viewport() {
         // vim's <c-f> and <c-b> too
         for (down, up) in [("<pagedown>", "<pageup>"), ("<c-f>", "<c-b>")] {

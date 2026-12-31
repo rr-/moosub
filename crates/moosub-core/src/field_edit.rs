@@ -789,7 +789,12 @@ impl FieldEdit {
             return false;
         }
         let range = self.cursor..replace_end;
-        let replacement = repeated(character, self.chars_in(range.clone()));
+        // as vim's `3r<cr>`: one row break for however many characters
+        let replacement = if character == '\n' {
+            "\n".to_owned()
+        } else {
+            repeated(character, self.chars_in(range.clone()))
+        };
         self.replace_range(range, &replacement);
         self.clamp_cursor_for_normal_mode();
         true

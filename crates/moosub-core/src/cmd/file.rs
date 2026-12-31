@@ -51,6 +51,7 @@ enum Action {
     ExitAll,
     Unselect,
     NoHighlight,
+    FileInfo,
     Conflicts,
     OldFiles,
     OpenOld,
@@ -143,6 +144,34 @@ impl TopLevel for File {
             }
             Action::NoHighlight => {
                 core.editor.search.hidden = true;
+                Ok(())
+            }
+            Action::FileInfo => {
+                let open = core.documents.active().ok_or(CommandError::NoDocument)?;
+                let name = open
+                    .document
+                    .source_path
+                    .as_deref()
+                    .map_or_else(|| "[No Name]".to_owned(), |path| path.display().to_string());
+                let modified = if open.history.is_modified() {
+                    " [Modified]"
+                } else {
+                    ""
+                };
+                let subs = &open.document.subs;
+                let count = subs.count();
+                let position = match subs.current_sub() {
+                    Some(current) if count > 0 => {
+                        format!(
+                            "{} of {count} lines --{}%--",
+                            current + 1,
+                            (current + 1) * 100 / count
+                        )
+                    }
+                    _ => "0 lines".to_owned(),
+                };
+                core.editor
+                    .flash(format!("\"{name}\"{modified} {position}"));
                 Ok(())
             }
             Action::Conflicts => {
@@ -543,6 +572,12 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             file(Action::NoHighlight),
         ),
         (
+            Spec::new("fileinfo")
+                .alias("file")
+                .describe("show the file's name, whether it is modified and the line you are on"),
+            file(Action::FileInfo),
+        ),
+        (
             Spec::new("conflicts").describe(
                 "list what the last merge of the file's changes on disk kept your side \
                  of; enter goes to its line, t takes the disk's",
@@ -583,6 +618,13 @@ mod tests {
 
     fn flash(core: &Core) -> &str {
         core.editor.flash.as_deref().unwrap_or("")
+    }
+
+    #[test]
+    fn fileinfo_flashes_the_name_and_the_position() {
+        let (mut core, registry) = setup(4);
+        ex(&mut core, &registry, "fileinfo");
+        assert_eq!(flash(&core), "\"[No Name]\" 1 of 4 lines --25%--");
     }
 
     fn modified(core: &Core, index: usize) -> bool {
