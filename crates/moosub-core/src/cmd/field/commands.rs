@@ -120,6 +120,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<FieldPaste>()?;
     registry.add::<InsertRegister>()?;
     registry.add::<AddToNumber>()?;
+    registry.add::<InsertLiteral>()?;
     Ok(())
 }
 
@@ -980,4 +981,41 @@ fn add_to_number(edit: &mut FieldEdit, amount: i64) -> bool {
     edit.replace_range(start + first..start + last, &number);
     edit.set_cursor(start + first + number.len() - 1);
     true
+}
+
+/// vim's insert-mode `<c-v>`, behind `await_char`: the next key's
+/// character typed as it is, a tab or `<` as much as a letter.
+#[derive(Default)]
+struct InsertLiteral;
+
+command!(
+    InsertLiteral,
+    AsEdit,
+    "insert_literal",
+    "type one character into the field at the cursor as it is; after await_char, the next key (vim's insert-mode <c-v>)",
+    hidden
+);
+
+impl ParseArgs for InsertLiteral {
+    type Args<'a> = char;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<char, ArgError> {
+        let mut chars = argv.get(0).unwrap_or_default().chars();
+        match (chars.next(), chars.next(), argv.len()) {
+            (Some(character), None, 1) => Ok(character),
+            _ => Err(ArgError::Invalid("expected one character".to_owned())),
+        }
+    }
+}
+
+impl Edit for InsertLiteral {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, character: char) -> CommandResult {
+        let editor = cx.editor_mut();
+        if editor.modal.mode == VimMode::TextInsert
+            && let Some(edit) = editor.modal.field_edit.as_mut()
+        {
+            edit.insert_text(character.encode_utf8(&mut [0; 4]));
+        }
+        Ok(())
+    }
 }

@@ -600,6 +600,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `goto_selection_start` | move to the start of the current selection |
 | `goto_subtitle_number` | move to the subtitle line at the given 1-based number |
 | `help` | list all commands, or show one's full help and the keys bound to it |
+| `insert_literal` | type one character into the field at the cursor as it is; after await_char, the next key (vim's insert-mode <c-v>) (key only) |
 | `join_selection` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
 | `keys` | list the bindings of a chord in every mode, or those that run a command |
 | `keystats` | list the keys that ran nothing, then the key bindings by use, the unused last |

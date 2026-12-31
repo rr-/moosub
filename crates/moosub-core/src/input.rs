@@ -161,6 +161,20 @@ fn single_char(key: &str) -> Option<char> {
     chars.next().filter(|_| chars.next().is_none())
 }
 
+/// The character a named key stands for, for a command waiting for one
+/// (`<c-v><tab>` types a tab, `m<lt>` sets mark `<`).
+fn named_char(key: &str) -> Option<char> {
+    match key {
+        "<tab>" => Some('\t'),
+        "<enter>" => Some('\n'),
+        "<space>" => Some(' '),
+        "<lt>" => Some('<'),
+        "<gt>" => Some('>'),
+        "<bar>" => Some('|'),
+        _ => None,
+    }
+}
+
 /// Whether `mode` edits a field.
 const fn is_text(mode: VimMode) -> bool {
     matches!(
@@ -624,7 +638,7 @@ impl Input<'_> {
         let input = &mut self.core.editor.modal.input;
         let prompt = input.char_prompt.take()?;
         input.clear();
-        let Some(character) = single_char(key) else {
+        let Some(character) = single_char(key).or_else(|| named_char(key)) else {
             return Some(Ok(()));
         };
         let word = [character.to_string()];
@@ -1601,6 +1615,15 @@ mod tests {
         m.press("<c-o> f a q <c-o> <esc> w");
         assert_eq!(m.field().0, "zbqwar bazy");
         assert_eq!(m.mode(), VimMode::TextInsert);
+    }
+
+    #[test]
+    fn a_bound_ctrl_v_types_the_next_key_as_it_is() {
+        let mut m = Machine::editing("ab", 0);
+        m.bind("text_insert", "<c-v>", &["await_char", "insert_literal"]);
+        m.press("i <c-v> <tab> <c-v> <esc> <c-v> <lt> x <esc>");
+        assert_eq!(m.field().0, "\t<xab");
+        assert_eq!(m.mode(), VimMode::TextNormal);
     }
 
     #[test]
