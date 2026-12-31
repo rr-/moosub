@@ -295,6 +295,11 @@ A selection inside a field (`v`).
 | `c` | `field_visual_change` | delete the visual selection and enter insert mode |
 | `s` | `field_visual_change` | delete the visual selection and enter insert mode |
 | `~` | `field_visual_toggle_case` | toggle the case of the visual selection |
+| `u` | `field_visual_case lower` | change the case of the visual selection (lower, upper or swap) |
+| `U` | `field_visual_case upper` | change the case of the visual selection (lower, upper or swap) |
+| `gu` | `field_visual_case lower` | change the case of the visual selection (lower, upper or swap) |
+| `gU` | `field_visual_case upper` | change the case of the visual selection (lower, upper or swap) |
+| `g~` | `field_visual_case swap` | change the case of the visual selection (lower, upper or swap) |
 | `o` | `swap_visual_ends` | swap the active end of the visual selection |
 | `r` | `start_visual_replace` | await a character to replace the visual selection with |
 

@@ -1616,6 +1616,25 @@ mod tests {
     }
 
     #[test]
+    fn visual_u_and_shift_u_change_the_selection_s_case() {
+        for (keys, text) in [
+            ("w v e U", "Foo BAR baz"),
+            ("v $ u", "foo bar baz"),
+            ("w v e g U", "Foo BAR baz"),
+            ("w v e g ~", "Foo bAR baz"),
+            ("v e g u", "foo Bar baz"),
+        ] {
+            let mut m = Machine::editing("Foo Bar baz", 0);
+            m.press(keys);
+            assert_eq!(m.field().0, text, "{keys}");
+            assert_eq!(m.mode(), VimMode::TextNormal, "{keys}");
+        }
+        let mut m = Machine::editing("Foo Bar baz", 0);
+        m.press("w v e U");
+        assert_eq!(m.field().1, 4);
+    }
+
+    #[test]
     fn w_and_cw_on_a_blank_take_just_the_blanks() {
         let mut m = Machine::editing("foo bar baz qux", 3);
         m.press("c w Z <esc>");

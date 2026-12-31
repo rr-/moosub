@@ -281,6 +281,11 @@ text_visual  P      field_visual_paste
 text_visual  c      field_visual_change
 text_visual  s      field_visual_change
 text_visual  ~      field_visual_toggle_case
+text_visual  u      field_visual_case lower
+text_visual  U      field_visual_case upper
+text_visual  gu     field_visual_case lower
+text_visual  gU     field_visual_case upper
+text_visual  g~     field_visual_case swap
 text_visual  o      swap_visual_ends
 text_visual  r      start_visual_replace
 

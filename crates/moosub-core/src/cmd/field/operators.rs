@@ -1,5 +1,5 @@
 //! The operators a field motion's range feeds (`d`, `y`, `c`, `gu`, `gU`,
-//! `g~`) and the doubled case keys (`guu`).
+//! `g~`), the doubled case keys (`guu`) and their visual form (`u`, `U`).
 
 use std::ops::Range;
 
@@ -18,6 +18,7 @@ use crate::state::VimMode;
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Yank>()?;
     registry.add::<CaseLine>()?;
+    registry.add::<VisualCase>()?;
     Ok(())
 }
 
@@ -204,17 +205,60 @@ command!(
     requires_count
 );
 
+/// The one word naming a [`Case`]: `lower`, `upper` or `swap`.
+fn case_word(argv: Argv<'_>) -> Result<Case, ArgError> {
+    match argv.get(0) {
+        Some("lower") => Ok(Case::Lower),
+        Some("upper") => Ok(Case::Upper),
+        Some("swap") => Ok(Case::Swap),
+        _ => Err(ArgError::Invalid(
+            "expected lower, upper or swap".to_owned(),
+        )),
+    }
+}
+
 impl ParseArgs for CaseLine {
     type Args<'a> = Case;
 
     fn parse(&self, argv: Argv<'_>) -> Result<Case, ArgError> {
-        match argv.get(0) {
-            Some("lower") => Ok(Case::Lower),
-            Some("upper") => Ok(Case::Upper),
-            Some("swap") => Ok(Case::Swap),
-            _ => Err(ArgError::Invalid(
-                "expected lower, upper or swap".to_owned(),
-            )),
+        case_word(argv)
+    }
+}
+
+/// Visual `u`, `U`, `gu`, `gU`, `g~`: the selection's case, the cursor on
+/// its start, back in text normal mode. Unlike normal mode's `u`, visual
+/// `u` is no undo, as in vim.
+#[derive(Default)]
+struct VisualCase;
+
+command!(
+    VisualCase,
+    AsEdit,
+    "field_visual_case",
+    "change the case of the visual selection (lower, upper or swap)",
+    hidden
+);
+
+impl ParseArgs for VisualCase {
+    type Args<'a> = Case;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Case, ArgError> {
+        case_word(argv)
+    }
+}
+
+impl Edit for VisualCase {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, case: Case) -> CommandResult {
+        let editor = cx.editor_mut();
+        let Some(edit) = editor.modal.field_edit.as_mut() else {
+            return Ok(());
+        };
+        let range = edit.selection();
+        edit.set_visual_anchor(None);
+        editor.set_mode(VimMode::TextNormal);
+        match range {
+            Some(range) => change_case(cx, range, case),
+            None => Ok(()),
         }
     }
 }
