@@ -2850,8 +2850,9 @@ mod tests {
         assert!(m.core.editor.command_history.is_empty());
         m.press("/ <up>");
         assert_eq!(m.prompt(), "line");
+        // an empty search is the last one again, down this time
         m.press("<esc> / <enter>");
-        assert_eq!((m.current(), m.mode()), (Some(0), VimMode::TextNormal));
+        assert_eq!((m.current(), m.mode()), (Some(1), VimMode::TextNormal));
     }
 
     #[test]
@@ -3064,6 +3065,25 @@ mod tests {
         m.press("<c-n>");
         assert_eq!(m.current(), Some(0));
         assert_eq!(edit(&m).1, 0);
+    }
+
+    #[test]
+    fn a_blank_in_the_search_is_part_of_it() {
+        let mut m = with_texts(&["xbaka", "a baka"]);
+        m.press("/ <space> b a k a <enter>");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 1));
+        assert_eq!(m.core.editor.search.query, " baka");
+    }
+
+    #[test]
+    fn an_empty_search_is_the_last_one_in_the_new_direction() {
+        let mut m = with_texts(&["baka", "baka", "baka"]);
+        m.press("/ b a k a <enter> / <enter>");
+        assert_eq!(m.current(), Some(2));
+        m.press("? <enter>");
+        assert_eq!(m.current(), Some(1));
+        assert!(m.core.editor.search.backward);
+        assert_eq!(m.core.editor.search_history, ["baka"]);
     }
 
     #[test]

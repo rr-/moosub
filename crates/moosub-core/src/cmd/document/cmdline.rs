@@ -342,13 +342,22 @@ impl TopLevel for CmdlineExecute {
             editor.remember_command(&line);
             return ex::execute(top.core, top.registry, line.trim());
         }
-        // Python's `_execute_search`: from where the cursor is
-        let query = line.trim();
-        if query.is_empty() || top.core.documents.active().is_none() {
+        // Python's `_execute_search`: from where the cursor is. As in vim,
+        // blanks are part of the query, and an empty one is the last
+        // search again, in the new direction.
+        if top.core.documents.active().is_none() {
             return Ok(());
         }
-        editor.remember_search(query);
-        query.clone_into(&mut editor.search.query);
+        if line.is_empty() {
+            if editor.search.query.is_empty() {
+                return Err(CommandError::Failed(
+                    "No previous regular expression".to_owned(),
+                ));
+            }
+        } else {
+            editor.remember_search(&line);
+            editor.search.query = line;
+        }
         editor.search.backward = prompt == Some("?");
         let id = top.registry.resolve_ex("search_next")?;
         cmd::run(top.core, top.registry, id, None, Argv::Strs(&["--all"]))
