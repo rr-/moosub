@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use crate::cmd::ArgError;
-use crate::cmd::field_motion::scan::{self, Class};
+use crate::cmd::field_motion::scan;
 use crate::cmd::field_motion::{no_words, one_char};
 use crate::cmd::{Argv, CommandError, FieldMotion, ParseArgs, Registry, field_base};
 use crate::field_edit::FieldEdit;
@@ -24,7 +24,8 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
 }
 
 /// The word (or WORD) under the cursor, and with `around` the blanks
-/// after it, or before it when none follow.
+/// after it, or before it when none follow; a count takes more of them
+/// (see [`word_object`]).
 #[derive(Default)]
 struct WordObject<const AROUND: bool, const BIG: bool>;
 
@@ -63,43 +64,109 @@ command!(
 
 no_words!(WordObject<AROUND, BIG>);
 
-/// The word under the cursor (`range_inner_word`). On a blank it is the
-/// word before the blanks, or the one after them at the start.
-pub(in crate::cmd) fn inner_word(edit: &FieldEdit, big: bool) -> Option<Range<usize>> {
-    let text = edit.buffer();
-    let last = edit.prev_boundary(text.len());
-    let index = edit.cursor().min(last);
-    let index = if edit.char_at(index)?.is_whitespace() {
-        let end = edit.next_boundary(index);
-        match text[..end]
-            .char_indices()
-            .rev()
-            .find(|&(_, character)| !character.is_whitespace())
-        {
-            Some((before, _)) => before,
-            None => scan::skip_forward(text, edit.cursor(), char::is_whitespace),
-        }
-    } else {
-        index
-    };
-    let word = scan::class(edit.char_at(index)?, big);
-    if word == Class::Blank {
-        return None;
-    }
-    let same = |character| scan::class(character, big) == word;
-    Some(scan::skip_back(text, index, same)..scan::skip_forward(text, index, same))
+/// A run of one class for the word objects: blanks stop at a row break,
+/// and a row break is a run of its own, which the objects step over
+/// without counting it, as vim steps over a line end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Run {
+    start: usize,
+    end: usize,
+    kind: RunKind,
 }
 
-/// `iw` on a blank: as in vim, the run of blanks around the cursor on
-/// its row, not the word before them.
-fn blank_run(edit: &FieldEdit) -> Option<Range<usize>> {
-    let blank = |character: char| character.is_whitespace() && character != '\n';
-    if !blank(edit.char_at(edit.cursor())?) {
-        return None;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunKind {
+    Break,
+    Blank,
+    Word,
+}
+
+impl Run {
+    /// The run `at` is in, `None` at the end of the text.
+    fn at(text: &str, at: usize, big: bool) -> Option<Run> {
+        let first = text[at..].chars().next()?;
+        let kind = if first == '\n' {
+            RunKind::Break
+        } else if first.is_whitespace() {
+            RunKind::Blank
+        } else {
+            RunKind::Word
+        };
+        let word = scan::class(first, big);
+        let same = |character: char| match kind {
+            RunKind::Break => character == '\n',
+            RunKind::Blank => is_blank(character),
+            RunKind::Word => scan::class(character, big) == word,
+        };
+        Some(Run {
+            start: scan::skip_back(text, at, same),
+            end: scan::skip_forward(text, at, same),
+            kind,
+        })
     }
+
+    /// The first run from `at` on that is no row break.
+    fn after(text: &str, at: usize, big: bool) -> Option<Run> {
+        let run = Run::at(text, at, big)?;
+        if run.kind == RunKind::Break {
+            Run::at(text, run.end, big)
+        } else {
+            Some(run)
+        }
+    }
+}
+
+/// A blank on a row: whitespace but the row break.
+fn is_blank(character: char) -> bool {
+    character.is_whitespace() && character != '\n'
+}
+
+/// `iw` / `aw` with a count, as vim's `current_word`: `iw` takes `count`
+/// runs of words and blanks; `aw` takes `count` words, each with the
+/// blanks before it when blanks come next, or else the blanks after it.
+/// When `aw` began on a word and ended without blanks after it (a row's
+/// last word), the blanks before the first word go too, unless they
+/// are the row's indent; the row break itself never does.
+fn word_object(edit: &FieldEdit, around: bool, big: bool, count: u32) -> Option<Range<usize>> {
     let text = edit.buffer();
-    let at = edit.cursor();
-    Some(scan::skip_back(text, at, blank)..scan::skip_forward(text, at, blank))
+    let mut at = edit.cursor().min(edit.prev_boundary(text.len()));
+    if text[at..].starts_with('\n') {
+        at = edit.prev_boundary(at);
+    }
+    let first = Run::at(text, at, big)?;
+    let mut end = first.start;
+    let mut ends_on_word = false;
+    for _ in 0..count.max(1) {
+        let run = Run::after(text, end, big)?;
+        if !around {
+            end = run.end;
+            continue;
+        }
+        if run.kind == RunKind::Blank {
+            end = Run::after(text, run.end, big)?.end;
+            ends_on_word = true;
+        } else {
+            end = run.end;
+            match Run::at(text, end, big) {
+                Some(blanks) if blanks.kind == RunKind::Blank => {
+                    end = blanks.end;
+                    ends_on_word = false;
+                }
+                _ => ends_on_word = true,
+            }
+        }
+    }
+    let mut start = first.start;
+    if around && ends_on_word && first.kind == RunKind::Word && start > 0 {
+        let before = edit.prev_boundary(start);
+        if let Some(blanks) = Run::at(text, before, big).filter(|run| run.kind == RunKind::Blank)
+            && blanks.start > 0
+            && !text[..blanks.start].ends_with('\n')
+        {
+            start = blanks.start;
+        }
+    }
+    Some(start..end)
 }
 
 impl<const AROUND: bool, const BIG: bool> FieldMotion for WordObject<AROUND, BIG> {
@@ -107,23 +174,10 @@ impl<const AROUND: bool, const BIG: bool> FieldMotion for WordObject<AROUND, BIG
         &self,
         edit: &FieldEdit,
         _: Option<&str>,
-        _: Option<u32>,
+        count: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        if !AROUND && let Some(blanks) = blank_run(edit) {
-            return Some(blanks);
-        }
-        let word = inner_word(edit, BIG)?;
-        if !AROUND {
-            return Some(word);
-        }
-        let text = edit.buffer();
-        let trailing = scan::skip_forward(text, word.end, char::is_whitespace);
-        Some(if trailing > word.end {
-            word.start..trailing
-        } else {
-            scan::skip_back(text, word.start, char::is_whitespace)..word.end
-        })
+        word_object(edit, AROUND, BIG, count.unwrap_or(1))
     }
 
     fn navigate(&self, edit: &mut FieldEdit, mode: VimMode, count: Option<u32>, (): ()) -> bool {
@@ -176,10 +230,27 @@ impl<const AROUND: bool> ParseArgs for Delimited<AROUND> {
     }
 }
 
+/// The nearest opener before `at` that no closer before `at` closes.
+fn unclosed_opener(text: &str, at: usize, pair: Pair<'_>) -> Option<usize> {
+    let mut depth = 0_usize;
+    text[..at].char_indices().rev().find_map(|(at, character)| {
+        if character == pair.close {
+            depth += 1;
+        } else if pair.open.contains(character) {
+            if depth == 0 {
+                return Some(at);
+            }
+            depth -= 1;
+        }
+        None
+    })
+}
+
 /// Where the enclosing opener and its closer start
 /// (`_find_enclosing_pair`): the opener under the cursor, or the nearest
-/// unclosed one before it, or else the first one after it.
-fn enclosing_pair(edit: &FieldEdit, pair: Pair<'_>) -> Option<(usize, usize)> {
+/// unclosed one before it, or else the first one after it. A count of
+/// `n` takes the `n`th pair out from there, as vim's `2i(`.
+fn enclosing_pair(edit: &FieldEdit, pair: Pair<'_>, count: u32) -> Option<(usize, usize)> {
     let (text, cursor) = (edit.buffer(), edit.cursor());
     let opens = |character| pair.open.contains(character);
     // a closer under the cursor counts as already passed, so scanning
@@ -187,28 +258,17 @@ fn enclosing_pair(edit: &FieldEdit, pair: Pair<'_>) -> Option<(usize, usize)> {
     let start = if edit.char_at(cursor).is_some_and(opens) {
         Some(cursor)
     } else {
-        let mut depth = 0_usize;
-        text[..cursor]
-            .char_indices()
-            .rev()
-            .find_map(|(at, character)| {
-                if character == pair.close {
-                    depth += 1;
-                } else if opens(character) {
-                    if depth == 0 {
-                        return Some(at);
-                    }
-                    depth -= 1;
-                }
-                None
-            })
+        unclosed_opener(text, cursor, pair)
     };
-    let start = start.or_else(|| {
+    let mut start = start.or_else(|| {
         text[cursor..]
             .char_indices()
             .find(|&(_, character)| opens(character))
             .map(|(at, _)| cursor + at)
     })?;
+    for _ in 1..count {
+        start = unclosed_opener(text, start, pair)?;
+    }
     let mut depth = 0_usize;
     let end = text[start..]
         .char_indices()
@@ -232,10 +292,10 @@ impl<const AROUND: bool> FieldMotion for Delimited<AROUND> {
         &self,
         edit: &FieldEdit,
         _: Option<&str>,
-        _: Option<u32>,
+        count: Option<u32>,
         pair: Pair<'_>,
     ) -> Option<Range<usize>> {
-        let (start, end) = enclosing_pair(edit, pair)?;
+        let (start, end) = enclosing_pair(edit, pair, count.unwrap_or(1))?;
         Some(if AROUND {
             start..edit.next_boundary(end)
         } else {
@@ -255,7 +315,8 @@ impl<const AROUND: bool> FieldMotion for Delimited<AROUND> {
 }
 
 /// The quote pair on the cursor's line around the cursor, or else the
-/// next one; with `around` the blanks after it too.
+/// next one; with `around` the blanks after it too, and with a count of
+/// 2 or more (inner only) the quotes without the blanks.
 #[derive(Default)]
 struct Quote<const AROUND: bool>;
 
@@ -312,12 +373,17 @@ impl<const AROUND: bool> FieldMotion for Quote<AROUND> {
         &self,
         edit: &FieldEdit,
         _: Option<&str>,
-        _: Option<u32>,
+        count: Option<u32>,
         quote: char,
     ) -> Option<Range<usize>> {
         let (start, end) = quote_pair(edit, quote)?;
+        // as vim's, `2i"` takes the quotes too but not the blanks `a"` does
         if !AROUND {
-            return Some(edit.next_boundary(start)..end);
+            return Some(if count.unwrap_or(1) > 1 {
+                start..edit.next_boundary(end)
+            } else {
+                edit.next_boundary(start)..end
+            });
         }
         let after = edit.next_boundary(end);
         let line_end = edit.line_bounds(edit.cursor()).1;

@@ -2218,6 +2218,51 @@ mod tests {
     }
 
     #[test]
+    fn word_objects_take_blanks_and_counts_as_vims() {
+        // the expected texts are nvim's
+        let cases = [
+            ("foo   bar baz", 4, "d a w", "foo baz"),
+            ("foo bar\nbaz", 5, "d a w", "foo\nbaz"),
+            ("foo   \nbar x", 4, "d a w", "foo x"),
+            ("a b c d", 0, "d 2 a w", "c d"),
+            ("a b c d", 1, "d 2 a w", "a d"),
+            ("a b c d", 1, "d 3 i w", "ac d"),
+            ("foo bar.", 5, "d a w", "foo."),
+            ("a b c", 4, "d 2 a w", "a b c"),
+            ("a b\nc d", 2, "d 2 a w", "a d"),
+            ("a b\nc d", 2, "d 2 i w", "a  d"),
+            ("  foo bar", 2, "d a w", "  bar"),
+            ("x\n  foo", 4, "d a w", "x\n  "),
+            ("foo bar   ", 5, "d a w", "foo "),
+            ("foo bar   ", 8, "d a w", "foo bar   "),
+            ("foo bar baz qux", 0, "v 3 i w d", " baz qux"),
+            ("foo bar baz qux", 0, "d 2 a W", "baz qux"),
+        ];
+        for (text, cursor, keys, expected) in cases {
+            let mut m = Machine::editing(text, cursor);
+            m.press(keys);
+            assert_eq!(m.field().0, expected, "{text:?} {keys}");
+        }
+    }
+
+    #[test]
+    fn pair_objects_take_a_count() {
+        // the expected texts are nvim's
+        let cases = [
+            ("a (b (c) d) e", 6, "d 2 i (", "a () e"),
+            ("a (b (c) d) e", 6, "d 2 a (", "a  e"),
+            ("a (b (c) d) e", 6, "d 3 i (", "a (b (c) d) e"),
+            ("x \"ab\" y", 3, "d 2 i \"", "x  y"),
+            ("x \"ab\" y", 3, "d 2 a \"", "x y"),
+        ];
+        for (text, cursor, keys, expected) in cases {
+            let mut m = Machine::editing(text, cursor);
+            m.press(keys);
+            assert_eq!(m.field().0, expected, "{text:?} {keys}");
+        }
+    }
+
+    #[test]
     fn the_field_cursor_never_ends_past_the_last_character() {
         let mut m = Machine::editing("foo bar baz", 0);
         m.press("$ d a w");
