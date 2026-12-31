@@ -688,7 +688,8 @@ settings_group! {
     /// `/`, `?`, `n` and `N` look in every column (style, actor, text,
     /// note, every language), and a match in another column moves the focus there; off:
     /// only in the column being edited. A suffix (`/mako/@a`) picks
-    /// one column either way.
+    /// one column either way; a bare `@` (`/mako/@`) flips this for
+    /// that search.
     search_all_columns: bool = true;
 }
 

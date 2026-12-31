@@ -279,12 +279,15 @@ impl SearchOptions {
     /// What a search for a query with the column suffix `column` looks
     /// in: that column; else every one, languages included, with
     /// `all_columns` (the `search_all_columns` setting), else only
-    /// `active`, the column being edited.
+    /// `active`, the column being edited. A bare `@` flips the setting
+    /// for that search.
     pub fn for_columns(column: Option<&Column>, all_columns: bool, active: SearchField) -> Self {
         match column {
             Some(Column::Field(field)) => Self::only(*field),
             Some(Column::Language(key)) => Self::only_language(key),
+            Some(Column::Flip) if all_columns => Self::only(active),
             None if all_columns => Self::ALL,
+            Some(Column::Flip) => Self::ALL,
             None => Self::only(active),
         }
     }
@@ -314,6 +317,9 @@ pub enum Column {
     /// A language by its key (`@ja`): the text, the note or another
     /// language, whichever it is in the line.
     Language(String),
+    /// A bare `@`: `search_all_columns` flipped for this search, so the
+    /// column being edited when it is on, every column when it is off.
+    Flip,
 }
 
 /// Where the cursor lands from a match, as vim's search offsets: `/foo/e`.
@@ -337,7 +343,7 @@ pub struct SearchSpec {
 }
 
 /// What a bad `@` names, for the error to say.
-pub const COLUMN_HELP: &str = "@s style, @a actor, @t text, @n note, or a language: @ja, @en";
+pub const COLUMN_HELP: &str = "@s style, @a actor, @t text, @n note, a language (@ja, @en), or @ alone to flip search_all_columns";
 
 fn parse_offset(text: &str) -> Option<Offset> {
     let (kind, number) = match text.chars().next() {
@@ -394,6 +400,7 @@ pub fn parse_search(query: &str, backward: bool) -> Result<SearchSpec, String> {
             "a" => Column::Field(SearchField::Actor),
             "t" => Column::Field(SearchField::Text),
             "n" => Column::Field(SearchField::Note),
+            "" => Column::Flip,
             _ if name.chars().count() >= 2 => Column::Language(name.to_owned()),
             _ => return Err(format!("unknown search column @{name}: use {COLUMN_HELP}")),
         });
@@ -692,6 +699,23 @@ mod tests {
         ] {
             assert_eq!(spec(&format!("x/{query}")).1, Some(Column::Field(column)));
         }
+    }
+
+    #[test]
+    fn a_bare_at_flips_search_all_columns() {
+        assert_eq!(spec("foo/@").1, Some(Column::Flip));
+        assert_eq!(
+            spec("foo/@/e"),
+            ("foo".to_owned(), Some(Column::Flip), Some(Offset::End(0)))
+        );
+        let flipped = |all_columns| {
+            SearchOptions::for_columns(Some(&Column::Flip), all_columns, SearchField::Actor)
+        };
+        assert!(flipped(true).includes(SearchField::Actor));
+        assert!(!flipped(true).includes(SearchField::Text));
+        assert!(flipped(false).includes(SearchField::Actor));
+        assert!(flipped(false).includes(SearchField::Text));
+        assert!(flipped(false).includes(SearchField::Style));
     }
 
     #[test]

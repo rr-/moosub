@@ -23,6 +23,7 @@ the column being edited). `@` after the pattern picks one:
 | `@t` | text, the language being edited |
 | `@n` | note |
 | `@ja`, `@en`, `@pl` | that language, wherever the line has it: shown or not |
+| `@` alone | `search_all_columns` flipped: the column being edited when it is on, every column when it is off |
 
 A name of two or more letters is a language key; the single letters are
 the fields above. Anything else (`@x`) flashes an error naming the valid
@@ -32,6 +33,7 @@ to its subtitle, but there is no cursor to put on it.
     /mako/@a        the actor column only
     /hello/@ja      Japanese text
     ?hello?@en      upwards, in English
+    /hello/@        only the column being edited (with the default setting)
 
 ## Offset
 

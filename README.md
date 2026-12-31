@@ -26,7 +26,8 @@ release ([export](docs/EXPORT.md)).
   so `j` goes by subtitle and `gj` by row. `/` searches every column
   and takes the cursor to the match, `/mako/@a` only the actors, `/foo/e`
   lands on the match's end as vim (`:set search_all_columns=false` keeps
-  it in the column being edited; see docs/SEARCH.md).
+  it in the column being edited, and `/foo/@` flips that for one search;
+  see docs/SEARCH.md).
   Everything else is one of
   200-odd `:` commands, with counts, ranges and completion. New to
   modal editing? `:tutor` walks through it; coming from Aegisub,

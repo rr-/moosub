@@ -679,6 +679,28 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_at_flips_search_all_columns_and_n_keeps_it() {
+        let mut m = searching("narrator/@");
+        m.subs_mut().line_mut(3).actor = "Narrator".into();
+        m.subs_mut().line_mut(4).text = "the narrator".into();
+        m.set_current(0);
+        // on by default: the bare `@` keeps it to the text column
+        m.press("n");
+        assert_eq!(m.current(), Some(4));
+        m.set_current(0);
+        m.press("n");
+        assert_eq!(m.current(), Some(4));
+        // off: the bare `@` looks in every column
+        m.core
+            .editor
+            .settings
+            .edit(|settings| settings.search_all_columns = false);
+        m.set_current(0);
+        m.press("n");
+        assert_eq!(m.current(), Some(3));
+    }
+
+    #[test]
     fn a_bad_column_suffix_flashes_what_is_valid() {
         let mut m = searching("narrator/@x");
         m.set_current(1);
