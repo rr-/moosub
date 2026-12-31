@@ -247,6 +247,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
 | `*` | `search_word` | search for the word under the text cursor, as vim's * and # |
 | `#` | `search_word --backward` | search for the word under the text cursor, as vim's * and # |
+| `g*` | `search_word --anywhere` | search for the word under the text cursor, as vim's * and # |
+| `g#` | `search_word --anywhere --backward` | search for the word under the text cursor, as vim's * and # |
 | `n` | `search_next` | move to the next search match, in the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `N` | `search_previous` | move to the previous search match, against the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `-a` | `focus_field actor` | edit another field of the subtitles in normal mode (it sticks across subtitles); <tab> goes back to the text |
@@ -426,6 +428,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list |
 | `*` | `search_word` | search for the word under the text cursor, as vim's * and # |
 | `#` | `search_word --backward` | search for the word under the text cursor, as vim's * and # |
+| `g*` | `search_word --anywhere` | search for the word under the text cursor, as vim's * and # |
+| `g#` | `search_word --anywhere --backward` | search for the word under the text cursor, as vim's * and # |
 | `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
@@ -696,6 +700,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `recover` | load the recovery copy of the active document, newer than its file, as unsaved changes |
 | `registers` | list what the registers hold |
 | `reload_bindings` | apply the user's bindings.txt again, after editing it |
+| `repeat_substitute` | repeat the last :s with its flags, on this line or (--all) on every line |
 | `request_quit` | quit the app, refusing if there are unsaved changes |
 | `reset_playback_speed` | reset the playback speed to 1.0 |
 | `resize_sub` | set the selected subtitles' start or end time to a given pts |

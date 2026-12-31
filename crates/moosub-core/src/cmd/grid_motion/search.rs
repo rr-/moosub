@@ -251,8 +251,8 @@ impl<const REVERSE: bool> Motion for SearchStep<REVERSE> {
 }
 
 /// `search_word`: searches for the word under the text cursor, as a
-/// whole word when it is made of word characters, down (`*`) or up
-/// (`--backward`, `#`).
+/// whole word when it is made of word characters (unless `--anywhere`,
+/// `g*`), down (`*`) or up (`--backward`, `#`).
 #[derive(Default)]
 pub(super) struct SearchWord;
 
@@ -263,21 +263,33 @@ command!(
     "search for the word under the text cursor, as vim's * and #"
 );
 
-impl ParseArgs for SearchWord {
-    /// `--backward`.
-    type Args<'a> = bool;
+/// What `search_word` was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct WordSearch {
+    backward: bool,
+    /// Not between word boundaries (`g*`, `g#`).
+    anywhere: bool,
+}
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
-        match (argv.get(0), argv.len()) {
-            (_, 0) => Ok(false),
-            (Some("--backward"), 1) => Ok(true),
-            _ => Err(ArgError::Invalid(format!(
-                "unrecognized argument: {}",
-                argv.iter()
-                    .find(|&word| word != "--backward")
-                    .unwrap_or_default()
-            ))),
+impl ParseArgs for SearchWord {
+    /// `--backward`, `--anywhere`.
+    type Args<'a> = WordSearch;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<WordSearch, ArgError> {
+        let mut search = WordSearch {
+            backward: false,
+            anywhere: false,
+        };
+        for word in argv.iter() {
+            match word {
+                "--backward" => search.backward = true,
+                "--anywhere" => search.anywhere = true,
+                _ => {
+                    return Err(ArgError::Invalid(format!("unrecognized argument: {word}")));
+                }
+            }
         }
+        Ok(search)
     }
 }
 
@@ -319,9 +331,9 @@ pub(crate) fn star_word(text: &str, cursor: usize) -> Option<Range<usize>> {
 /// `word` as a search query: literal, between word boundaries (vim's
 /// `\<word\>`) when it is all word characters, and ignoring case, as
 /// `*` takes no notice of an upper-case letter (vim's `smartcase`).
-fn word_query(word: &str) -> String {
+fn word_query(word: &str, anywhere: bool) -> String {
     let escaped = regex::escape(word).replace('/', r"\/");
-    if word.chars().all(is_keyword) {
+    if !anywhere && word.chars().all(is_keyword) {
         format!(r"\<{escaped}\>\c")
     } else {
         format!(r"{escaped}\c")
@@ -353,7 +365,8 @@ fn first_word(text: &str) -> Option<&str> {
 }
 
 impl Edit for SearchWord {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, backward: bool) -> CommandResult {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, args: WordSearch) -> CommandResult {
+        let WordSearch { backward, anywhere } = args;
         let in_field = matches!(
             cx.editor().modal.mode,
             VimMode::TextNormal | VimMode::TextVisual | VimMode::TextInsert
@@ -361,7 +374,7 @@ impl Edit for SearchWord {
         let found = if in_field {
             cx.editor_mut().modal.field_edit.as_mut().and_then(|edit| {
                 let range = star_word(edit.buffer(), edit.cursor())?;
-                let query = word_query(&edit.buffer()[range.clone()]);
+                let query = word_query(&edit.buffer()[range.clone()], anywhere);
                 // from the word's start, so `#` doesn't land on the word
                 edit.set_cursor(range.start);
                 Some(query)
@@ -371,7 +384,8 @@ impl Edit for SearchWord {
             // at a line's start takes the word after the cursor
             cx.document().ok().and_then(|document| {
                 let subs = &document.subs;
-                first_word(&subs.line(subs.current_sub()?).text).map(word_query)
+                first_word(&subs.line(subs.current_sub()?).text)
+                    .map(|word| word_query(word, anywhere))
             })
         };
         let editor = cx.editor_mut();
@@ -401,6 +415,15 @@ mod tests {
             parse(&["--x"]).unwrap_err().to_string(),
             "unrecognized argument: --x"
         );
+    }
+
+    #[test]
+    fn g_star_searches_without_word_bounds() {
+        assert_eq!(word_query("cat", false), r"\<cat\>\c");
+        assert_eq!(word_query("cat", true), r"cat\c");
+        let parse = |words: &[&str]| SearchWord.parse(Argv::Strs(words)).unwrap();
+        assert!(parse(&["--anywhere", "--backward"]).anywhere);
+        assert!(!parse(&[]).anywhere);
     }
 
     #[test]
