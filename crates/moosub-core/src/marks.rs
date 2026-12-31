@@ -63,6 +63,11 @@ pub struct ChangeList {
 }
 
 impl ChangeList {
+    /// Where the changes were, oldest first.
+    pub fn entries(&self) -> &[MarkPos] {
+        &self.entries
+    }
+
     /// A change was made at `at`; the walk starts again from the newest.
     pub fn push(&mut self, at: MarkPos) {
         if self.entries.last().is_some_and(|last| last.line == at.line) {
@@ -167,6 +172,11 @@ impl Marks {
 
     pub fn is_empty(&self) -> bool {
         self.marks.is_empty()
+    }
+
+    /// Every mark set, by name.
+    pub fn iter(&self) -> impl Iterator<Item = (char, MarkPos)> + '_ {
+        self.marks.iter().map(|(&name, &at)| (name, at))
     }
 }
 

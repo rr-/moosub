@@ -9,6 +9,7 @@ use moosub_core::document::{AssStyle, Document, LineKind, Selection, SubsNamespa
 use moosub_core::editor::PaneResize;
 use moosub_core::input::dispatch_key;
 use moosub_core::keymap::{BUNDLED_BINDINGS, Keymap, check_target, load_keymap_overlay};
+use moosub_core::marks::MarkPos;
 use moosub_core::registers::{RegisterName, WriteKind};
 use moosub_core::session::Core;
 use moosub_core::state::VimMode;
@@ -3878,4 +3879,44 @@ fn ctrl_minus_zooms_the_waveform_in_normal_mode_and_the_window_elsewhere() {
     keys.press("V <c-->");
     assert_eq!(keys.core.editor.settings.waveform_span_ms, span);
     assert!((keys.core.editor.settings.ui.scale - 0.9).abs() < 1e-9);
+}
+
+#[test]
+fn marks_jumps_and_changes_list_their_places() {
+    let (mut core, registry, _plugins) = setup(&["one", "two", "three"]);
+    for (command, empty) in [
+        ("marks", "no marks set"),
+        ("jumps", "no jumps"),
+        ("changes", "no changes"),
+    ] {
+        run(&mut core, &registry, command);
+        assert_eq!(core.editor.flash.as_deref(), Some(empty));
+    }
+    let ids: Vec<_> = {
+        let subs = &core.documents.active().unwrap().document.subs;
+        subs.iter().map(|line| line.id).collect()
+    };
+    let at = |row: usize, column| MarkPos {
+        line: ids[row],
+        column,
+    };
+    core.editor.marks.set('b', at(2, 1));
+    core.editor.marks.set('a', at(0, 0));
+    core.editor.jumps.push(ids[1]);
+    core.editor.change_list.push(at(2, 2));
+    for (command, title, rows) in [
+        (
+            "marks",
+            "Marks",
+            vec!["'a     1   0  one", "'b     3   1  three"],
+        ),
+        ("jumps", "Jumps", vec!["    2   0  two"]),
+        ("changes", "Changes", vec!["    3   2  three"]),
+    ] {
+        core.editor.modal.overlay = None;
+        run(&mut core, &registry, command);
+        let overlay = core.editor.modal.overlay.as_ref().unwrap();
+        assert_eq!(overlay.title, title);
+        assert_eq!(overlay.rows, rows, "{command}");
+    }
 }

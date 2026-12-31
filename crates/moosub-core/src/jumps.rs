@@ -33,6 +33,11 @@ pub struct JumpList {
 }
 
 impl JumpList {
+    /// The lines jumped from, oldest first.
+    pub fn entries(&self) -> &[LineId] {
+        &self.entries
+    }
+
     /// A jump left `line`.
     pub fn push(&mut self, line: LineId) {
         self.entries.retain(|&entry| entry != line);

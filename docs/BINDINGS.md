@@ -657,6 +657,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `bindings` | list every current keybinding |
 | `burned` | show or set the languages the lines' text is on screen in (ja, ja en); - for none, auto for the document's Burned In |
 | `change_line` | delete the current line and enter insert mode (key only) |
+| `changes` | list the change list, oldest first |
 | `close_overlay` | close the active popup and return to normal mode |
 | `close_tab` | close the current tab, refusing on the last tab or unsaved changes |
 | `conflicts` | list what the last merge of the file's changes on disk kept your side of; enter goes to its line, t takes the disk's |
@@ -677,6 +678,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `goto_subtitle_number` | move to the subtitle line at the given 1-based number |
 | `help` | list all commands, or show one's full help and the keys bound to it |
 | `insert_literal` | type one character into the field at the cursor as it is; after await_char, the next key (vim's insert-mode <c-v>) (key only) |
+| `jumps` | list the jump list, oldest first |
 | `keys` | list the bindings of a chord in every mode, or those that run a command |
 | `keystats` | list the keys that ran nothing, then the key bindings by use, the unused last |
 | `lang_copy` | copy the selected lines' text in one language (or the note) to another |
@@ -685,6 +687,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `last_non_blank` | move the cursor to the last non-blank character of the row (key only) |
 | `line` | select the current line and count-1 below, whole (vim's _); alone, go to the first non-blank count-1 lines down (key only) |
 | `lint` | list every problem the checkers find |
+| `marks` | list the marks |
 | `metadata` | open the script metadata (Script Info) editor popup |
 | `metadata_set_fields` | commit the metadata edit popup's working copy to the document (key only) |
 | `mute` | show, set, or toggle whether playback audio is muted |

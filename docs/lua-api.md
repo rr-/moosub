@@ -2270,6 +2270,19 @@ A key binding, as `cx:bindings` lists it and a `moosub.KeyPress` names the ones 
 | `keys` | `string` | Its keys, joined (`gK`, `<c-d>`). |
 | `command` | `string` | Its command line; a sequence's steps are joined by ` ; `. |
 
+### `moosub.Spot`
+
+*For plugins.*
+
+A place in the document, as `cx:spots` lists them.
+
+| field | type | |
+|---|---|---|
+| `name` | `string?` | The mark's name; nil for a jump or a change. |
+| `line` | `integer` | The line's number, from 1. |
+| `column` | `integer` | The column, from 0, in characters of the text. |
+| `text` | `string` | The line's text. |
+
 ### `moosub.Playback`
 
 *For plugins.*
@@ -3047,6 +3060,37 @@ it does while the editor marks the grid.
 ```lua
 for _, found in ipairs(cx:problems()) do
   print(found.line, found.message)
+end
+```
+
+#### `moosub.Cx:spots`
+
+*For plugins.*
+
+```lua
+function moosub.Cx:spots(kind: string): moosub.Spot[]
+```
+
+The places marks, the jump list or the change list name that
+are still in the document, as `:marks`, `:jumps` and
+`:changes` list them: marks by name, the others oldest
+first.
+
+**Parameters**
+
+- `kind` (`string`): `"marks"`, `"jumps"` or `"changes"`.
+
+**Returns**
+
+- `spots` (`moosub.Spot[]`): The places.
+
+**Errors**: When `kind` is none of those.
+
+**Example**
+
+```lua
+for _, spot in ipairs(cx:spots("marks")) do
+  print(spot.name, spot.line, spot.text)
 end
 ```
 

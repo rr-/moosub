@@ -1004,6 +1004,15 @@ function Regex:replace(text, with, limit) end
 ---@field keys string Its keys, joined (`gK`, `<c-d>`).
 ---@field command string Its command line; a sequence's steps are joined by ` ; `.
 
+---A place in the document, as `cx:spots` lists them.
+---
+---*For plugins only.*
+---@class moosub.Spot
+---@field name? string The mark's name; nil for a jump or a change.
+---@field line integer The line's number, from 1.
+---@field column integer The column, from 0, in characters of the text.
+---@field text string The line's text.
+
 ---The player's state, as `cx:playback` gives it.
 ---
 ---*For plugins only.*
@@ -1471,6 +1480,25 @@ function Cx:show_list(title, rows) end
 ---```
 ---@return moosub.DocumentProblem[] found The problems.
 function Cx:problems() end
+
+---The places marks, the jump list or the change list name that
+---are still in the document, as `:marks`, `:jumps` and
+---`:changes` list them: marks by name, the others oldest
+---first.
+---
+---*For plugins only.*
+---
+---Errors: When `kind` is none of those.
+---
+---Example:
+---```lua
+---for _, spot in ipairs(cx:spots("marks")) do
+---  print(spot.name, spot.line, spot.text)
+---end
+---```
+---@param kind string `"marks"`, `"jumps"` or `"changes"`.
+---@return moosub.Spot[] spots The places.
+function Cx:spots(kind) end
 
 ---Every key binding, the bundled ones with the user's
 ---changes, sorted by mode and keys.

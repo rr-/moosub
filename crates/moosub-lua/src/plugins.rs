@@ -42,7 +42,7 @@ use moosub_core::document::languages::{
     arrange_keeping_text, join_rows, merged_contents, tail_fields,
 };
 use moosub_core::document::subtitle::SubtitleLine;
-use moosub_core::document::{AssStyle, Document, Selection};
+use moosub_core::document::{AssStyle, Document, Selection, SubsNamespace};
 use moosub_core::editor::{Editor, Overlay};
 use moosub_core::include_snap::snap;
 use moosub_core::includes::{IncludeCache, format_snap};
@@ -50,6 +50,7 @@ use moosub_core::karaoke::{
     join_syllable, move_boundary, parse_syllables, split_on_karaoke_tags, split_syllable,
 };
 use moosub_core::key_observer::{KeyPress, UsedBinding};
+use moosub_core::marks::MarkPos;
 use moosub_core::media::managers;
 use moosub_core::problems::{Environment, checking_language};
 use moosub_core::quote::quoted;
@@ -578,6 +579,23 @@ end)"#
                 /// Its command line; a sequence's steps are joined by
                 /// ` ; `.
                 command: "string",
+            ],
+            methods: &[],
+        },
+        Class {
+            name: "moosub.Spot",
+            scope: Scope::Plugin,
+            since: 8,
+            doc: "A place in the document, as `cx:spots` lists them.",
+            fields: lua_fields![scope Plugin since 8;
+                /// The mark's name; nil for a jump or a change.
+                name: "string?",
+                /// The line's number, from 1.
+                line: "integer",
+                /// The column, from 0, in characters of the text.
+                column: "integer",
+                /// The line's text.
+                text: "string",
             ],
             methods: &[],
         },
@@ -1230,6 +1248,23 @@ cx:insert(i + 1, {
   print(found.line, found.message)
 end"
                 scope Plugin since 7;
+
+                /// The places marks, the jump list or the change list name that
+                /// are still in the document, as `:marks`, `:jumps` and
+                /// `:changes` list them: marks by name, the others oldest
+                /// first.
+                fn "spots"(
+                    /// `"marks"`, `"jumps"` or `"changes"`.
+                    kind: "string",
+                ) -> (
+                    /// The places.
+                    spots: "moosub.Spot[]",
+                )
+                errors "When `kind` is none of those."
+                example r#"for _, spot in ipairs(cx:spots("marks")) do
+  print(spot.name, spot.line, spot.text)
+end"#
+                scope Plugin since 8;
 
                 /// Every key binding, the bundled ones with the user's
                 /// changes, sorted by mode and keys.
@@ -2625,6 +2660,45 @@ trait CxMethods {
 
 struct Adapter<'m, M>(&'m mut M);
 
+/// The places of `kind` (`marks`, `jumps` or `changes`) that are still in
+/// `subs`: a mark's name, and where.
+fn spots_of(
+    editor: &Editor,
+    subs: &SubsNamespace,
+    kind: &str,
+) -> mlua::Result<Vec<(Option<char>, MarkPos)>> {
+    let mut found: Vec<(Option<char>, MarkPos)> = match kind {
+        "marks" => {
+            let mut marks: Vec<_> = editor
+                .marks
+                .iter()
+                .map(|(name, at)| (Some(name), at))
+                .collect();
+            marks.sort_by_key(|&(name, _)| name);
+            marks
+        }
+        "jumps" => editor
+            .jumps
+            .entries()
+            .iter()
+            .map(|&line| (None, MarkPos { line, column: 0 }))
+            .collect(),
+        "changes" => editor
+            .change_list
+            .entries()
+            .iter()
+            .map(|&at| (None, at))
+            .collect(),
+        other => {
+            return Err(mlua::Error::runtime(format!(
+                "no list of {other}: marks, jumps or changes"
+            )));
+        }
+    };
+    found.retain(|(_, at)| subs.iter().any(|line| line.id == at.line));
+    Ok(found)
+}
+
 impl<M: UserDataMethods<CxHandle>> CxMethods for Adapter<'_, M> {
     fn add_method_mut<F, A, R>(&mut self, name: &str, method: F)
     where
@@ -3327,6 +3401,24 @@ impl LuaCx<'_, '_> {
     /// player and the frontend.
     /// What the command reads of the text and the media.
     fn add_reading_methods<M: CxMethods>(methods: &mut M) {
+        methods.add_method_mut("spots", |lua, this, kind: String| {
+            let (document, editor, _) = this.cx.parts();
+            let subs = &document.ok_or_else(no_document)?.subs;
+            let found = spots_of(editor, subs, &kind)?;
+            let list = lua.create_table()?;
+            for (name, at) in found {
+                let Some(row) = subs.iter().position(|line| line.id == at.line) else {
+                    continue;
+                };
+                let spot = lua.create_table()?;
+                spot.set("name", name.map(String::from))?;
+                spot.set("line", row + 1)?;
+                spot.set("column", at.column)?;
+                spot.set("text", subs.line(row).text.as_str())?;
+                list.raw_push(spot)?;
+            }
+            Ok(list)
+        });
         methods.add_method_mut("problems", |lua, this, ()| {
             let (document, editor, _) = this.cx.parts();
             let document = document.ok_or_else(no_document)?;
