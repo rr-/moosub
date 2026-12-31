@@ -166,7 +166,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `k` | `line_up` | move up a subtitle, keeping the column; under an operator, whole subtitles (vim's k) |
 | `J` | `relative 1` | move the cursor by N lines |
 | `K` | `relative -1` | move the cursor by N lines |
-| `gj` | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
+| `gj` | `row_down` | move down a text row, on into the next subtitle at the last row of the current one (vim's gj) |
+| `gk` | `row_up` | move up a text row, on into the previous subtitle at the first row of the current one (vim's gk) |
 | `dd` | `sub_delete_line` | delete the current subtitle (and count-1 below it) |
 | `yy` | `sub_yank_line` | yank the current subtitle (and count-1 below it) |
 | `Y` | `field_yank_line` | yank the current line to the clipboard |
@@ -605,6 +606,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `goto_subtitle_number` | move to the subtitle line at the given 1-based number |
 | `help` | list all commands, or show one's full help and the keys bound to it |
 | `insert_literal` | type one character into the field at the cursor as it is; after await_char, the next key (vim's insert-mode <c-v>) (key only) |
+| `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
 | `join_selection` | join the selected text rows (text visual) or subtitles (line visual) into one, as vim's visual J; --no-space joins as they are (gJ) |
 | `keys` | list the bindings of a chord in every mode, or those that run a command |
 | `keystats` | list the keys that ran nothing, then the key bindings by use, the unused last |

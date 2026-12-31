@@ -1273,6 +1273,26 @@ mod tests {
     }
 
     #[test]
+    fn gj_and_gk_go_by_row_on_into_the_neighbouring_subs() {
+        let mut m = Machine::new(3);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        subs.line_mut(0).text = "abc\ndef".to_owned();
+        m.core.sync_merged_edit();
+        m.press("l g j");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 5));
+        m.press("g j");
+        assert_eq!((m.current(), edit(&m).1), (Some(1), 1));
+        m.press("g k");
+        assert_eq!((m.current(), edit(&m).1), (Some(0), 5));
+        // dgj takes characters, never past the subtitle's last row
+        m.press("d g j");
+        assert_eq!(m.texts()[..2], ["abc\ndef", "line 1"]);
+        m.press("g k d g j");
+        assert_eq!(m.texts()[0], "aef");
+        assert_eq!(register(&m, '"'), ("bc\nd".to_owned(), 0));
+    }
+
+    #[test]
     fn j_goes_to_the_next_sub_from_any_of_its_rows() {
         let mut m = Machine::new(3);
         m.core
