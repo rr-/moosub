@@ -330,7 +330,6 @@ text_insert  <a-f>       word 1
 text_normal  j          line_down
 text_normal  k          line_up
 text_normal  J          join_lines
-text_normal  K          relative -1
 text_normal  gj         row_down
 text_normal  gk         row_up
 text_normal  dd         sub_delete_line

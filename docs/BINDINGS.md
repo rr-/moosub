@@ -168,7 +168,6 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `j` | `line_down` | move down a subtitle, keeping the column; under an operator, whole subtitles (vim's j) |
 | `k` | `line_up` | move up a subtitle, keeping the column; under an operator, whole subtitles (vim's k) |
 | `J` | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
-| `K` | `relative -1` | move the cursor by N lines |
 | `gj` | `row_down` | move down a text row, on into the next subtitle at the last row of the current one (vim's gj) |
 | `gk` | `row_up` | move up a text row, on into the previous subtitle at the first row of the current one (vim's gk) |
 | `dd` | `sub_delete_line` | delete the current subtitle (and count-1 below it) |
