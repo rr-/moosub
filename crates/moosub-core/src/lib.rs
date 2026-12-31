@@ -44,6 +44,7 @@ pub mod media;
 pub use moosub_document::media_entries;
 pub mod merged_edit;
 pub mod metadata_page;
+pub mod overlap_check;
 pub mod overlay;
 pub use moosub_settings::palette;
 pub mod playback_follow;

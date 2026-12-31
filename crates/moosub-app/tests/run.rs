@@ -33,7 +33,11 @@ impl Fixture {
         let mut document = Document::new();
         document.subs = SubsNamespace::new(
             (0..3)
-                .map(|i| SubtitleLine::with_text(&format!("line {i}")))
+                .map(|i| SubtitleLine {
+                    start_time_ms: i * 1000,
+                    end_time_ms: i * 1000 + 1000,
+                    ..SubtitleLine::with_text(&format!("line {i}"))
+                })
                 .collect(),
         );
         core.open(document);
@@ -435,6 +439,19 @@ fn problems_are_numbered_like_the_grid() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert!(
         text(&output.stdout).ends_with("2: oops: 'oops' -> ''\n"),
+        "{}",
+        text(&output.stdout)
+    );
+}
+
+#[test]
+fn a_shift_into_the_next_line_is_an_overlap_problem() {
+    let fixture = Fixture::new();
+    let path = fixture.subtitles();
+    let output = fixture.run(&[path.to_str().unwrap(), "-c", "1shift +500ms", "--problems"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("1: overlaps line 2 by 500 ms"),
         "{}",
         text(&output.stdout)
     );

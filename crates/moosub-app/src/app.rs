@@ -34,6 +34,7 @@ use moosub_core::config::Paths;
 use moosub_core::furigana_dict;
 use moosub_core::headless::{self, Headless, HeadlessError};
 use moosub_core::media::span_frames::{self, SpanFrames};
+use moosub_core::overlap_check::Overlap;
 use moosub_core::problems::DocumentLinter;
 use moosub_core::script_cache::{self, ScriptCache};
 use moosub_core::scripting::TrustStore;
@@ -149,6 +150,7 @@ impl App {
                 TrustStore::at(ScriptLinter::trust_path(paths.config_dir()));
         }
         let problems = core.editor.services.problems.get_mut();
+        problems.register_line_checker("overlap", Rc::new(Overlap));
         problems.set_document_linter(Some(Rc::clone(&linter) as Rc<dyn DocumentLinter>));
         // the video shows the scripts' events, as Python's preview does; a
         // live one doesn't wait on them (Python's `previewing()`)
