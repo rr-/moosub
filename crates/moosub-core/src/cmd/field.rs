@@ -14,6 +14,7 @@
 //!   reopens as a text edit of the current line (merged normal mode).
 
 mod commands;
+mod format;
 mod helpers;
 mod operators;
 mod visual;
@@ -30,8 +31,14 @@ use crate::state::VimMode;
 
 /// Adds this module's commands to `registry`.
 pub(crate) fn register(registry: &mut Registry) -> Result<(), CommandError> {
-    registry.register_all(commands::all().chain(operators::all()).chain(visual::all()))?;
+    registry.register_all(
+        commands::all()
+            .chain(operators::all())
+            .chain(format::all())
+            .chain(visual::all()),
+    )?;
     commands::register(registry)?;
+    format::register(registry)?;
     operators::register(registry)
 }
 

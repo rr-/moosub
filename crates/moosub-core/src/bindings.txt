@@ -201,6 +201,12 @@ text_normal  gugu   field_case_line lower
 text_normal  gUU    field_case_line upper
 text_normal  gUgU   field_case_line upper
 text_normal  g~~    field_case_line swap
+text_normal  gq     field_format
+text_normal  gqq    field_format_line
+text_normal  gqgq   field_format_line
+text_normal  gw     field_format_keep
+text_normal  gww    field_format_line --keep
+text_normal  gwgw   field_format_line --keep
 text_normal  g~g~   field_case_line swap
 text_normal  cc     sub_change_line
 text_normal  C      change_to_end

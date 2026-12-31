@@ -888,12 +888,13 @@ mod tests {
     use std::ops::Range;
     use std::rc::Rc;
 
+    use crate::autobreak::TextMeasurer;
     use crate::cmd::testing::register_stand_ins;
     use crate::cmd::{
         ArgError, AsEdit, Command, CommandResult, Cx, Edge, Edit, FieldMotion, Handler, ParseArgs,
         Spec, StaticSpec, builtin, enter_timing_once, set_boundary,
     };
-    use crate::document::{Document, SubsNamespace, SubtitleLine};
+    use crate::document::{AssStyle, Document, SubsNamespace, SubtitleLine};
     use crate::field_edit::{CursorAt, FieldName};
     use crate::key_observer::KeyObserver;
     use crate::keymap::{BUNDLED_BINDINGS, parse_binding_fields};
@@ -2172,6 +2173,57 @@ mod tests {
         assert_eq!(m.current(), Some(2));
         m.press("g g g P");
         assert_eq!(m.texts().len(), 5);
+        assert_eq!(m.current(), Some(1));
+    }
+
+    /// 10 per character, whatever the style.
+    struct Tenfold;
+
+    impl TextMeasurer for Tenfold {
+        fn width(&mut self, _: &Document, _: &[AssStyle], _: &str, text: &str) -> i64 {
+            10 * i64::try_from(text.chars().count()).unwrap()
+        }
+    }
+
+    const LONG: &str = "Przypłynęłam taki kawał, a tu wcale nie jest ciekawie. Wracam do domu.";
+
+    /// Texts in a document with the default style, no measurer yet.
+    fn with_style(texts: &[&str]) -> Machine {
+        let mut m = with_texts(texts);
+        let document = &mut m.core.documents.active_mut().unwrap().document;
+        document.styles.push(AssStyle::default());
+        m
+    }
+
+    #[test]
+    fn gq_and_gw_rebreak_the_subtitle_and_differ_in_the_cursor() {
+        for (keys, cursor) in [("g q q", true), ("g q g q", true), ("g w w", false)] {
+            let mut m = with_style(&[LONG, "short"]);
+            m.core.editor.services.measurer.set(Some(Box::new(Tenfold)));
+            m.press("w w");
+            let before = m.field().1;
+            m.press(keys);
+            let text = m.texts()[0].to_owned();
+            assert!(text.contains('\n'), "{keys}");
+            assert_eq!(text.replace('\n', " "), LONG, "{keys}");
+            assert_eq!(m.current(), Some(0), "{keys}");
+            if cursor {
+                assert_eq!(m.field().1, text.rfind('\n').unwrap() + 1, "{keys}");
+            } else {
+                assert_eq!(m.field().1, before, "{keys}");
+            }
+        }
+    }
+
+    #[test]
+    fn gq_over_several_subtitles_and_without_a_measurer() {
+        let mut m = with_style(&[LONG, LONG, "short"]);
+        m.press("g q j");
+        assert_eq!(m.texts()[0], LONG);
+        m.core.editor.services.measurer.set(Some(Box::new(Tenfold)));
+        m.press("g q j");
+        assert!(m.texts()[0].contains('\n') && m.texts()[1].contains('\n'));
+        assert_eq!(m.texts()[2], "short");
         assert_eq!(m.current(), Some(1));
     }
 

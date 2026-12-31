@@ -78,6 +78,12 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `gUU` | `field_case_line upper` | change the case of the current line (and count-1 below it) |
 | `gUgU` | `field_case_line upper` | change the case of the current line (and count-1 below it) |
 | `g~~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
+| `gq` | `field_format` | break the rows of the subtitles a motion covers again to fit, the cursor going to the last |
+| `gqq` | `field_format_line` | break the rows of the current subtitle (and count-1 below it) again to fit |
+| `gqgq` | `field_format_line` | break the rows of the current subtitle (and count-1 below it) again to fit |
+| `gw` | `field_format_keep` | break the rows of the subtitles a motion covers again to fit, the cursor staying put |
+| `gww` | `field_format_line --keep` | break the rows of the current subtitle (and count-1 below it) again to fit |
+| `gwgw` | `field_format_line --keep` | break the rows of the current subtitle (and count-1 below it) again to fit |
 | `g~g~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
 | `cc` | `sub_change_line` | empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
 | `C` | `change_to_end` | delete from the cursor to the end of the field (the subtitle's last row) and enter insert mode |

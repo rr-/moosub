@@ -713,6 +713,30 @@ impl MeasurerSlot {
         Some(soft_broken_texts(document, includes, measurer))
     }
 
+    /// Each of `lines` (shown in the context of `document`) with soft
+    /// breaks put in, `None` for one that should stay as it is; `None`
+    /// without a measurer.
+    ///
+    /// # Panics
+    ///
+    /// When the measurer reaches this slot again.
+    pub fn soft_break_lines(
+        &self,
+        document: &Document,
+        includes: &mut IncludeCache,
+        lines: &[SubtitleLine],
+    ) -> Option<Vec<Option<String>>> {
+        let mut slot = self.0.borrow_mut();
+        let measurer = slot.as_deref_mut()?;
+        let mut plan = Plan::for_lines(document, includes, measurer, lines.iter());
+        Some(
+            lines
+                .iter()
+                .map(|line| plan.soft_break(document, measurer, line))
+                .collect(),
+        )
+    }
+
     /// Calls `write` with an [`AutoBreak`] over the measurer, or `None`
     /// without one or when not `enabled` (the `autobreak` setting).
     ///
