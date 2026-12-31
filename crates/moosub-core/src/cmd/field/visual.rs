@@ -75,7 +75,7 @@ fn exit_lines(cx: &mut Cx<'_>, _: usize) -> CommandResult {
     Ok(())
 }
 
-pub(super) fn all() -> [(Spec, Handler); 9] {
+pub(super) fn all() -> [(Spec, Handler); 10] {
     let plain = |spec, run: Plain| (spec, Handler::edit(run));
     [
         plain(
@@ -110,6 +110,13 @@ pub(super) fn all() -> [(Spec, Handler); 9] {
                 "delete the visual selection and enter insert mode",
             ),
             Plain::Editor(change),
+        ),
+        plain(
+            spec(
+                "field_visual_append",
+                "enter insert mode after the visual selection (vim's A in visual mode)",
+            ),
+            Plain::Editor(append),
         ),
         plain(
             spec(
@@ -211,6 +218,17 @@ fn change(editor: &mut Editor, _: usize) {
     // no write-back yet: leaving insert mode commits the change and the
     // typing as one undo step, as in vim
     editor.set_mode(VimMode::TextInsert);
+}
+
+/// `A`: typing goes in after the selection's last character, whichever
+/// end the cursor is at, as in vim.
+fn append(editor: &mut Editor, _: usize) {
+    let Some((edit, _, _, range)) = selected(editor) else {
+        return;
+    };
+    edit.set_visual_anchor(None);
+    edit.set_cursor(range.end);
+    editor.enter_text_insert_mode();
 }
 
 fn paste(cx: &mut Cx<'_>, _: usize) -> CommandResult {

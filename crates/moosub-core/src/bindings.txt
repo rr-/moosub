@@ -300,6 +300,17 @@ text_visual  o      swap_visual_ends
 text_visual  j      row_down
 text_visual  k      row_up
 text_visual  r      start_visual_replace
+# as vim's, the capitals take whole lines, which are subtitles here: D X
+# delete them, Y yanks them, C S R change their text; I types at the
+# start, A after the selection
+text_visual  D      exit_field_visual | sub_delete_line
+text_visual  X      exit_field_visual | sub_delete_line
+text_visual  Y      exit_field_visual | sub_yank_line
+text_visual  C      exit_field_visual | sub_change_line
+text_visual  S      exit_field_visual | sub_change_line
+text_visual  R      exit_field_visual | sub_change_line
+text_visual  I      exit_field_visual | enter_insert --field-start
+text_visual  A      field_visual_append
 
 text_insert  <esc>       exit_to_text_normal
 text_insert  <c-c>       abort_edit

@@ -2218,6 +2218,34 @@ mod tests {
     }
 
     #[test]
+    fn text_visual_capitals_take_whole_subtitles() {
+        let mut m = Machine::new(3);
+        m.press("v l D");
+        assert_eq!(m.texts(), ["line 1", "line 2"]);
+        assert_ne!(m.mode(), VimMode::TextVisual);
+        let mut m = Machine::new(3);
+        m.press("v l Y");
+        assert_eq!(register(&m, '"'), ("line 0".to_owned(), 1));
+        assert_eq!(m.texts(), ["line 0", "line 1", "line 2"]);
+        let mut m = Machine::new(3);
+        m.press("l v l C X <esc>");
+        assert_eq!(m.texts(), ["X", "line 1", "line 2"]);
+    }
+
+    #[test]
+    fn text_visual_i_and_a_type_at_the_start_and_after_the_selection() {
+        let mut m = Machine::editing("abc def ghi", 4);
+        m.press("v l A X <esc>");
+        assert_eq!(m.field().0, "abc deXf ghi");
+        let mut m = Machine::editing("abc def ghi", 5);
+        m.press("v h A X <esc>");
+        assert_eq!(m.field().0, "abc deXf ghi");
+        let mut m = Machine::editing("abc def ghi", 4);
+        m.press("v l I X <esc>");
+        assert_eq!(m.field().0, "Xabc def ghi");
+    }
+
+    #[test]
     fn word_objects_take_blanks_and_counts_as_vims() {
         // the expected texts are nvim's
         let cases = [

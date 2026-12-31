@@ -305,6 +305,14 @@ A selection inside a field (`v`).
 | `j` | `row_down` | move down a text row, on into the next subtitle at the last row of the current one (vim's gj) |
 | `k` | `row_up` | move up a text row, on into the previous subtitle at the first row of the current one (vim's gk) |
 | `r` | `start_visual_replace` | await a character to replace the visual selection with |
+| `D` | `exit_field_visual \| sub_delete_line` |  |
+| `X` | `exit_field_visual \| sub_delete_line` |  |
+| `Y` | `exit_field_visual \| sub_yank_line` |  |
+| `C` | `exit_field_visual \| sub_change_line` |  |
+| `S` | `exit_field_visual \| sub_change_line` |  |
+| `R` | `exit_field_visual \| sub_change_line` |  |
+| `I` | `exit_field_visual \| enter_insert --field-start` |  |
+| `A` | `field_visual_append` | enter insert mode after the visual selection (vim's A in visual mode) |
 
 ## text_operator
 
