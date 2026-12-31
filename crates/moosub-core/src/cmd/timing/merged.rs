@@ -448,13 +448,32 @@ command!(
     JoinLines,
     AsEdit,
     "join_lines",
-    "join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one"
+    "join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ)"
 );
 
-no_args!(JoinLines);
+impl ParseArgs for JoinLines {
+    /// `--no-space`: the parts go together as they are, as vim's `gJ`.
+    type Args<'a> = bool;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (None, _) => Ok(false),
+            (Some("--no-space"), 1) => Ok(true),
+            _ => Err(ArgError::Invalid(
+                "expected --no-space or nothing".to_owned(),
+            )),
+        }
+    }
+}
+
+/// `gJ`'s join: `right` after `left` as it is, the cursor at the seam.
+fn join_exact(left: &str, right: &str) -> (String, usize) {
+    (format!("{left}{right}"), left.len())
+}
 
 impl Edit for JoinLines {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, (): ()) -> CommandResult {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, exact: bool) -> CommandResult {
+        let join = if exact { join_exact } else { join };
         for _ in 0..count.unwrap_or(1).max(1) {
             let current = cx
                 .document()

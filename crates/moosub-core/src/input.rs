@@ -1513,6 +1513,18 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_gj_joins_rows_and_subtitles_without_a_space() {
+        let mut m = Machine::new(2);
+        m.bind("text_normal", "gJ", &["join_lines", "--no-space"]);
+        m.press("g J");
+        assert_eq!(m.texts(), ["line 0line 1"]);
+        let mut m = Machine::editing("ab\n  cd", 0);
+        m.bind("text_normal", "gJ", &["join_lines", "--no-space"]);
+        m.press("g J");
+        assert_eq!(m.field(), ("ab  cd", 2));
+    }
+
+    #[test]
     fn a_mark_goes_back_to_its_line_where_it_moved() {
         let mut m = Machine::timing(5);
         m.press("j j m a g g ` a");

@@ -166,7 +166,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `k` | `flow -1` | move down/up a text line, on into the next/previous subtitle at the first/last line of the current one |
 | `J` | `relative 1` | move the cursor by N lines |
 | `K` | `relative -1` | move the cursor by N lines |
-| `gj` | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one |
+| `gj` | `join_lines` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
 | `dd` | `delete_line_or_sub` | delete the current text line; on a subtitle with no text, delete the subtitle itself |
 | `yy` | `field_yank_line` | yank the current line to the clipboard |
 | `Y` | `field_yank_line` | yank the current line to the clipboard |
