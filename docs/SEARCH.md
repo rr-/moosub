@@ -55,3 +55,14 @@ Not done: chained searches (`/foo/;/bar`).
 
 `:s` takes no `@`: it edits the column being edited. `:s//x/` reuses the
 last search's pattern without its column and offset.
+
+In the replacement `&` is the whole match (`\&` a literal one), `~` the
+last replacement, and `\1`, `\g<name>` the groups. Flags: `g` every
+match, `i` and `I` ignoring case or not, `n` only count the matches, `e`
+no error when nothing matches, and a first `&` keeps the last `:s`'s
+flags. `:s`, `:&` and `:&&` repeat the last `:s` (the last one's flags
+with `&&`) on the range; `&` repeats it on this line and `g&` on every
+line. Left out: the `c` flag.
+
+`g*` and `g#` search for the word under the cursor as `*` and `#` do,
+without the word boundaries.

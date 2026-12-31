@@ -509,6 +509,10 @@ text_normal  *          search_word
 text_normal  #          search_word --backward
 text_normal  g*         search_word --anywhere
 text_normal  g#         search_word --anywhere --backward
+text_normal  &          repeat_substitute
+text_normal  g&         repeat_substitute --all
+timing       &          repeat_substitute
+timing       g&         repeat_substitute --all
 text_normal  n          search_next
 text_normal  N          search_previous
 text_normal  -a         focus_field actor

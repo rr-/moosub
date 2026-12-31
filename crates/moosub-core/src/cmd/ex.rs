@@ -17,6 +17,7 @@ use crate::cmd::ex::range::{Range, parse_range};
 use crate::cmd::{self, Argv, CommandError, CommandResult, Moves, Registry, Span};
 use crate::document::Selection;
 use crate::document::subs_query::parse_search;
+use crate::editor::LastSubstitute;
 use crate::jumps::jump_from;
 use crate::keymap::CommandKind;
 use crate::marks;
@@ -70,11 +71,8 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
     let unknown = || CommandError::Unknown(raw.to_owned());
     let (range, text) = parse_range(raw);
     // `:s` takes its pattern as typed: shlex would eat the backslashes
-    let words = match substitute_words(text) {
-        Some(mut words) => {
-            last_search_pattern(core, &mut words[1])?;
-            words.into()
-        }
+    let words = match substitute_line(core, text)? {
+        Some(words) => words,
         None => split_words(text).ok_or_else(unknown)?,
     };
     let Some(name) = words.first().map(String::as_str) else {
@@ -130,6 +128,83 @@ pub fn execute(core: &mut Core, registry: &Registry, raw: &str) -> CommandResult
         open.document.subs.selection = None;
     }
     result
+}
+
+/// The words of a `:s` line: `substitute`, the pattern, the replacement
+/// and the flags. A `~` in the replacement is the last one, an empty
+/// pattern the last search, a `&` first among the flags keeps the last
+/// flags, and `:s`, `:&` and `:&&` alone repeat the last `:s`. `None` for
+/// any other line.
+fn substitute_line(core: &mut Core, text: &str) -> Result<Option<Vec<String>>, CommandError> {
+    if !text.trim_start().starts_with(['s', '&']) {
+        return Ok(None);
+    }
+    let last = core.editor.last_substitute.clone();
+    let with_last_flags = |flags: &str| match (flags.strip_prefix('&'), &last) {
+        (Some(more), Some(last)) => format!("{}{more}", last.flags),
+        _ => flags.to_owned(),
+    };
+    let words = if let Some([name, mut pattern, replacement, flags]) = substitute_words(text) {
+        let replacement = expand_tilde(&replacement, last.as_ref().map_or("", |l| &l.replacement));
+        last_search_pattern(core, &mut pattern)?;
+        let flags = with_last_flags(&flags);
+        vec![name, pattern, replacement, flags]
+    } else if let Some(flags) = repeat_flags(text) {
+        let last = last
+            .as_ref()
+            .ok_or_else(|| CommandError::Failed("No previous substitute".to_owned()))?;
+        let flags = with_last_flags(&flags);
+        vec![
+            "substitute".to_owned(),
+            last.pattern.clone(),
+            last.replacement.clone(),
+            flags,
+        ]
+    } else {
+        return Ok(None);
+    };
+    core.editor.last_substitute = Some(LastSubstitute {
+        pattern: words[1].clone(),
+        replacement: words[2].clone(),
+        flags: words[3].chars().filter(|c| "giI".contains(*c)).collect(),
+    });
+    Ok(Some(words))
+}
+
+/// `replacement` with each `~` (not escaped) the previous replacement.
+fn expand_tilde(replacement: &str, previous: &str) -> String {
+    let mut out = String::new();
+    let mut chars = replacement.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                out.push(c);
+                out.extend(chars.next());
+            }
+            '~' => out.push_str(previous),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The flags of a `:s`, `:&` or `:&&` that repeats the last one.
+fn repeat_flags(text: &str) -> Option<String> {
+    let text = text.trim();
+    let rest = if let Some(rest) = text.strip_prefix('&') {
+        rest
+    } else {
+        let rest = text.strip_prefix('s')?;
+        if !(rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == '&')) {
+            return None;
+        }
+        rest
+    };
+    let rest = rest.trim_start();
+    // a first `&` keeps the last flags: `:&&`
+    rest.chars()
+        .all(|c| matches!(c, '&' | 'g' | 'i' | 'I' | 'n' | 'e'))
+        .then(|| rest.to_owned())
 }
 
 /// As in vim, an empty `:s` pattern is the last search's, and a pattern

@@ -354,6 +354,17 @@ pub struct PaneResize {
     pub video: i64,
 }
 
+/// The last `:s`, for `:s` and `:&` with no pattern, `~` in a
+/// replacement, `&` and `g&`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastSubstitute {
+    pub pattern: String,
+    /// As typed, with its `~` already replaced.
+    pub replacement: String,
+    /// Of `g`, `i` and `I`, the ones `&&` keeps.
+    pub flags: String,
+}
+
 #[derive(Debug, Default)]
 pub struct Editor {
     /// What the keyboard is in the middle of: the mode, the pending keys,
@@ -382,6 +393,7 @@ pub struct Editor {
     pub installed_fonts: Vec<String>,
     pub viewport: ViewportState,
     pub search: SearchState,
+    pub last_substitute: Option<LastSubstitute>,
     pub quit_requested: bool,
     /// `:fit_video` asked the frontend to size the video pane to the
     /// picture; the frontend clears it.

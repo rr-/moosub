@@ -23,6 +23,7 @@ use regex::{Captures, Regex};
 
 use crate::cmd::ArgError;
 use crate::cmd::{Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry};
+use crate::document::Selection;
 use crate::document::subs_query::compile_pattern;
 
 /// The words ex runs for a `:s` line (`s#a#b#g`, its range already read
@@ -76,7 +77,7 @@ enum Piece<'a> {
 }
 
 /// Reads Python's `re.sub` template syntax: `\1`, `\12`, `\g<1>`,
-/// `\g<name>`, the escapes `\n \t \r \a \b \f \v \\`; another escaped
+/// `\g<name>`, `&` (the whole match, `\&` a literal one), the escapes `\n \t \r \a \b \f \v \\`; another escaped
 /// ASCII letter is an error, any other escaped character stays as typed.
 fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>, ArgError> {
     let groups = regex.captures_len();
@@ -92,9 +93,7 @@ fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>
     let mut pieces = Vec::new();
     let mut rest = template;
     while let Some(at) = rest.find('\\') {
-        if at > 0 {
-            pieces.push(Piece::Text(&rest[..at]));
-        }
+        push_text(&mut pieces, &rest[..at]);
         let escaped = &rest[at + 1..];
         let mut chars = escaped.chars();
         let Some(c) = chars.next() else {
@@ -110,6 +109,7 @@ fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>
             'f' => Piece::Char('\x0c'),
             'v' => Piece::Char('\x0b'),
             '\\' => Piece::Char('\\'),
+            '&' | '~' => Piece::Char(c),
             '0' => Piece::Char('\0'),
             '1'..='9' => {
                 let digits = escaped
@@ -144,10 +144,23 @@ fn parse_template<'a>(regex: &Regex, template: &'a str) -> Result<Vec<Piece<'a>>
         pieces.push(piece);
         rest = &escaped[used..];
     }
+    push_text(&mut pieces, rest);
+    Ok(pieces)
+}
+
+/// Adds `text` to `pieces`, an unescaped `&` in it being the match.
+fn push_text<'a>(pieces: &mut Vec<Piece<'a>>, text: &'a str) {
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        if at > 0 {
+            pieces.push(Piece::Text(&rest[..at]));
+        }
+        pieces.push(Piece::Group(0));
+        rest = &rest[at + 1..];
+    }
     if !rest.is_empty() {
         pieces.push(Piece::Text(rest));
     }
-    Ok(pieces)
 }
 
 /// A checked `:s`: the regex, the template, and whether to replace every
@@ -157,6 +170,10 @@ pub(super) struct Substitution<'a> {
     regex: Regex,
     template: Vec<Piece<'a>>,
     global: bool,
+    /// `n`: count the matches, change nothing.
+    count_only: bool,
+    /// `e`: a pattern that is not found is no error.
+    quiet: bool,
 }
 
 impl Substitution<'_> {
@@ -210,7 +227,10 @@ impl ParseArgs for Substitute {
         if let Some(word) = argv.get(3) {
             return Err(ArgError::Unexpected(word.to_owned()));
         }
-        let mut unknown: Vec<char> = flags.chars().filter(|c| !"giI".contains(*c)).collect();
+        let mut unknown: Vec<char> = flags
+            .chars()
+            .filter(|c| !matches!(c, 'g' | 'i' | 'I' | 'n' | 'e'))
+            .collect();
         if !unknown.is_empty() {
             unknown.sort_unstable();
             unknown.dedup();
@@ -234,6 +254,8 @@ impl ParseArgs for Substitute {
             regex,
             template,
             global: flags.contains('g'),
+            count_only: flags.contains('n'),
+            quiet: flags.contains('e'),
         })
     }
 }
@@ -259,17 +281,28 @@ impl Edit for Substitute {
             }
         }
         if changed.is_empty() {
+            if args.quiet {
+                return Ok(());
+            }
             return Err(CommandError::Failed(format!(
                 "pattern not found: {}",
                 args.pattern
             )));
         }
         let lines = changed.len();
+        let plural = |n: usize| if n == 1 { "" } else { "s" };
+        if args.count_only {
+            cx.editor_mut().flash(format!(
+                "{replacements} match{} on {lines} line{}",
+                if replacements == 1 { "" } else { "es" },
+                plural(lines)
+            ));
+            return Ok(());
+        }
         for (index, text) in changed {
             subs.line_mut(index).text = text;
         }
         cx.run("enter_mode", None, Argv::Strs(&["normal"]))?;
-        let plural = |n: usize| if n == 1 { "" } else { "s" };
         cx.editor_mut().flash(format!(
             "{replacements} substitution{} on {lines} line{}",
             plural(replacements),
@@ -279,9 +312,54 @@ impl Edit for Substitute {
     }
 }
 
+/// `&` and `g&`: the last `:s` again, with its flags, on the current
+/// line or (`--all`) on every line.
+#[derive(Default)]
+pub(super) struct RepeatSubstitute;
+
+command!(
+    RepeatSubstitute,
+    AsEdit,
+    "repeat_substitute",
+    "repeat the last :s with its flags, on this line or (--all) on every line"
+);
+
+impl ParseArgs for RepeatSubstitute {
+    type Args<'a> = bool;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (None, 0) => Ok(false),
+            (Some("--all"), 1) => Ok(true),
+            _ => Err(ArgError::Invalid("expected --all or nothing".to_owned())),
+        }
+    }
+}
+
+impl Edit for RepeatSubstitute {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, all: bool) -> CommandResult {
+        let Some(last) = cx.editor_mut().last_substitute.clone() else {
+            return Err(CommandError::Failed("No previous substitute".to_owned()));
+        };
+        let words = [last.pattern, last.replacement, last.flags];
+        if !all {
+            return cx.run("substitute", None, Argv::Words(&words));
+        }
+        let subs = &mut cx.document()?.subs;
+        if subs.count() == 0 {
+            return Ok(());
+        }
+        subs.selection = Some(Selection::range(0, subs.count() - 1));
+        let result = cx.run("substitute", None, Argv::Words(&words));
+        cx.document()?.subs.selection = None;
+        result
+    }
+}
+
 /// Adds this module's commands to `registry`.
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Substitute>()?;
+    registry.add::<RepeatSubstitute>()?;
     Ok(())
 }
 
@@ -303,7 +381,29 @@ mod tests {
 
     #[test]
     fn substitutes() {
-        let cases: [(&[&str], &[&str], &[&str]); 18] = [
+        let cases: [(&[&str], &[&str], &[&str]); 28] = [
+            // & is the match, ~ the last replacement, \& a literal &
+            (&["a b"], &["s/a/<&>/"], &["<a> b"]),
+            (&["a b"], &["s/a/x/", "s/b/~~/"], &["x xx"]),
+            (&["a"], &[r"s/a/\&/"], &["&"]),
+            // :s and :& repeat without the flags, :&& with them
+            (&["a a", "a a"], &["s/a/x/g", "2s"], &["x x", "x a"]),
+            (&["a a", "a a"], &["s/a/x/g", "2&&"], &["x x", "x x"]),
+            (&["a a", "a a"], &["s/a/x/g", "2&g"], &["x x", "x x"]),
+            // e is silent, n only counts
+            (&["a"], &["s/z/y/e"], &["a"]),
+            (&["a a"], &["s/a/x/gn"], &["a a"]),
+            // & and g& as commands, with the last flags
+            (
+                &["a a", "a a"],
+                &["s/a/x/g", "2", "repeat_substitute"],
+                &["x x", "x x"],
+            ),
+            (
+                &["a", "a", "a"],
+                &["s/a/b/", "repeat_substitute --all"],
+                &["b", "b", "b"],
+            ),
             (
                 &["Wait... what...", "No.", "Hmm..."],
                 &[r"%s/\.\.\./…/g"],
