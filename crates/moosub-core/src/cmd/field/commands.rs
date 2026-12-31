@@ -492,6 +492,8 @@ impl Edit for FieldPaste {
                 edit.next_boundary(edit.cursor())
             };
             edit.replace_range(at..at, &text);
+            // as vim's, on the last character pasted
+            edit.set_cursor(edit.prev_boundary(at + text.len()));
         }
         commit(cx)
     }
@@ -749,10 +751,10 @@ mod tests {
         let (mut core, registry) = setup("ac", 0);
         core.editor.registers.set_unnamed("b", false);
         run(&mut core, &registry, "field_paste", &["--after"]);
-        assert_eq!(state(&core), ("abc", 2));
+        assert_eq!(state(&core), ("abc", 1));
         assert_eq!(text(&core), "abc");
         run_counted(&mut core, &registry, "field_paste", Some(2), &["--before"]);
-        assert_eq!(state(&core), ("abbbc", 4));
+        assert_eq!(state(&core), ("abbbc", 2));
     }
 
     #[test]

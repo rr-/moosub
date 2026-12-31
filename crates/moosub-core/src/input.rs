@@ -1042,7 +1042,7 @@ mod tests {
         assert_eq!(register(&m, 'a').0, "a");
         m.press("l \" a p");
         assert_eq!(m.field().0, "abac");
-        m.press("v \" a p");
+        m.press("l v \" a p");
         assert_eq!(m.field().0, "abaa");
     }
 
