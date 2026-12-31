@@ -289,7 +289,7 @@ fn is_keyword(character: char) -> bool {
 /// The word `*` searches for, as vim picks it: the keyword under the
 /// cursor at byte `cursor` of `text`, else the first one after it on its
 /// row, else the run of non-blanks under or after it on the row.
-fn star_word(text: &str, cursor: usize) -> Option<Range<usize>> {
+pub(crate) fn star_word(text: &str, cursor: usize) -> Option<Range<usize>> {
     let row_end = text[cursor..]
         .find('\n')
         .map_or(text.len(), |at| cursor + at);

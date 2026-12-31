@@ -165,6 +165,7 @@ command_line <c-n>       cmdline_history_next_any
 command_line <c-c>       cmdline_cancel
 command_line <tab>       cmdline_complete
 command_line <c-v>       cmdline_paste
+command_line <c-r>       await_char cmdline_register
 
 text_normal  <esc>  exit_to_grid
 text_normal  <c-c>  abort_edit

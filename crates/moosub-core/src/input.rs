@@ -39,6 +39,7 @@ use std::sync::Arc;
 use crate::changes::{Snapshot, Topic};
 use crate::cmd::field_base::replace_pending;
 use crate::cmd::{self, Argv, CommandError, CommandId, CommandResult, Registry, Span};
+use crate::command_line::CURSOR_WORD;
 use crate::document::subs_query::ensure_visual_selection;
 use crate::editor::{CharPrompt, InputState};
 use crate::field_edit::FieldEdit;
@@ -309,6 +310,15 @@ impl Input<'_> {
     }
 
     fn command_line(&mut self, key: &str) -> CommandResult {
+        // `<c-r><c-w>`: the register prompt takes the key as a character
+        let key = if key == "<c-w>" && self.core.editor.modal.input.char_prompt.is_some() {
+            CURSOR_WORD
+        } else {
+            key
+        };
+        if let Some(result) = self.char_prompt_key(key) {
+            return result;
+        }
         let keymap = self.keymap;
         if let Some(binding @ Binding::Command { target, args, .. }) =
             keymap.get_exact(Mode::CommandLine, &[key])
@@ -1518,6 +1528,24 @@ mod tests {
         assert_eq!(m.prompt(), "Z");
         m.press("a b <c-a> <c-d>");
         assert_eq!(m.prompt(), "bZ");
+    }
+
+    #[test]
+    fn ctrl_r_types_a_register_or_the_word_under_the_cursor() {
+        let mut m = Machine::new(3);
+        m.core.editor.registers.set_unnamed("clip", false);
+        m.press(": e <space> <c-r> \"");
+        assert_eq!(m.prompt(), "e clip");
+        m.press("<esc>");
+        m.core.editor.registers.set_unnamed("two\n", true);
+        m.press(": <c-r> \"");
+        assert_eq!(m.prompt(), "two");
+        m.press("<esc>");
+        m.press("i");
+        m.core.editor.type_text("hello world");
+        m.press("<esc> 0 :");
+        m.press("<c-r> <c-w>");
+        assert_eq!(m.prompt(), "hello");
     }
 
     #[test]

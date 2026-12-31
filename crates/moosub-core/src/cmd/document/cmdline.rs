@@ -14,12 +14,14 @@ use std::fs;
 use std::path::Path;
 
 use crate::cmd::ArgError;
+use crate::cmd::grid_motion::star_word;
 use crate::cmd::util::expand_home;
 use crate::cmd::{
     self, ArgCompletion, Argv, CommandError, CommandResult, Cx, Edit, Handler, ParseArgs, Registry,
     Spec, Top, TopLevel, ex, no_args,
 };
-use crate::command_line::{CommandLineState, SEARCH_PROMPTS};
+use crate::command_line::{CURSOR_WORD, CommandLineState, SEARCH_PROMPTS};
+use crate::registers::RegisterName;
 
 /// The commands that edit the command line's own text
 /// (`command_line_edit_commands.py`).
@@ -339,6 +341,61 @@ impl Edit for CmdlinePaste {
     }
 }
 
+/// `<c-r>{reg}` on the command line (after `await_char`): the register's
+/// text, as typed (a linewise one without its newline). `<c-r><c-w>`
+/// takes the word under the field's cursor, as `*` picks it.
+#[derive(Default)]
+pub(super) struct CmdlineRegister;
+
+command!(
+    CmdlineRegister,
+    AsEdit,
+    "cmdline_register",
+    "type a register's text, or <c-w> the word under the cursor, into the command line",
+    hidden
+);
+
+impl ParseArgs for CmdlineRegister {
+    type Args<'a> = Option<RegisterName>;
+
+    fn parse(&self, argv: Argv<'_>) -> Result<Option<RegisterName>, ArgError> {
+        match (argv.get(0), argv.len()) {
+            (Some(CURSOR_WORD), 1) => Ok(None),
+            (Some(word), 1) => RegisterName::parse(word)
+                .map(Some)
+                .ok_or_else(|| ArgError::Invalid(format!("no register {word}"))),
+            _ => Err(ArgError::Invalid("expected a register's name".to_owned())),
+        }
+    }
+}
+
+impl Edit for CmdlineRegister {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, name: Option<RegisterName>) -> CommandResult {
+        let editor = cx.editor_mut();
+        let text = match name {
+            Some(name) => editor
+                .registers
+                .get(name)
+                .text()
+                .trim_end_matches('\n')
+                .replace('\n', " "),
+            None => editor
+                .modal
+                .field_edit
+                .as_ref()
+                .and_then(|edit| {
+                    let word = star_word(edit.buffer(), edit.cursor())?;
+                    Some(edit.buffer()[word].to_owned())
+                })
+                .unwrap_or_default(),
+        };
+        if let Some(line) = editor.modal.command_line.as_mut() {
+            line.insert_text(&text);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct CmdlineExecute;
 
@@ -394,6 +451,7 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<CmdlineExecute>()?;
     registry.add::<CmdlineComplete>()?;
     registry.add::<CmdlinePaste>()?;
+    registry.add::<CmdlineRegister>()?;
     registry.register_all(CmdlineEdit::ALL.map(|(edit, name, description)| {
         (
             Spec::new(name).hidden().describe(description),
@@ -501,6 +559,18 @@ mod tests {
         core.editor.enter_command_line();
         on_command_line(&mut core, &registry, "e ", &["cmdline_paste"]).unwrap();
         assert_eq!(prompt(&core), "e file.moo");
+    }
+
+    #[test]
+    fn register_and_cursor_word_insert_their_text() {
+        let (mut core, registry) = setup(1);
+        core.editor.registers.set_unnamed("file.moo\n", true);
+        on_command_line(&mut core, &registry, "e ", &[]).unwrap();
+        let id = registry.resolve("cmdline_register").unwrap();
+        cmd::run(&mut core, &registry, id, None, Argv::Strs(&["\""])).unwrap();
+        assert_eq!(prompt(&core), "e file.moo");
+        let bad = cmd::run(&mut core, &registry, id, None, Argv::Strs(&["~"]));
+        assert!(bad.is_err());
     }
 
     #[test]

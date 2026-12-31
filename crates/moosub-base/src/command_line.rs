@@ -57,6 +57,9 @@ impl Default for CommandLineState {
     }
 }
 
+/// What `<c-r><c-w>` hands `cmdline_register` for the word under the cursor.
+pub const CURSOR_WORD: &str = "\u{17}";
+
 /// The prompts of `/` and `?`: what is typed is a search, not an ex
 /// command.
 pub const SEARCH_PROMPTS: [&str; 2] = ["/", "?"];

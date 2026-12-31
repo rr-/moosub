@@ -9,6 +9,8 @@ mod jumps;
 mod marks;
 mod search;
 
+pub(crate) use search::star_word;
+
 use crate::cmd::ArgError;
 use crate::cmd::grid_motion::search::{SearchStep, SearchWord};
 use crate::cmd::{

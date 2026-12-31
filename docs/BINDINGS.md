@@ -627,6 +627,7 @@ The `:` command line, and the `/` search prompt.
 | `<c-c>` | `cmdline_cancel` | cancel the command line and return to the previous mode |
 | `<tab>` | `cmdline_complete` | complete the command line's current word |
 | `<c-v>` | `cmdline_paste` | paste the clipboard into the command line |
+| `<c-r>` | `await_char cmdline_register` | run a command with the next key typed as its argument |
 
 ## Unbound
 
