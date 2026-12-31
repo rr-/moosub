@@ -124,8 +124,9 @@ fn substitute_and_its_undo_allocate_for_the_lines_it_changes() {
         1
     );
     // the step swaps the lines back by pointer
-    assert!(undo.allocations <= 8, "{undo:?}"); // measured 6
-    assert!(undo.retained <= 700, "{undo:?}"); // measured 616 B
+    // (the mirror now also holds the language list)
+    assert!(undo.allocations <= 8, "{undo:?}"); // measured 7
+    assert!(undo.retained <= 800, "{undo:?}"); // measured 712 B
 }
 
 #[test]

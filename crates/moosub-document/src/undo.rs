@@ -71,7 +71,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::document::languages::settle;
+use crate::document::languages::{NOTE, apply_view, settle};
 use crate::document::{AssStyle, Document, OrderedMap, Selection, SubtitleLine};
 
 /// Changes kept per document, as vim's `undolevels`.
@@ -494,6 +494,7 @@ pub struct DocumentPatch {
     pub styles: Option<ListPatch<AssStyle>>,
     pub script_info: Option<DictPatch<String>>,
     pub script_info_comments: Option<ListPatch<String>>,
+    pub languages: Option<ListPatch<String>>,
     pub extra_sections: Option<DictPatch<Vec<String>>>,
     pub selection: Option<Selection>,
     pub current_sub: Option<usize>,
@@ -506,6 +507,7 @@ struct Mirror {
     styles: Vec<AssStyle>,
     script_info: OrderedMap<String>,
     script_info_comments: Vec<String>,
+    languages: Vec<String>,
     extra_sections: OrderedMap<Vec<String>>,
 }
 
@@ -515,6 +517,7 @@ struct Diffed {
     styles: Option<ListPatch<AssStyle>>,
     script_info: Option<DictPatch<String>>,
     script_info_comments: Option<ListPatch<String>>,
+    languages: Option<ListPatch<String>>,
     extra_sections: Option<DictPatch<Vec<String>>>,
 }
 
@@ -525,6 +528,7 @@ impl Mirror {
             styles: document.styles.clone(),
             script_info: document.script_info.clone(),
             script_info_comments: document.script_info_comments.clone(),
+            languages: document.languages.clone(),
             extra_sections: document.extra_sections.clone(),
         }
     }
@@ -539,6 +543,7 @@ impl Mirror {
                 &mut self.script_info_comments,
                 &document.script_info_comments,
             ),
+            languages: diff_list(&mut self.languages, &document.languages),
             extra_sections: diff_dict(&mut self.extra_sections, &document.extra_sections),
         }
     }
@@ -566,6 +571,7 @@ fn group_key(command: Option<&str>, patch: &DocumentPatch) -> Option<GroupKey> {
     let others = patch.styles.is_some()
         || patch.script_info.is_some()
         || patch.script_info_comments.is_some()
+        || patch.languages.is_some()
         || patch.extra_sections.is_some();
     if others {
         return None;
@@ -994,6 +1000,7 @@ impl UndoHistory {
             || diffed.styles.is_some()
             || diffed.script_info.is_some()
             || diffed.script_info_comments.is_some()
+            || diffed.languages.is_some()
             || diffed.extra_sections.is_some();
         if any {
             let patch = DocumentPatch {
@@ -1001,6 +1008,7 @@ impl UndoHistory {
                 styles: diffed.styles,
                 script_info: diffed.script_info,
                 script_info_comments: diffed.script_info_comments,
+                languages: diffed.languages,
                 extra_sections: diffed.extra_sections,
                 selection,
                 current_sub,
@@ -1156,11 +1164,34 @@ fn absorb<'m>(
 /// Applies in place and returns the inverse patch. The `Document` and
 /// its namespace are never replaced, so whatever is keyed by them
 /// (media sessions) stays valid.
+/// After an undo or redo changed the language list: a view that names a
+/// language the document no longer has moves to the first one, with the
+/// side column on `ja` (or the note), as removing a language does.
+fn keep_view_in_languages(document: &mut Document) {
+    let Some(view) = document.view.as_ref() else {
+        return;
+    };
+    let has = |code: &str| document.languages.iter().any(|language| language == code);
+    if has(&view.0) && (view.1 == NOTE || has(&view.1)) {
+        return;
+    }
+    let Some(editing) = document.languages.first().cloned() else {
+        return;
+    };
+    let side = if editing != "ja" && has("ja") {
+        "ja".to_owned()
+    } else {
+        NOTE.to_owned()
+    };
+    apply_view(document, Arc::new((editing, side)));
+}
+
 fn apply_patch(
     document: &mut Document,
     mirror: &mut Mirror,
     patch: DocumentPatch,
 ) -> DocumentPatch {
+    let languages_changed = patch.languages.is_some();
     let subs = &mut document.subs;
     let mut inverse = DocumentPatch {
         selection: subs.selection.take(),
@@ -1192,12 +1223,22 @@ fn apply_patch(
             comments,
         ));
     }
+    if let Some(languages) = patch.languages {
+        inverse.languages = Some(apply_list_patch(
+            &mut document.languages,
+            &mut mirror.languages,
+            languages,
+        ));
+    }
     if let Some(sections) = patch.extra_sections {
         inverse.extra_sections = Some(apply_dict_patch(&mut document.extra_sections, sections));
         mirror.extra_sections.clone_from(&document.extra_sections);
     }
     subs.selection = patch.selection;
     subs.set_current(patch.current_sub);
+    if languages_changed {
+        keep_view_in_languages(document);
+    }
     inverse
 }
 

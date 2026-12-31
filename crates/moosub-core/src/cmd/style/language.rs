@@ -736,10 +736,26 @@ mod tests {
         ex(&mut core, &registry, "undo");
         assert_eq!(text_in(&mut core, 0, "ja"), "日本語");
         assert_eq!(document(&mut core).subs.line(0).text, "Japanese");
-        // the text, unlisted, is saved and lists it again
+        // the language is listed again, where it was, and saved so
+        assert_eq!(languages(&mut core), ["ja", "pl", "en"]);
         let reloaded = parse_bsub(&dump_bsub(document(&mut core)).unwrap(), None).unwrap();
-        assert_eq!(reloaded.languages, ["pl", "en", "ja"]);
+        assert_eq!(reloaded.languages, ["ja", "pl", "en"]);
         assert_eq!(reloaded.subs.line(0).text_in("ja"), "日本語");
+    }
+
+    #[test]
+    fn adding_a_language_is_undone_and_redone() {
+        let (mut core, registry) = multilingual(&["ja", "en"], ("en", "ja"));
+        ex(&mut core, &registry, "language fr");
+        assert_eq!(languages(&mut core), ["ja", "en", "fr"]);
+        assert_eq!(view(&mut core), pair("fr", "ja"));
+
+        ex(&mut core, &registry, "undo");
+        assert_eq!(languages(&mut core), ["ja", "en"]);
+        assert_eq!(view(&mut core), pair("ja", NOTE));
+
+        ex(&mut core, &registry, "redo");
+        assert_eq!(languages(&mut core), ["ja", "en", "fr"]);
     }
 
     #[test]
