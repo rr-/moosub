@@ -2153,6 +2153,29 @@ mod tests {
     }
 
     #[test]
+    fn gp_and_gp_capital_put_and_land_after_the_text() {
+        let mut m = Machine::editing("abcd", 1);
+        m.press("y l");
+        m.press("g p");
+        assert_eq!(m.field().0, "abbcd");
+        assert_eq!(m.field().1, 3);
+        m.press("g P");
+        assert_eq!(m.field().0, "abbbcd");
+        assert_eq!(m.field().1, 4);
+    }
+
+    #[test]
+    fn gp_on_subtitles_lands_on_the_one_after_them() {
+        let mut m = Machine::new(3);
+        m.press("y y g p");
+        assert_eq!(m.texts().len(), 4);
+        assert_eq!(m.current(), Some(2));
+        m.press("g g g P");
+        assert_eq!(m.texts().len(), 5);
+        assert_eq!(m.current(), Some(1));
+    }
+
+    #[test]
     fn a_count_takes_dollar_d_and_c_down_that_many_rows() {
         let text = "ab\ncd\nef";
         for (keys, left, at) in [("2 $", "ab\ncd\nef", 4), ("9 $", "ab\ncd\nef", 7)] {

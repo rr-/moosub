@@ -90,16 +90,23 @@ pub(super) fn linewise_text(edit: &FieldEdit, count: usize) -> String {
 
 /// Puts linewise `text` on lines of its own below the cursor's line
 /// (above it with `before`), the cursor on the first pasted line, as
-/// vim's `p` and `P` after `yy` (`paste_linewise`).
-pub(super) fn paste_linewise(edit: &mut FieldEdit, text: &str, before: bool) {
+/// vim's `p` and `P` after `yy` (`paste_linewise`); with `follow`
+/// (`gp`) on the line after them, or the last of them at the end.
+pub(super) fn paste_linewise(edit: &mut FieldEdit, text: &str, before: bool, follow: bool) {
     let payload = text.strip_suffix('\n').unwrap_or(text);
     let (start, end) = edit.line_bounds(edit.cursor());
     if before {
         edit.replace_range(start..start, &format!("{payload}\n"));
-        edit.set_cursor(start);
+        edit.set_cursor(if follow {
+            start + payload.len() + 1
+        } else {
+            start
+        });
     } else {
         edit.replace_range(end..end, &format!("\n{payload}"));
-        edit.set_cursor(end + 1);
+        let after = end + 1 + payload.len() + 1;
+        let lands = follow && after <= edit.buffer().len();
+        edit.set_cursor(if lands { after } else { end + 1 });
     }
 }
 
@@ -218,11 +225,24 @@ pub(super) mod tests {
     #[test]
     fn a_linewise_paste_gets_lines_of_its_own() {
         let mut below = edit("a\nb", 0);
-        paste_linewise(&mut below, "x\n", false);
+        paste_linewise(&mut below, "x\n", false, false);
         assert_eq!((below.buffer(), below.cursor()), ("a\nx\nb", 2));
         let mut above = edit("a\nb", 2);
-        paste_linewise(&mut above, "x\n", true);
+        paste_linewise(&mut above, "x\n", true, false);
         assert_eq!((above.buffer(), above.cursor()), ("a\nx\nb", 2));
+    }
+
+    #[test]
+    fn a_following_linewise_paste_lands_on_the_line_after() {
+        let mut below = edit("a\nb", 0);
+        paste_linewise(&mut below, "x\n", false, true);
+        assert_eq!((below.buffer(), below.cursor()), ("a\nx\nb", 4));
+        let mut last = edit("a\nb", 2);
+        paste_linewise(&mut last, "x\n", false, true);
+        assert_eq!((last.buffer(), last.cursor()), ("a\nb\nx", 4));
+        let mut above = edit("a\nb", 2);
+        paste_linewise(&mut above, "x\n", true, true);
+        assert_eq!((above.buffer(), above.cursor()), ("a\nx\nb", 4));
     }
 
     #[test]

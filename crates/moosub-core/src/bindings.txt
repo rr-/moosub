@@ -383,6 +383,8 @@ text_normal  yy         sub_yank_line
 text_normal  Y          yank_to_end
 text_normal  p          smart_paste --after
 text_normal  P          smart_paste --before
+text_normal  gp         smart_paste --after --follow
+text_normal  gP         smart_paste --before --follow
 # R types over the text, as vim's; playback is <a-p> and <a-r>
 text_normal  R          enter_insert --replace
 text_normal  o          open_sub --after
@@ -477,6 +479,8 @@ timing       gl         sub_glue_next
 timing       _          sub_merge
 timing       y          sub_yank
 timing       P          sub_paste --before
+timing       gp         sub_paste --after --follow
+timing       gP         sub_paste --before --follow
 timing       ]p         sub_paste --after
 timing       v          enter_mode visual
 timing       g[         adjust_volume -5

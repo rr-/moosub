@@ -192,6 +192,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `Y` | `yank_to_end` | yank from the cursor to the end of the field (the subtitle's last row), charwise |
 | `p` | `smart_paste --after` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
 | `P` | `smart_paste --before` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
+| `gp` | `smart_paste --after --follow` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
+| `gP` | `smart_paste --before --follow` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
 | `R` | `enter_insert --replace` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
 | `o` | `open_sub --after` | insert a blank subtitle below or above and start typing it |
 | `O` | `open_sub --before` | insert a blank subtitle below or above and start typing it |
@@ -426,6 +428,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `_` | `sub_merge` | merge the subtitle lines covered by a motion or selection |
 | `y` | `sub_yank` | yank the subtitle lines covered by a motion or selection |
 | `P` | `sub_paste --before` | paste clipboard subtitle lines after (or before) the selection |
+| `gp` | `sub_paste --after --follow` | paste clipboard subtitle lines after (or before) the selection |
+| `gP` | `sub_paste --before --follow` | paste clipboard subtitle lines after (or before) the selection |
 | `]p` | `sub_paste --after` | paste clipboard subtitle lines after (or before) the selection |
 | `v` | `enter_mode visual` | switch to the given editor mode |
 | `g[` | `adjust_volume -5` | adjust the playback volume by a relative amount |

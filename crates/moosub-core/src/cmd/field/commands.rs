@@ -521,16 +521,28 @@ command!(
 );
 
 impl ParseArgs for FieldPaste {
-    /// Whether it pastes before the cursor.
-    type Args<'a> = bool;
+    /// Whether it pastes before the cursor, and whether the cursor goes
+    /// after what is put (`--follow`, vim's `gp` and `gP`).
+    type Args<'a> = (bool, bool);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
-        one_flag(argv, &[("--before", true), ("--after", false)])
+    fn parse(&self, argv: Argv<'_>) -> Result<(bool, bool), ArgError> {
+        let words: Vec<&str> = argv.iter().filter(|word| *word != "--follow").collect();
+        let follow = words.len() != argv.len();
+        let before = one_flag(
+            Argv::Strs(&words),
+            &[("--before", true), ("--after", false)],
+        )?;
+        Ok((before, follow))
     }
 }
 
 impl Edit for FieldPaste {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
+    fn run(
+        &self,
+        cx: &mut Cx<'_>,
+        count: Option<u32>,
+        (before, follow): (bool, bool),
+    ) -> CommandResult {
         let name = cx.editor().register();
         let Editor {
             modal: Modal {
@@ -557,7 +569,7 @@ impl Edit for FieldPaste {
             text = Cow::Owned(text.repeat(count));
         }
         if linewise && edit.multiline() {
-            paste_linewise(edit, &text, before);
+            paste_linewise(edit, &text, before, follow);
         } else {
             let at = if before {
                 edit.cursor()
@@ -565,8 +577,13 @@ impl Edit for FieldPaste {
                 edit.next_boundary(edit.cursor())
             };
             edit.replace_range(at..at, &text);
-            // as vim's, on the last character pasted
-            edit.set_cursor(edit.prev_boundary(at + text.len()));
+            // as vim's, on the last character pasted, or after it for `gp`
+            if follow {
+                edit.set_cursor(at + text.len());
+                edit.clamp_cursor_for_normal_mode();
+            } else {
+                edit.set_cursor(edit.prev_boundary(at + text.len()));
+            }
         }
         commit(cx)
     }

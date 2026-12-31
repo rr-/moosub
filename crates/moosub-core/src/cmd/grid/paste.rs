@@ -38,6 +38,13 @@ pub(crate) fn before_after(argv: Argv<'_>, required: bool) -> Result<bool, ArgEr
     }
 }
 
+/// Whether `--follow` was given (vim's `gp`, `gP`: the cursor goes just
+/// after what was put), and the words without it.
+pub(crate) fn split_follow(argv: Argv<'_>) -> (bool, Vec<&str>) {
+    let words: Vec<&str> = argv.iter().filter(|word| *word != "--follow").collect();
+    (words.len() != argv.len(), words)
+}
+
 #[derive(Default)]
 struct SubPaste;
 
@@ -49,15 +56,22 @@ command!(
 );
 
 impl ParseArgs for SubPaste {
-    type Args<'a> = bool;
+    /// Whether it pastes before, and whether the cursor follows.
+    type Args<'a> = (bool, bool);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
-        before_after(argv, false)
+    fn parse(&self, argv: Argv<'_>) -> Result<(bool, bool), ArgError> {
+        let (follow, words) = split_follow(argv);
+        Ok((before_after(Argv::Strs(&words), false)?, follow))
     }
 }
 
 impl Edit for SubPaste {
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
+    fn run(
+        &self,
+        cx: &mut Cx<'_>,
+        count: Option<u32>,
+        (before, follow): (bool, bool),
+    ) -> CommandResult {
         let times = count.unwrap_or(1).max(1) as usize;
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
@@ -84,8 +98,14 @@ impl Edit for SubPaste {
         let pasted = lines.iter().cycle().take(lines.len() * times);
         subs.splice(first..first, pasted.map(|line| Arc::new(line.duplicate())));
         let last = first + lines.len() * times - 1;
-        subs.selection = Some(Selection::range(first, last));
-        subs.set_current(Some(first));
+        if follow {
+            // on the subtitle after the pasted ones, or the last
+            subs.selection = None;
+            subs.set_current(Some((last + 1).min(subs.count() - 1)));
+        } else {
+            subs.selection = Some(Selection::range(first, last));
+            subs.set_current(Some(first));
+        }
         enter_normal(cx, false);
         Ok(())
     }
@@ -120,6 +140,19 @@ mod tests {
         assert_eq!(texts(&core), ["0", "0", "0", "1", "2"]);
         ex(&mut core, &registry, "sub_paste --before --after");
         assert!(core.editor.flash.as_deref().unwrap().contains("exclusive"));
+    }
+
+    #[test]
+    fn follow_leaves_the_cursor_after_the_pasted_lines() {
+        let (mut core, registry) = setup(3);
+        ex(&mut core, &registry, "sub_yank");
+        ex(&mut core, &registry, "sub_paste --follow");
+        assert_eq!(texts(&core), ["0", "0", "1", "2"]);
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(2));
+        ex(&mut core, &registry, "sub_paste --before --follow");
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.current_sub(), Some(3));
     }
 
     #[test]

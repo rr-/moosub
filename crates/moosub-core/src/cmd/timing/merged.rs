@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use crate::cmd::field_base::{commit, enter_normal};
-use crate::cmd::grid::paste::before_after;
+use crate::cmd::grid::paste::{before_after, split_follow};
 use crate::cmd::{
     ArgError, Argv, CommandError, CommandResult, Cx, Edit, ParseArgs, Registry, Span,
 };
@@ -344,11 +344,12 @@ command!(
 );
 
 impl ParseArgs for SmartPaste {
-    /// Whether it pastes before.
-    type Args<'a> = bool;
+    /// Whether it pastes before, and whether the cursor follows (`gp`).
+    type Args<'a> = (bool, bool);
 
-    fn parse(&self, argv: Argv<'_>) -> Result<bool, ArgError> {
-        before_after(argv, true)
+    fn parse(&self, argv: Argv<'_>) -> Result<(bool, bool), ArgError> {
+        let (follow, words) = split_follow(argv);
+        Ok((before_after(Argv::Strs(&words), true)?, follow))
     }
 }
 
@@ -356,7 +357,12 @@ impl Edit for SmartPaste {
     /// A linewise register holds whole subtitles, which go in after (or
     /// before) the current one; a charwise one text, which goes into
     /// the field at the cursor and never makes a subtitle.
-    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
+    fn run(
+        &self,
+        cx: &mut Cx<'_>,
+        count: Option<u32>,
+        (before, follow): (bool, bool),
+    ) -> CommandResult {
         if cx.editor().register_content().is_empty() {
             let name = cx.editor().register().as_char();
             cx.editor_mut().flash(format!("register \"{name} is empty"));
@@ -364,7 +370,8 @@ impl Edit for SmartPaste {
         }
         if cx.editor().register_content().lines().is_none() || cx.document().is_err() {
             let side = if before { "--before" } else { "--after" };
-            return cx.run("field_paste", count, Argv::Strs(&[side]));
+            let flags: &[&str] = if follow { &[side, "--follow"] } else { &[side] };
+            return cx.run("field_paste", count, Argv::Strs(flags));
         }
         commit(cx)?;
         let (document, editor, _) = cx.parts();
@@ -378,7 +385,12 @@ impl Edit for SmartPaste {
             let pasted = lines.iter().cycle().take(lines.len() * times);
             subs.splice(index..index, pasted.map(|line| Arc::new(line.duplicate())));
             subs.selection = None;
-            subs.set_current(Some(index));
+            let landed = if follow {
+                index + lines.len() * times
+            } else {
+                index
+            };
+            subs.set_current(Some(landed.min(subs.count() - 1)));
         }
         back_to_normal(cx);
         Ok(())
