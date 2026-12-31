@@ -413,6 +413,8 @@ timing       <c-p>      search_previous --all
 timing       N          search_previous --all
 timing       <c-j>      sub_move --below
 timing       <c-k>      sub_move --above
+timing       *          search_word
+timing       #          search_word --backward
 timing       ga         cycle_actor
 timing       gA         cycle_actor --reverse
 timing       gs         cycle_style

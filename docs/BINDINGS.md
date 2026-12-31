@@ -379,6 +379,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `N` | `search_previous --all` | move to the previous search match, against the search's direction |
 | `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list |
 | `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list |
+| `*` | `search_word` | search for the word under the text cursor, as vim's * and # |
+| `#` | `search_word --backward` | search for the word under the text cursor, as vim's * and # |
 | `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gs` | `cycle_style` | cycle the style field through the styles in use and defined, most recently used (above this line) first |
