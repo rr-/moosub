@@ -45,9 +45,9 @@ enum Action {
     Write { force: bool },
     SaveAs { force: bool },
     Recover,
-    WriteQuit,
+    WriteQuit { force: bool },
     WriteAll,
-    Exit,
+    Exit { force: bool },
     ExitAll,
     Unselect,
     NoHighlight,
@@ -118,19 +118,13 @@ impl TopLevel for File {
                 write_document(core, index, Some(path), force)
             }
             Action::Recover => recover(core),
-            Action::WriteQuit => {
-                write(core, None, false)?;
+            Action::WriteQuit { force } => {
+                write(core, None, force)?;
                 quit_active(core);
                 Ok(())
             }
             Action::WriteAll => write_modified(core, 0..core.documents.len()),
-            Action::Exit => {
-                if let Some(index) = core.documents.active_index() {
-                    write_modified(core, index..=index)?;
-                }
-                quit_active(core);
-                Ok(())
-            }
+            Action::Exit { force } => exit(core, force),
             Action::ExitAll => {
                 write_modified(core, 0..core.documents.len())?;
                 core.editor.quit_requested = true;
@@ -447,6 +441,20 @@ fn write_modified(core: &mut Core, indices: impl Iterator<Item = usize>) -> Comm
     Ok(())
 }
 
+/// `:xit`: saves the active document if it has changes, then closes it.
+fn exit(core: &mut Core, force: bool) -> CommandResult {
+    if let Some(index) = core.documents.active_index()
+        && core
+            .documents
+            .get(index)
+            .is_some_and(|open| open.history.is_modified())
+    {
+        write_document(core, index, None, force)?;
+    }
+    quit_active(core);
+    Ok(())
+}
+
 fn recover(core: &mut Core) -> CommandResult {
     let none = || failed("No recovery file");
     let (Some(recovery), Some(open)) = (core.recovery.as_mut(), core.documents.active_mut()) else {
@@ -470,26 +478,35 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     let file = |action| Handler::top_level(File(action));
     let commands = [
         (
-            Spec::new("e").completes(ArgCompletion::FromCwd).describe(
-                "open a subtitle file in place of the active document, or without \
+            Spec::new("e")
+                .alias("edit")
+                .completes(ArgCompletion::FromCwd)
+                .describe(
+                    "open a subtitle file in place of the active document, or without \
                  one reload it from disk; refuses if it has unsaved changes",
-            ),
+                ),
             file(Action::Open { force: false }),
         ),
         (
-            Spec::new("e!").completes(ArgCompletion::FromCwd).describe(
-                "open a subtitle file in place of the active document, or without \
+            Spec::new("e!")
+                .alias("edit!")
+                .completes(ArgCompletion::FromCwd)
+                .describe(
+                    "open a subtitle file in place of the active document, or without \
                  one reload it from disk; discards unsaved changes",
-            ),
+                ),
             file(Action::Open { force: true }),
         ),
         (
             Spec::new("q")
+                .alias("quit")
                 .describe("close the active document, refusing if it has unsaved changes"),
             file(Action::Quit { force: false }),
         ),
         (
-            Spec::new("q!").describe("close the active document, discarding unsaved changes"),
+            Spec::new("q!")
+                .alias("quit!")
+                .describe("close the active document, discarding unsaved changes"),
             file(Action::Quit { force: true }),
         ),
         (
@@ -502,14 +519,18 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         ),
         (
             Spec::new("w")
+                .alias("write")
                 .completes(ArgCompletion::FromCwd)
                 .describe("save the active document; to another file, only a copy (see :saveas)"),
             file(Action::Write { force: false }),
         ),
         (
-            Spec::new("w!").completes(ArgCompletion::FromCwd).describe(
-                "save the active document, even over changes to its file not folded in yet",
-            ),
+            Spec::new("w!")
+                .alias("write!")
+                .completes(ArgCompletion::FromCwd)
+                .describe(
+                    "save the active document, even over changes to its file not folded in yet",
+                ),
             file(Action::Write { force: true }),
         ),
         (
@@ -541,7 +562,14 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
         ),
         (
             Spec::new("wq").describe("save the active document, then close it"),
-            file(Action::WriteQuit),
+            file(Action::WriteQuit { force: false }),
+        ),
+        (
+            Spec::new("wq!").describe(
+                "save the active document, even over changes to its file not folded in \
+                 yet, then close it",
+            ),
+            file(Action::WriteQuit { force: true }),
         ),
         (
             Spec::new("wall")
@@ -553,7 +581,13 @@ pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
             Spec::new("xit")
                 .alias("x")
                 .describe("save the active document if it has unsaved changes, then close it"),
-            file(Action::Exit),
+            file(Action::Exit { force: false }),
+        ),
+        (
+            Spec::new("xit!")
+                .alias("x!")
+                .describe("as :xit, saving even over changes to its file not folded in yet"),
+            file(Action::Exit { force: true }),
         ),
         (
             Spec::new("xall")
@@ -906,6 +940,28 @@ mod tests {
             let after = fs::metadata(&path).unwrap().modified().unwrap();
             assert_eq!(after != before || modify, modify);
         }
+    }
+
+    #[test]
+    fn the_long_and_bang_names_write_and_close() {
+        let dir = TempDir::new();
+        for command in ["write", "wq!", "x!", "xit!"] {
+            let (mut core, registry, path) = saved(&dir);
+            ex(&mut core, &registry, "1,1d");
+            ex(&mut core, &registry, command);
+            assert_eq!(count_in(&path), 2, "{command}");
+            assert_eq!(core.editor.quit_requested, command != "write", "{command}");
+        }
+        let (mut core, registry, _) = saved(&dir);
+        ex(&mut core, &registry, "quit");
+        assert!(core.editor.quit_requested);
+    }
+
+    #[test]
+    fn quit_is_never_suggested_as_cquit() {
+        let (mut core, registry, _) = saved(&TempDir::new());
+        ex(&mut core, &registry, "qiut");
+        assert!(!flash(&core).contains("cquit"), "{}", flash(&core));
     }
 
     #[test]

@@ -1077,6 +1077,8 @@ impl Registry {
             .by_name
             .iter()
             .filter(|(_, id)| self.entry(**id).spec.ex_visible)
+            // never suggest the one that quits with an error code
+            .filter(|(name, _)| !name.starts_with("cq"))
             .map(|(name, _)| (edit_distance(word, name), &**name))
             .filter(|(distance, _)| *distance <= limit)
             .collect();

@@ -765,4 +765,6 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `wall` | save every document with unsaved changes |
 | `worktime` | list how long each document was worked on, without breaks |
 | `wq` | save the active document, then close it |
+| `wq!` | save the active document, even over changes to its file not folded in yet, then close it |
 | `xall` | save every document with unsaved changes, then quit the app |
+| `xit!` | as :xit, saving even over changes to its file not folded in yet |

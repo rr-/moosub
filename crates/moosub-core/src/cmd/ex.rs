@@ -134,7 +134,12 @@ fn execute_line(
         None => &words[1..],
     };
     let id = registry.resolve_ex(name).map_err(|error| match error {
-        CommandError::Unknown(_) => unknown(),
+        // the command's name, not the line it heads
+        CommandError::Unknown(_) => CommandError::Unknown(name.to_owned()),
+        CommandError::DidYouMean { suggestions, .. } => CommandError::DidYouMean {
+            name: name.to_owned(),
+            suggestions,
+        },
         error => error,
     })?;
     let entry = registry.entry(id);
@@ -524,7 +529,7 @@ mod tests {
         assert_eq!(error(&mut core, "3,1d"), "Invalid range: 3,1");
         assert_eq!(
             error(&mut core, "frobnicate x"),
-            "Unknown command: frobnicate x"
+            "Unknown command: frobnicate"
         );
         assert_eq!(
             error(&mut core, "Plaim x"),
