@@ -448,7 +448,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `P` | `sub_paste --before` | paste clipboard subtitle lines after (or before) the selection |
 | `gp` | `sub_paste --after --follow` | paste clipboard subtitle lines after (or before) the selection |
 | `gP` | `sub_paste --before --follow` | paste clipboard subtitle lines after (or before) the selection |
-| `]p` | `sub_paste --after` | paste clipboard subtitle lines after (or before) the selection |
+| `]p` | `problem_next` | move to the next subtitle line with a problem |
+| `[p` | `problem_previous` | move to the previous subtitle line with a problem |
 | `v` | `enter_mode visual` | switch to the given editor mode |
 | `g[` | `adjust_volume -5` | adjust the playback volume by a relative amount |
 | `g]` | `adjust_volume 5` | adjust the playback volume by a relative amount |
@@ -594,6 +595,8 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `cS` | `start_field_edit style --clear` | begin editing a subtitle field |
 | `cn` | `start_field_edit note` | begin editing a subtitle field |
 | `cN` | `start_field_edit note --clear` | begin editing a subtitle field |
+| `]p` | `problem_next` | move to the next subtitle line with a problem |
+| `[p` | `problem_previous` | move to the previous subtitle line with a problem |
 | `d` | `visual_apply sub_delete` | apply a subtitle operator (delete, yank, merge) to the selection |
 | `x` | `visual_apply sub_delete` | apply a subtitle operator (delete, yank, merge) to the selection |
 | `y` | `visual_apply sub_yank` | apply a subtitle operator (delete, yank, merge) to the selection |
@@ -702,8 +705,6 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `palette_pick` | close the palette and type a command's name on the command line (key only) |
 | `postprocess` | show or set the script call that makes the lines' events (- clears it) |
 | `prev_tab` | switch to the previous tab (count tabs back) |
-| `problem_next` | move to the next subtitle line with a problem |
-| `problem_previous` | move to the previous subtitle line with a problem |
 | `qa` | quit the app, refusing if any document has unsaved changes |
 | `qa!` | quit the app, discarding unsaved changes |
 | `recover` | load the recovery copy of the active document, newer than its file, as unsaved changes |

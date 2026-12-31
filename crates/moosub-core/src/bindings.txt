@@ -497,7 +497,12 @@ timing       y          sub_yank
 timing       P          sub_paste --before
 timing       gp         sub_paste --after --follow
 timing       gP         sub_paste --before --follow
-timing       ]p         sub_paste --after
+# ]p and [p are the problem jumps in every mode (text_normal moves the
+# cursor to the problem, the others the line); gp pastes after
+timing       ]p         problem_next
+timing       [p         problem_previous
+visual       ]p         problem_next
+visual       [p         problem_previous
 timing       v          enter_mode visual
 timing       g[         adjust_volume -5
 timing       g]         adjust_volume 5
