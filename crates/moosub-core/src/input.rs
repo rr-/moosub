@@ -2020,6 +2020,16 @@ mod tests {
     }
 
     #[test]
+    fn a_semicolon_after_a_comma_goes_the_finds_way_again() {
+        let mut m = Machine::editing("axbxcxdxe", 0);
+        // as nvim: f x ; ; , ; ends one x further on than f x ;
+        m.press("f x ; ; , ;");
+        assert_eq!(m.field().1, 5);
+        m.press("d ;");
+        assert_eq!(m.field(), ("axbxce", 5));
+    }
+
+    #[test]
     fn find_and_till_search_the_whole_subtitle_across_its_rows() {
         let text = "Kaoru!\nBaka musume!";
         for (cursor, keys, at) in [

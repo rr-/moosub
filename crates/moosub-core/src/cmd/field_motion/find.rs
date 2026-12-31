@@ -213,8 +213,8 @@ impl<const OPPOSITE: bool> FieldMotion for RepeatFind<OPPOSITE> {
         find_range(edit, last.character, backward, last.till, Some(count))
     }
 
-    /// As Python's does, `,` turns the last find around, so a `;` after
-    /// it goes the new way.
+    /// As vim's, `,` goes the other way once and leaves the last find
+    /// as it was, so a `;` after it goes the original find's way again.
     fn navigate(&self, edit: &mut FieldEdit, _: VimMode, count: Option<u32>, (): ()) -> bool {
         let Some((last, backward)) = Self::last(edit) else {
             return false;
@@ -223,7 +223,6 @@ impl<const OPPOSITE: bool> FieldMotion for RepeatFind<OPPOSITE> {
         let Some(target) = edit.find_character(last.character, backward, count) else {
             return false;
         };
-        edit.last_find = Some(LastFind { backward, ..last });
         let cursor = match (last.till, backward) {
             (true, true) => edit.next_boundary(target),
             (true, false) => edit.prev_boundary(target),

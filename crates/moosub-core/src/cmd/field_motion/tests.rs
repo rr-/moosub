@@ -610,6 +610,8 @@ fn semicolon_and_comma_repeat_the_last_find() {
         go(&mut core, &registry, None, "repeat_find_opposite", &[]),
         1
     );
+    // the , went back once; ; still goes the way f went
+    assert_eq!(go(&mut core, &registry, None, "repeat_find", &[]), 3);
 }
 
 #[test]
