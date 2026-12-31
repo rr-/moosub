@@ -25,9 +25,10 @@ by kind, from the registry (`relative`, `sub_delete`, `sub_yank` and
 
 Two things to keep in view:
 
-- The editor has no dot-repeat today (`.` is unbound; `;` and `,` repeat a
-  find only). So "dot-repeat" below is a requirement the surface must not
-  rule out, not a feature to port.
+- Dot-repeat is `repeat_change` (`<c-.>`; `.` seeks a frame). It replays
+  the keys of the last change (`input/repeat.rs`), so a Lua command bound
+  to a key repeats with no help from the surface; one run any other way
+  (`:lua`, a callback) does not, and "dot-repeat" below keeps that open.
 - There are no undo groups yet (`joins_undo`, consecutive nudges as one
   step; see `cmd/mod.rs`). Undo grouping today is the single dispatch
   around one top-level command.

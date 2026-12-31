@@ -20,6 +20,7 @@ use crate::cmd::CommandId;
 use crate::command_line::CommandLineState;
 use crate::document::LineId;
 use crate::field_edit::{FieldEdit, FieldName};
+use crate::input::repeat::ChangeRecorder;
 use crate::key_observer::Chord;
 use crate::keymap::{Keymap, UserBindings};
 use crate::list_popup::ListPopup;
@@ -268,6 +269,8 @@ pub struct Modal {
     pub timing_once: Option<TimingOnce>,
     /// Whether `\` turned autoglue off for the next command.
     pub unglued: Unglued,
+    /// The keys of the last change, for `repeat_change`.
+    pub repeat: ChangeRecorder,
 }
 
 impl Modal {
@@ -530,6 +533,7 @@ impl Editor {
         if text.is_empty() || !self.takes_text() {
             return;
         }
+        self.modal.repeat.push_text(text);
         if self.modal.mode == VimMode::CommandLine {
             if let Some(line) = self.modal.command_line.as_mut() {
                 line.insert_text(text);

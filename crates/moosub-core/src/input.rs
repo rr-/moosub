@@ -58,6 +58,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
     // the current line may have changed outside a key (a click, a plugin):
     // the key goes to the edit on the line that is current
     core.sync_merged_edit();
+    repeat::before_key(core, key);
     let before = Snapshot::take(core);
     let mode = core.editor.modal.mode.keymap_mode();
     let ran = core.editor.modal.chord.ran_count();
@@ -80,6 +81,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
         result
     };
     input.core.sync_merged_edit();
+    repeat::after_key(input.core);
     before.announce(input.core);
     // only gathered while someone listens: a key allocates nothing
     if let Some(observer) = input.core.editor.services.key_observer.clone() {
@@ -95,14 +97,7 @@ pub fn dispatch_key(core: &mut Core, registry: &Registry, key: &str) -> CommandR
 /// The chord the keys typed so far add up to, once they leave nothing
 /// waiting for more keys.
 fn finished_chord(core: &mut Core) -> Option<KeyPress> {
-    let modal = &core.editor.modal;
-    let waiting = modal.input.is_pending()
-        || modal.input.register.is_some()
-        || modal
-            .field_edit
-            .as_ref()
-            .is_some_and(|edit| edit.has_pending_find() || edit.has_pending_replace());
-    if waiting {
+    if waiting(core) {
         return None;
     }
     // absolute, so a file opened from another directory is still the
@@ -115,8 +110,21 @@ fn finished_chord(core: &mut Core) -> Option<KeyPress> {
     core.editor.modal.chord.finish(document)
 }
 
+/// Whether the keys typed so far wait for more: a count, a register, a
+/// prefix, an operator, or a find or replace for its character.
+fn waiting(core: &Core) -> bool {
+    let modal = &core.editor.modal;
+    modal.input.is_pending()
+        || modal.input.register.is_some()
+        || modal
+            .field_edit
+            .as_ref()
+            .is_some_and(|edit| edit.has_pending_find() || edit.has_pending_replace())
+}
+
 mod once;
 mod popup;
+pub mod repeat;
 
 struct Input<'a> {
     core: &'a mut Core,
@@ -1350,6 +1358,40 @@ mod tests {
             let edit = self.core.editor.modal.field_edit.as_ref().unwrap();
             (edit.buffer(), edit.cursor())
         }
+    }
+
+    #[test]
+    fn repeat_change_plays_the_last_edit_again() {
+        let cases = [
+            ("x <c-.>", ("cdef gh", 0)),
+            ("x 2 <c-.>", ("def gh", 0)),
+            ("d w <c-.>", ("", 0)),
+            ("x l l <c-.>", ("bcef gh", 2)),
+            ("x u <c-.>", ("bcdef gh", 0)),
+            ("c w X Y <esc> w <c-.>", ("XY XY", 4)),
+            ("x <c-.> u <c-.>", ("cdef gh", 0)),
+        ];
+        for (keys, expected) in cases {
+            let mut m = Machine::editing("abcdef gh", 0);
+            m.press(keys);
+            assert_eq!(m.field(), expected, "{keys}");
+        }
+    }
+
+    #[test]
+    fn repeat_change_types_an_input_methods_text_again() {
+        let mut m = Machine::editing("ab", 0);
+        m.press("i");
+        m.core.editor.type_text("日本");
+        m.press("<esc> <c-.>");
+        assert_eq!(m.texts(), ["日日本本ab"]);
+    }
+
+    #[test]
+    fn repeat_change_repeats_a_grid_edit_in_timing_mode() {
+        let mut m = Machine::timing(4);
+        m.press("d d <c-.>");
+        assert_eq!(m.texts(), ["line 2", "line 3"]);
     }
 
     #[test]

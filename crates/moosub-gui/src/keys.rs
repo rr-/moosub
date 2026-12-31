@@ -281,6 +281,7 @@ mod tests {
             (Key::R, CTRL | SHIFT, "<c-r>"),
             (Key::V, CTRL, "<c-v>"),
             (Key::Comma, CTRL, "<c-,>"),
+            (Key::Period, CTRL, "<c-.>"),
             (Key::Minus, CTRL, "<c-->"),
             (Key::Equals, CTRL, "<c-=>"),
             (Key::Plus, CTRL | SHIFT, "<c-+>"),

@@ -913,6 +913,13 @@ impl UndoHistory {
         self.version
     }
 
+    /// How many edits were recorded so far: unlike
+    /// [`content_version`](Self::content_version), undo and redo leave it,
+    /// so a change of it means a new edit.
+    pub const fn edit_count(&self) -> u64 {
+        self.next_version
+    }
+
     pub const fn mark_saved(&mut self) {
         self.saved_version = self.version;
     }

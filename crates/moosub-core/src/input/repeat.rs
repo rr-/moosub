@@ -1,0 +1,197 @@
+//! Repeating the last change (vim's `.`, here `repeat_change`).
+//!
+//! The key loop records the keys typed from an idle state (normal, text
+//! normal or timing mode with nothing pending) until it is idle again.
+//! When the document took a new edit on the way, that run of keys is the
+//! last change: `x`, `dw`, `cwfoo<esc>`, `Vjd`, `bf` or a whole `:s`
+//! line. Undo and redo are no change (they record no edit), so `u` does
+//! not replace what repeats. Text an input method commits arrives through
+//! [`Editor::type_text`](crate::editor::Editor::type_text), not as keys,
+//! and is recorded as text.
+//!
+//! Repeating feeds the keys to [`dispatch_key`] again, so each repeat is
+//! the same undo steps as the original and goes where the cursor is now.
+//! A count repeats it that many times (vim's `3.` instead replaces the
+//! original count).
+//!
+//! The keys go into one reused buffer, each tagged and ended by a NUL,
+//! so recording a key allocates nothing once the buffer has grown.
+
+use std::mem;
+
+use crate::cmd::CommandResult;
+use crate::cmd::Registry;
+use crate::input::dispatch_key;
+use crate::session::Core;
+use crate::state::VimMode;
+
+const KEY: char = 'k';
+const TEXT: char = 't';
+const END: char = '\0';
+
+/// One recorded step of a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recorded<'a> {
+    Key(&'a str),
+    Text(&'a str),
+}
+
+#[derive(Debug, Default)]
+pub struct ChangeRecorder {
+    /// The steps since recording began.
+    current: String,
+    /// The edit count recording began at; `None` while not recording.
+    start: Option<u64>,
+    /// The last change's steps.
+    last: String,
+    /// Set while the last change plays: its keys are not recorded again.
+    replaying: bool,
+}
+
+impl ChangeRecorder {
+    const fn is_recording(&self) -> bool {
+        self.start.is_some() && !self.replaying
+    }
+
+    /// Starts recording afresh, the document at `edits`.
+    fn begin(&mut self, edits: u64) {
+        if !self.replaying {
+            self.current.clear();
+            self.start = Some(edits);
+        }
+    }
+
+    fn push(&mut self, tag: char, step: &str) {
+        if self.is_recording() {
+            self.current.push(tag);
+            self.current.push_str(step);
+            self.current.push(END);
+        }
+    }
+
+    pub fn push_key(&mut self, key: &str) {
+        self.push(KEY, key);
+    }
+
+    pub fn push_text(&mut self, text: &str) {
+        self.push(TEXT, text);
+    }
+
+    /// Stops recording: what was recorded becomes the last change when
+    /// the document is no longer at the edit count recording began at.
+    fn end(&mut self, edits: u64) {
+        if self.replaying {
+            return;
+        }
+        if self.start.take().is_some_and(|start| start != edits) {
+            mem::swap(&mut self.current, &mut self.last);
+        }
+    }
+
+    /// The last change's steps, in order.
+    pub fn last(&self) -> impl Iterator<Item = Recorded<'_>> {
+        steps(&self.last)
+    }
+}
+
+fn steps(recorded: &str) -> impl Iterator<Item = Recorded<'_>> {
+    recorded
+        .split_terminator(END)
+        .filter_map(|step| match step.chars().next()? {
+            KEY => Some(Recorded::Key(&step[1..])),
+            TEXT => Some(Recorded::Text(&step[1..])),
+            _ => None,
+        })
+}
+
+/// Whether the keys typed so far leave nothing waiting, in a mode a
+/// change starts and ends in.
+fn idle(core: &Core) -> bool {
+    let modal = &core.editor.modal;
+    matches!(
+        modal.mode,
+        VimMode::Normal | VimMode::TextNormal | VimMode::Timing
+    ) && modal.timing_once.is_none()
+        && !super::waiting(core)
+}
+
+/// Before a key runs: an idle editor starts a new recording.
+pub(super) fn before_key(core: &mut Core, key: &str) {
+    if idle(core) {
+        let edits = core.edit_count();
+        core.editor.modal.repeat.begin(edits);
+    }
+    core.editor.modal.repeat.push_key(key);
+}
+
+/// After a key ran: back at idle, the recording ends.
+pub(super) fn after_key(core: &mut Core) {
+    if idle(core) {
+        let edits = core.edit_count();
+        core.editor.modal.repeat.end(edits);
+    }
+}
+
+/// Plays the last change `count` times; the first failing key stops it.
+pub fn repeat(core: &mut Core, registry: &Registry, count: u32) -> CommandResult {
+    let recorded = core.editor.modal.repeat.last.clone();
+    if recorded.is_empty() {
+        return Ok(());
+    }
+    core.editor.modal.repeat.replaying = true;
+    let result = (0..count).try_for_each(|_| {
+        steps(&recorded).try_for_each(|step| match step {
+            Recorded::Key(key) => dispatch_key(core, registry, key),
+            Recorded::Text(text) => {
+                core.editor.type_text(text);
+                Ok(())
+            }
+        })
+    });
+    let state = &mut core.editor.modal.repeat;
+    state.replaying = false;
+    // the key that asked for the repeat is no change of its own
+    state.start = None;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_is_the_last_change_only_when_it_edited() {
+        let mut recorder = ChangeRecorder::default();
+        recorder.begin(0);
+        recorder.push_key("x");
+        recorder.end(1);
+        recorder.begin(1);
+        recorder.push_key("j");
+        recorder.end(1);
+        assert_eq!(recorder.last().collect::<Vec<_>>(), [Recorded::Key("x")]);
+        recorder.begin(1);
+        for key in ["c", "w"] {
+            recorder.push_key(key);
+        }
+        recorder.push_text("日本");
+        recorder.push_key("<esc>");
+        recorder.end(2);
+        assert_eq!(
+            recorder.last().collect::<Vec<_>>(),
+            [
+                Recorded::Key("c"),
+                Recorded::Key("w"),
+                Recorded::Text("日本"),
+                Recorded::Key("<esc>"),
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_records_while_not_begun() {
+        let mut recorder = ChangeRecorder::default();
+        recorder.push_key("x");
+        recorder.end(5);
+        assert_eq!(recorder.last().count(), 0);
+    }
+}

@@ -151,6 +151,8 @@ text_normal  <c-c>  abort_edit
 text_normal  :      enter_mode command_line
 text_normal  u      undo
 text_normal  <c-r>  redo
+# <c-.> repeats the last change: . itself seeks a frame
+text_normal  <c-.>  repeat_change
 text_normal  c      field_change
 text_normal  d      field_delete
 text_normal  y      field_yank
@@ -348,6 +350,7 @@ text_normal  gp         save_screenshot
 text_normal  gw         save_audio_sample
 timing       u          undo
 timing       <c-r>      redo
+timing       <c-.>      repeat_change
 timing       <c-l>      unselect
 timing       gg         goto_first
 timing       gn         new_tab

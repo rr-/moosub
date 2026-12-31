@@ -307,6 +307,16 @@ impl Core {
         })
     }
 
+    /// The active document's [`edit_count`](crate::undo::UndoHistory::edit_count),
+    /// told apart from another document's as [`content_version`](Self::content_version) is.
+    pub fn edit_count(&self) -> u64 {
+        self.documents.active().map_or(0, |open| {
+            let mut hasher = DefaultHasher::new();
+            (open.key, open.history.edit_count()).hash(&mut hasher);
+            hasher.finish()
+        })
+    }
+
     /// Opens `document` with the configured undo levels.
     pub fn open(&mut self, document: Document) -> usize {
         let levels = self.undolevels();
