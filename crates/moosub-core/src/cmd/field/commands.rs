@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use crate::cmd::ArgError;
 use crate::cmd::field::helpers::{
     blank_word_start_before, line_contents, lines_down, linewise_text, open_above, open_below,
-    paste_linewise, to_line_end, toggle_case, word_start_before,
+    paste_linewise, to_field_end, toggle_case, word_start_before,
 };
 use crate::cmd::field::{Plain, commit_to, cut, one_flag, visible_spec, yank_text};
 use crate::cmd::field_base::{commit, enter_normal, spec};
@@ -95,7 +95,7 @@ const PLAIN: [(&str, &str, Plain); 19] = [
     ),
     (
         "delete_to_end",
-        "delete from the cursor to the end of the line",
+        "delete from the cursor to the end of the field (the subtitle's last row)",
         Plain::Cx(delete_to_end),
     ),
     (
@@ -105,7 +105,7 @@ const PLAIN: [(&str, &str, Plain); 19] = [
     ),
     (
         "change_to_end",
-        "delete from the cursor to the end of the line and enter insert mode",
+        "delete from the cursor to the end of the field (the subtitle's last row) and enter insert mode",
         Plain::Cx(change_to_end),
     ),
     (
@@ -128,10 +128,19 @@ pub(super) fn all() -> impl Iterator<Item = (Spec, Handler)> {
     let plain = PLAIN
         .into_iter()
         .map(|(name, description, run)| (spec(name, description), Handler::edit(run)));
-    [(
-        visible_spec("field_yank_line", "yank the current line to the clipboard"),
-        Handler::edit(Plain::Editor(field_yank_line)),
-    )]
+    [
+        (
+            visible_spec("field_yank_line", "yank the current line to the clipboard"),
+            Handler::edit(Plain::Editor(field_yank_line)),
+        ),
+        (
+            spec(
+                "yank_to_end",
+                "yank from the cursor to the end of the field (the subtitle's last row), charwise",
+            ),
+            Handler::edit(Plain::Editor(yank_to_end)),
+        ),
+    ]
     .into_iter()
     .chain(plain)
 }
@@ -441,6 +450,16 @@ fn field_yank_line(editor: &mut Editor, count: usize) {
     yank_text(editor, &text, true);
 }
 
+/// neovim's `Y`, `y$`: the text from the cursor to the end of the
+/// subtitle, charwise.
+fn yank_to_end(editor: &mut Editor, _: usize) {
+    let Some(edit) = editor.modal.field_edit.as_ref() else {
+        return;
+    };
+    let text = edit.buffer()[to_field_end(edit)].to_owned();
+    yank_text(editor, &text, false);
+}
+
 /// Cuts what `range_of` spans onto the clipboard, then goes to `mode`:
 /// text normal mode writes the edit back; insert mode leaves that to
 /// leaving insert mode, so the change and the typing are one undo step,
@@ -473,7 +492,7 @@ fn cut_then(
 }
 
 fn delete_to_end(cx: &mut Cx<'_>, _: usize) -> CommandResult {
-    cut_then(cx, to_line_end, VimMode::TextNormal)
+    cut_then(cx, to_field_end, VimMode::TextNormal)
 }
 
 fn change_line(cx: &mut Cx<'_>, _: usize) -> CommandResult {
@@ -481,7 +500,7 @@ fn change_line(cx: &mut Cx<'_>, _: usize) -> CommandResult {
 }
 
 fn change_to_end(cx: &mut Cx<'_>, _: usize) -> CommandResult {
-    cut_then(cx, to_line_end, VimMode::TextInsert)
+    cut_then(cx, to_field_end, VimMode::TextInsert)
 }
 
 fn substitute_character(editor: &mut Editor, count: usize) {
@@ -787,16 +806,16 @@ mod tests {
                 "delete_to_end",
                 "ab\ncd",
                 1,
-                "a\ncd",
-                "b",
+                "a",
+                "b\ncd",
                 VimMode::TextNormal,
             ),
             (
                 "change_to_end",
                 "ab\ncd",
                 1,
-                "a\ncd",
-                "b",
+                "a",
+                "b\ncd",
                 VimMode::TextInsert,
             ),
             (

@@ -710,10 +710,11 @@ impl FieldEdit {
         true
     }
 
-    /// Where the `count`th `character` is on the cursor's line, after the
+    /// Where the `count`th `character` is in the field, after the
     /// cursor or (`backward`) before it (`find_character_index`).
     pub fn find_character(&self, character: char, backward: bool, count: u32) -> Option<usize> {
-        let (start, end) = self.line_bounds(self.cursor);
+        // the whole field, across its rows: a subtitle is vim's line
+        let (start, end) = (0, self.buffer.len());
         let mut target = self.cursor;
         for _ in 0..count.max(1) {
             target = if backward {
@@ -1040,7 +1041,9 @@ mod tests {
         let cases = [
             (FindKind::Find, 1, Some(5)),
             (FindKind::Find, 2, Some(7)),
-            (FindKind::Find, 3, None),
+            // on into the next row: the field is one line
+            (FindKind::Find, 3, Some(9)),
+            (FindKind::Find, 4, None),
             (FindKind::Till, 1, Some(4)),
             (FindKind::FindBackward, 1, Some(1)),
             (FindKind::TillBackward, 1, Some(2)),

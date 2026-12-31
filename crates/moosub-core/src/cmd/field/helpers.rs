@@ -51,9 +51,10 @@ pub(super) fn line_contents(edit: &FieldEdit) -> Range<usize> {
     start..end
 }
 
-/// From the cursor to the end of its line (`range_to_line_end`).
-pub(super) fn to_line_end(edit: &FieldEdit) -> Range<usize> {
-    edit.cursor()..edit.line_bounds(edit.cursor()).1
+/// From the cursor to the end of the field, its last row's end: a
+/// subtitle is vim's line, so `D`, `C` and `Y` take its rows below.
+pub(super) fn to_field_end(edit: &FieldEdit) -> Range<usize> {
+    edit.cursor()..edit.buffer().len()
 }
 
 /// The cursor's line and `below` more under it, with one newline along

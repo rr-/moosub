@@ -195,12 +195,17 @@ text_normal  <c-j>  relative 1
 text_normal  <c-k>  relative -1
 text_normal  h      char -1
 text_normal  l      char 1
-text_normal  0      home
-text_normal  $      end
-text_normal  ^      first_non_blank
+# a subtitle is vim's line, its rows the screen lines: 0 $ ^ go by the
+# subtitle, g0 g$ g^ by row
+text_normal  0      field_home
+text_normal  $      field_end
+text_normal  ^      field_first_non_blank
+text_normal  g0     home
+text_normal  g$     end
+text_normal  g^     first_non_blank
 text_normal  g_     last_non_blank
-text_normal  <home> home
-text_normal  <end>  end
+text_normal  <home> field_home
+text_normal  <end>  field_end
 text_normal  b      word -1
 text_normal  B      big_word -1
 text_normal  ge     word_end -1
@@ -330,7 +335,7 @@ text_normal  gj         row_down
 text_normal  gk         row_up
 text_normal  dd         sub_delete_line
 text_normal  yy         sub_yank_line
-text_normal  Y          field_yank_line
+text_normal  Y          yank_to_end
 text_normal  p          smart_paste --after
 text_normal  P          smart_paste --before
 # R types over the text, as vim's; playback is <a-p> and <a-r>

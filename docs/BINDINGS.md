@@ -74,8 +74,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `g~~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
 | `g~g~` | `field_case_line swap` | change the case of the current line (and count-1 below it) |
 | `cc` | `sub_change_line` | empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
-| `C` | `change_to_end` | delete from the cursor to the end of the line and enter insert mode |
-| `D` | `delete_to_end` | delete from the cursor to the end of the line |
+| `C` | `change_to_end` | delete from the cursor to the end of the field (the subtitle's last row) and enter insert mode |
+| `D` | `delete_to_end` | delete from the cursor to the end of the field (the subtitle's last row) |
 | `x` | `delete_character` | delete the character under the cursor |
 | `X` | `delete_previous_character` | delete the character before the cursor and commit |
 | `r` | `start_replace_character` | await a character to replace the one under the cursor |
@@ -90,12 +90,15 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<c-k>` | `relative -1` | move the cursor by N lines |
 | `h` | `char -1` | move the cursor left or right by a character |
 | `l` | `char 1` | move the cursor left or right by a character |
-| `0` | `home` | move the cursor to the start of the line |
-| `$` | `end` | move the cursor to the end of the line |
-| `^` | `first_non_blank` | move the cursor to the first non-blank character of the line |
+| `0` | `field_home` | move the cursor to the start of the field (the subtitle's first row) |
+| `$` | `field_end` | move the cursor to the end of the field (the subtitle's last row) |
+| `^` | `field_first_non_blank` | move the cursor to the first non-blank character of the field (on the subtitle's first row) |
+| `g0` | `home` | move the cursor to the start of the row |
+| `g$` | `end` | move the cursor to the end of the row |
+| `g^` | `first_non_blank` | move the cursor to the first non-blank character of the row |
 | `g_` | `last_non_blank` | move the cursor to the last non-blank character of the line |
-| `<home>` | `home` | move the cursor to the start of the line |
-| `<end>` | `end` | move the cursor to the end of the line |
+| `<home>` | `field_home` | move the cursor to the start of the field (the subtitle's first row) |
+| `<end>` | `field_end` | move the cursor to the end of the field (the subtitle's last row) |
 | `b` | `word -1` | move the cursor to the previous or next word |
 | `B` | `big_word -1` | move the cursor to the previous or next WORD |
 | `ge` | `word_end -1` | move the cursor to the end of the previous or next word |
@@ -170,7 +173,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `gk` | `row_up` | move up a text row, on into the previous subtitle at the first row of the current one (vim's gk) |
 | `dd` | `sub_delete_line` | delete the current subtitle (and count-1 below it) |
 | `yy` | `sub_yank_line` | yank the current subtitle (and count-1 below it) |
-| `Y` | `field_yank_line` | yank the current line to the clipboard |
+| `Y` | `yank_to_end` | yank from the cursor to the end of the field (the subtitle's last row), charwise |
 | `p` | `smart_paste --after` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
 | `P` | `smart_paste --before` | put whole subtitles after or before the current one (a linewise register), or text into the field at the cursor (a charwise one) |
 | `R` | `enter_insert --replace` | enter insert mode, positioning the cursor per the given flag: --line-start and --line-end go by row, --field-start and --field-end by the whole field (vim's I and A); --replace types over the text (vim's R) |
@@ -272,10 +275,10 @@ Typing into a field (`i`, `a`, `o` ...).
 | `<c-f>` | `char 1` | move the cursor left or right by a character |
 | `<up>` | `up` | move the cursor up a line |
 | `<down>` | `down` | move the cursor down a line |
-| `<home>` | `home` | move the cursor to the start of the line |
-| `<c-a>` | `home` | move the cursor to the start of the line |
-| `<end>` | `end` | move the cursor to the end of the line |
-| `<c-e>` | `end` | move the cursor to the end of the line |
+| `<home>` | `home` | move the cursor to the start of the row |
+| `<c-a>` | `home` | move the cursor to the start of the row |
+| `<end>` | `end` | move the cursor to the end of the row |
+| `<c-e>` | `end` | move the cursor to the end of the row |
 | `<a-b>` | `word -1` | move the cursor to the previous or next word |
 | `<a-f>` | `word 1` | move the cursor to the previous or next word |
 | `<tab>` | `switch_field` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text |
@@ -601,6 +604,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `export` | write one language as ASS (the one edited, unless given), next to the file as NAME.LANG.ass unless a path is given |
 | `fade` | fade the subtitles in or out of black or white (:fade in 300) |
 | `field_paste` | paste the clipboard before or after the cursor |
+| `field_yank_line` | yank the current line to the clipboard |
 | `fit_video` | size the video pane to the picture, so it shows no bars |
 | `goto_selection_start` | move to the start of the current selection |
 | `goto_subtitle_number` | move to the subtitle line at the given 1-based number |

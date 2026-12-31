@@ -15,9 +15,12 @@ const CHANGE: &str = "field_change";
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Char>()?;
-    registry.add::<Home>()?;
-    registry.add::<End>()?;
-    registry.add::<FirstNonBlank>()?;
+    registry.add::<Home<false>>()?;
+    registry.add::<Home<true>>()?;
+    registry.add::<End<false>>()?;
+    registry.add::<End<true>>()?;
+    registry.add::<FirstNonBlank<false>>()?;
+    registry.add::<FirstNonBlank<true>>()?;
     registry.add::<LastNonBlank>()?;
     registry.add::<Word<false>>()?;
     registry.add::<Word<true>>()?;
@@ -135,44 +138,93 @@ impl FieldMotion for Char {
     }
 }
 
-/// `0`: the start of the cursor's line.
+/// `0` and `g0`: the start of the field (a subtitle is vim's line) or,
+/// `ROW`, of the cursor's row.
 #[derive(Default)]
-struct Home;
+struct Home<const ROW: bool>;
 
 command!(
-    Home,
+    Home<false>,
+    AsFieldMotion,
+    "field_home",
+    "move the cursor to the start of the field (the subtitle's first row)",
+    hidden,
+    requires_count
+);
+
+command!(
+    Home<true>,
     AsFieldMotion,
     "home",
-    "move the cursor to the start of the line",
+    "move the cursor to the start of the row",
     hidden,
     requires_count
 );
 
-/// `$`: the end of the cursor's line.
+/// `$` and `g$`: the end of the field or, `ROW`, of the cursor's row.
 #[derive(Default)]
-struct End;
+struct End<const ROW: bool>;
 
 command!(
-    End,
+    End<false>,
+    AsFieldMotion,
+    "field_end",
+    "move the cursor to the end of the field (the subtitle's last row)",
+    hidden,
+    requires_count
+);
+
+command!(
+    End<true>,
     AsFieldMotion,
     "end",
-    "move the cursor to the end of the line",
+    "move the cursor to the end of the row",
     hidden,
     requires_count
 );
 
-/// `^`: the first non-blank character of the cursor's line.
+/// `^` and `g^`: the first non-blank character of the field, on its
+/// first row, or, `ROW`, of the cursor's row.
 #[derive(Default)]
-struct FirstNonBlank;
+struct FirstNonBlank<const ROW: bool>;
 
 command!(
-    FirstNonBlank,
+    FirstNonBlank<false>,
     AsFieldMotion,
-    "first_non_blank",
-    "move the cursor to the first non-blank character of the line",
+    "field_first_non_blank",
+    "move the cursor to the first non-blank character of the field (on the subtitle's first row)",
     hidden,
     requires_count
 );
+
+command!(
+    FirstNonBlank<true>,
+    AsFieldMotion,
+    "first_non_blank",
+    "move the cursor to the first non-blank character of the row",
+    hidden,
+    requires_count
+);
+
+/// Where `0` and `$` (`ROW`: `g0` and `g$`) go: the field's or the
+/// cursor's row's start and end.
+fn bounds<const ROW: bool>(edit: &FieldEdit) -> (usize, usize) {
+    if ROW {
+        edit.line_bounds(edit.cursor())
+    } else {
+        (0, edit.buffer().len())
+    }
+}
+
+/// Where `^` (`ROW`: `g^`) goes: past the blanks of the field's first
+/// row or of the cursor's.
+fn first_non_blank<const ROW: bool>(edit: &FieldEdit) -> usize {
+    if ROW {
+        return non_blank_bounds(edit).0;
+    }
+    let buffer = edit.buffer();
+    buffer.len() - buffer.trim_start_matches([' ', '\t']).len()
+}
 
 /// `g_`: the last non-blank character of the cursor's line.
 #[derive(Default)]
@@ -248,10 +300,13 @@ impl Line {
     }
 }
 
-no_words!(Home, End, FirstNonBlank, LastNonBlank, Line);
+no_words!(LastNonBlank, Line);
+no_words!(Home<ROW>);
+no_words!(End<ROW>);
+no_words!(FirstNonBlank<ROW>);
 no_words!(Vertical<DOWN>);
 
-impl FieldMotion for Home {
+impl<const ROW: bool> FieldMotion for Home<ROW> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -259,16 +314,16 @@ impl FieldMotion for Home {
         _: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        to_target(edit, edit.line_bounds(edit.cursor()).0)
+        to_target(edit, bounds::<ROW>(edit).0)
     }
 
     fn navigate(&self, edit: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
-        edit.set_cursor(edit.line_bounds(edit.cursor()).0);
+        edit.set_cursor(bounds::<ROW>(edit).0);
         true
     }
 }
 
-impl FieldMotion for End {
+impl<const ROW: bool> FieldMotion for End<ROW> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -276,13 +331,13 @@ impl FieldMotion for End {
         _: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        to_target(edit, edit.line_bounds(edit.cursor()).1)
+        to_target(edit, bounds::<ROW>(edit).1)
     }
 
-    /// In normal mode onto the line's last character.
+    /// In normal mode onto the last character.
     fn navigate(&self, edit: &mut FieldEdit, mode: VimMode, _: Option<u32>, (): ()) -> bool {
         let cursor = edit.cursor();
-        let end = edit.line_bounds(cursor).1;
+        let end = bounds::<ROW>(edit).1;
         let target = if mode == VimMode::TextInsert {
             end
         } else {
@@ -293,7 +348,7 @@ impl FieldMotion for End {
     }
 }
 
-impl FieldMotion for FirstNonBlank {
+impl<const ROW: bool> FieldMotion for FirstNonBlank<ROW> {
     fn range(
         &self,
         edit: &FieldEdit,
@@ -301,11 +356,11 @@ impl FieldMotion for FirstNonBlank {
         _: Option<u32>,
         (): (),
     ) -> Option<Range<usize>> {
-        to_target(edit, non_blank_bounds(edit).0)
+        to_target(edit, first_non_blank::<ROW>(edit))
     }
 
     fn navigate(&self, edit: &mut FieldEdit, _: VimMode, _: Option<u32>, (): ()) -> bool {
-        edit.set_cursor(non_blank_bounds(edit).0);
+        edit.set_cursor(first_non_blank::<ROW>(edit));
         true
     }
 }

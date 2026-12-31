@@ -1878,7 +1878,7 @@ mod tests {
         let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
         subs.line_mut(0).text = "one two\nthree four".to_owned();
         m.core.sync_merged_edit();
-        m.press("w d $");
+        m.press("w d g $");
         assert_eq!(m.texts()[..2], ["one \nthree four", "line 1"]);
         assert_eq!(register(&m, '"'), ("two".to_owned(), 0));
         m.press("j 0 d i w");
@@ -1901,19 +1901,122 @@ mod tests {
     }
 
     #[test]
-    fn caret_and_g_underscore_go_to_the_line_s_non_blanks_and_y_yanks_it() {
+    fn g_caret_and_g_underscore_go_to_the_row_s_non_blanks() {
         let mut m = Machine::editing("ab\n  foo bar  \ncd", 9);
-        m.press("^");
+        m.press("g ^");
         assert_eq!(m.field().1, 5);
         m.press("g _");
         assert_eq!(m.field().1, 11);
-        m.press("^ d g _");
+        m.press("g ^ d g _");
         assert_eq!(m.field().0, "ab\n    \ncd");
         let mut m = Machine::editing("ab\n  foo bar  \ncd", 9);
-        m.press("d ^");
+        m.press("d g ^");
         assert_eq!(m.field().0, "ab\n  bar  \ncd");
+    }
+
+    #[test]
+    fn zero_dollar_and_caret_go_by_subtitle_and_their_g_forms_by_row() {
+        let text = "  ab\n  cd ef";
+        for (cursor, keys, at) in [
+            (9, "0", 0),
+            (9, "^", 2),
+            (2, "$", 11),
+            (9, "g 0", 5),
+            (9, "g ^", 7),
+            (2, "g $", 3),
+            (9, "<home>", 0),
+            (2, "<end>", 11),
+        ] {
+            let mut m = Machine::editing(text, cursor);
+            m.press(keys);
+            assert_eq!(m.field().1, at, "{keys}");
+        }
+        for (cursor, keys, left, yanked) in [
+            (3, "d $", "  a", "b\n  cd ef"),
+            (9, "d 0", " ef", "  ab\n  cd"),
+            (9, "d ^", "   ef", "ab\n  cd"),
+            (3, "d g $", "  a\n  cd ef", "b"),
+            (9, "d g 0", "  ab\n ef", "  cd"),
+            (3, "D", "  a", "b\n  cd ef"),
+        ] {
+            let mut m = Machine::editing(text, cursor);
+            m.press(keys);
+            assert_eq!(m.field().0, left, "{keys}");
+            assert_eq!(register(&m, '"'), (yanked.to_owned(), 0), "{keys}");
+        }
+        // neovim's Y is y$: charwise, to the end of the subtitle
+        let mut m = Machine::editing(text, 3);
         m.press("Y");
-        assert_eq!(register(&m, '"'), ("  bar  \n".to_owned(), 0));
+        assert_eq!(m.field().0, text);
+        assert_eq!(register(&m, '"'), ("b\n  cd ef".to_owned(), 0));
+        m.press("C x <esc>");
+        assert_eq!(m.field().0, "  ax");
+        assert_eq!(m.mode(), VimMode::TextNormal);
+    }
+
+    #[test]
+    fn find_and_till_search_the_whole_subtitle_across_its_rows() {
+        let text = "Kaoru!\nBaka musume!";
+        for (cursor, keys, at) in [
+            (0, "f B", 7),
+            // before the B is the row break, where the cursor cannot rest
+            (0, "t B", 5),
+            (14, "F K", 0),
+            (0, "2 f a", 8),
+        ] {
+            let mut m = Machine::editing(text, cursor);
+            m.press(keys);
+            assert_eq!(m.field().1, at, "{keys}");
+        }
+        let mut m = Machine::editing(text, 0);
+        m.press("d f B");
+        assert_eq!(m.field().0, "aka musume!");
+        // normal mode's T is timing mode; T is till only after an operator
+        let mut m = Machine::editing(text, 7);
+        m.press("y T K");
+        assert!(register(&m, '"').0.starts_with("aoru!\n"));
+    }
+
+    #[test]
+    fn zero_y_dollar_then_p_puts_the_text_rows_and_all_into_the_field() {
+        let mut m = Machine::new(2);
+        let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+        subs.line_mut(1).text = "Kaoru!\nBaka musume!".to_owned();
+        m.core.sync_merged_edit();
+        m.press("j 0 y $");
+        assert_eq!(register(&m, '"'), ("Kaoru!\nBaka musume!".to_owned(), 0));
+        m.press("k $ p");
+        assert_eq!(
+            m.texts(),
+            ["line 0Kaoru!\nBaka musume!", "Kaoru!\nBaka musume!"]
+        );
+    }
+
+    #[test]
+    fn cc_and_s_empty_the_subtitle_keeping_its_timing_and_languages() {
+        for keys in ["c c x <esc>", "S x <esc>"] {
+            let mut m = Machine::new(3);
+            let subs = &mut m.core.documents.active_mut().unwrap().document.subs;
+            let line = subs.line_mut(1);
+            line.text = "one\ntwo".to_owned();
+            line.texts = vec![("ja".to_owned(), "ichi".to_owned())];
+            (line.start_time_ms, line.end_time_ms) = (1500, 2500);
+            m.core.sync_merged_edit();
+            m.press("j");
+            m.press(keys);
+            assert_eq!(m.texts(), ["line 0", "x", "line 2"], "{keys}");
+            let line = m.subs().line(1);
+            assert_eq!((line.start_time_ms, line.end_time_ms), (1500, 2500));
+            assert_eq!(line.texts, [("ja".to_owned(), "ichi".to_owned())]);
+            assert_eq!(register(&m, '"'), ("one\ntwo".to_owned(), 1), "{keys}");
+            m.press("p");
+            assert_eq!(m.texts(), ["line 0", "x", "one\ntwo", "line 2"], "{keys}");
+        }
+        // 3cc keeps the first subtitle, empties it, deletes the other two
+        let mut m = Machine::new(5);
+        m.press("j 3 c c x <esc>");
+        assert_eq!(m.texts(), ["line 0", "x", "line 4"]);
+        assert_eq!(register(&m, '"').1, 3);
     }
 
     #[test]
@@ -1968,7 +2071,7 @@ mod tests {
         // charwise: text into the field at the cursor, no new subtitle
         for (keys, text) in [
             ("w D p", "one two\nthree"),
-            ("w d $ P", "onetwo \nthree"),
+            ("w d $ P", "onetwo\nthree "),
             ("d g j p", "tone two\nhree"),
             ("2 l x p", "on etwo\nthree"),
         ] {

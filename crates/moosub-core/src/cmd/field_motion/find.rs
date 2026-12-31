@@ -1,4 +1,4 @@
-//! Finding a character on the line (`f`, `F`, `t`, `T`, `;`, `,`) and
+//! Finding a character in the field (`f`, `F`, `t`, `T`, `;`, `,`) and
 //! the bracket matching the one under the cursor (`%`).
 
 use std::ops::Range;
