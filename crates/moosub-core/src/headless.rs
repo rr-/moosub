@@ -6,7 +6,7 @@
 //! say) are done and their results applied. What the commands flashed is
 //! returned. Nothing is persisted: no settings, history or keymap is
 //! written, and the open files only change through commands such as
-//! `:w`. A popup a command opens is closed and printed as its title,
+//! `:w`. The bundled keymap is loaded, so `help` and `keys` show keys. A popup a command opens is closed and printed as its title,
 //! then its rows.
 //!
 //! Seams for the rounds not landed yet, each `None` until wired:
@@ -25,9 +25,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::app_setup::{PluginHost, load_persisted_settings};
+use crate::app_setup::{PluginHost, load_bundled_keymap, load_persisted_settings};
 use crate::cmd::{CommandError, Registry, builtin, ex};
 use crate::config::Paths;
 use crate::jobs::run_posted_within;
@@ -43,8 +44,9 @@ pub const POLL: Duration = Duration::from_millis(500);
 pub enum HeadlessError {
     /// The command was only whitespace and colons.
     EmptyCommand,
-    /// The command's arguments did not parse: the command as given.
-    InvalidArguments(String),
+    /// The command's arguments did not parse: the command as given, and
+    /// what was wrong with them.
+    InvalidArguments { raw: String, message: String },
     /// The jobs were still running at the deadline: their footer texts.
     Timeout(String),
     /// A file would not open.
@@ -57,7 +59,9 @@ impl fmt::Display for HeadlessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyCommand => f.write_str("empty command"),
-            Self::InvalidArguments(raw) => write!(f, "invalid arguments: {raw}"),
+            Self::InvalidArguments { raw, message } => {
+                write!(f, "invalid arguments: {raw} ({message})")
+            }
             Self::Timeout(labels) => write!(f, "still running: {labels}"),
             Self::Open { path, message } => write!(f, "{}: {message}", path.display()),
             Self::Video(message) => f.write_str(message),
@@ -174,6 +178,10 @@ impl Headless {
                 host.load(plugins_dir.as_deref(), &mut core, &mut registry)
             })
         });
+        // the bundled keys, so `help` and `keys` know them (the user's
+        // own file is not read: nothing here persists)
+        let (keymap, _skipped) = load_bundled_keymap(&registry);
+        core.editor.keymap = Arc::new(keymap);
         // Python's session opens the active document's media on every
         // run; `video` makes a video with no frames fatal.
         let loaded = video_loader.map_or_else(
@@ -217,7 +225,22 @@ impl Headless {
         let outer = core.editor.flash_log.replace(Vec::new());
         let mut result = match ex::execute(core, &self.registry, raw) {
             Ok(()) => Ok(()),
-            Err(CommandError::Args { .. }) => Err(HeadlessError::InvalidArguments(raw.to_owned())),
+            Err(CommandError::Args { command, message }) => {
+                let usage = self
+                    .registry
+                    .resolve_ex(&command)
+                    .map(|id| &self.registry.entry(id).spec.usage)
+                    .ok()
+                    .filter(|usage| !usage.is_empty() && !message.contains("usage:"));
+                let message = match usage {
+                    Some(usage) => format!("{message}; usage: {usage}"),
+                    None => message,
+                };
+                Err(HeadlessError::InvalidArguments {
+                    raw: raw.to_owned(),
+                    message,
+                })
+            }
             Err(error) => {
                 core.editor.flash(error.to_string());
                 Ok(())
@@ -613,12 +636,22 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_keymap_is_loaded() {
+        let dir = TempDir::new();
+        let bsub = open(&subtitles(&dir));
+        assert!(bsub.core().editor.keymap.iter().next().is_some());
+    }
+
+    #[test]
     fn run_rejects_arguments_it_cannot_parse() {
         let dir = TempDir::new();
         let mut bsub = open(&subtitles(&dir));
         assert_eq!(
             bsub.run("d foo", true, None),
-            Err(HeadlessError::InvalidArguments("d foo".to_owned()))
+            Err(HeadlessError::InvalidArguments {
+                raw: "d foo".to_owned(),
+                message: "unexpected argument: foo".to_owned()
+            })
         );
     }
 

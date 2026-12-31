@@ -340,7 +340,7 @@ fn a_command_s_bad_arguments_fail_the_run() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stderr),
-        "moosub run: invalid arguments: d foo\n"
+        "moosub run: invalid arguments: d foo (unrecognized arguments: foo (usage: sub_delete))\n"
     );
 }
 
