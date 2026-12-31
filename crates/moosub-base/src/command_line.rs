@@ -39,6 +39,8 @@ impl CompletionState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandLineState {
     pub prompt: &'static str,
+    /// The count typed before `/` or `?` (`3/foo`): the match to go to.
+    pub count: Option<u32>,
     buffer: String,
     /// A byte offset on a char boundary of `buffer`.
     cursor: usize,
@@ -68,6 +70,7 @@ impl CommandLineState {
     pub const fn new(prompt: &'static str) -> Self {
         Self {
             prompt,
+            count: None,
             buffer: String::new(),
             cursor: 0,
             history_index: None,

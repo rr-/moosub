@@ -629,8 +629,9 @@ impl Editor {
     /// typed. Python's `enter_search_mode`: the field edit closes (the
     /// caller writes it back first) and the search returns to normal mode.
     /// From text normal mode the edit stays open, so the search starts
-    /// from the text cursor and comes back to it.
-    pub fn enter_search(&mut self, backward: bool) {
+    /// from the text cursor and comes back to it. `count` goes to that
+    /// match (`3/foo`).
+    pub fn enter_search(&mut self, backward: bool, count: Option<u32>) {
         if self.modal.mode == VimMode::TextNormal {
             self.modal.command_line_return = VimMode::TextNormal;
         } else {
@@ -639,7 +640,9 @@ impl Editor {
         }
         self.modal.overlay = None;
         self.modal.input.clear();
-        self.modal.command_line = Some(CommandLineState::new(if backward { "?" } else { "/" }));
+        let mut line = CommandLineState::new(if backward { "?" } else { "/" });
+        line.count = count;
+        self.modal.command_line = Some(line);
         self.set_mode(VimMode::CommandLine);
     }
 

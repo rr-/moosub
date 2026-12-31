@@ -334,7 +334,11 @@ no_args!(CmdlineExecute);
 impl TopLevel for CmdlineExecute {
     fn run(&self, top: Top<'_>, _: Option<u32>, (): ()) -> CommandResult {
         let editor = &mut top.core.editor;
-        let prompt = editor.modal.command_line.as_ref().map(|line| line.prompt);
+        let (prompt, count) = editor
+            .modal
+            .command_line
+            .as_ref()
+            .map_or((None, None), |line| (Some(line.prompt), line.count));
         let Some(line) = editor.leave_command_line() else {
             return Ok(());
         };
@@ -360,7 +364,7 @@ impl TopLevel for CmdlineExecute {
         }
         editor.search.backward = prompt == Some("?");
         let id = top.registry.resolve_ex("search_next")?;
-        cmd::run(top.core, top.registry, id, None, Argv::Strs(&["--all"]))
+        cmd::run(top.core, top.registry, id, count, Argv::Strs(&["--all"]))
     }
 }
 

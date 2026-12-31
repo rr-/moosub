@@ -93,7 +93,7 @@ impl ParseArgs for EnterMode {
 }
 
 impl Edit for EnterMode {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, target: ModeTarget) -> CommandResult {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, target: ModeTarget) -> CommandResult {
         let mode = match target {
             ModeTarget::Mode(mode) => mode,
             ModeTarget::Search { backward } => {
@@ -101,7 +101,7 @@ impl Edit for EnterMode {
                 if cx.editor().modal.field_edit.is_some() {
                     field_base::commit(cx)?;
                 }
-                cx.editor_mut().enter_search(backward);
+                cx.editor_mut().enter_search(backward, count);
                 return Ok(());
             }
         };

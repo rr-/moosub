@@ -3095,6 +3095,15 @@ mod tests {
     }
 
     #[test]
+    fn a_count_on_slash_goes_to_that_match() {
+        let mut m = with_texts(&["baka", "baka", "baka", "baka", "baka"]);
+        m.press("3 / b a k a <enter>");
+        assert_eq!(m.current(), Some(3));
+        m.press("2 ? <enter>");
+        assert_eq!(m.current(), Some(1));
+    }
+
+    #[test]
     fn nohlsearch_hides_the_matches_and_n_shows_them_again() {
         let mut m = with_texts(&["baka", "no", "baka"]);
         m.press("/ b a k a <enter> : n o h <enter>");
