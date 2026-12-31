@@ -156,6 +156,9 @@ command_line <c-w>       cmdline_delete_previous_word
 command_line <c-u>       cmdline_delete_to_start
 command_line <up>        cmdline_history_previous
 command_line <down>      cmdline_history_next
+command_line <c-p>       cmdline_history_previous_any
+command_line <c-n>       cmdline_history_next_any
+command_line <c-c>       cmdline_cancel
 command_line <tab>       cmdline_complete
 command_line <c-v>       cmdline_paste
 

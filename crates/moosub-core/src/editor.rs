@@ -698,6 +698,12 @@ impl Editor {
     /// Steps through the history entries that start with what was typed
     /// before stepping (`older` goes back).
     pub fn step_history(&mut self, older: bool) {
+        self.step_history_by(older, true);
+    }
+
+    /// [`step_history`](Self::step_history), or with `filtered` false
+    /// through every entry, typed prefix or not (`<c-p>`, `<c-n>`).
+    pub fn step_history_by(&mut self, older: bool, filtered: bool) {
         let Some(line) = self.modal.command_line.as_mut() else {
             return;
         };
@@ -705,7 +711,7 @@ impl Editor {
             line.save_for_history();
         }
         let prefix = line.history_saved_buffer.as_str();
-        let matches = |entry: &&String| entry.starts_with(prefix);
+        let matches = |entry: &&String| !filtered || entry.starts_with(prefix);
         let history = if line.is_search() {
             &self.search_history
         } else {
@@ -833,6 +839,38 @@ mod tests {
         editor.step_history(false);
         editor.step_history(false);
         assert_eq!(editor.modal.command_line.as_ref().unwrap().buffer(), "set");
+    }
+
+    #[test]
+    fn unfiltered_history_steps_through_every_entry() {
+        let mut editor = Editor::default();
+        for line in ["undo", "set b", "set a"] {
+            editor.remember_command(line);
+        }
+        editor.enter_command_line();
+        editor
+            .modal
+            .command_line
+            .as_mut()
+            .unwrap()
+            .insert_text("set");
+        let buffer = |editor: &Editor| {
+            editor
+                .modal
+                .command_line
+                .as_ref()
+                .unwrap()
+                .buffer()
+                .to_owned()
+        };
+        for expected in ["set a", "set b", "undo"] {
+            editor.step_history_by(true, false);
+            assert_eq!(buffer(&editor), expected);
+        }
+        for _ in 0..3 {
+            editor.step_history_by(false, false);
+        }
+        assert_eq!(buffer(&editor), "set");
     }
 
     #[test]

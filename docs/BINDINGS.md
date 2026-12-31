@@ -589,6 +589,9 @@ The `:` command line, and the `/` search prompt.
 | `<c-u>` | `cmdline_delete_to_start` | delete from the cursor to the start of the line |
 | `<up>` | `cmdline_history_previous` | recall the previous command line history entry |
 | `<down>` | `cmdline_history_next` | recall the next command line history entry |
+| `<c-p>` | `cmdline_history_previous_any` | recall the previous history entry, whatever has been typed |
+| `<c-n>` | `cmdline_history_next_any` | recall the next history entry, whatever has been typed |
+| `<c-c>` | `cmdline_cancel` | cancel the command line and return to the previous mode |
 | `<tab>` | `cmdline_complete` | complete the command line's current word |
 | `<c-v>` | `cmdline_paste` | paste the clipboard into the command line |
 

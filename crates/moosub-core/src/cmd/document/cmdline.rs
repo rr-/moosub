@@ -38,10 +38,12 @@ pub(super) enum CmdlineEdit {
     DeleteToStart,
     HistoryPrevious,
     HistoryNext,
+    HistoryPreviousAny,
+    HistoryNextAny,
 }
 
 impl CmdlineEdit {
-    pub(super) const ALL: [(Self, &'static str, &'static str); 13] = [
+    pub(super) const ALL: [(Self, &'static str, &'static str); 15] = [
         (
             Self::Cancel,
             "cmdline_cancel",
@@ -107,6 +109,16 @@ impl CmdlineEdit {
             "cmdline_history_next",
             "recall the next command line history entry",
         ),
+        (
+            Self::HistoryPreviousAny,
+            "cmdline_history_previous_any",
+            "recall the previous history entry, whatever has been typed",
+        ),
+        (
+            Self::HistoryNextAny,
+            "cmdline_history_next_any",
+            "recall the next history entry, whatever has been typed",
+        ),
     ];
 }
 
@@ -124,7 +136,11 @@ impl CmdlineEdit {
             Self::MoveWordRight => line.move_word_right(),
             Self::DeletePreviousWord => line.delete_previous_word(),
             Self::DeleteToStart => line.delete_to_start(),
-            Self::Cancel | Self::HistoryPrevious | Self::HistoryNext => {}
+            Self::Cancel
+            | Self::HistoryPrevious
+            | Self::HistoryNext
+            | Self::HistoryPreviousAny
+            | Self::HistoryNextAny => {}
         }
     }
 }
@@ -148,6 +164,11 @@ impl Edit for CmdlineEdit {
             Self::HistoryPrevious | Self::HistoryNext => {
                 for _ in 0..times {
                     editor.step_history(matches!(self, Self::HistoryPrevious));
+                }
+            }
+            Self::HistoryPreviousAny | Self::HistoryNextAny => {
+                for _ in 0..times {
+                    editor.step_history_by(matches!(self, Self::HistoryPreviousAny), false);
                 }
             }
             Self::MoveHome | Self::MoveEnd | Self::DeleteToStart => {
