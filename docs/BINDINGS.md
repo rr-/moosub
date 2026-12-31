@@ -724,7 +724,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `scroll_line_up` | scroll the viewport up by count lines, the cursor kept in view (vim's <c-y>) |
 | `seek` | seek to a time and select the line there (:seek 1:02.5) |
 | `select_subtitle_number` | move to and select the subtitle line at the given 1-based number |
-| `set` | show or change settings, as vim's :set: alone lists the changed ones, `all` every one; X turns an on/off one on, noX off, X! or invX toggles, X? shows, X& resets, X=value or X value sets |
+| `set` | show or change settings, as vim's :set: alone lists the changed ones, `all` every one; X turns an on/off one on, noX off, X! or invX toggles, X? shows it with what it is for, X& resets, X=value or X value sets |
 | `set_scripts` | set the document's scripts (key only) |
 | `shift` | move the lines' start and end together (:shift +300ms) |
 | `snap` | line the current line's included lines up with this video's scene cuts, where they're a frame or two off the included file's |

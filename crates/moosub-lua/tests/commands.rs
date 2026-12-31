@@ -3357,7 +3357,8 @@ mod settings {
         run(&mut core, &registry, &format!("set {flag}!"));
         assert_eq!(value(&core), Value::Bool(true));
         run(&mut core, &registry, &format!("set {flag}?"));
-        assert_eq!(flash(&core), format!("{flag}=True"));
+        // (and what it is for, when it says)
+        assert!(flash(&core).starts_with(&format!("{flag}=True")));
         run(&mut core, &registry, "set scrolloff!");
         assert_eq!(flash(&core), "Not an on/off setting: scrolloff");
         run(&mut core, &registry, "set nosuch=1");
@@ -3413,6 +3414,40 @@ mod settings {
         assert_eq!(core.editor.modal.mode, VimMode::Overlay);
         run(&mut core, &registry, "set all");
         assert!(core.editor.modal.overlay.as_ref().unwrap().rows.len() > 10);
+    }
+
+    #[test]
+    fn set_leaves_the_programs_own_state_out_of_the_changed_ones() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "set waveform_span_ms=5000");
+        run(&mut core, &registry, "set ui.window_size=800,600");
+        run(&mut core, &registry, "set");
+        assert_eq!(flash(&core), "No settings changed from their defaults");
+        run(&mut core, &registry, "set waveform_span_ms?");
+        assert_eq!(flash(&core), "waveform_span_ms=5000");
+    }
+
+    #[test]
+    fn set_name_question_mark_says_what_the_setting_is_for() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "set trust_all_scripts?");
+        assert!(
+            flash(&core).starts_with("trust_all_scripts=False: Run the documents' `[scripts]`"),
+            "{}",
+            flash(&core)
+        );
+    }
+
+    #[test]
+    fn set_refuses_an_unknown_theme_and_says_when_it_clamped() {
+        let (mut core, registry, _plugins) = setup(&["a"]);
+        run(&mut core, &registry, "set theme=nope");
+        assert_eq!(flash(&core), "Unknown theme: nope");
+        assert_ne!(core.editor.settings.theme, "nope");
+        run(&mut core, &registry, "set undolevels=0");
+        assert_eq!(flash(&core), "undolevels=1 (0 is below its minimum)");
+        run(&mut core, &registry, "set undolevels=5");
+        assert_eq!(flash(&core), "undolevels=5");
     }
 
     #[test]

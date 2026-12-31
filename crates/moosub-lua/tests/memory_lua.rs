@@ -637,7 +637,7 @@ fn set_from_the_command_line_allocates_a_small_constant() {
     assert_eq!(core.editor.settings.scrolloff, 3);
     // the call, the words, the setting's description and the flash
     assert!(usage.allocations <= 52, "{usage:?}"); // measured 49
-    assert!(usage.peak <= 1200, "{usage:?}"); // measured 1128 B
+    assert!(usage.peak <= 1300, "{usage:?}"); // measured 1246 B (with the doc)
     assert_eq!(usage.retained, 0, "{usage:?}"); // measured 0
 }
 

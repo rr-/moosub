@@ -56,9 +56,11 @@ use moosub_core::problems::{Environment, checking_language};
 use moosub_core::quote::quoted;
 use moosub_core::registers::{RegisterName, WriteKind};
 use moosub_core::settings::{
-    Settings, Value as SettingValue, is_bool_setting, iter_setting_names, needs_restart,
+    Entry, Settings, Value as SettingValue, entry, is_bool_setting, iter_setting_names,
+    needs_restart,
 };
 use moosub_core::state::VimMode;
+use moosub_core::theme::theme_names;
 use moosub_core::timeparse::{TimeArg, format_time, parse_time_arg};
 
 use crate::api::{self, Class, Field, Group, InstallCx, Scope, lua_api, lua_fields};
@@ -628,6 +630,10 @@ end)"#
                 restart: "boolean",
                 /// Whether its value differs from its default.
                 changed: "boolean",
+                /// What the setting's doc comment says; empty when it has none.
+                doc: "string",
+                /// Whether it is the program's own memory (window size, waveform zoom, `ui.` settings) rather than a choice.
+                state: "boolean",
             ],
             methods: &[],
         },
@@ -2910,6 +2916,9 @@ impl LuaCx<'_, '_> {
                     return Err(mlua::Error::runtime(message));
                 }
             };
+            if name == "theme" && !theme_names().any(|known| known == raw) {
+                return Err(mlua::Error::runtime(format!("Unknown theme: {raw}")));
+            }
             this.cx
                 .editor_mut()
                 .settings
@@ -2930,6 +2939,9 @@ impl LuaCx<'_, '_> {
             info.set("text", text)?;
             info.set("boolean", boolean)?;
             info.set("restart", restart)?;
+            let found = entry(&name).ok();
+            info.set("doc", found.map_or_else(String::new, Entry::doc))?;
+            info.set("state", found.is_some_and(Entry::is_state))?;
             info.set(
                 "changed",
                 settings.get_by_name(&name).ok() != Settings::default().get_by_name(&name).ok(),

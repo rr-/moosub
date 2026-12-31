@@ -1029,6 +1029,8 @@ function Regex:replace(text, with, limit) end
 ---@field boolean boolean Whether it is an on/off setting.
 ---@field restart boolean Whether it is only read at startup.
 ---@field changed boolean Whether its value differs from its default.
+---@field doc string What the setting's doc comment says; empty when it has none.
+---@field state boolean Whether it is the program's own memory (window size, waveform zoom, `ui.` settings) rather than a choice.
 
 ---What `cx:set_playback` changes: any of the player's state.
 ---

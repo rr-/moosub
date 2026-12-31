@@ -345,18 +345,30 @@ pub struct Meta {
     pub min: Option<f64>,
     /// Only read at startup.
     pub restart: bool,
+    /// The program's own memory (where the window was, how far the
+    /// waveform is zoomed) rather than something the user chose, so
+    /// `:set` leaves it out of the settings it lists as changed.
+    pub state: bool,
 }
 
 impl Meta {
     const NONE: Self = Self {
         min: None,
         restart: false,
+        state: false,
     };
 
     const fn min(min: f64) -> Self {
         Self {
             min: Some(min),
-            restart: false,
+            ..Self::NONE
+        }
+    }
+
+    const fn state(self) -> Self {
+        Self {
+            state: true,
+            ..self
         }
     }
 
@@ -375,6 +387,9 @@ pub struct Entry {
     pub name: &'static str,
     pub kind: Kind,
     pub meta: Meta,
+    /// The field's attributes as written, doc comments included; read
+    /// with [`Entry::doc`].
+    attrs: &'static str,
     /// Which of a palette's values this is; 0 for any other setting.
     slot: usize,
     get: fn(&Settings, usize) -> Value,
@@ -385,6 +400,75 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// What the field's doc comment says, its lines joined by a space and
+    /// a blank line starting a new paragraph (`\n\n`); empty for a setting
+    /// without one.
+    pub fn doc(&self) -> String {
+        let mut text = String::new();
+        let mut rest = self.attrs;
+        while let Some(at) = rest.find("doc =") {
+            rest = rest[at + "doc =".len()..].trim_start();
+            // rustc prints a doc comment as a raw string, `r"..."` (or
+            // with hashes); a written attribute may be a plain one
+            let raw = rest.starts_with('r');
+            let hashes = if raw {
+                rest[1..].chars().take_while(|&ch| ch == '#').count()
+            } else {
+                0
+            };
+            let open = usize::from(raw) + hashes + 1;
+            if rest.get(open - 1..open).is_none_or(|quote| quote != "\"") {
+                continue;
+            }
+            rest = &rest[open..];
+            let closing = format!("\"{}", "#".repeat(hashes));
+            let (line, after) = if raw {
+                rest.split_once(closing.as_str()).unwrap_or((rest, ""))
+            } else {
+                let mut end = rest.len();
+                let mut escaped = false;
+                for (index, ch) in rest.char_indices() {
+                    if escaped {
+                        escaped = false;
+                    } else if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        end = index;
+                        break;
+                    }
+                }
+                (&rest[..end], rest.get(end + 1..).unwrap_or(""))
+            };
+            rest = after;
+            let line = line.trim();
+            if line.is_empty() {
+                if !text.is_empty() && !text.ends_with("\n\n") {
+                    text.push_str("\n\n");
+                }
+            } else {
+                if !text.is_empty() && !text.ends_with("\n\n") {
+                    text.push(' ');
+                }
+                text.push_str(line);
+            }
+        }
+        text.trim_end().to_owned()
+    }
+
+    /// Whether this is the program's own memory, not a choice of the
+    /// user's: every `ui.` setting, and those declared with `Meta::state()`.
+    pub fn is_state(&self) -> bool {
+        self.meta.state || self.name.starts_with("ui.")
+    }
+
+    /// Whether assigning `value` would change it for being below the
+    /// setting's minimum, and to what.
+    pub fn clamp_of(&self, raw: &str) -> Option<Value> {
+        let parsed = (self.parse)(raw)?;
+        let clamped = self.clamped(parsed.clone());
+        (clamped != parsed).then_some(clamped)
+    }
+
     pub fn get(&self, settings: &Settings) -> Value {
         (self.get)(settings, self.slot)
     }
@@ -472,6 +556,7 @@ macro_rules! settings_group {
                             $(let meta = $field_attrs;)?
                             meta
                         },
+                        attrs: stringify!($(#[$field_meta])*),
                         slot: 0,
                         get: |settings, _| <$type as SettingType>::to_value(&($get)(settings).$field),
                         set: |settings, _, value| {
@@ -564,6 +649,7 @@ fn register_palette<T: PaletteField>(out: &mut Vec<Entry>) {
             name,
             kind: T::KIND,
             meta: Meta::NONE,
+            attrs: "",
             slot,
             get: palette_get::<T>,
             set: palette_set::<T>,
@@ -663,8 +749,8 @@ settings_group! {
     /// (`:autoupdate` installs it).
     update_check: bool = true;
     default_sub_duration_ms: i64 = 3000, Meta::min(0.0);
-    waveform_span_ms: i64 = 12000, Meta::min(100.0);
-    waveform_scroll_offset_ms: i64 = 0;
+    waveform_span_ms: i64 = 12000, Meta::min(100.0).state();
+    waveform_scroll_offset_ms: i64 = 0, Meta::NONE.state();
     screenshot_dir: String = String::new();
     audio_sample_dir: String = String::new();
     /// Milliseconds; positive means the audio is later than the subtitles
@@ -1141,6 +1227,21 @@ mod tests {
             assert_eq!(error.to_string(), message);
         }
         assert!(store.outbox_mut().is_empty());
+    }
+
+    #[test]
+    fn a_setting_knows_its_doc_comment_and_whether_it_is_state() {
+        let doc = entry("trust_all_scripts").expect("known").doc();
+        assert!(doc.starts_with("Run the documents' `[scripts]` without asking first;"));
+        assert!(!doc.contains('\n'), "{doc}");
+        assert_eq!(entry("palette.ui.window_bg").expect("known").doc(), "");
+        for (name, state) in [
+            ("ui.window_size", true),
+            ("waveform_span_ms", true),
+            ("scrolloff", false),
+        ] {
+            assert_eq!(entry(name).expect("known").is_state(), state, "{name}");
+        }
     }
 
     #[test]

@@ -2307,6 +2307,8 @@ What `cx:describe_setting` tells of a setting.
 | `boolean` | `boolean` | Whether it is an on/off setting. |
 | `restart` | `boolean` | Whether it is only read at startup. |
 | `changed` | `boolean` | Whether its value differs from its default. |
+| `doc` | `string` | What the setting's doc comment says; empty when it has none. |
+| `state` | `boolean` | Whether it is the program's own memory (window size, waveform zoom, `ui.` settings) rather than a choice. |
 
 ### `moosub.PlaybackEdit`
 
