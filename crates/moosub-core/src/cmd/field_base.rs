@@ -58,6 +58,34 @@ pub(super) fn navigate_text_object(
     true
 }
 
+/// [`navigate_text_object`] for a word object, which grows a visual
+/// selection of more than one character instead, as in vim (`v iw iw`
+/// takes the blanks after the word too): `range_at` spans the object
+/// from the character after the selection, and the selection reaches to
+/// its end.
+pub(super) fn grow_text_object(
+    edit: &mut FieldEdit,
+    mode: VimMode,
+    range_at: impl Fn(&FieldEdit) -> Option<Range<usize>>,
+) -> bool {
+    let selection = edit.selection().filter(|selection| {
+        mode == VimMode::TextVisual && edit.next_boundary(selection.start) < selection.end
+    });
+    let Some(selection) = selection else {
+        return navigate_text_object(edit, mode, range_at(edit));
+    };
+    let cursor = edit.cursor();
+    edit.place_cursor(selection.end);
+    let grown = (selection.end < edit.buffer().len())
+        .then(|| range_at(edit))
+        .flatten();
+    edit.place_cursor(cursor);
+    let Some(grown) = grown.filter(|grown| grown.end > selection.end) else {
+        return false;
+    };
+    navigate_text_object(edit, mode, Some(selection.start..grown.end))
+}
+
 /// The field being edited and the active document's lines, for a command
 /// that changes both; `None` when no field is being edited (Python's
 /// `require_field_edit` asserts instead).

@@ -127,7 +127,7 @@ impl<const AROUND: bool, const BIG: bool> FieldMotion for WordObject<AROUND, BIG
     }
 
     fn navigate(&self, edit: &mut FieldEdit, mode: VimMode, count: Option<u32>, (): ()) -> bool {
-        field_base::navigate_text_object(edit, mode, self.range(edit, None, count, ()))
+        field_base::grow_text_object(edit, mode, |edit| self.range(edit, None, count, ()))
     }
 }
 

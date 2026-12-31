@@ -1569,6 +1569,18 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_word_object_grows_the_visual_selection() {
+        let mut m = Machine::editing("foo bar baz qux", 5);
+        m.press("v i w i w d");
+        assert_eq!(m.field().0, "foo baz qux");
+        m.press("v a w a w d");
+        assert_eq!(m.field().0, "foo ");
+        let mut m = Machine::editing("foo bar", 5);
+        m.press("v i w i w d");
+        assert_eq!(m.field().0, "foo ");
+    }
+
+    #[test]
     fn a_mark_goes_back_to_its_line_where_it_moved() {
         let mut m = Machine::timing(5);
         m.press("j j m a g g ` a");
