@@ -65,7 +65,8 @@ impl Edit for SubPaste {
             .lines()
             .filter(|lines| !lines.is_empty())
         else {
-            editor.flash("clipboard has no subtitle data to paste");
+            let name = editor.register().as_char();
+            editor.flash(format!("register \"{name} holds no subtitles to paste"));
             return Ok(());
         };
         let first = match subs.effective_range() {
@@ -94,7 +95,7 @@ mod tests {
         ex(&mut core, &registry, "sub_paste");
         assert_eq!(
             core.editor.flash.as_deref(),
-            Some("clipboard has no subtitle data to paste")
+            Some("register \"\" holds no subtitles to paste")
         );
         ex(&mut core, &registry, "sub_yank");
         assert_eq!(core.editor.flash.as_deref(), Some("yanked 1 sub"));
