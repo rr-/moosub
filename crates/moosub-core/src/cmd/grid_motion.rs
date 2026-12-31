@@ -451,13 +451,24 @@ mod tests {
 
     #[test]
     fn pagedown_and_pageup_scroll_by_a_viewport() {
-        let mut m = Machine::new(20);
-        m.core.editor.viewport.height = 5;
-        m.set_current(0);
-        m.press("<pagedown>");
-        assert_eq!((m.current(), m.core.editor.viewport.top), (Some(4), 4));
-        m.press("<pageup>");
-        assert_eq!((m.current(), m.core.editor.viewport.top), (Some(0), 0));
+        // vim's <c-f> and <c-b> too
+        for (down, up) in [("<pagedown>", "<pageup>"), ("<c-f>", "<c-b>")] {
+            let mut m = Machine::new(20);
+            m.core.editor.viewport.height = 5;
+            m.set_current(0);
+            m.press(down);
+            assert_eq!(
+                (m.current(), m.core.editor.viewport.top),
+                (Some(4), 4),
+                "{down}"
+            );
+            m.press(up);
+            assert_eq!(
+                (m.current(), m.core.editor.viewport.top),
+                (Some(0), 0),
+                "{up}"
+            );
+        }
     }
 
     #[test]

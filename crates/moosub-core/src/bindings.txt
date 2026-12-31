@@ -101,6 +101,8 @@ visual  <c-d>      half_page_down
 visual  <c-u>      half_page_up
 visual  <pagedown> page_down
 visual  <pageup>   page_up
+visual  <c-f>      page_down
+visual  <c-b>      page_up
 visual  :          enter_mode command_line
 visual  /          enter_mode search
 visual  ?          enter_mode search_backward
@@ -384,6 +386,8 @@ text_normal  <c-d>      half_page_down
 text_normal  <c-u>      half_page_up
 text_normal  <pagedown> page_down
 text_normal  <pageup>   page_up
+text_normal  <c-f>      page_down
+text_normal  <c-b>      page_up
 text_normal  gJ         join_lines --no-space
 text_normal  ga         cycle_actor
 text_normal  gA         cycle_actor --reverse
@@ -422,6 +426,8 @@ timing       <c-d>      half_page_down
 timing       <c-u>      half_page_up
 timing       <pagedown> page_down
 timing       <pageup>   page_up
+timing       <c-f>      page_down
+timing       <c-b>      page_up
 timing       /          enter_mode search
 timing       ?          enter_mode search_backward
 # n places the sub at the frame here, so search-next moves to <c-n>

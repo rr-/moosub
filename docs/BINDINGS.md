@@ -200,6 +200,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `<c-u>` | `half_page_up` | scroll up by half a viewport |
 | `<pagedown>` | `page_down` | scroll down by a full viewport |
 | `<pageup>` | `page_up` | scroll up by a full viewport |
+| `<c-f>` | `page_down` | scroll down by a full viewport |
+| `<c-b>` | `page_up` | scroll up by a full viewport |
 | `gJ` | `join_lines --no-space` | join the next text line onto this one; on a subtitle's last line, merge the next subtitle into this one; --no-space joins as they are (vim's gJ) |
 | `ga` | `cycle_actor` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
 | `gA` | `cycle_actor --reverse` | cycle the actor field through the actors of the nearby lines, most recently used (above this line) first, then the document's others, most used first |
@@ -382,6 +384,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<c-u>` | `half_page_up` | scroll up by half a viewport |
 | `<pagedown>` | `page_down` | scroll down by a full viewport |
 | `<pageup>` | `page_up` | scroll up by a full viewport |
+| `<c-f>` | `page_down` | scroll down by a full viewport |
+| `<c-b>` | `page_up` | scroll up by a full viewport |
 | `/` | `enter_mode search` | switch to the given editor mode |
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
 | `<c-n>` | `search_next` | move to the next search match, in the search's direction |
@@ -511,6 +515,8 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `<c-u>` | `half_page_up` | scroll up by half a viewport |
 | `<pagedown>` | `page_down` | scroll down by a full viewport |
 | `<pageup>` | `page_up` | scroll up by a full viewport |
+| `<c-f>` | `page_down` | scroll down by a full viewport |
+| `<c-b>` | `page_up` | scroll up by a full viewport |
 | `:` | `enter_mode command_line` | switch to the given editor mode |
 | `/` | `enter_mode search` | switch to the given editor mode |
 | `?` | `enter_mode search_backward` | switch to the given editor mode |
