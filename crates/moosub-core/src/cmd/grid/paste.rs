@@ -57,7 +57,8 @@ impl ParseArgs for SubPaste {
 }
 
 impl Edit for SubPaste {
-    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, before: bool) -> CommandResult {
+    fn run(&self, cx: &mut Cx<'_>, count: Option<u32>, before: bool) -> CommandResult {
+        let times = count.unwrap_or(1).max(1) as usize;
         let (document, editor, _) = cx.parts();
         let subs = &mut document.ok_or(CommandError::NoDocument)?.subs;
         let Some(lines) = editor
@@ -74,9 +75,10 @@ impl Edit for SubPaste {
             Some((low, _)) if before => low,
             Some((_, high)) => high + 1,
         };
-        let pasted = lines.iter().map(|line| Arc::new(line.duplicate()));
-        subs.splice(first..first, pasted);
-        let last = first + lines.len() - 1;
+        // 3P pastes the register three times over, as vim's count does
+        let pasted = lines.iter().cycle().take(lines.len() * times);
+        subs.splice(first..first, pasted.map(|line| Arc::new(line.duplicate())));
+        let last = first + lines.len() * times - 1;
         subs.selection = Some(Selection::range(first, last));
         subs.set_current(Some(first));
         enter_normal(cx, false);
@@ -86,6 +88,7 @@ impl Edit for SubPaste {
 
 #[cfg(test)]
 mod tests {
+    use crate::cmd::Argv;
     use crate::cmd::testing::{ex, setup, texts};
 
     // yank and paste
@@ -108,5 +111,16 @@ mod tests {
         assert_eq!(texts(&core), ["0", "0", "0", "1", "2"]);
         ex(&mut core, &registry, "sub_paste --before --after");
         assert!(core.editor.flash.as_deref().unwrap().contains("exclusive"));
+    }
+
+    #[test]
+    fn a_count_pastes_the_lines_that_many_times() {
+        let (mut core, registry) = setup(3);
+        ex(&mut core, &registry, "sub_yank");
+        let id = registry.resolve("sub_paste").unwrap();
+        crate::cmd::run(&mut core, &registry, id, Some(3), Argv::Strs(&[])).unwrap();
+        assert_eq!(texts(&core), ["0", "0", "0", "0", "1", "2"]);
+        let subs = &core.documents.active().unwrap().document.subs;
+        assert_eq!(subs.effective_range(), Some((1, 3)));
     }
 }
