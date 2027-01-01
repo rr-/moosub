@@ -32,7 +32,7 @@ use crate::colors::ThemedColors;
 
 pub(crate) const COLUMN_NUMBER: usize = 0;
 pub(crate) const COLUMN_START: usize = 1;
-pub(crate) const COLUMN_END: usize = 2;
+pub(crate) const COLUMN_DURATION: usize = 2;
 pub(crate) const COLUMN_STYLE: usize = 3;
 pub(crate) const COLUMN_ACTOR: usize = 4;
 pub(crate) const COLUMN_CPS: usize = 5;
@@ -40,16 +40,18 @@ pub(crate) const COLUMN_CPS: usize = 5;
 /// language shown.
 pub(crate) const COLUMN_TEXT: usize = 6;
 
-pub(crate) const HEADERS: [&str; COLUMN_TEXT] = ["#", "Start", "End", "Style", "Actor", "CPS"];
+pub(crate) const HEADERS: [&str; COLUMN_TEXT] = ["#", "Start", "Dur", "Style", "Actor", "CPS"];
 
 /// The glyph `#` shows for a line a script makes.
 const POSTPROCESS_GLYPH: char = '\u{2726}';
 /// The glyph `#` shows for a line the video already shows.
 const BURNED_GLYPH: char = '\u{1f4fa}';
-/// The widest start or end time, without and with hours.
+/// The widest start time, without and with hours.
 pub(crate) const WIDEST_TIME: [&str; 2] = ["00:00.000", "0:00:00.000"];
 /// The widest CPS.
 pub(crate) const WIDEST_CPS: &str = "99.9";
+/// The widest duration the column is sized for: a line of under 100 s.
+pub(crate) const WIDEST_DURATION: &str = "99.99";
 /// A column's title when it's the language the video and the CPS follow.
 /// The language furigana are read from when the document has it.
 const JAPANESE: &str = "ja";
@@ -88,7 +90,20 @@ impl Accent {
     }
 }
 
-/// A start or end time as the grid shows it: `MM:SS.mmm`, with the hours
+/// A line's duration as the grid shows it: seconds to two places, so a
+/// negative one (the end before the start) shows its sign.
+fn write_duration(out: &mut String, duration_ms: i64) {
+    let sign = if duration_ms < 0 { "-" } else { "" };
+    let duration_ms = duration_ms.unsigned_abs();
+    let _ = write!(
+        out,
+        "{sign}{}.{:02}",
+        duration_ms / 1_000,
+        duration_ms % 1_000 / 10
+    );
+}
+
+/// A start time as the grid shows it: `MM:SS.mmm`, with the hours
 /// in front only past the first one.
 pub(crate) fn write_grid_time(out: &mut String, value_ms: i64) {
     let value_ms = value_ms.max(0);
@@ -203,9 +218,9 @@ pub(crate) fn visible_end(
 /// How a column's text sits in it.
 pub(crate) const fn column_align(column: usize) -> Align {
     match column {
-        COLUMN_NUMBER | COLUMN_CPS => Align::Max,
-        // the fields normal mode edits in place line up with their cursor
-        COLUMN_START | COLUMN_END => Align::Center,
+        COLUMN_NUMBER | COLUMN_DURATION | COLUMN_CPS => Align::Max,
+        // the field normal mode edits in place lines up with its cursor
+        COLUMN_START => Align::Center,
         _ => Align::Min,
     }
 }
@@ -230,7 +245,7 @@ pub(crate) struct Row {
     pub(crate) index: usize,
     pub(crate) number: String,
     pub(crate) start: String,
-    pub(crate) end: String,
+    pub(crate) duration: String,
     pub(crate) style: String,
     pub(crate) actor: String,
     pub(crate) cps: f64,
@@ -338,7 +353,7 @@ impl Row {
         match column {
             COLUMN_NUMBER => &self.number,
             COLUMN_START => &self.start,
-            COLUMN_END => &self.end,
+            COLUMN_DURATION => &self.duration,
             COLUMN_STYLE => &self.style,
             COLUMN_ACTOR => &self.actor,
             COLUMN_CPS => &self.cps_text,
@@ -667,7 +682,7 @@ impl GridModel {
             let burned = view.is_some_and(|(editing, _)| is_burned_in(document, line, editing));
             any_postprocess |= postprocess;
             any_burned |= burned;
-            hours |= line.end_time_ms >= HOUR_MS;
+            hours |= line.start_time_ms >= HOUR_MS;
             let mut dirty = row.index != index;
             row.index = index;
 
@@ -678,8 +693,8 @@ impl GridModel {
             write_grid_time(scratch, line.start_time_ms);
             dirty |= put(&mut row.start, scratch);
             scratch.clear();
-            write_grid_time(scratch, line.end_time_ms);
-            dirty |= put(&mut row.end, scratch);
+            write_duration(scratch, line.end_time_ms - line.start_time_ms);
+            dirty |= put(&mut row.duration, scratch);
             let mut text_dirty = put(&mut row.style, &line.style);
             text_dirty |= put(&mut row.actor, &line.actor);
             let cps = characters_per_second(line);
@@ -1387,6 +1402,21 @@ mod tests {
         model.update(&core);
         assert!(model.header_dirty);
         assert_eq!(dirty(&model), (0..model.rows.len()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn durations_show_seconds_to_two_places() {
+        for (duration_ms, expected) in [
+            (0, "0.00"),
+            (2_345, "2.34"),
+            (12_000, "12.00"),
+            (99_999, WIDEST_DURATION),
+            (-500, "-0.50"),
+        ] {
+            let mut out = String::new();
+            write_duration(&mut out, duration_ms);
+            assert_eq!(out, expected);
+        }
     }
 
     #[test]

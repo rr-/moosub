@@ -39,7 +39,8 @@ use crate::colors::ThemedColors;
 use crate::editors::field::FieldEditor;
 use crate::fonts::FONT_SIZE;
 use crate::grid::model::{
-    COLUMN_NUMBER, COLUMN_TEXT, GridModel, Row, WIDEST_CPS, WIDEST_TIME, column_align,
+    COLUMN_NUMBER, COLUMN_TEXT, GridModel, Row, WIDEST_CPS, WIDEST_DURATION, WIDEST_TIME,
+    column_align,
 };
 use crate::grid::ruby::{FURIGANA_STARTING, Notice, Progress, Rubies};
 use crate::grid::text::{CompactedText, Run, compact_tags, layout_lines, runs, wavy_points};
@@ -224,7 +225,7 @@ impl Grid {
         let widths = [
             width(&self.model.widest_number),
             time,
-            time,
+            width(WIDEST_DURATION),
             width(WIDEST_CPS),
         ];
         let fixed = self.fixed.get_or_insert_with(|| FixedWidths {
