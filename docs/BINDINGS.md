@@ -211,7 +211,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `T` | `enter_mode timing` | switch to the given editor mode: timing |
 | `<tab>` | `switch_field` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text |
 | `<s-tab>` | `switch_field --back` | move the editing cursor between a subtitle's text and note, or on through every language shown (`:ref all`); from another field (`focus_field`), back to the text: back |
-| `<c-l>` | `unselect \| nohighlight` |  |
+| `<c-l>` | `unselect \| nohighlight` | clear the subtitle selection; hide the search highlight until the next search |
 | `<enter>` | `goto_counted_subtitle` | move to the subtitle line at the given count |
 | `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `G` | `goto_absolute` | move to the subtitle line at the given count, or the last line |
@@ -286,7 +286,7 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 
 ## text_insert
 
-Typing into a field (`i`, `a`, `o` ...).
+Typing into a field (`i`, `a`, `o` ...). Printable keys are typed, and `<enter>` breaks the row (a `\N` in the file): neither is a binding, so neither is in the table.
 
 | Keys | Runs | Does |
 | --- | --- | --- |
@@ -299,10 +299,10 @@ Typing into a field (`i`, `a`, `o` ...).
 | `<c-w>` | `delete_previous_word` | delete the word before the cursor |
 | `<c-u>` | `delete_to_start` | delete from the cursor to the start of the line |
 | `<c-r>` | `await_char insert_register` | run a command with the next key typed as its argument |
-| `<c-s>` | `exit_to_text_normal \| w` |  |
-| `<c-q>` | `exit_to_text_normal \| q` |  |
-| `<c-j>` | `exit_to_grid \| move relative 1 \| start_field_edit text --normal` |  |
-| `<c-k>` | `exit_to_grid \| move relative -1 \| start_field_edit text --normal` |  |
+| `<c-s>` | `exit_to_text_normal \| w` | exit insert mode back to text-normal mode; save the active document; to another file, only a copy (see :saveas) |
+| `<c-q>` | `exit_to_text_normal \| q` | exit insert mode back to text-normal mode; close the active document, refusing if it has unsaved changes |
+| `<c-j>` | `exit_to_grid \| move relative 1 \| start_field_edit text --normal` | commit the field, go to the next subtitle and edit its text in normal mode |
+| `<c-k>` | `exit_to_grid \| move relative -1 \| start_field_edit text --normal` | commit the field, go to the previous subtitle and edit its text in normal mode |
 | `<left>` | `char -1` | move the cursor left or right by a character: -1 |
 | `<c-b>` | `char -1` | move the cursor left or right by a character: -1 |
 | `<right>` | `char 1` | move the cursor left or right by a character: 1 |
@@ -345,12 +345,12 @@ A selection inside a field (`v`).
 | `j` | `row_down` | move down a text row, on into the next subtitle at the last row of the current one (vim's gj) |
 | `k` | `row_up` | move up a text row, on into the previous subtitle at the first row of the current one (vim's gk) |
 | `r` | `start_visual_replace` | await a character to replace the visual selection with |
-| `D` | `exit_field_visual \| sub_delete_line` |  |
-| `X` | `exit_field_visual \| sub_delete_line` |  |
-| `Y` | `exit_field_visual \| sub_yank_line` |  |
-| `C` | `exit_field_visual \| sub_change_line` |  |
-| `S` | `exit_field_visual \| sub_change_line` |  |
-| `R` | `exit_field_visual \| sub_change_line` |  |
+| `D` | `exit_field_visual \| sub_delete_line` | leave visual mode without changing the buffer; delete the current subtitle (and count-1 below it) |
+| `X` | `exit_field_visual \| sub_delete_line` | leave visual mode without changing the buffer; delete the current subtitle (and count-1 below it) |
+| `Y` | `exit_field_visual \| sub_yank_line` | leave visual mode without changing the buffer; yank the current subtitle (and count-1 below it) |
+| `C` | `exit_field_visual \| sub_change_line` | leave visual mode without changing the buffer; empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
+| `S` | `exit_field_visual \| sub_change_line` | leave visual mode without changing the buffer; empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
+| `R` | `exit_field_visual \| sub_change_line` | leave visual mode without changing the buffer; empty the current subtitle's field (and delete count-1 below it) and type into it, keeping its timing (vim's cc) |
 | `I` | `field_visual_insert` | type at the block's left on every row it spans; else at the field's start (vim's I) |
 | `A` | `field_visual_append` | enter insert mode after the visual selection (vim's A in visual mode) |
 
@@ -408,7 +408,7 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `<c-i>` | `jump_newer` | go forward again through the lines jumps left (count times) |
 | `g;` | `change_older` | go back to where an earlier change was (count times; vim's g;) |
 | `g,` | `change_newer` | go forward again through where the changes were (count times; vim's g,) |
-| `<c-l>` | `unselect \| nohighlight` |  |
+| `<c-l>` | `unselect \| nohighlight` | clear the subtitle selection; hide the search highlight until the next search |
 | `gg` | `goto_first` | move to the first subtitle line, or the line at the given count |
 | `%` | `goto_percent` | move to the subtitle line the given count percent through the document |
 | `z<enter>` | `scroll_cursor --top` | scroll the grid so the current subtitle is at the top, middle or bottom: top |
@@ -572,7 +572,7 @@ A selection of whole lines (`V`): `J` joins them into one, `gJ` without the spac
 | `N` | `search_previous` | move to the previous search match, against the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `<c-n>` | `search_next` | move to the next search match, in the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
 | `<c-p>` | `search_previous` | move to the previous search match, against the search's direction; the query's /@column and /offset suffixes apply (docs/SEARCH.md) |
-| `<c-l>` | `unselect \| nohighlight` |  |
+| `<c-l>` | `unselect \| nohighlight` | clear the subtitle selection; hide the search highlight until the next search |
 | `T` | `enter_mode timing` | switch to the given editor mode: timing |
 | `<c-j>` | `sub_move --below` | reorder the selected subtitles up or down the list: below |
 | `<c-k>` | `sub_move --above` | reorder the selected subtitles up or down the list: above |
@@ -653,7 +653,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | --- | --- |
 | `actor_rename` | rename an actor on every line that uses it (to an existing name, merging the two) |
 | `actors` | list the actors with their line counts |
-| `add_to_number` | add N (times the count) to the number under or after the cursor on its line: 1 is vim's <c-a>, -1 its <c-x> |
+| `add_to_number` | add N (times the count) to the number under or after the cursor on its line: 1 does what vim's <c-a> does, -1 its <c-x> (no key is bound: <c-x> is the palette) |
 | `align` | snap the selected subtitles' boundaries to the nearest frames |
 | `audio` | show, set, or clear the document's remembered audio file |
 | `audio_device` | show or change the audio output device |

@@ -11,7 +11,7 @@ shows the keys of the mode you are in, `<c-x>` finds any command.
 | Aegisub | moosub |
 | --- | --- |
 | Subtitle grid + edit box | One grid. The current line's text is edited in place in normal mode (`i`, `a`, `x`, `cw` ...); `<esc>` leaves typing. |
-| Commit (Enter / Ctrl+Enter) | Nothing to commit: every change lands at once and is one undo step. `o` and `O` open a new subtitle below or above; `<c-enter>` (`:sub_insert --after`) does too. |
+| Commit (Enter / Ctrl+Enter) | Nothing to commit: every change lands at once and is one undo step. `o` and `O` open a new subtitle below or above; `<c-enter>` does too: `:sub_insert --after` in text normal, `:new_sub_at_pts` in timing. |
 | Audio box | Timing mode (`T`): the spectrogram and the video take the keys. `h`/`l` seek, `;`/`'` go to the line's start/end, `<enter>` starts a line at the playhead. |
 | Selecting rows with the mouse | Visual mode (`V`, then `j`/`k`): commands apply to the selected subtitles. |
 | Moving through a line's `\N` rows | `gj`/`gk` go by row, `g0`/`g$` to a row's ends; `j`/`k` go by subtitle. |

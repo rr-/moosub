@@ -951,7 +951,7 @@ command!(
     AddToNumber,
     AsEdit,
     "add_to_number",
-    "add N (times the count) to the number under or after the cursor on its line: 1 is vim's <c-a>, -1 its <c-x>"
+    "add N (times the count) to the number under or after the cursor on its line: 1 does what vim's <c-a> does, -1 its <c-x> (no key is bound: <c-x> is the palette)"
 );
 
 impl ParseArgs for AddToNumber {

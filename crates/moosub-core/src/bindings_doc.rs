@@ -24,7 +24,11 @@ const MODES: &[(&str, &str)] = &[
          `g$` go by row. To make `j` and `k` go by row, add `text_normal j row_down` and \
          `text_normal k row_up` to your `bindings.txt`.",
     ),
-    ("text_insert", "Typing into a field (`i`, `a`, `o` ...)."),
+    (
+        "text_insert",
+        "Typing into a field (`i`, `a`, `o` ...). Printable keys are typed, and `<enter>` \
+         breaks the row (a `\\N` in the file): neither is a binding, so neither is in the table.",
+    ),
     ("text_visual", "A selection inside a field (`v`)."),
     (
         "text_operator",
@@ -103,7 +107,7 @@ pub fn markdown(bindings: &str, registry: &Registry) -> String {
             page,
             "\n## {mode}\n\n{about}\n\n| Keys | Runs | Does |\n| --- | --- | --- |\n"
         );
-        let described: Vec<&str> = rows
+        let described: Vec<String> = rows
             .iter()
             .map(|(_, runs)| description(runs, registry))
             .collect();
@@ -112,7 +116,7 @@ pub fn markdown(bindings: &str, registry: &Registry) -> String {
             let shared = described.iter().filter(|other| *other == does).count() > 1;
             let does = match explained(runs).filter(|_| shared || !does.is_empty()) {
                 Some(explained) if shared => format!("{does}: {explained}"),
-                _ => (*does).to_owned(),
+                _ => does.clone(),
             };
             let _ = writeln!(
                 page,
@@ -127,16 +131,42 @@ pub fn markdown(bindings: &str, registry: &Registry) -> String {
     page
 }
 
-/// What the command `runs` starts with does, as its own description says
-/// (empty for a chain of commands).
-fn description<'a>(runs: &str, registry: &'a Registry) -> &'a str {
-    let first = runs.split_whitespace().next().unwrap_or_default();
-    if runs.contains(" | ") {
-        ""
-    } else {
+/// Chains whose parts' descriptions would say the wrong thing.
+const CHAIN_DOES: [(&str, &str); 2] = [
+    (
+        "exit_to_grid | move relative 1 | start_field_edit text --normal",
+        "commit the field, go to the next subtitle and edit its text in normal mode",
+    ),
+    (
+        "exit_to_grid | move relative -1 | start_field_edit text --normal",
+        "commit the field, go to the previous subtitle and edit its text in normal mode",
+    ),
+];
+
+/// What the command `runs` starts with does, as its own description says;
+/// for a chain of commands, the descriptions of its parts one after the
+/// other.
+fn description(runs: &str, registry: &Registry) -> String {
+    // `move` there is the grid motion, not the ex command of that name
+    if let Some((_, text)) = CHAIN_DOES.iter().find(|(chain, _)| *chain == runs) {
+        return (*text).to_owned();
+    }
+    let each = |part: &str| {
+        let first = part.split_whitespace().next().unwrap_or_default();
         registry
             .resolve(first)
             .map_or("", |id| &registry.entry(id).spec.description)
+            .to_owned()
+    };
+    if runs.contains(" | ") {
+        let parts: Vec<String> = runs
+            .split(" | ")
+            .map(each)
+            .filter(|part| !part.is_empty())
+            .collect();
+        parts.join("; ")
+    } else {
+        each(runs)
     }
 }
 
