@@ -20,6 +20,7 @@ use eframe::egui::text::LayoutJob;
 use eframe::egui::{Color32, Galley, Rect, TextFormat, Ui, pos2, vec2};
 use moosub_core::changes::Topic;
 use moosub_core::editor::Overlay;
+use moosub_core::overlay::PopupState;
 use moosub_core::session::Core;
 
 use crate::colors::ThemedColors;
@@ -63,10 +64,10 @@ impl ListView {
             return was_open;
         };
         let list = &overlay.list;
-        let hint = if overlay.enter.is_some() {
-            HINT_ENTER
-        } else {
-            HINT
+        let hint = match overlay.popup.as_ref().and_then(PopupState::hint) {
+            Some(hint) => hint,
+            None if overlay.enter.is_some() => HINT_ENTER,
+            None => HINT,
         };
         let row_selected = list.selected_row(&overlay.rows);
         let mut selected = None;

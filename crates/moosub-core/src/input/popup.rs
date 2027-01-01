@@ -1,12 +1,13 @@
 //! The keys of the popups that keep state ([`PopupState`]): each
 //! variant's `handle_key` port is in its own submodule (`styles`,
-//! `metadata`, `conflicts`). They
+//! `metadata`, `conflicts`, `languages`). They
 //! take a key before the list's own filter and navigation, which they
 //! use for the rows (the filter is not offered, as in Python). What is
 //! shared here: the typed line's editing (`line_edit.handle_key`) and
 //! the dispatch.
 
 mod conflicts;
+mod languages;
 mod metadata;
 mod styles;
 
@@ -57,7 +58,9 @@ impl Input<'_> {
                 PopupState::StylesList { .. } => Self::end_rename,
                 PopupState::StyleEdit(_) => Self::end_style_field,
                 PopupState::MetadataEdit(_) => Self::end_metadata_line,
-                PopupState::Conflicts => unreachable!("the conflicts list takes no text"),
+                PopupState::Conflicts | PopupState::Languages => {
+                    unreachable!("the conflicts and languages lists take no text")
+                }
             };
             return Some(end(self, commit));
         }
@@ -66,6 +69,7 @@ impl Input<'_> {
             PopupState::StyleEdit(_) => Self::style_page_key,
             PopupState::MetadataEdit(_) => Self::metadata_key,
             PopupState::Conflicts => Self::conflicts_key,
+            PopupState::Languages => Self::languages_key,
         };
         Some(handle(self, key))
     }

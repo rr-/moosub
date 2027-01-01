@@ -691,6 +691,7 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `lang_copy` | copy the selected lines' text in one language (or the note) to another |
 | `lang_move` | move the selected lines' text in one language (or the note) to another, leaving the first empty |
 | `lang_swap` | swap the selected lines' texts in two languages (or a language and the note) |
+| `languages` | open the languages popup: J and K move the language selected, d removes it (when it has no text), <enter> edits it |
 | `last_non_blank` | move the cursor to the last non-blank character of the row (key only) |
 | `line` | select the current line and count-1 below, whole (vim's _); alone, go to the first non-blank count-1 lines down (key only) |
 | `lint` | list every problem the checkers find |

@@ -27,6 +27,7 @@ use crate::editor::Overlay;
 use crate::export::export_file_name;
 use crate::includes::IncludeCache;
 use crate::media::preview::{PreviewContext, PreviewScripts};
+use crate::overlay::languages_overlay;
 use crate::translation_check::document_stats;
 
 const NOT_MULTILINGUAL: &str = "Only one language here: save it as .bsub to add more";
@@ -36,6 +37,7 @@ const REF_USAGE: &str = "Usage: ref <language|notes|all|en,pl,ja|--next|--prev>"
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
     registry.add::<Language>()?;
+    registry.add::<Languages>()?;
     registry.add::<Ref>()?;
     registry.add::<Export>()?;
     registry.add::<Stats>()?;
@@ -309,6 +311,27 @@ impl Edit for Language {
             _ => return Err(failed(LANGUAGE_USAGE)),
         };
         cx.editor_mut().flash(message);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Languages;
+
+command!(
+    Languages,
+    AsEdit,
+    "languages",
+    "open the languages popup: J and K move the language selected, d \
+     removes it (when it has no text), <enter> edits it"
+);
+
+no_args!(Languages);
+
+impl Edit for Languages {
+    fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, (): ()) -> CommandResult {
+        let overlay = languages_overlay(multilingual(cx)?);
+        cx.editor_mut().enter_overlay_mode(overlay);
         Ok(())
     }
 }
