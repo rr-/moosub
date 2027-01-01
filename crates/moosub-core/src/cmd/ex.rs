@@ -319,7 +319,9 @@ fn repeat_flags(text: &str) -> Option<String> {
     let rest = if let Some(rest) = text.strip_prefix('&') {
         rest
     } else {
-        let rest = text.strip_prefix('s')?;
+        let rest = text
+            .strip_prefix("substitute")
+            .or_else(|| text.strip_prefix('s'))?;
         if !(rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == '&')) {
             return None;
         }

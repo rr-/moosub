@@ -387,7 +387,7 @@ mod tests {
 
     #[test]
     fn substitutes() {
-        let cases: [(&[&str], &[&str], &[&str]); 32] = [
+        let cases: [(&[&str], &[&str], &[&str]); 35] = [
             // & is the match, ~ the last replacement, \& a literal &
             (&["a b"], &["s/a/<&>/"], &["<a> b"]),
             (&["a b"], &["s/a/x/", "s/b/~~/"], &["x xx"]),
@@ -401,6 +401,18 @@ mod tests {
             // :s and :& repeat without the flags, :&& with them
             (&["a a", "a a"], &["s/a/x/g", "2s"], &["x x", "x a"]),
             (&["a a", "a a"], &["s/a/x/g", "2&&"], &["x x", "x x"]),
+            // :substitute is :s spelled out, repeating too
+            (&["a b"], &["substitute/a/x/"], &["x b"]),
+            (
+                &["a a", "a a"],
+                &["s/a/x/g", "2substitute"],
+                &["x x", "x a"],
+            ),
+            (
+                &["a a", "a a"],
+                &["s/a/x/g", "2substitute &"],
+                &["x x", "x x"],
+            ),
             (&["a a", "a a"], &["s/a/x/g", "2&g"], &["x x", "x x"]),
             // e is silent, n only counts
             (&["a"], &["s/z/y/e"], &["a"]),

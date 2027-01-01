@@ -72,5 +72,7 @@ moosub.operator {
     if cx:mode() == "visual" then
       cx:normal_mode()
     end
+    -- the rows are joined with a break, which the text alone doesn't say
+    cx:flash(("merged %d lines, rows joined by \\N"):format(last - first + 1))
   end,
 }

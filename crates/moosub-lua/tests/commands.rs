@@ -3911,6 +3911,10 @@ mod merge {
         let mut keys = merging(0);
         keys.press("v 2 j _");
         assert_eq!(texts(&keys.core), ["a\nb\nc", "", "e"]);
+        assert_eq!(
+            keys.core.editor.flash.as_deref(),
+            Some("merged 3 lines, rows joined by \\N")
+        );
         assert_eq!(keys.current(), Some(0));
         // visual_apply reopens the field editor, as for any operator
         assert_eq!(keys.core.editor.modal.mode, VimMode::TextNormal);
