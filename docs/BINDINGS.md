@@ -728,6 +728,8 @@ Commands no key runs out of the box. Bind one with `:bind` or a line of your bin
 | `set_scripts` | set the document's scripts (key only) |
 | `shift` | move the lines' start and end together (:shift +300ms) |
 | `snap` | line the current line's included lines up with this video's scene cuts, where they're a frame or two off the included file's |
+| `snap_to_nearest_keyframe` | snap the selected subtitles' boundary to the nearest keyframe, either way |
+| `snap_to_nearest_scene_change` | snap the selected subtitles' boundary to the nearest scene change, either way |
 | `sort_subs` | sort the selected subtitles (a range, a visual selection, else all) by a given field |
 | `speed` | show or set the playback speed |
 | `spell_replace_word` | replace the word under the cursor (z='s choice) (key only) |

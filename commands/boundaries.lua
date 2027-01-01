@@ -1,7 +1,7 @@
 -- The commands that move a line's edges: :snap_sub_boundary and :resize_sub
 -- (through cx:set_boundary, so a glued neighbour goes along),
--- :snap_to_keyframe and :snap_to_scene_change, :sub_place_at_frame and
--- :align.
+-- :snap_to_keyframe and :snap_to_scene_change (and their _nearest forms),
+-- :sub_place_at_frame and :align.
 
 local FIELDS = { start = "start_time", ["end"] = "end_time" }
 
@@ -74,6 +74,41 @@ local function snap_to_mark(kind, label)
   end
 end
 
+-- The mark closest to `ms` in either direction (`ms` itself when it is one),
+-- an earlier one winning a tie. Nil, and why, when there is none.
+local function nearest_mark(cx, kind, ms)
+  if cx:mark(kind, ms + 1, "prev") == ms then return ms end
+  local before, err = cx:mark(kind, ms, "prev")
+  if err then return nil, err end
+  local after = cx:mark(kind, ms, "next")
+  if before and after then return (ms - before <= after - ms) and before or after end
+  return before or after
+end
+
+-- Like snap_to_mark, but to whichever mark is nearest, before or after.
+local function snap_to_nearest_mark(kind, label)
+  return function(cx, args)
+    local lines = cx:selection()
+    if #lines == 0 then return end
+    local edge = args.start and "start" or "end"
+    local moved = false
+    for _, i in ipairs(lines) do
+      local target, err = nearest_mark(cx, kind, cx:line(i)[FIELDS[edge]])
+      if err then moosub.fail(err) end
+      if target then
+        cx:set_boundary(i, edge, target)
+        moved = true
+      end
+    end
+    if not moved then moosub.fail(("No %s to snap to"):format(label)) end
+    cx:clear_flash()
+    local current = cx:current()
+    if current then cx:preview(cx:line(current)[FIELDS[edge]]) end
+  end
+end
+
+local NEAREST_ARGS = { { one_of = { "--start", "--end" }, required = true } }
+
 local MARK_ARGS = {
   { one_of = { "--start", "--end" }, required = true },
   { one_of = { "--prev", "--next" }, required = true },
@@ -93,6 +128,22 @@ moosub.command {
   range = true,
   args = MARK_ARGS,
   run = snap_to_mark("scene", "scene change"),
+}
+
+moosub.command {
+  name = "snap_to_nearest_keyframe",
+  description = "snap the selected subtitles' boundary to the nearest keyframe, either way",
+  range = true,
+  args = NEAREST_ARGS,
+  run = snap_to_nearest_mark("keyframe", "keyframe"),
+}
+
+moosub.command {
+  name = "snap_to_nearest_scene_change",
+  description = "snap the selected subtitles' boundary to the nearest scene change, either way",
+  range = true,
+  args = NEAREST_ARGS,
+  run = snap_to_nearest_mark("scene", "scene change"),
 }
 
 moosub.command {

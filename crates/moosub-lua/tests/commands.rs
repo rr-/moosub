@@ -2034,6 +2034,45 @@ mod playhead {
     }
 
     #[test]
+    fn snap_to_nearest_goes_to_whichever_mark_is_closer() {
+        let (mut m, _plugins) = timed(&[(1000, 2000), (3000, 4000)], 0, 0);
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        m.ex("snap_to_nearest_scene_change --end");
+        assert_eq!(m.flash(), "No scene changes (yet)");
+        m.core
+            .editor
+            .services
+            .media
+            .set_scene_cuts(&[900, 1800, 2500]);
+        m.ex("snap_to_nearest_scene_change --end");
+        assert_eq!(times(&mut m), [(1000, 1800), (3000, 4000)]);
+        // already on a cut: stays
+        m.ex("snap_to_nearest_scene_change --end");
+        assert_eq!(times(&mut m), [(1000, 1800), (3000, 4000)]);
+        m.ex("snap_to_nearest_scene_change --start");
+        assert_eq!(times(&mut m), [(900, 1800), (3000, 4000)]);
+        // a selection snaps each line; 3000 is nearer 2500 than anything
+        subs(&mut m).selection = Some(Selection::range(0, 1));
+        m.ex("snap_to_nearest_scene_change --start");
+        assert_eq!(times(&mut m), [(900, 1800), (2500, 4000)]);
+    }
+
+    #[test]
+    fn snap_to_nearest_keyframe_goes_either_way() {
+        let (mut m, _plugins) = timed(&[(1000, 2000)], 0, 0);
+        m.core.editor.settings.edit(|s| s.timing_preview = false);
+        let keyframes = m.core.editor.services.media.keyframes().to_vec();
+        assert!(keyframes.len() > 3);
+        let (a, b) = (keyframes[1], keyframes[2]);
+        set_times(&mut m, 0, a + (b - a) / 4, b + 1000);
+        m.ex("snap_to_nearest_keyframe --start");
+        assert_eq!(times(&mut m)[0].0, a);
+        set_times(&mut m, 0, b - (b - a) / 4, b + 1000);
+        m.ex("snap_to_nearest_keyframe --start");
+        assert_eq!(times(&mut m)[0].0, b);
+    }
+
+    #[test]
     fn snapping_to_a_mark_auditions_the_edge() {
         let (mut m, _plugins) = timed(&[(1000, 2000)], 0, 7000);
         m.core.editor.services.media.set_scene_cuts(&[3000]);
