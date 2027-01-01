@@ -265,8 +265,8 @@ Normal mode, the one the editor starts in: the current line's text is edited in 
 | `[c` | `seek_to_scene_change --prev` | seek the video to a nearby scene change (found in the video band): prev |
 | `]g` | `goto_silence 1` | move to the next or previous gap between subtitle lines: 1 |
 | `[g` | `goto_silence -1` | move to the next or previous gap between subtitle lines: -1 |
-| `]l` | `language --next` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE): next |
-| `[l` | `language --prev` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE): prev |
+| `]l` | `language --next` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE), or put them in another order (--order ja,en: those first, the rest after): next |
+| `[l` | `language --prev` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE), or put them in another order (--order ja,en: those first, the rest after): prev |
 | `]r` | `ref --next` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side: next |
 | `[r` | `ref --prev` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side: prev |
 | `}` | `goto_silence 1` | move to the next or previous gap between subtitle lines: 1 |
@@ -468,8 +468,8 @@ Timing mode (`T`): the spectrogram and the video take the keys.
 | `[c` | `seek_to_scene_change --prev` | seek the video to a nearby scene change (found in the video band): prev |
 | `]g` | `goto_silence 1` | move to the next or previous gap between subtitle lines: 1 |
 | `[g` | `goto_silence -1` | move to the next or previous gap between subtitle lines: -1 |
-| `]l` | `language --next` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE): next |
-| `[l` | `language --prev` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE): prev |
+| `]l` | `language --next` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE), or put them in another order (--order ja,en: those first, the rest after): next |
+| `[l` | `language --prev` | show the languages (-l), edit another one (a new code adds it; the video and CPS follow; --next and --prev cycle through them), or remove one without text (-d CODE), or put them in another order (--order ja,en: those first, the rest after): prev |
 | `]r` | `ref --next` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side: next |
 | `[r` | `ref --prev` | show another language or the notes in the side column (--next and --prev cycle through them); or all the languages (all), or those listed (en,pl,ja), side by side: prev |
 | `}` | `goto_silence 1` | move to the next or previous gap between subtitle lines: 1 |

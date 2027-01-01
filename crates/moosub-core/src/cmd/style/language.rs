@@ -30,7 +30,8 @@ use crate::media::preview::{PreviewContext, PreviewScripts};
 use crate::translation_check::document_stats;
 
 const NOT_MULTILINGUAL: &str = "Only one language here: save it as .bsub to add more";
-const LANGUAGE_USAGE: &str = "Usage: language [-l | <code> | -d <code> | --next | --prev]";
+const LANGUAGE_USAGE: &str =
+    "Usage: language [-l | <code> | -d <code> | --next | --prev | --order ja,en,...]";
 const REF_USAGE: &str = "Usage: ref <language|notes|all|en,pl,ja|--next|--prev>";
 
 pub(super) fn register(registry: &mut Registry) -> Result<(), CommandError> {
@@ -75,6 +76,38 @@ fn describe(document: &Document) -> String {
     };
     let languages = document.languages.join(" ");
     format!("editing {editing}, {shown} (languages: {languages})")
+}
+
+/// Moves the languages `asked` names (`ja,en`) to the front of the list,
+/// in that order; the others keep theirs after them. `]l` and `[l` step
+/// through that order, and undo puts the old one back.
+fn reorder(document: &mut Document, asked: &str) -> Result<String, CommandError> {
+    let mut order: Vec<String> = Vec::new();
+    for code in asked
+        .split(',')
+        .map(str::trim)
+        .filter(|code| !code.is_empty())
+    {
+        if !document.languages.iter().any(|have| have == code) {
+            return Err(failed(format!("No {code} here: {}", describe(document))));
+        }
+        if order.iter().any(|seen| seen == code) {
+            return Err(failed(format!("{code} is named twice")));
+        }
+        order.push(code.to_owned());
+    }
+    if order.is_empty() {
+        return Err(failed(LANGUAGE_USAGE));
+    }
+    let rest: Vec<String> = document
+        .languages
+        .iter()
+        .filter(|code| !order.contains(code))
+        .cloned()
+        .collect();
+    order.extend(rest);
+    document.languages = order;
+    Ok(describe(document))
 }
 
 /// Takes `language` out of the document; what was edited or in the side
@@ -188,6 +221,7 @@ struct LanguageArgs<'a> {
     delete: Option<&'a str>,
     force: bool,
     step: Option<isize>,
+    order: Option<&'a str>,
     parts: Vec<&'a str>,
 }
 
@@ -200,7 +234,8 @@ command!(
     "language",
     "show the languages (-l), edit another one (a new code adds it; the video and \
      CPS follow; --next and --prev cycle through them), or remove one without text \
-     (-d CODE)",
+     (-d CODE), or put them in another order (--order ja,en: those first, the \
+     rest after)",
     completes(ArgCompletion::Languages)
 );
 
@@ -216,6 +251,11 @@ impl ParseArgs for Language {
                 "-l" | "--list" => list = true,
                 "-f" | "--force" => args.force = true,
                 "--next" | "--prev" => args.step = step_flag(word),
+                "--order" => {
+                    args.order = Some(words.next().ok_or_else(|| {
+                        ArgError::Invalid("--order needs languages: ja,en".to_owned())
+                    })?);
+                }
                 "-d" | "--delete" => {
                     args.delete = Some(
                         words
@@ -229,14 +269,19 @@ impl ParseArgs for Language {
         if list && args.delete.is_some() {
             return Err(ArgError::Invalid("-l and -d don't go together".to_owned()));
         }
-        if args.step.is_some() && (list || args.delete.is_some() || !args.parts.is_empty()) {
+        let modes = usize::from(list)
+            + usize::from(args.delete.is_some())
+            + usize::from(args.step.is_some())
+            + usize::from(args.order.is_some());
+        let alone = args.step.is_some() || args.order.is_some();
+        if alone && (modes > 1 || !args.parts.is_empty()) {
             return Err(ArgError::Invalid(LANGUAGE_USAGE.to_owned()));
         }
         Ok(args)
     }
 
     fn arg_candidates(&self, _: &Editor) -> Vec<Cow<'static, str>> {
-        candidates(&["-l", "-d", "--next", "--prev"])
+        candidates(&["-l", "-d", "--next", "--prev", "--order"])
     }
 }
 
@@ -244,6 +289,7 @@ impl Edit for Language {
     fn run(&self, cx: &mut Cx<'_>, _: Option<u32>, args: LanguageArgs<'_>) -> CommandResult {
         let document = multilingual(cx)?;
         let message = match (args.delete, args.parts.as_slice()) {
+            _ if args.order.is_some() => reorder(document, args.order.unwrap_or_default())?,
             (Some(language), []) => remove(document, language, args.force)?,
             (None, []) if args.step.is_some() => {
                 let languages: Vec<String> = document.languages.clone();
@@ -741,6 +787,37 @@ mod tests {
         let reloaded = parse_bsub(&dump_bsub(document(&mut core)).unwrap(), None).unwrap();
         assert_eq!(reloaded.languages, ["ja", "pl", "en"]);
         assert_eq!(reloaded.subs.line(0).text_in("ja"), "日本語");
+    }
+
+    #[test]
+    fn order_puts_the_languages_named_first_and_undo_puts_them_back() {
+        let (mut core, registry) = multilingual(&["en", "pl", "ja", "fr"], ("en", "ja"));
+        ex(&mut core, &registry, "language --order ja,en");
+        assert_eq!(languages(&mut core), ["ja", "en", "pl", "fr"]);
+        assert_eq!(view(&mut core), pair("en", "ja"));
+        ex(&mut core, &registry, "language --next");
+        assert_eq!(view(&mut core), pair("pl", "ja"));
+
+        ex(&mut core, &registry, "undo");
+        assert_eq!(languages(&mut core), ["en", "pl", "ja", "fr"]);
+        ex(&mut core, &registry, "redo");
+        assert_eq!(languages(&mut core), ["ja", "en", "pl", "fr"]);
+
+        for (command, expected) in [
+            ("language --order de", "No de here"),
+            ("language --order ja,ja", "ja is named twice"),
+            ("language --order ,", "Usage"),
+            ("language --order ja --next", "language: Usage"),
+            ("language --order", "language: --order needs"),
+        ] {
+            ex(&mut core, &registry, command);
+            assert!(
+                flash(&core).starts_with(expected),
+                "{command}: {}",
+                flash(&core)
+            );
+            assert_eq!(languages(&mut core), ["ja", "en", "pl", "fr"]);
+        }
     }
 
     #[test]
